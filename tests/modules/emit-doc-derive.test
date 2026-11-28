@@ -1,6 +1,7 @@
 '' --emit-doc over a type with a 'derive' line (RFC 0019): the line is in the type's header, not a
 '' field named derive; what it gives the type is listed as members the compiler wrote ('=' '<>',
-'' '<' '>' '<=' '>=', ToText); and 'derive as int32' stays a field.
+'' '<' '>' '<=' '>=', ToText); and 'derive as int32' stays a field. 'derive fields' (RFC 0020) is in
+'' its type's header and writes no member.
 '' TEST: cli
 '' ENV: TIKO_MODCACHE=build/.edocd/cache
 '' CLEAN: build/.edocd
@@ -15,3 +16,5 @@
 '' EXPECT-FILE-HAS: build/.edocd/out/main.derivedoc.md :: | `as int32 row` | the row, from 0 |
 '' EXPECT-FILE-HAS: build/.edocd/out/main.derivedoc.md :: `derive as int32`
 '' EXPECT-FILE-NOT-HAS: build/.edocd/out/main.derivedoc.md :: | `derive equal
+'' EXPECT-FILE-HAS: build/.edocd/out/main.derivedoc.md :: derive fields
+'' EXPECT-FILE-NOT-HAS: build/.edocd/out/main.derivedoc.md :: Written by the compiler: 'derive fields'

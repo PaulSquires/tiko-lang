@@ -1633,6 +1633,8 @@ Every page in this wiki, A–Z. marks an tiko-lang addition.
 | [View (Graphics)](View-Graphics) | Sets the rectangle that drawing is clipped to, or resets it to the whole screen. | [Screen Functions](Category-Screen-Functions) |
 | [View Print](View-Print) | Limits printing and scrolling to a range of rows, or to the whole screen again. | [Console Functions](Category-Console-Functions) |
 | [Virtual](Virtual) | Declare virtual methods. | [User Defined Types](Category-User-Defined-Types) |
+| [VisitFields](Visitfields) | Calls a visitor for each field of a `derive fields` type, with the field's name and value. | [Miscellaneous Keywords](Category-Miscellaneous-Keywords) |
+| [VisitValue](Visitvalue) | Calls a visitor for one value under a name, by the rule `visitfields` uses for a field. | [Miscellaneous Keywords](Category-Miscellaneous-Keywords) |
 | [VolumeInfo.FileSystem](Modern-Fs-VolumeInfo-FileSystem) | Returns the file system's name, such as NTFS or ext4, or an empty string. | [Filesystem](Category-Filesystem) |
 | [VolumeInfo.IsCaseSensitive](Modern-Fs-VolumeInfo-IsCaseSensitive) | Returns true if names on this volume are case-sensitive. | [Filesystem](Category-Filesystem) |
 | [VolumeInfo.IsReadOnly](Modern-Fs-VolumeInfo-IsReadOnly) | Returns true if the whole volume is read-only. | [Filesystem](Category-Filesystem) |

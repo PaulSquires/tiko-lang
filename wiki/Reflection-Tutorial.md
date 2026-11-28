@@ -2,11 +2,12 @@
 
 # Reflection Tutorial
 
-tiko's reflection happens at compile time. You do not ask a type about itself while the program runs. Instead the compiler, which knows every field of every type and every constant of every enum, writes the code that would otherwise be kept in step by hand: comparisons, hashes, debug text and enum names. There are three tools:
+tiko's reflection happens at compile time. You do not ask a type about itself while the program runs. Instead the compiler, which knows every field of every type and every constant of every enum, writes the code that would otherwise be kept in step by hand: comparisons, hashes, debug text, enum names and the walk over a type's fields. There are four tools:
 
 - **`derive`**: a line in a `type` that gives it `=` and `<>` (`equal`), `<` `>` `<=` `>=` (`order`), a hash (`hash`) and a `ToText( )` member (`text`), all written from its fields.
 - **`hashvalue( k )`**: the hash Map and Set use, for any built-in type, any type with `derive hash` and any `containers.Hashable`, so your own generic code can hash a key too.
 - **`enumname`, `enumcount` and `enumvalue`**: an enum value's name, the number of constants, and the i-th constant, so an enum can be printed, walked and parsed without a `select case` that lists its names a second time.
+- **`derive fields`, `visitfields` and `visitvalue`**: a call on a visitor of your own for each field of a type, with the field's name and value, so a serialiser or a decoder is written once for every type.
 
 **Who this is for:** a tiko programmer who has written a `type` and used a [Map](Category-Map) or [Set](Category-Set). No knowledge of hashing is assumed.
 
@@ -23,6 +24,7 @@ The running example is a warehouse's stock list. Part by part, we ask more of it
 7. `derive` in a generic type.
 8. What the compiler says when a field cannot take part.
 9. When to write it by hand.
+10. Serialising a type: an encoder and a decoder with `visitfields`.
 
 Every listing is a complete program. Copy it into a `.tiko` file and compile it with `tiko file.tiko`.
 
@@ -649,7 +651,7 @@ shop.tiko(5,1): note: declared here
      | ^
 ```
 
-**A word that is not one of the four:**
+**A word that is not one of the five:**
 
 ```freebasic
 type Sku
@@ -659,7 +661,7 @@ end type
 ```
 
 ```
-shop.tiko(2,19): error TKO1258: unknown derive 'sort': the words are equal, order, hash and text
+shop.tiko(2,19): error TKO1258: unknown derive 'sort': the words are equal, order, hash, text and fields
      |
    2 |     derive equal, sort
      |                   ^
@@ -709,11 +711,269 @@ The rule is the one `derive hash` keeps for you: hash exactly what `=` compares.
 
 ---
 
+## Part 10 — Serialising a type
+
+`ToText( )` is for reading by a person; nothing reads it back. To save an item to a file and load it again, something has to name every field, once to write it and once to read it, and be kept in step with the type by hand. `derive fields` hands that job to the compiler:
+
+- `derive fields` on a type writes nothing. It gives permission to walk the type's fields.
+- `visitfields( x, v )` is a statement. For each field of `x`, base first, it writes a call on `v`, a **visitor**: a type of your own with a `Visit` overload per kind of field. The call carries the field's name, as declared, and the field itself.
+
+What the call is depends on the field:
+
+| The field is | The call |
+| --- | --- |
+| a type with `derive fields` | `v.Enter( "name" )`, then its fields, then `v.Leave( )` |
+| a `containers.Array( of U )` | `v.VisitList( "name", x.field )` |
+| anything else | `v.Visit( "name", x.field )` |
+
+### The encoder
+
+The visitor below writes a stock item as `key = value` lines. `Enter` and `Leave` keep a prefix, so the location's fields come out as `loc.aisle` and `loc.bin`:
+
+```freebasic
+#import "std/containers"
+
+type Location
+    derive fields
+    as int32 aisle, bin
+end type
+
+type Item
+    derive fields
+    as ustring name
+    as int32 qty
+    as float64 price
+    as Location loc
+    as containers.Array( of ustring ) tags
+end type
+
+'' Writes one "key = value" line per field. A nested type's fields get its name as a prefix.
+type KeyWriter
+    as ustring prefix                                   '' "" at the top, "loc." inside loc
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+    declare sub Visit( byval nm as ustring, byref x as const float64 )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+end type
+
+sub KeyWriter.Visit( byval nm as ustring, byref x as const int32 )
+    print prefix & nm & " = " & x
+end sub
+sub KeyWriter.Visit( byval nm as ustring, byref x as const float64 )
+    print prefix & nm & " = " & str( x )
+end sub
+sub KeyWriter.Visit( byval nm as ustring, byref x as const ustring )
+    print prefix & nm & " = """ & x & """"
+end sub
+sub KeyWriter.Enter( byval nm as ustring )
+    prefix &= nm & "."
+end sub
+sub KeyWriter.Leave( )
+    '' drop the last "name." from the prefix
+    dim as integer i = instrrev( prefix, ".", len( prefix ) - 1 )
+    prefix = left( prefix, i )
+end sub
+sub KeyWriter.VisitList( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+    for i as integer = 0 to a.Count( ) - 1
+        visitvalue( nm & "[" & i & "]", a[ i ], this )     '' Visit, Enter/Leave or VisitList, per U
+    next
+end sub
+
+dim as Item it
+it.name = "Bolt M6"
+it.qty = 250
+it.price = 0.12
+it.loc.aisle = 4
+it.loc.bin = 17
+it.tags.Push( "metal" )
+it.tags.Push( "small" )
+
+dim as KeyWriter w
+visitfields( it, w )
+```
+
+```
+name = "Bolt M6"
+qty = 250
+price = 0.12
+loc.aisle = 4
+loc.bin = 17
+tags[0] = "metal"
+tags[1] = "small"
+```
+
+Three things to notice:
+
+- **One `Visit` per field type.** Each call is an ordinary call, and a `byref` parameter takes no widening: an `int32` overload does not take an `int16` field. A field type with no overload is an error at the `visitfields` line (below).
+- **`VisitList` is the one generic.** A generic body cannot tell what `U` is, so it hands each element to `visitvalue( name, a[ i ], this )`, which applies the table above to that one value. An `Array( of Location )` would go through `Enter` and `Leave`; an `Array( of Array( of int32 ) )` through `VisitList` again. Keep the generic under its own name: tiko allows one generic procedure per name, and does not rank it against ordinary overloads of the same name.
+- **Nothing in `KeyWriter` names `Item`.** Another type with `derive fields` and the same kinds of fields is written by the same visitor, and a field added to `Item` is written with no other change.
+
+### The decoder
+
+Reading is the same walk in the other direction. `visitfields( it, r )` over a variable passes each field by reference, so the decoder's overloads take `byref` without `const` and assign. A key that is not in the input leaves its field as it was, which for a fresh value is its initializer:
+
+```freebasic
+#import "std/containers"
+
+type Location
+    derive fields
+    as int32 aisle, bin
+end type
+
+type Item
+    derive fields
+    as ustring name
+    as int32 qty
+    as float64 price
+    as Location loc
+    as containers.Array( of ustring ) tags
+end type
+
+'' Reads the fields back from "key = value" lines. A key that is missing leaves its field alone.
+type KeyReader
+    as containers.Map( of ustring, ustring ) values     '' key -> the text after " = "
+    as ustring prefix
+    declare function Has( byval nm as ustring ) as boolean
+    declare sub Visit( byval nm as ustring, byref x as int32 )
+    declare sub Visit( byval nm as ustring, byref x as float64 )
+    declare sub Visit( byval nm as ustring, byref x as ustring )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+end type
+
+function KeyReader.Has( byval nm as ustring ) as boolean
+    return values.Contains( prefix & nm )
+end function
+sub KeyReader.Visit( byval nm as ustring, byref x as int32 )
+    if Has( nm ) then x = valint( values[ prefix & nm ] )
+end sub
+sub KeyReader.Visit( byval nm as ustring, byref x as float64 )
+    if Has( nm ) then x = val( values[ prefix & nm ] )
+end sub
+sub KeyReader.Visit( byval nm as ustring, byref x as ustring )
+    if Has( nm ) then
+        dim as ustring s = values[ prefix & nm ]
+        x = mid( s, 2, len( s ) - 2 )                     '' drop the quotes
+    end if
+end sub
+sub KeyReader.Enter( byval nm as ustring )
+    prefix &= nm & "."
+end sub
+sub KeyReader.Leave( )
+    prefix = left( prefix, instrrev( prefix, ".", len( prefix ) - 1 ) )
+end sub
+sub KeyReader.VisitList( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+    '' One element per "nm[i]" key, read until the first that is missing.
+    dim as integer i = 0
+    while Has( nm & "[" & i & "]" )
+        dim as U elem                                     '' a default element: all a generic can make
+        a.Push( elem )
+        visitvalue( nm & "[" & i & "]", a[ i ], this )
+        i += 1
+    wend
+end sub
+
+dim as ustring lines( 0 to 5 ) = { "name = ""Bolt M6""", "qty = 250", "price = 0.12", _
+                                   "loc.aisle = 4", "tags[0] = ""metal""", "tags[1] = ""small""" }
+dim as KeyReader r
+for i as integer = 0 to ubound( lines )
+    dim as integer eq = instr( lines( i ), " = " )
+    r.values[ left( lines( i ), eq - 1 ) ] = mid( lines( i ), eq + 3 )
+next
+
+dim as Item it
+it.loc.bin = 99                                           '' no "loc.bin" line: it stays 99
+visitfields( it, r )
+print it.name & " | qty " & it.qty & " | price " & it.price
+print "aisle " & it.loc.aisle & " | bin " & it.loc.bin
+print it.tags.Count( ) & " tags: " & it.tags[ 0 ] & ", " & it.tags[ 1 ]
+```
+
+```
+Bolt M6 | qty 250 | price 0.12
+aisle 4 | bin 99
+2 tags: metal, small
+```
+
+The decoder's `VisitList` cannot build an element of its own, because all it knows of `U` is that it has a default. So it pushes a default element and lets `visitvalue` fill it in, once for each `tags[i]` key it finds.
+
+A real format, such as TOML or JSON, puts the same calls to a library: `Enter` opens a table, `Leave` closes it under its key, and `VisitList` opens an array. The visitor is written once, for the format; each type adds only `derive fields`.
+
+### When it does not compile
+
+Forgetting `derive fields` is an error at the walk, naming the type:
+
+```freebasic
+type Location
+    as int32 aisle, bin
+end type
+
+type Printer
+    as integer lines
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+end type
+sub Printer.Visit( byval nm as ustring, byref x as const int32 )
+    print nm; " ="; x
+end sub
+
+dim as Location l
+dim as Printer p
+visitfields( l, p )
+```
+
+```
+shop.tiko(15,1): error TKO1280: visitfields( ) walks a type with 'derive fields', and 'location' has none
+     |
+  15 | visitfields( l, p )
+     | ^
+```
+
+A field that no `Visit` takes is the ordinary overload error, at the `visitfields` line. Here `qty` is an `int16`, and the only number overload takes `byref as const int32`:
+
+```freebasic
+type Item
+    derive fields
+    as ustring name
+    as int16 qty
+end type
+
+type Printer
+    as integer lines
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+end type
+sub Printer.Visit( byval nm as ustring, byref x as const int32 )
+    print nm; " ="; x
+end sub
+sub Printer.Visit( byval nm as ustring, byref x as const ustring )
+    print nm; " = "; x
+end sub
+
+dim as Item it
+dim as Printer p
+visitfields( it, p )
+```
+
+```
+shop.tiko(21,1): error TKO0698: this argument does not convert to the parameter's type
+     |
+  21 | visitfields( it, p )
+     | ^
+```
+
+Add an `int16` overload, or take numbers `byval x as int32`, which widens. A nested `derive fields` field and a visitor with no `Enter` is the ordinary missing-member error, TKO0739. Every message is listed on the [VisitFields](Visitfields) page.
+
+---
+
 ## Cheat sheet
 
 ```freebasic
 type T
     derive equal, order, hash, text    '' any of the four, in any order; hash and order need equal
+                                       '' (and fields, for visitfields)
     ...fields...
 end type
 
@@ -726,19 +986,25 @@ hashvalue( k )                         '' any built-in, derive hash or Hashable 
 enumname( v )                          '' "Name" of the first constant with value v, or ""
 enumcount( E )                         '' number of constants: a compile-time constant
 enumvalue( E, i )                      '' the i-th constant, from 0, in declaration order
+
+visitfields( x, v )                    '' derive fields: per field, base first, private too:
+                                       ''   v.Enter( "f" ) ... v.Leave( )  a derive fields type
+                                       ''   v.VisitList( "f", x.f )        a containers.Array
+                                       ''   v.Visit( "f", x.f )            anything else
+visitvalue( name, e, v )               '' the same rule for one value: VisitList's loop body
 ```
 
 ## Things to know
 
 - **Nothing happens at run time that you did not write.** The members `derive` gives are ordinary code, written by the compiler when the program is compiled. There is no run-time type information and no cost for a word you do not use.
-- **None of these names is reserved.** `derive` is recognised only at the start of a line in a type body, so a field called `derive` still works. A procedure or variable of your own named `hashvalue`, `enumname`, `enumcount` or `enumvalue` wins in your own code.
+- **None of these names is reserved.** `derive` is recognised only at the start of a line in a type body, so a field called `derive` still works. A procedure or variable of your own named `hashvalue`, `enumname`, `enumcount`, `enumvalue`, `visitfields` or `visitvalue` wins in your own code.
 - **An enum takes no `derive` line.** It already has `=` and `<`, and a hash; use the enum intrinsics for its names.
 - **`print` does not call `ToText( )`.** Write `print x.ToText( )`.
-- **`ToText( )` is not a file format.** For reading and writing records, map the fields yourself, as with [Config](Category-Config) or cJSON.
-- **Not yet supported:** `derive` in a [partial type](Category-Partial-Types), a bitfield field, and a type with an anonymous union. Each is refused with a message rather than compiled wrongly.
+- **`ToText( )` is not a file format.** For reading and writing records, write a visitor once and walk each type with `visitfields` (Part 10).
+- **Not yet supported:** `derive` in a [partial type](Category-Partial-Types), a bitfield field, and a type with an anonymous union. Each is refused with a message rather than compiled wrongly. A union cannot derive at all.
 - **These are tiko additions.** fbc has nothing like them, so code that must also build with fbc cannot use them.
 
-See also: [Derive](Derive), [HashValue](Hashvalue), [EnumName](Enumname), [EnumCount](Enumcount), [EnumValue](Enumvalue), [Enum](Enum), [Map](Category-Map), [Set](Category-Set), [OrderedMap and OrderedSet](Category-OrderedMap), [Sorting](Category-Sorting), [Generics](Category-Generics).
+See also: [Derive](Derive), [HashValue](Hashvalue), [EnumName](Enumname), [EnumCount](Enumcount), [EnumValue](Enumvalue), [VisitFields](Visitfields), [VisitValue](Visitvalue), [Enum](Enum), [Map](Category-Map), [Set](Category-Set), [OrderedMap and OrderedSet](Category-OrderedMap), [Sorting](Category-Sorting), [Generics](Category-Generics).
 
 ---
 

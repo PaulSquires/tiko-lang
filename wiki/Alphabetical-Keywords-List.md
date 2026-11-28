@@ -643,6 +643,8 @@ Alphabetical listing of keywords, macros and procedures.
 - [View Print](View-Print)
 - [View (Graphics)](View-Graphics)
 - [Virtual (Member)](Virtual)
+- [VisitFields](Visitfields)
+- [VisitValue](Visitvalue)
 
 ***W***
 

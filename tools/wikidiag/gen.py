@@ -40,7 +40,9 @@ RANGES = [
     (1150, 1199, "Flow analysis"),
     (1200, 1239, "Tests and documentation"),
     (1240, 1257, "Match"),
-    (1258, 1279, "Derive, hashvalue and enum intrinsics"),
+    (1258, 1273, "Derive, hashvalue and enum intrinsics"),
+    (1274, 1279, "move( ) and nomove"),
+    (1280, 1289, "visitfields and visitvalue"),
 ]
 
 

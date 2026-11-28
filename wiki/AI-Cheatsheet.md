@@ -457,6 +457,11 @@ end scope                                 '' destructors run here, in reverse or
   the fields. `print p` still needs `p.ToText( )`.
 - `enumname( v )` is a value's constant name (`""` if none), `enumcount( E )` the number of
   constants (a compile-time constant), `enumvalue( E, i )` the i-th in declaration order.
+- `derive fields` lets `visitfields( x, v )` call a visitor per field, base first, private too:
+  `v.Visit( "name", x.f )`, `v.Enter( "name" )` … `v.Leave( )` around a nested `derive fields`
+  type, `v.VisitList( "name", x.f )` for a `containers.Array`. One `Visit` overload per field
+  type (a `byref` takes no widening); `VisitList( of U )` is the visitor's one generic and loops
+  `visitvalue( "", a[ i ], this )`.
 
 **Inheritance and interfaces.**
 
