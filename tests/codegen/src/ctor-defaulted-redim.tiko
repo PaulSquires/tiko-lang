@@ -1,0 +1,36 @@
+'' A DEFAULT CONSTRUCTOR WHOSE PARAMETERS ARE ALL DEFAULTED, over a redim. The array routines call
+'' the element constructor with 'this' alone, so 'code' was garbage and the first string operation
+'' on it crashed: every redim of P( ), and through Array.Reserve every Push, Set.Add and Map
+'' insert of one. fbc refuses the redim (error 173); tiko builds each element with the defaults.
+#import "std/containers"
+type P derive equal, hash
+    as ustring code
+    as int32 batch
+    declare constructor( byref code as ustring = "dflt", byval batch as int32 = 5 )
+end type
+constructor P( byref code as ustring = "dflt", byval batch as int32 = 5 )
+    this.code = code
+    this.batch = batch
+end constructor
+
+dim as containers.Array( of P ) a
+a.Push( P( "T", 7 ) )
+a.Push( P( ) )
+print "push " & a[0].code & " " & str( a[0].batch ) & " " & a[1].code & " " & str( a[1].batch )
+
+dim as containers.Set( of P ) s
+s.Add( P( "T", 7 ) )
+s.Add( P( "T", 7 ) )
+s.Add( P( "V", 1 ) )
+print "set " & str( s.Count ) & " " & str( s.Contains( P( "V", 1 ) ) )
+
+dim as containers.Map( of P, int32 ) m
+m[ P( "K", 1 ) ] = 10
+m[ P( "K", 2 ) ] = 20
+print "map " & str( m.Count ) & " " & str( m[ P( "K", 1 ) ] ) & " " & str( m[ P( "K", 2 ) ] )
+
+dim items( ) as P
+redim items( 1 )
+items( 0 ).code = "kept"
+redim preserve items( 2 )
+print "redim " & items( 0 ).code & " " & items( 1 ).code & " " & items( 2 ).code & " " & str( items( 2 ).batch )

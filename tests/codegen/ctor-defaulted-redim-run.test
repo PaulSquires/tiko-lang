@@ -1,0 +1,14 @@
+'' A redim over a UDT whose default constructor's parameters are all DEFAULTED (a ustring among
+'' them) handed that constructor to the runtime, which calls it with 'this' alone: a segfault in
+'' every std/containers insert of a temporary P( "T", 7 ). The element is now built through a
+'' thunk that passes the defaults. fbc refuses the redim itself (error 173).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/ctor-defaulted-redim.tiko -o tests/codegen/ctordefaultedredim.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ctordefaultedredim.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: push T 7 dflt 5
+'' EXPECT-RUN-OUT: set 2 true
+'' EXPECT-RUN-OUT: map 2 10 20
+'' EXPECT-RUN-OUT: redim kept dflt dflt 5

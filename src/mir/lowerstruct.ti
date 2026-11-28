@@ -208,6 +208,11 @@ declare function IsBaseOf_ _
     const DERIVED_ORD_KIND as int32 = 13
     const DERIVED_ENUMNAME_KIND as int32 = 14
     declare sub EmitDerived_( byref c as Ctx, byval t as Tko.TypeId, byval kind_ as int32 )
+    '' lowerctor0.tiko: a 'this'-only thunk over a default constructor whose parameters are all
+    '' DEFAULTED, for the array routines that call a constructor with 'this' alone.
+    const CTOR0_THUNK_KIND as int32 = 20
+    declare sub EmitCtor0Thunk_( byref c as Ctx, byval t as Tko.TypeId )
+    declare function Ctor0ThunkAddr_( byref c as Ctx, byval t as Tko.TypeId ) as MirValue
     declare function LowerDerivedCompare_ _
         ( byref c as Ctx, byval id as Tko.NodeId, byval bp as Tko.BinaryPayload ptr, _
           byval tk as Tko.TokenKind, byval mt as MirType, byref outv as MirValue ) as boolean

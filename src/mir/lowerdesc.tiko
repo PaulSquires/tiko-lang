@@ -475,6 +475,22 @@ private function PushStructorPtr_ _
         args.Push( 0 )
         return true
     end if
+    '' A DEFAULT CONSTRUCTOR WHOSE PARAMETERS ARE ALL DEFAULTED -- 'constructor( byref code as
+    '' ustring = "", byval n as int32 = 0 )' -- cannot be handed over as it is: the runtime calls
+    '' it with 'this' alone, so 'code' was whatever the register held and the first string
+    '' operation on it crashed. Every redim over such a type did, and through Array.Reserve so
+    '' did every std/containers insert of one. fbc refuses the redim instead (error 173); tiko
+    '' passes a thunk that calls it with its defaults, as 'dim x( 1 ) as T' already builds each
+    '' element.
+    if kind_ = 1 then
+        dim as Tko.SymbolId d = StructorWithArity( c, s, 0 )
+        if (d <> Tko.SYMBOL_NONE) andalso (ParamCountOf( c, d ) > 0) then
+            dim as MirValue tp = Ctor0ThunkAddr_( c, t )
+            if tp.kind = cast( uint8, MV_NONE ) then return false
+            args.Push( cast( uint32, tp.kind ) ) : args.Push( cast( uint32, tp.id ) )
+            return true
+        end if
+    end if
     dim as MirValue fp = FuncAddrOf( c, s, true )
     if fp.kind = cast( uint8, MV_NONE ) then return false
     args.Push( cast( uint32, fp.kind ) ) : args.Push( cast( uint32, fp.id ) )
