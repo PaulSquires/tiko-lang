@@ -1,0 +1,85 @@
+'' lowerctor0.tiko -- a 'this'-only THUNK over a default constructor whose parameters are all
+'' defaulted. The array routines -- fb_ArrayRedimObj, fb_ArrayRedimPresvObj, fb_ArrayClearObj,
+'' fb_ArrayEraseObj -- call the element constructor they are handed with 'this' alone, so
+'' 'constructor( byref code as ustring = "", byval n as int32 = 0 )' cannot be handed over as
+'' it is (PushStructorPtr_, lowerdesc.tiko). The thunk calls it with its defaults instead.
+''
+'' fbc refuses the same redim (error 173, 'REDIM on UDT with non-parameterless default
+'' constructor'; fbc 1.10.1 and fbc-modern 1.20, measured 2026-11-28). tiko accepts it, because
+'' std/containers grows its storage with a redim and a Map keyed by such a record has to work.
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowerctl.ti"
+#include once "mir/lowercall.ti"
+#include once "mir/lowerstruct.ti"
+#include once "mir/lowerstore.ti"
+
+namespace Tko.Mir
+
+'' The thunk's name, private to this module: '__tko_ctor0$' and the type's mangled code.
+private function Ctor0ThunkName_( byref c as Ctx, byval t as Tko.TypeId ) as string
+    dim as Tko.Mangle.Substitutions subs
+    dim as string code = Tko.Mangle.TypeCode( c.types->Unqualify( t ), *c.types, *c.syms, *c.names, subs )
+    if len( code ) = 0 then return ""
+    return "__tko_ctor0$" & code
+end function
+
+'' Its address, declared now and defined at the implicit structors' drain (EmitCtor0Thunk_).
+function Ctor0ThunkAddr_( byref c as Ctx, byval t as Tko.TypeId ) as MirValue
+    t = c.types->Unqualify( t )
+    dim as string nm = Ctor0ThunkName_( c, t )
+    if len( nm ) = 0 then return NoVal( )
+    WantImplicit_( c, t, CTOR0_THUNK_KIND )
+    dim as Tko.InternId id = c.names->GetString( nm )
+    dim as int32 fidx = c.m->OldestFunctionNamed( id )
+    if fidx < 0 then
+        dim as MirFunction ptr decl = c.m->AddFunction( id, MT_VOID )
+        decl->isDefinition = false
+        decl->isPrivate = true
+        decl->AddParam( MT_PTR )
+        fidx = c.m->functions.Count - 1
+    end if
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FUNC_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.callee = cast( uint32, fidx )
+    return Emit( c, fa )
+end function
+
+'' 'sub( byval this as T ptr )': the defaulted default constructor called with its defaults,
+'' and any temporary a default built released before the return.
+sub EmitCtor0Thunk_( byref c as Ctx, byval t as Tko.TypeId )
+    dim as Tko.SymbolId ct = StructorWithArity( c, StructorOf( c, t, "__ctor" ), 0 )
+    if ct = Tko.SYMBOL_NONE then return
+    dim as string nm = Ctor0ThunkName_( c, t )
+    if len( nm ) = 0 then return
+    dim as Tko.InternId id = c.names->GetString( nm )
+    dim as int32 at = c.m->FirstFunctionNamed( id )
+    while at >= 0
+        if c.m->functions[at] = nullptr then exit while
+        if c.m->functions[at]->isDefinition then return
+        at = c.m->functions[at]->nextSameName - 1
+    wend
+    dim as MirFunction ptr f = c.m->AddFunction( id, MT_VOID )
+    f->isDefinition = true
+    f->isPrivate = true
+    f->AddParam( MT_PTR )
+
+    dim as MirFunction ptr savedF = c.f
+    dim as int32 savedB = c.curBlock
+    c.f = f
+    c.st->functions += 1
+    c.curBlock = NewBlock( c, "entry" )
+    dim as MirValue selfv
+    selfv.kind = cast( uint8, MV_PARAM ) : selfv.ty = cast( uint8, MT_PTR ) : selfv.id = 0
+    dim as int32 sm = c.strTemps.Count, wm = c.wstrTemps.Count, um = c.udtTemps.Count
+    dim as containers.Array( of uint32 ) none_
+    EmitStructorCall( c, ct, -1, @selfv, @none_ )
+    ReleaseUdtTemps_( c, um ) : ReleaseWstrTemps_( c, wm ) : ReleaseStrTemps_( c, sm )
+    Terminate( c, MTERM_RET, -1, -1, NoVal( ) )
+    c.f = savedF
+    c.curBlock = savedB
+end sub
+
+end namespace
