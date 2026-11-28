@@ -885,8 +885,8 @@ function ResolveTypeRefAt_ _
         if sp->count > 0 then
             dim as Tko.TypeId inst = InstantiateGeneric_( c, id, sp, scope_, sid )
             if inst <> Tko.TYPE_NONE then
-                c.info->SetType( id, inst )
-                return inst
+                if (n->flags and Tko.NF_CONST) <> 0 then inst = c.types->Qualify( inst, Tko.TF_CONST )   '' 'as const Box( of T )': fbc keeps it
+                c.info->SetType( id, inst ) : return inst
             end if
         end if
 

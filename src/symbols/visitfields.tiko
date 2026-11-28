@@ -191,7 +191,22 @@ private function VfDesignator_ _
             return (s->kind = cast( uint8, Tko.SYM_VARIABLE )) orelse (s->kind = cast( uint8, Tko.SYM_PARAMETER ))
         end if
         if c.ast->Kind( tg ) = Tko.N_MEMBER then
-            return c.types->Kind( VfBare_( c, InferArgType_( c, tg, here ) ) ) = Tko.TK_ARRAY
+            if c.types->Kind( VfBare_( c, InferArgType_( c, tg, here ) ) ) = Tko.TK_ARRAY then return true
+            '' A METHOD WHOSE RESULT IS A REFERENCE -- 'a.Item( i )', a const Array's element -- is an
+            '' lvalue too, and is called again per built call, as the calls written out would.
+            dim as Tko.BinaryPayload ptr mb = c.ast->BinaryOf( tg )
+            if c.ast->Kind( mb->rhs ) <> Tko.N_IDENT then return false
+            dim as Tko.TypeId bt = VfBare_( c, InferArgType_( c, mb->lhs, here ) )
+            if c.types->Kind( bt ) = Tko.TK_POINTER then bt = VfBare_( c, c.types->Inner( bt ) )
+            '' NO TYPE: a generic template's body. Each instance re-parses and judges its own site.
+            if bt = Tko.TYPE_NONE then return true
+            dim as Tko.Symbol ptr ms = CiMember_( c, bt, c.names->Fold( c.ast->IdentOf( mb->rhs )->name ), 0 )
+            if ms = nullptr then return false
+            if ms->kind <> cast( uint8, Tko.SYM_PROC ) then return false
+            '' 'byref as' ON THE DECLARATION: NF_BYREF on its N_PROC (declshape.tiko), the template's too.
+            dim as Tko.NodeId pn = cast( Tko.NodeId, ms->payload )
+            if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) then return false
+            return ((c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0) orelse ((StmtOf( c, pn )->extra and Tko.PF_BYREF_RESULT) <> 0)
         end if
     end select
     return false

@@ -66,12 +66,17 @@ public type Array( of T )
     as long cap_                        '' slots allocated -- see Capacity( )
 
     public:
-    declare function Count( ) as long
-    declare function Capacity( ) as long
-    declare function IsEmpty( ) as boolean
+    '' CONST, so a const Array can be read: an encoder takes what it writes out 'byref as const'
+    '' (RFC 0020 section 8).
+    declare const function Count( ) as long
+    declare const function Capacity( ) as long
+    declare const function IsEmpty( ) as boolean
 
     declare operator [] ( byval i as long ) byref as T
     declare function At( byval i as long ) byref as T
+    '' Element i of a CONST Array, checked as At is. Its own name: a method cannot be overloaded on
+    '' const alone (fbc error 4), and [] / At hand out a writable element.
+    declare const function Item( byval i as long ) byref as const T
     '' THE RAW ACCESSOR: the storage's first slot, NULL when nothing is reserved. For C and
     '' for loops that index without the Count check -- including the reserved slots past
     '' Count, which a producer fills and then commits with SetCount. Valid until the next
@@ -168,6 +173,11 @@ operator Array( of T ).[] ( byval i as long ) byref as T
 end operator
 
 function Array( of T ).At( byval i as long ) byref as T
+    if( cast( ulong, i ) >= cast( ulong, this.num ) ) then error( FB.FB_RTERROR_OUTOFBOUNDS )
+    return this.items( i )
+end function
+
+function Array( of T ).Item( byval i as long ) byref as const T
     if( cast( ulong, i ) >= cast( ulong, this.num ) ) then error( FB.FB_RTERROR_OUTOFBOUNDS )
     return this.items( i )
 end function

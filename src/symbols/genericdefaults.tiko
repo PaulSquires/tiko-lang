@@ -212,14 +212,22 @@ private function TypeBodyProcMods_ _
     if (gnode = Tko.NODE_NONE) orelse (mname = 0) then return 0
     if c.ast->Kind( gnode ) <> Tko.N_TYPE then return 0
     dim as Tko.StmtPayload ptr tp = StmtOf( c, gnode )
+    '' ...AND CONST, which the out-of-line definition need not repeat: without it an instance's
+    '' 'declare const function Count( )' was TKO0935 on a const object (fbc: fine). Only when
+    '' every declaration of the name is const -- overloads may differ in it.
+    dim as uint32 mods = 0
+    dim as boolean seen = false, allConst = true
     for i as int32 = 0 to tp->count - 1
         dim as Tko.NodeId m = c.ast->ChildAt( tp->first, i )
         if c.ast->Kind( m ) <> Tko.N_PROC then continue for
         dim as Tko.StmtPayload ptr mp = StmtOf( c, m )
         if mp->name <> mname then continue for
-        return mp->extra and (Tko.PF_VIRTUAL or Tko.PF_ABSTRACT)
+        if seen = false then mods = mp->extra and (Tko.PF_VIRTUAL or Tko.PF_ABSTRACT)
+        seen = true
+        if (mp->extra and Tko.PF_CONST) = 0 then allConst = false
     next
-    return 0
+    if seen andalso allConst then mods or= Tko.PF_CONST
+    return mods
 end function
 
 '' WHERE A MEMBER DEFINITION WAS WRITTEN: its scope, outward past procedure and type scopes,
