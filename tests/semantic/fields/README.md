@@ -1,0 +1,41 @@
+# Field-iteration probes: RFC 0020's baseline
+
+These probes pin what RFC 0020 ("Compile-time field iteration: a derived visitor, not a loop",
+`docs/architecture/decisions/0020-field-iteration.md`, local) builds on, **before any of it
+exists**. Each phase can then show what it changed and what it did not. The harness is
+`build/derivetrace.sh` (read its header), run over this directory by `build/fieldstrace.sh`.
+
+| File | What it pins | Changes in |
+| --- | --- | --- |
+| `visitor.tiko` | The **oracle** for `visitfields( x, v )`: the expansion written by hand, in the F12′ protocol. A nested `derive fields` type goes between `Enter` / `Leave`, an `Array( of U )` goes to `VisitList` (its per-element `visitvalue` written out), and anything else goes to `Visit`. The base comes first, then declaration order, with the private field included and the static left out. It covers every F6 shape: the integer, float and boolean kinds, `string`, `ustring`, `zstring * N`, an enum, a pointer, fixed 1-D and 2-D arrays, a dynamic array, a nested UDT and `Array( of Inner )`. An encoder prints each field; a decoder writes each one; a second encode shows where the writes landed. | never; P2 adds a twin that uses `derive fields` + `visitfields` and must print the same |
+| `overloads.bas` | Which ordinary overload each kind of field reaches. A `string` field reaches `byref as const zstring` when both string overloads exist, and a `zstring * N` reaches `byref as const string`. A `byref` takes no widening (a `short` into `byref as const long` is fbc error 58, TKO0698); a `byval` does. Plain FreeBASIC. | **never**, because it is fbc's rule (tiko = fbc) |
+| `generics.tiko` | How a generic procedure ranks against ordinary overloads of its name. The declaration order decides, as in fbc 1.20 (RFC 0020 §14), so every line prints GENERIC. The `F12:` labels show what the replaced F12 would have printed. | **never**: F12′ keeps fbc's rule |
+| `ice.tiko` | A forward-declared generic beside a forward-declared ordinary overload: TKO0993 at P0. | **already**: fixed on master by `aa0fa43ba` after P0 was recorded; re-record it with the next phase |
+| `contextual.bas` | Every name the record adds, used as an ordinary FreeBASIC name: `visitfields` as a procedure, a field and an enum constant; `fields` as a field, a local and an enum constant; `Visit` as a member. Plain FreeBASIC. | **never** |
+| `syntax.tiko` | `derive fields` and `visitfields( v, p )`. Rejected today (TKO1258, TKO0743), so its baseline is the diagnostics. | P2 |
+
+`TIKO-ONLY` in a header means the file uses a tiko extension, so it has no `.fbc-trace`.
+
+## Running
+
+```
+bash build/fieldstrace.sh                  # windows-x86_64: build + run, diff against the latest .pN-trace
+bash build/fieldstrace.sh --linux          # linux-x86_64: cross-compiled, linked and run in WSL
+bash build/fieldstrace.sh --record pN      # write .pN-trace (and, for p0, .fbc-trace: set FBC=)
+bash build/fieldstrace.sh --linux --record pN   # write .linux.pN-trace only where Linux differs
+```
+
+## P0, recorded 2026-11-28 (tiko 0.1.8, bin/tiko.exe of 11:30)
+
+**Which compiler.** `bin/tiko.exe` was built at 11:30, after master's last source commit at the
+time, `163eac0a5` (11:26). The oracle fbc was `C:\dev\fbc-modern\src\fbc.exe`, FreeBASIC 1.20.0
+(2026-09-19).
+
+- **Windows:** 6 probes recorded. `contextual` and `overloads` print **the same under tiko and
+  fbc 1.20**.
+- **Linux (WSL):** all 6 print exactly the Windows trace, so there is no `.linux.p0-trace`.
+  The Linux lane needed a fresh runtime first. `lib/rt/lib/linux-x86_64` dated from 2026-11-17
+  and had no `tko_Hash*`, so every probe that imports `std/containers` failed to link. It was
+  rebuilt with `TKORT_TIKO=$PWD/bin/tiko.exe bash lib/rt/build/build.sh Release linux-x86_64`
+  (about 2 minutes). On the new runtime `build/derivetrace.sh --linux` is still 17 same.
+- **macOS arm64:** not run. The Mac runs at milestones.

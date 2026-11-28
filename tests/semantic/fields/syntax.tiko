@@ -1,0 +1,29 @@
+'' syntax.tiko -- RFC 0020's new source: 'derive fields' and 'visitfields( x, v )'.
+'' TIKO-ONLY (derive, int32, ustring)
+''
+'' Rejected at P0, so its baseline is the diagnostics. P2 makes it build and print
+''     a = 1
+''     s = "x"
+'' (P1 does not change it: the ranking fix adds no syntax.)
+type Small
+    derive fields
+    as int32 a
+    as ustring s
+end type
+
+type Printer
+    as integer unused_
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+end type
+sub Printer.Visit( byval nm as ustring, byref x as const int32 )
+    print nm; " ="; x
+end sub
+sub Printer.Visit( byval nm as ustring, byref x as const ustring )
+    print nm; " = """; x; """"
+end sub
+
+dim as Small v
+v.a = 1 : v.s = "x"
+dim as Printer p
+visitfields( v, p )

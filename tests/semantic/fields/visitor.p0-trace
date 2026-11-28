@@ -1,0 +1,62 @@
+-- encode
+base = {
+  id = int64 5
+}
+i8 = int8 -3
+i32 = int32 7
+u64 = uint64 18446744073709551615
+f32 = float32 1.5
+f64 = float64 2.25
+flag = boolean true
+s = zstring "str"
+u = ustring "ustr"
+z = string "zs"
+c = Colour 2
+p = ptr set
+fixed = int32() dims=1 [1, 2, 3]
+grid = int32() dims=2 [...]
+dyn = int32() dims=1 [10, 20]
+cfg = {
+  a = int32 9
+  s = ustring "cfg"
+}
+items = list count=1
+   = {
+    a = int32 1
+    s = ustring "one"
+  }
+secret = int32 42
+-- decoded 22 leaf values, 4 Enter/Leave pairs
+-- encode again
+base = {
+  id = int64 1005
+}
+i8 = int8 -4
+i32 = int32 107
+u64 = uint64 0
+f32 = float32 3
+f64 = float64 0.5625
+flag = boolean false
+s = zstring "str!"
+u = ustring "ustr?"
+z = string "zz"
+c = Colour 4
+p = ptr null
+fixed = int32() dims=1 [2, 3, 4]
+grid = int32() dims=2 [...]
+dyn = int32() dims=1 [11, 21]
+cfg = {
+  a = int32 109
+  s = ustring "cfg?"
+}
+items = list count=2
+   = {
+    a = int32 101
+    s = ustring "one?"
+  }
+   = {
+    a = int32 101
+    s = ustring "pushed?"
+  }
+secret = int32 142
+-- static count 7 (not visited)

@@ -1,0 +1,21 @@
+'' ice.tiko -- RFC 0020 §3.3: a generic procedure beside a forward-declared non-generic one.
+'' TIKO-ONLY (fbc 1.20 refuses a generic DECLARE: error 147 at '( of U )')
+''
+'' At P0 (master 163eac0a5) this was TKO0993, an internal compiler error: the MIR verifier found
+'' each call bound to a procedure that "declares 0" arguments. Fixed on master by aa0fa43ba,
+'' AFTER P0 was recorded, so the next run against a fresh build differs from p0 here: it builds
+'' and follows fbc's declaration-order rule (generics.tiko): the ordinary Emit is declared first,
+'' so the generic takes both calls and it prints GENERIC twice. Re-record it with the next phase.
+declare sub Emit overload( byval x as int64 )
+declare sub Emit( of U )( byval x as U )
+
+sub Emit( byval x as int64 )
+    print "EXACT"
+end sub
+sub Emit( of U )( byval x as U )
+    print "GENERIC"
+end sub
+
+dim as int64 i = 1
+Emit( i )
+Emit( 2.5 )

@@ -1,0 +1,62 @@
+'' generics.tiko -- RFC 0020 F12: how a generic procedure ranks against other overloads.
+'' TIKO-ONLY (a generic METHOD of an ordinary type: fbc 1.20 refuses its declare, error 147;
+'' its generic FREE procedures it has, and the free half below was measured against it)
+''
+'' AT P0 THE DECLARATION ORDER DECIDES, and fbc-modern 1.20 does the same (measured, every row
+'' equal): when ANY ordinary procedure of the name is declared before the generic, the generic
+'' takes every call; when the generic comes first, it is never reached. The two kinds are never
+'' ranked. Here the generics come last, so every line prints GENERIC. Each line ends with what
+'' F12 would have printed; F12 was REPLACED by F12', which keeps this rule, so this trace must
+'' never change. RFC 0020 §14.
+#import "std/containers"
+
+type Inner
+    as int32 a
+end type
+
+type G
+    as integer unused_
+    declare sub Visit( byval nm as ustring, byref x as const int64 )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Visit( of U )( byval nm as ustring, byref x as const U )
+    declare sub Visit( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+end type
+sub G.Visit( byval nm as ustring, byref x as const int64 )
+    print nm; " -> EXACT int64"
+end sub
+sub G.Visit( byval nm as ustring, byref x as const ustring )
+    print nm; " -> EXACT ustring"
+end sub
+sub G.Visit( of U )( byval nm as ustring, byref x as const U )
+    print nm; " -> GENERIC U"
+end sub
+sub G.Visit( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+    print nm; " -> GENERIC Array( of U )"
+end sub
+
+'' free procedures, with no forward declare (with one: ice.tiko)
+sub Emit( byval nm as ustring, byval x as int64 )
+    print nm; " -> EXACT int64 (free)"
+end sub
+sub Emit( of U )( byval nm as ustring, byval x as U )
+    print nm; " -> GENERIC U (free)"
+end sub
+
+dim as int64 i64 = 1
+dim as int16 i16 = 2
+dim as ustring u = "u"
+dim as float64 f = 1.5
+dim as Inner inn
+dim as containers.Array( of Inner ) arr
+dim as G gg
+print "-- methods"
+gg.Visit( "int64     F12: EXACT int64", i64 )
+gg.Visit( "int16     F12: GENERIC U (a byref takes no widening)", i16 )
+gg.Visit( "ustring   F12: EXACT ustring", u )
+gg.Visit( "float64   F12: GENERIC U", f )
+gg.Visit( "Inner     F12: GENERIC U", inn )
+gg.Visit( "Array     F12: GENERIC Array( of U )", arr )
+print "-- free"
+Emit( "int64     F12: EXACT int64 (free)", i64 )
+Emit( "int16     F12: GENERIC U (free): exact beats a widening", i16 )
+Emit( "float64   F12: GENERIC U (free)", f )

@@ -37,8 +37,8 @@ cd "$(dirname "$0")/.."
 
 TIKO=${TIKO:-./bin/tiko.exe}
 FBC=${FBC:-${TIKO_ORACLE_FBC:-}}
-DIR=tests/semantic/derive
-OUT=build/.derivetrace
+DIR=${TRACE_DIR:-tests/semantic/derive}   # build/fieldstrace.sh points these at tests/semantic/fields
+OUT=${TRACE_OUT:-build/.derivetrace}
 LRT=${TIKO_LINUX_RT:-lib/rt/lib/linux-x86_64}
 [ -x "$TIKO" ] || { echo "derivetrace: build $TIKO first" >&2; exit 3; }
 mkdir -p "$OUT"

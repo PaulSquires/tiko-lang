@@ -1,0 +1,317 @@
+'' visitor.tiko -- RFC 0020's ORACLE: what 'visitfields( x, v )' will write, by hand.
+'' TIKO-ONLY (#import, int32, ustring, containers.Array)
+''
+'' visitfields( x, v ) walks the fields in DeriveFields order: the base first, as a field named
+'' "base"; then declaration order; private fields included; static members left out. For each
+'' field the KIND of its value decides the call (RFC 0020 F3, F12'):
+''   a type with 'derive fields'     v.Enter( "name" ), the same rule over its fields, v.Leave( )
+''   a containers.Array( of U )      v.VisitList( "name", x.f )
+''   anything else                   v.Visit( "name", x.f )
+'' Each call is resolved by ordinary overload rules, as if written. The calls below are that
+'' expansion, written out, treating Inner and Base0 as 'derive fields' types (the P2 twin marks
+'' them so). Outer's are MEMBERS, because its private field is visited too and only a member can
+'' name it.
+''
+'' Enc takes every field byref as const and prints it: an encoder (F5). Dec takes every field
+'' byref and writes it: a decoder. Encoding again after decoding shows that each write landed
+'' in its own field.
+''
+'' A real visitor's VisitList is ONE generic, VisitList( of U ), whose body calls
+'' visitvalue( "", a[ i ], this ) per element. visitvalue does not exist at P0, so here
+'' VisitList is an ordinary procedure over Array( of Inner ), and its body is visitvalue's
+'' expansion for an Inner, written out. The P2 twin uses the generic and must print this.
+#import "std/containers"
+
+enum Colour
+    RED = 1
+    GREEN = 2
+    BLUE = 4
+end enum
+
+type Inner                                        '' derive fields, in the twin
+    as int32 a
+    as ustring s
+end type
+
+type Base0                                        '' derive fields, in the twin
+    as int64 id
+end type
+
+type Enc
+    as integer depth
+    declare sub Line_( byval nm as ustring, byval v as ustring )
+    declare sub Visit( byval nm as ustring, byref x as const int8 )
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+    declare sub Visit( byval nm as ustring, byref x as const int64 )
+    declare sub Visit( byval nm as ustring, byref x as const uint64 )
+    declare sub Visit( byval nm as ustring, byref x as const float32 )
+    declare sub Visit( byval nm as ustring, byref x as const float64 )
+    declare sub Visit( byval nm as ustring, byref x as const boolean )
+    declare sub Visit( byval nm as ustring, byref x as const string )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Visit( byval nm as ustring, byref x as const zstring )
+    declare sub Visit( byval nm as ustring, byref x as const Colour )
+    declare sub Visit( byval nm as ustring, byval p as const any ptr )
+    declare sub Visit( byval nm as ustring, a( ) as const int32 )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( byval nm as ustring, byref a as containers.Array( of Inner ) )
+end type
+
+type Dec
+    as integer n                                  '' how many leaf fields were written
+    as integer opened                             '' how many Enter / Leave pairs
+    declare sub Visit( byval nm as ustring, byref x as int8 )
+    declare sub Visit( byval nm as ustring, byref x as int32 )
+    declare sub Visit( byval nm as ustring, byref x as int64 )
+    declare sub Visit( byval nm as ustring, byref x as uint64 )
+    declare sub Visit( byval nm as ustring, byref x as float32 )
+    declare sub Visit( byval nm as ustring, byref x as float64 )
+    declare sub Visit( byval nm as ustring, byref x as boolean )
+    declare sub Visit( byval nm as ustring, byref x as string )
+    declare sub Visit( byval nm as ustring, byref x as ustring )
+    declare sub Visit( byval nm as ustring, byref x as zstring )
+    declare sub Visit( byval nm as ustring, byref x as Colour )
+    declare sub Visit( byval nm as ustring, byref p as Inner ptr )
+    declare sub Visit( byval nm as ustring, a( ) as int32 )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( byval nm as ustring, byref a as containers.Array( of Inner ) )
+end type
+
+'' Every F6 shape. A bitfield and a union are refused (F6), so they are not here.
+type Outer extends Base0                          '' derive fields, in the twin
+    as int8 i8
+    as int32 i32
+    as uint64 u64
+    as float32 f32
+    as float64 f64
+    as boolean flag
+    as string s
+    as ustring u
+    as zstring * 8 z
+    as Colour c
+    as Inner ptr p
+    as int32 fixed( 0 to 2 )
+    as int32 grid( 0 to 1, 0 to 1 )
+    as int32 dyn( any )
+    as Inner cfg
+    as containers.Array( of Inner ) items
+    static as int32 count                         '' a static: NOT visited
+private:
+    as int32 secret = 42                          '' a private field: visited
+public:
+    declare sub OracleEnc( byref e as Enc )
+    declare sub OracleDec( byref d as Dec )
+end type
+dim as int32 Outer.count = 7
+
+'' ---- what visitfields( o, e ) writes for Outer ----
+sub Outer.OracleEnc( byref e as Enc )
+    e.Enter( "base" )                             '' Base0 derives fields: F3a
+    e.Visit( "id", this.id )
+    e.Leave( )
+    e.Visit( "i8", this.i8 )
+    e.Visit( "i32", this.i32 )
+    e.Visit( "u64", this.u64 )
+    e.Visit( "f32", this.f32 )
+    e.Visit( "f64", this.f64 )
+    e.Visit( "flag", this.flag )
+    e.Visit( "s", this.s )
+    e.Visit( "u", this.u )
+    e.Visit( "z", this.z )
+    e.Visit( "c", this.c )
+    e.Visit( "p", this.p )
+    e.Visit( "fixed", this.fixed( ) )
+    e.Visit( "grid", this.grid( ) )
+    e.Visit( "dyn", this.dyn( ) )
+    e.Enter( "cfg" )                              '' Inner derives fields: F3a
+    e.Visit( "a", this.cfg.a )
+    e.Visit( "s", this.cfg.s )
+    e.Leave( )
+    e.VisitList( "items", this.items )            '' F3b
+    e.Visit( "secret", this.secret )
+end sub
+
+sub Outer.OracleDec( byref d as Dec )
+    d.Enter( "base" )
+    d.Visit( "id", this.id )
+    d.Leave( )
+    d.Visit( "i8", this.i8 )
+    d.Visit( "i32", this.i32 )
+    d.Visit( "u64", this.u64 )
+    d.Visit( "f32", this.f32 )
+    d.Visit( "f64", this.f64 )
+    d.Visit( "flag", this.flag )
+    d.Visit( "s", this.s )
+    d.Visit( "u", this.u )
+    d.Visit( "z", this.z )
+    d.Visit( "c", this.c )
+    d.Visit( "p", this.p )
+    d.Visit( "fixed", this.fixed( ) )
+    d.Visit( "grid", this.grid( ) )
+    d.Visit( "dyn", this.dyn( ) )
+    d.Enter( "cfg" )
+    d.Visit( "a", this.cfg.a )
+    d.Visit( "s", this.cfg.s )
+    d.Leave( )
+    d.VisitList( "items", this.items )
+    d.Visit( "secret", this.secret )
+end sub
+
+'' ---- the encoder: one line per field, nested values indented ----
+sub Enc.Line_( byval nm as ustring, byval v as ustring )
+    print space( depth * 2 ); nm; " = "; v
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const int8 )
+    Line_( nm, "int8 " & x )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const int32 )
+    Line_( nm, "int32 " & x )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const int64 )
+    Line_( nm, "int64 " & x )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const uint64 )
+    Line_( nm, "uint64 " & x )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const float32 )
+    Line_( nm, "float32 " & str( x ) )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const float64 )
+    Line_( nm, "float64 " & str( x ) )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const boolean )
+    Line_( nm, "boolean " & x )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const string )
+    Line_( nm, "string """ & x & """" )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const ustring )
+    Line_( nm, "ustring """ & x & """" )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const zstring )
+    Line_( nm, "zstring """ & x & """" )
+end sub
+sub Enc.Visit( byval nm as ustring, byref x as const Colour )
+    Line_( nm, "Colour " & cint( x ) )
+end sub
+sub Enc.Visit( byval nm as ustring, byval p as const any ptr )
+    Line_( nm, "ptr " & iif( p = 0, "null", "set" ) )
+end sub
+sub Enc.Visit( byval nm as ustring, a( ) as const int32 )
+    dim as ustring t = "int32() dims=" & ubound( a, 0 ) & " ["
+    if ubound( a, 0 ) = 1 then
+        for i as integer = lbound( a ) to ubound( a )
+            t &= iif( i > lbound( a ), ", ", "" ) & a( i )
+        next
+    else
+        t &= "..."
+    end if
+    Line_( nm, t & "]" )
+end sub
+sub Enc.Enter( byval nm as ustring )
+    Line_( nm, "{" )
+    depth += 1
+end sub
+sub Enc.Leave( )
+    depth -= 1
+    print space( depth * 2 ); "}"
+end sub
+'' What VisitList( of U ) with 'visitvalue( "", a[ i ], this )' does for U = Inner, written out.
+sub Enc.VisitList( byval nm as ustring, byref a as containers.Array( of Inner ) )
+    Line_( nm, "list count=" & a.Count( ) )
+    depth += 1
+    for i as integer = 0 to a.Count( ) - 1
+        Enter( "" )                               '' visitvalue: Inner derives fields, so F3a
+        Visit( "a", a[ i ].a )
+        Visit( "s", a[ i ].s )
+        Leave( )
+    next
+    depth -= 1
+end sub
+
+'' ---- the decoder: writes a value derived from the old one ----
+sub Dec.Visit( byval nm as ustring, byref x as int8 )
+    x -= 1 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as int32 )
+    x += 100 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as int64 )
+    x += 1000 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as uint64 )
+    x += 1 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as float32 )
+    x *= 2 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as float64 )
+    x /= 4 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as boolean )
+    x = not x : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as string )
+    x &= "!" : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as ustring )
+    x &= "?" : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as zstring )
+    x = "zz" : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref x as Colour )
+    x = BLUE : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, byref p as Inner ptr )
+    p = 0 : n += 1
+end sub
+sub Dec.Visit( byval nm as ustring, a( ) as int32 )
+    if ubound( a, 0 ) = 1 then
+        for i as integer = lbound( a ) to ubound( a )
+            a( i ) += 1
+        next
+    end if
+    n += 1
+end sub
+sub Dec.Enter( byval nm as ustring )
+    opened += 1
+end sub
+sub Dec.Leave( )
+end sub
+'' A decoder's VisitList: grow the list, then visit every element (visitvalue, written out).
+sub Dec.VisitList( byval nm as ustring, byref a as containers.Array( of Inner ) )
+    dim as Inner it
+    it.a = a.Count( ) : it.s = "pushed"
+    a.Push( it )
+    for i as integer = 0 to a.Count( ) - 1
+        Enter( "" )
+        Visit( "a", a[ i ].a )
+        Visit( "s", a[ i ].s )
+        Leave( )
+    next
+end sub
+
+dim as Inner shared_
+dim as Outer o
+o.id = 5
+o.i8 = -3 : o.i32 = 7 : o.u64 = 18446744073709551615ull
+o.f32 = 1.5 : o.f64 = 2.25 : o.flag = true
+o.s = "str" : o.u = "ustr" : o.z = "zs" : o.c = GREEN : o.p = @shared_
+o.fixed( 0 ) = 1 : o.fixed( 1 ) = 2 : o.fixed( 2 ) = 3
+redim ( o.dyn )( 1 to 2 ) : o.dyn( 1 ) = 10 : o.dyn( 2 ) = 20
+o.cfg.a = 9 : o.cfg.s = "cfg"
+dim as Inner it : it.a = 1 : it.s = "one"
+o.items.Push( it )
+
+dim as Enc e
+print "-- encode"
+o.OracleEnc( e )
+dim as Dec d
+o.OracleDec( d )
+print "-- decoded"; d.n; " leaf values,"; d.opened; " Enter/Leave pairs"
+print "-- encode again"
+o.OracleEnc( e )
+print "-- static count"; Outer.count; " (not visited)"
