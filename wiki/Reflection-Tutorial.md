@@ -125,7 +125,7 @@ end type
 type Item
     derive text
     as Sku sku
-    as string name
+    as ustring name
     as Unit unit
     as float64 price
     as int32 lastCounts( 0 to 2 )
@@ -318,7 +318,7 @@ function ShardOf( of K )( byref k as K, byval n as int32 ) as int32
     return hashvalue( k ) mod n
 end function
 
-dim as string code = "TEA-01"
+dim as ustring code = "TEA-01"
 dim as Sku a = ( 1, 3 ), b = ( 1, 3 ), c = ( 3, 1 )
 
 print ShardOf( 42, 4 ), ShardOf( code, 4 )
@@ -326,7 +326,7 @@ print ShardOf( a, 4 ), ShardOf( b, 4 ), ShardOf( c, 4 )
 ```
 
 ```
- 2              3
+ 2              1
  2             2             1
 ```
 
@@ -376,7 +376,7 @@ enum Zone
 end enum
 
 '' Name -> value: walk the constants and compare names.
-function ParseZone( byref s as string, byref z as Zone ) as boolean
+function ParseZone( byref s as ustring, byref z as Zone ) as boolean
     for i as int32 = 0 to enumcount( Zone ) - 1
         if lcase( enumname( enumvalue( Zone, i ) ) ) = lcase( s ) then
             z = enumvalue( Zone, i )
@@ -387,7 +387,7 @@ function ParseZone( byref s as string, byref z as Zone ) as boolean
 end function
 
 dim as int32 pallets( 0 to enumcount( Zone ) - 1 )    '' one slot per zone
-dim as string lines( 0 to 4 ) = { "dry", "frozen", "FROZEN", "chilled", "attic" }
+dim as ustring lines( 0 to 4 ) = { "dry", "frozen", "FROZEN", "chilled", "attic" }
 
 for i as int32 = 0 to ubound( lines )
     dim as Zone z
@@ -679,7 +679,7 @@ The full list is on the [Derive](Derive) page, and every message is in [Compiler
 '' A user name that compares without regard to case: "Ada" = "ADA".
 '' Its '=' is not field by field, so derive cannot write it.
 type UserName extends containers.Hashable
-    as string text
+    as ustring text
     declare function HashOf( ) as ulongint override
 end type
 
