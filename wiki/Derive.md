@@ -85,7 +85,7 @@ A generic instance is named with its arguments: `Box(of int32)(value=3)`.
 
 ### Walking the fields with `derive fields`
 
-`derive fields` writes nothing by itself. It is the type's permission for [`visitfields( x, v )`](Visitfields) to call `v.Visit( "name", x.field )` for each field, base first and private fields included, with `v.Enter` and `v.Leave` around a nested `derive fields` type and `v.VisitList` for a `containers.Array`. The [Reflection Tutorial](Reflection-Tutorial#part-10--serialising-a-type) builds an encoder and a decoder on it.
+`derive fields` writes nothing by itself. It is the type's permission for [`visitfields( x, v )`](Visitfields) to call `v.Visit( "name", x.field )` for each field, base first and private fields included, with `v.Enter` and `v.Leave` around a nested `derive fields` type and `v.VisitList` for a `containers.Array`. The [Reflection Tutorial](Reflection-Tutorial#part-1--serialising-a-type) builds an encoder and a decoder on it.
 
 ```freebasic
 type Location
