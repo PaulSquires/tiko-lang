@@ -130,6 +130,9 @@ type Ctx
     '' procedure's scope. A module-level local is visible to it, and fbc refuses it for a
     '' different reason (its error 272, TKO0640): see ModuleLocalHidden_.
     as boolean               inParamDefault
+    '' visitfields / visitvalue sites, recorded in the walk and expanded once it has unwound:
+    '' (statement, scope, instantiation frame) triples. symbols/visitfields.tiko.
+    as containers.Array( of uint32 )  vfSites
 end type
 
 '' The helpers the split shares. Their definitions stay in resolve.tiko -- only the
@@ -220,6 +223,13 @@ declare sub DiscoverInstantiations_ _
       byref diags as Tko.DiagnosticEngine, byref info as Tko.SemanticInfo )
 declare function QualifierPrefix_( byref c as Ctx, byval sc as Tko.ScopeId ) as string
 declare function HasGenericDecl_( byref c as Ctx ) as boolean
+'' visitfields / visitvalue (RFC 0020) -- symbols/visitfields.tiko.
+declare sub VfRecord_( byref c as Ctx, byval id as Tko.NodeId, byval here as Tko.ScopeId )
+declare function VfNamesUsed_( byref c as Ctx ) as boolean
+declare sub VfExpandAll_( byref c as Ctx )
+declare sub VfExpandFrom_( byref c as Ctx, byval mark as int32 )
+'' A call argument's type from Resolve's bindings alone -- genericinfer.tiko.
+declare function InferArgType_( byref c as Ctx, byval a as Tko.NodeId, byval scope_ as Tko.ScopeId ) as Tko.TypeId
 declare sub WalkBlock_ _
     ( byref c as Ctx, byval id as Tko.NodeId, byval here as Tko.ScopeId )
 '' Drain the deferred member instantiations.

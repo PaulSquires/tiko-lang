@@ -130,6 +130,25 @@ function HashValueJudged_( byref c as Ctx, byval id as NodeId ) as boolean
     return true
 end function
 
+'' 'visitfields( x, v )' or 'visitvalue( name, e, v )' STILL HERE in Sem (RFC 0020): Resolve expands
+'' every site whose value has a type (symbols/visitfields.tiko), so one left is a site whose value
+'' never had one -- reported, rather than dropped as a call that does nothing. Beside
+'' HashValueJudged_: true when this is one of them.
+function VisitJudged_( byref c as Ctx, byval id as NodeId ) as boolean
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
+    if c.ast->Kind( lp->target ) <> N_IDENT then return false
+    if c.info->RefOf( lp->target ) <> SYMBOL_NONE then return false
+    dim as string nm = c.names->Spelling( c.names->Fold( c.ast->IdentOf( lp->target )->name ) )
+    if (nm <> "visitfields") andalso (nm <> "visitvalue") then return false
+    '' UNTYPED IS A GENERIC TEMPLATE'S BODY, where the value is a type parameter: each instance
+    '' re-parses its own site and expands it. Said nothing, as HashValueJudged_ does.
+    dim as int32 vi = iif( nm = "visitfields", 0, 1 )
+    if lp->count <= vi then return true
+    if c.info->TypeOf_( c.ast->ChildAt( lp->first, vi ) ) = TYPE_NONE then return true
+    c.diags->Report( TKO1281, PointRange( c.ast->Loc( id ) ), nm )
+    return true
+end function
+
 '' 'p.ToText( )' over a 'derive text' type, which binds no member: called from CheckMemberExists_
 '' (latesweeps2.tiko) so it is not TKO0739. A generic instance's fields are judged here (R8).
 function TextMemberJudged_( byref c as Ctx, byval id as NodeId, byval bt as TypeId ) as boolean
@@ -283,6 +302,20 @@ sub CheckDerives_( byref c as Ctx )
             else
                 ReportGap_( c, t, GAP_HASH, at, ln, false )
             end if
+        end if
+        '' 'derive fields' (RFC 0020 F6): a bitfield has no address to visit through, so it is
+        '' refused here as every other word refuses it -- when another word is on the line, its
+        '' gap report above already has.
+        if mask = DERIVE_FIELDS then
+            dim as containers.Array( of uint32 ) bfs, bft
+            Tko.Check.DeriveFields( *c.syms, *c.types, *c.names, t, bfs, bft )
+            for k as int32 = 0 to bfs.Count - 1
+                dim as Symbol ptr bs = c.syms->SymbolAt( cast( SymbolId, bfs[k] ) )
+                if bs = nullptr then continue for
+                if (bs->flags and SYMF_BITFIELD) = 0 then continue for
+                c.diags->Report( TKO0992, PointRange( at ), "derive over the bitfield '" & c.names->Spelling( bs->name ) & "'" )
+                exit for
+            next
         end if
     next
 end sub

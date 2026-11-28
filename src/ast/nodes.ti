@@ -253,6 +253,10 @@ namespace Tko
     '' 'let ( x, y ) = u' over a UDT and refuses '( x, y ) = u' (371). The parser consumes
     '' LET, so this is the only record of it. Shares NF_SHARED's bit, which is N_VAR's.
     const NF_LET_LIST as uint16 = &h0400
+    '' N_MEMBER: built by visitfields / visitvalue (RFC 0020, symbols/visitfields.tiko). The type
+    '' opted in with 'derive fields', so Sem lets it reach a private field. NF_IS_UNION's bit,
+    '' which only an N_TYPE carries.
+    const NF_VF_SYNTH as uint16 = &h0200
 
     '' N_PROC reuses StmtPayload.extra as a modifier set. The ushort NF_ flags are
     '' fully allocated, and these are meaningful for exactly one node kind.
@@ -831,6 +835,7 @@ namespace Tko
     const DERIVE_ORDER as uint32 = 2
     const DERIVE_HASH  as uint32 = 4
     const DERIVE_TEXT  as uint32 = 8
+    const DERIVE_FIELDS as uint32 = 16   '' RFC 0020: visitfields( x, v ) may walk the type
     declare sub RecordDerive _
         ( byref ast as AstArena, byval decl as NodeId, byval mask as uint32, byval locNode as NodeId )
     declare function DeriveOf _

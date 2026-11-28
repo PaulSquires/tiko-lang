@@ -1,0 +1,95 @@
+'' TIKO-ONLY (#import, derive, generics)
+'' edges.tiko -- RFC 0020 P2: the places a visitfields / visitvalue site can stand.
+''
+'' A const value (F5), 'this' in a method, the paren-less statement form, sites inside FOR and
+'' IF / ELSE (whose walks hold payload pointers: the expansion must wait for them to unwind),
+'' a generic procedure over two different types (F8), an Array( of Array( of int32 ) ) -- a
+'' VisitList instance whose elements are VisitList again -- a type in a namespace, and a
+'' module's type with a private field, walked from here (F9).
+#import "std/containers"
+#import "./fieldsmod"
+
+namespace geo
+    type Size
+        derive fields
+        as int32 W, H
+    end type
+end namespace
+
+type Grid
+    derive fields
+    as ustring title
+    as containers.Array( of containers.Array( of int32 ) ) rows
+    declare sub Dump( )
+end type
+
+type Pr
+    as integer depth
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+end type
+sub Pr.Visit( byval nm as ustring, byref x as const int32 )
+    print space( depth * 2 ); nm; " ="; x
+end sub
+sub Pr.Visit( byval nm as ustring, byref x as const ustring )
+    print space( depth * 2 ); nm; " = """; x; """"
+end sub
+sub Pr.Enter( byval nm as ustring )
+    print space( depth * 2 ); nm; " {" : depth += 1
+end sub
+sub Pr.Leave( )
+    depth -= 1 : print space( depth * 2 ); "}"
+end sub
+sub Pr.VisitList( of U )( byval nm as ustring, byref a as containers.Array( of U ) )
+    print space( depth * 2 ); nm; " ["; a.Count( ); " ]" : depth += 1
+    for i as integer = 0 to a.Count( ) - 1
+        visitvalue( "#" & i, a[ i ], this )
+    next
+    depth -= 1
+end sub
+
+sub Grid.Dump( )
+    dim as Pr p
+    visitfields( this, p )                      '' 'this' in a method
+end sub
+
+sub ShowConst( byref s as const geo.Size )
+    dim as Pr p
+    visitfields( s, p )                         '' F5: every field a const lvalue
+end sub
+
+sub Show( of T )( byref x as T )                '' F8: expanded per instantiation
+    dim as Pr p
+    visitfields( x, p )
+end sub
+
+dim as geo.Size sz : sz.W = 3 : sz.H = 4
+dim as Grid g : g.title = "g"
+dim as containers.Array( of int32 ) r0, r1
+r0.Push( 1 ) : r0.Push( 2 ) : r1.Push( 3 )
+g.rows.Push( r0 ) : g.rows.Push( r1 )
+dim as fieldsmod.Point pt : pt.X = 7 : pt.Y = 8
+dim as Pr p
+
+print "-- this"
+g.Dump( )
+print "-- const"
+ShowConst( sz )
+print "-- paren-less"
+visitfields sz, p
+print "-- for / if / else"
+for i as integer = 1 to 2
+    if i = 1 then
+        visitfields( sz, p )
+    else
+        visitvalue( "pt", pt, p )
+    end if
+next
+print "-- generic"
+Show( sz )
+Show( pt )
+print "-- module"
+visitfields( pt, p )

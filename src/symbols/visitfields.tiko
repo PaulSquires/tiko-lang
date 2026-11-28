@@ -1,0 +1,413 @@
+'' visitfields.tiko -- 'visitfields( x, v )' and 'visitvalue( name, e, v )' (RFC 0020), for Resolve.
+''
+''     type Settings
+''         derive fields
+''         as float64 GoalHours = 16
+''         as ustring Theme = "system"
+''     end type
+''     visitfields( s, enc )     '' enc.Visit( "GoalHours", s.GoalHours ) : enc.Visit( "Theme", s.Theme )
+''
+'' THE RULE (F3, F12'). For each field of typeof( x ) -- DeriveFields' order: the base first, as a
+'' field named 'base'; then declaration order; private fields too; statics never -- the KIND of
+'' the field's value decides the call:
+''     a type with 'derive fields'    v.Enter( "name" ), the same rule over its fields, v.Leave( )
+''     a containers.Array( of U )     v.VisitList( "name", x.f )
+''     anything else                  v.Visit( "name", x.f )
+'' 'visitvalue( name, e, v )' is that rule for ONE value. It exists for a visitor's VisitList
+'' body, where a generic cannot tell what its element type is.
+''
+'' THE CALLS ARE REAL CALLS, built as the statements the same lines parse to and then resolved,
+'' checked and lowered like any written code: overloads, conversions and constness are the
+'' ordinary ones. So nothing after Resolve knows visitfields exists, save two things: Sem lets a
+'' built member reach a private field (NF_VF_SYNTH, semwalk.tiko), and a call left unexpanded is
+'' judged there (derive.tiko).
+''
+'' WHEN. Building nodes grows the arena's pools, so it happens only with no payload pointer live
+'' (docs/internals/phase-7-generics.md). A site is RECORDED during the walk (StatementChecks_)
+'' and EXPANDED once the stack has unwound:
+''     a written body    after the discovery walk (genericdiscover.tiko); a unit that names
+''                      visitfields or visitvalue always takes the two-pass walk, so the real
+''                      walk meets the block in place of the call
+''     an instance body  when its walk returns (generic.tiko), and the new block is walked then,
+''                      with the type parameters still bound
+'' A site whose value has no type yet -- inside a generic TEMPLATE, where it is a type
+'' parameter -- is left as it is: each instance re-parses its own.
+''
+'' x, e AND v ARE SHARED, not copied: every built call names the same nodes, so they must be
+'' designators -- evaluated again per call, as the calls written out would. Anything else is
+'' TKO1282.
+
+#import "std/containers"
+#include once "symbols/resolvectx.ti"
+#include once "symbols/check.ti"
+
+namespace Tko.Resolve
+
+private function VfNode_ _
+    ( byref c as Ctx, byval k as Tko.NodeKind, byval lc as Tko.SourceLoc, byval payload as uint32 ) as Tko.NodeId
+    dim as Tko.AstNode n
+    n.kind = cast( uint16, k )
+    n.flags = 0
+    n.loc = lc
+    n.data = payload
+    c.ast->PushNode( n )
+    return cast( Tko.NodeId, c.ast->NodePoolCount( ) - 1 )
+end function
+
+private function VfIdent_ _
+    ( byref c as Ctx, byval lc as Tko.SourceLoc, byval nm as Tko.InternId ) as Tko.NodeId
+    dim as Tko.IdentPayload ip
+    ip.name = nm
+    c.ast->PushIdent( ip )
+    return VfNode_( c, Tko.N_IDENT, lc, c.ast->IdentPoolCount( ) - 1 )
+end function
+
+private function VfMember_ _
+    ( byref c as Ctx, byval lc as Tko.SourceLoc, byval lhs as Tko.NodeId, byval nm as Tko.InternId ) as Tko.NodeId
+    dim as Tko.BinaryPayload bp
+    bp.op = cast( uint16, Tko.TK_DOT )
+    bp.lhs = lhs
+    bp.rhs = VfIdent_( c, lc, nm )
+    c.ast->PushBinary( bp )
+    return VfNode_( c, Tko.N_MEMBER, lc, c.ast->BinaryPoolCount( ) - 1 )
+end function
+
+'' A string literal over [off, off + n) of file fid.
+private function VfLiteral_ _
+    ( byref c as Ctx, byval lc as Tko.SourceLoc, byval fid as int32, byval off as int32, byval n as int32 ) as Tko.NodeId
+    dim as Tko.LiteralPayload lp
+    lp.strFile = fid
+    lp.strOffset = off
+    lp.strLength = n
+    c.ast->PushLiteral( lp )
+    return VfNode_( c, Tko.N_STRING_LIT, lc, c.ast->LiteralPoolCount( ) - 1 )
+end function
+
+'' 'v.Method( args )' as a statement: N_AMBIGUOUS over N_CALL over N_MEMBER, the parser's shape.
+private function VfCallStmt_ _
+    ( byref c as Ctx, byval lc as Tko.SourceLoc, byval v as Tko.NodeId, byval method as string, _
+      byval a0 as Tko.NodeId = Tko.NODE_NONE, byval a1 as Tko.NodeId = Tko.NODE_NONE ) as Tko.NodeId
+    dim as Tko.NodeId callee = VfMember_( c, lc, v, c.names->Fold( c.names->GetString( method ) ) )
+    c.ast->OrFlags( callee, Tko.NF_CALL_TARGET )
+    dim as Tko.ListPayload lp
+    lp.target = callee
+    lp.first = c.ast->ChildPoolCount( )
+    lp.count = 0
+    if a0 <> Tko.NODE_NONE then c.ast->PushChild( cast( uint32, a0 ) ) : lp.count += 1
+    if a1 <> Tko.NODE_NONE then c.ast->PushChild( cast( uint32, a1 ) ) : lp.count += 1
+    c.ast->PushList( lp )
+    dim as Tko.StmtPayload sp
+    sp.a = VfNode_( c, Tko.N_CALL, lc, c.ast->ListPoolCount( ) - 1 )
+    c.ast->PushStmt( sp )
+    return VfNode_( c, Tko.N_AMBIGUOUS, lc, c.ast->StmtPoolCount( ) - 1 )
+end function
+
+private function VfBare_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.TypeId
+    for guard as int32 = 0 to 63
+        if t = Tko.TYPE_NONE then exit for
+        t = c.types->Unqualify( t )
+        select case c.types->Kind( t )
+        case Tko.TK_REFERENCE, Tko.TK_TYPEDEF
+            t = c.types->Inner( t )
+        case else
+            exit for
+        end select
+    next
+    return t
+end function
+
+'' The callee of a statement call, and its arguments: 'f( a, b )' is N_AMBIGUOUS over an N_CALL;
+'' 'f a, b' is the statement's own callee and children.
+private function VfCallee_ _
+    ( byref c as Ctx, byval site as Tko.NodeId, byref args as containers.Array( of uint32 ) ) as Tko.NodeId
+    dim as Tko.StmtPayload ptr sp = StmtOf( c, site )
+    if sp = nullptr then return Tko.NODE_NONE
+    dim as Tko.NodeId a = sp->a
+    if a = Tko.NODE_NONE then return Tko.NODE_NONE
+    if c.ast->Kind( a ) = Tko.N_CALL then
+        dim as Tko.ListPayload ptr lp = ListOf( c, a )
+        for k as int32 = 0 to lp->count - 1
+            args.Push( c.ast->ChildSlot( lp->first + k ) )
+        next
+        return lp->target
+    end if
+    if c.ast->Kind( a ) <> Tko.N_IDENT then return Tko.NODE_NONE
+    for k as int32 = 0 to sp->count - 1
+        args.Push( c.ast->ChildSlot( sp->first + k ) )
+    next
+    return a
+end function
+
+'' "visitfields" or "visitvalue" when this statement calls the INTRINSIC -- the name unbound
+'' here, as a program's own procedure of that name shadows it (F2) -- else "".
+private function VfName_ _
+    ( byref c as Ctx, byval site as Tko.NodeId, byval here as Tko.ScopeId ) as string
+    if c.ast->Kind( site ) <> Tko.N_AMBIGUOUS then return ""
+    dim as containers.Array( of uint32 ) args
+    dim as Tko.NodeId callee = VfCallee_( c, site, args )
+    if callee = Tko.NODE_NONE then return ""
+    if c.ast->Kind( callee ) <> Tko.N_IDENT then return ""
+    dim as Tko.InternId nm = c.names->Fold( c.ast->IdentOf( callee )->name )
+    dim as string s = c.names->Spelling( nm )
+    if (s <> "visitfields") andalso (s <> "visitvalue") then return ""
+    if c.syms->Lookup( here, nm ) <> Tko.SYMBOL_NONE then return ""
+    return s
+end function
+
+'' Called for every statement Resolve walks (StatementChecks_).
+sub VfRecord_( byref c as Ctx, byval id as Tko.NodeId, byval here as Tko.ScopeId )
+    if c.ast->Kind( id ) <> Tko.N_AMBIGUOUS then return
+    if len( VfName_( c, id, here ) ) = 0 then return
+    c.vfSites.Push( cast( uint32, id ) )
+    c.vfSites.Push( cast( uint32, here ) )
+    c.vfSites.Push( cast( uint32, c.curInstFrame ) )
+end sub
+
+'' Does the unit name either intrinsic at all? Then it takes the two-pass walk (HasGenericDecl_).
+function VfNamesUsed_( byref c as Ctx ) as boolean
+    dim as Tko.InternId a = c.names->Fold( c.names->GetString( "visitfields" ) )
+    dim as Tko.InternId b = c.names->Fold( c.names->GetString( "visitvalue" ) )
+    for i as int32 = 0 to c.ast->IdentPoolCount( ) - 1
+        dim as Tko.InternId nm = c.names->Fold( c.ast->IdentAt( i )->name )
+        if (nm = a) orelse (nm = b) then return true
+    next
+    return false
+end function
+
+'' A designator: a name, a field, an element, a dereference -- what can be evaluated once per
+'' built call with the same result, as the calls written out would.
+private function VfDesignator_ _
+    ( byref c as Ctx, byval n as Tko.NodeId, byval here as Tko.ScopeId ) as boolean
+    select case c.ast->Kind( n )
+    case Tko.N_IDENT, Tko.N_MEMBER, Tko.N_INDEX, Tko.N_DEREF, Tko.N_PAREN
+        return true
+    case Tko.N_CALL
+        '' 'a( i )' IS AN ELEMENT, until resolution an N_CALL as a procedure call is: an element
+        '' only when the callee names data -- a variable or parameter, or a field of array type.
+        dim as Tko.NodeId tg = ListOf( c, n )->target
+        if c.ast->Kind( tg ) = Tko.N_IDENT then
+            dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.syms->Lookup( here, c.names->Fold( c.ast->IdentOf( tg )->name ) ) )
+            if s = nullptr then return false
+            return (s->kind = cast( uint8, Tko.SYM_VARIABLE )) orelse (s->kind = cast( uint8, Tko.SYM_PARAMETER ))
+        end if
+        if c.ast->Kind( tg ) = Tko.N_MEMBER then
+            return c.types->Kind( VfBare_( c, InferArgType_( c, tg, here ) ) ) = Tko.TK_ARRAY
+        end if
+    end select
+    return false
+end function
+
+'' A field's name, case as declared: the identifier at the symbol's location when those bytes
+'' are that name (a macro-built one keeps the invocation's location), else the folded spelling.
+private function VfRawName_( byref c as Ctx, byval sid as Tko.SymbolId ) as string
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if s = nullptr then return "?"
+    dim as string folded = c.names->Spelling( s->name )
+    if c.srcMgr = nullptr then return folded
+    dim as Tko.FileId fid
+    dim as int32 off = c.srcMgr->LocOffset( s->loc, fid )
+    dim as Tko.SourceFile ptr f = c.srcMgr->FileAt( fid )
+    if (f = nullptr) orelse (off < 0) then return folded
+    dim as int32 n = len( folded )
+    if off + n > f->text.Count then return folded
+    dim as string raw = space( n )
+    for i as int32 = 0 to n - 1
+        raw[i] = f->text[off + i]
+    next
+    if lcase( raw ) <> lcase( folded ) then return folded
+    return raw
+end function
+
+'' containers.Array( of U ): an instance whose template is spelled Array, declared in std's
+'' containers. Structural, as derive's Hashable test is, so Resolve names no module.
+private function VfIsArray_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    if c.types->Kind( t ) <> Tko.TK_UDT then return false
+    dim as int32 ii = -1
+    if c.types->instAt.TryGet( cast( uint32, c.types->NameOf( t ) ), ii ) = false then return false
+    if lcase( c.names->Spelling( cast( Tko.InternId, c.types->instSpell[ii] ) ) ) <> "array" then return false
+    dim as Tko.SymScope ptr ds = c.syms->ScopeAt( cast( Tko.ScopeId, c.types->DeclScopeOf( t ) ) )
+    if ds = nullptr then return false
+    dim as Tko.Symbol ptr ow = c.syms->SymbolAt( ds->owner )
+    if ow = nullptr then return false
+    '' std/containers imported is the module namespace __tko_mod_std_containers.
+    dim as string on_ = lcase( c.names->Spelling( ow->name ) )
+    return (on_ = "containers") orelse (on_ = "__tko_mod_std_containers")
+end function
+
+private function VfHasFields_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    if c.types->Kind( t ) <> Tko.TK_UDT then return false
+    dim as Tko.NodeId locN
+    return (Tko.Check.DeriveMaskOf( *c.ast, *c.syms, *c.types, t, locN ) and Tko.DERIVE_FIELDS) <> 0
+end function
+
+declare sub VfFields_ _
+    ( byref c as Ctx, byref stmts as containers.Array( of uint32 ), byval x as Tko.NodeId, _
+      byval v as Tko.NodeId, byval t as Tko.TypeId, byval lc as Tko.SourceLoc, byval depth as int32 )
+
+'' F3 for one value, named by the expression nameN.
+private sub VfValue_ _
+    ( byref c as Ctx, byref stmts as containers.Array( of uint32 ), byval nameN as Tko.NodeId, _
+      byval valN as Tko.NodeId, byval t as Tko.TypeId, byval v as Tko.NodeId, _
+      byval lc as Tko.SourceLoc, byval depth as int32 )
+    t = VfBare_( c, t )
+    if VfHasFields_( c, t ) andalso (depth < 32) then
+        stmts.Push( cast( uint32, VfCallStmt_( c, lc, v, "Enter", nameN ) ) )
+        VfFields_( c, stmts, valN, v, t, lc, depth + 1 )
+        stmts.Push( cast( uint32, VfCallStmt_( c, lc, v, "Leave" ) ) )
+    elseif VfIsArray_( c, t ) then
+        stmts.Push( cast( uint32, VfCallStmt_( c, lc, v, "VisitList", nameN, valN ) ) )
+    else
+        stmts.Push( cast( uint32, VfCallStmt_( c, lc, v, "Visit", nameN, valN ) ) )
+    end if
+end sub
+
+'' F3 over every field of t, read through x. The names go into ONE virtual file per type walked,
+'' and each literal is a span of it -- the declared case, whatever file the type came from.
+sub VfFields_ _
+    ( byref c as Ctx, byref stmts as containers.Array( of uint32 ), byval x as Tko.NodeId, _
+      byval v as Tko.NodeId, byval t as Tko.TypeId, byval lc as Tko.SourceLoc, byval depth as int32 )
+    dim as containers.Array( of uint32 ) fs, ft
+    Tko.Check.DeriveFields( *c.syms, *c.types, *c.names, t, fs, ft )
+    if fs.Count = 0 then return
+    dim as string text
+    dim as containers.Array( of int32 ) offs, lens
+    for i as int32 = 0 to fs.Count - 1
+        dim as string raw = VfRawName_( c, cast( Tko.SymbolId, fs[i] ) )
+        offs.Push( len( text ) ) : lens.Push( len( raw ) )
+        text &= raw
+    next
+    dim as int32 fid = 0
+    if c.srcMgr <> nullptr then fid = cast( int32, c.srcMgr->AddVirtual( "<visitfields>", text ) )
+    for i as int32 = 0 to fs.Count - 1
+        dim as Tko.Symbol ptr fsym = c.syms->SymbolAt( cast( Tko.SymbolId, fs[i] ) )
+        if (fsym->flags and Tko.SYMF_BITFIELD) <> 0 then continue for     '' refused at the derive line
+        dim as Tko.TypeId fty = VfBare_( c, cast( Tko.TypeId, ft[i] ) )
+        dim as Tko.NodeId m = VfMember_( c, lc, x, fsym->name )
+        c.ast->OrFlags( m, Tko.NF_VF_SYNTH )
+        '' AN ARRAY FIELD GOES WHOLE, 'x.f( )' -- not 'zstring * N' and kin, which are values.
+        dim as boolean whole = (c.types->Kind( fty ) = Tko.TK_ARRAY)
+        if whole then
+            dim as Tko.TypeId inner = VfBare_( c, c.types->Inner( fty ) )
+            if c.types->Kind( inner ) = Tko.TK_BUILTIN then
+                select case c.types->BuiltinOf( inner )
+                case Tko.TY_ZSTRING, Tko.TY_WSTRING, Tko.TY_FIXSTR : whole = false
+                end select
+            end if
+        end if
+        if whole then
+            c.ast->OrFlags( m, Tko.NF_CALL_TARGET )
+            dim as Tko.ListPayload lp
+            lp.target = m
+            lp.first = c.ast->ChildPoolCount( )
+            lp.count = 0
+            c.ast->PushList( lp )
+            m = VfNode_( c, Tko.N_CALL, lc, c.ast->ListPoolCount( ) - 1 )
+        end if
+        dim as Tko.NodeId lit = VfLiteral_( c, lc, fid, offs[i], lens[i] )
+        VfValue_( c, stmts, lit, m, fty, v, lc, depth )
+    next
+end sub
+
+'' The site, now built: rewritten IN PLACE into an N_BLOCK of the calls, so its parent's child
+'' slot needs no change. The call it was is emptied into a block nothing reaches.
+private sub VfRewrite_( byref c as Ctx, byval site as Tko.NodeId, byref stmts as containers.Array( of uint32 ), _
+                        byval firstNew as int32, byval frame as int32 )
+    dim as Tko.NodeId old = StmtOf( c, site )->a
+    dim as Tko.ListPayload lp
+    lp.target = Tko.NODE_NONE
+    lp.first = c.ast->ChildPoolCount( )
+    lp.count = stmts.Count
+    for k as int32 = 0 to stmts.Count - 1
+        c.ast->PushChild( stmts[k] )
+    next
+    c.ast->PushList( lp )
+    c.ast->SetKind( site, cast( uint16, Tko.N_BLOCK ) )
+    c.ast->SetData( site, cast( uint32, c.ast->ListPoolCount( ) - 1 ) )
+    c.ast->NodeAt( site )->flags = 0
+    if (old <> Tko.NODE_NONE) andalso (c.ast->Kind( old ) = Tko.N_CALL) then
+        ListOf( c, old )->count = 0
+        c.ast->SetKind( old, cast( uint16, Tko.N_BLOCK ) )
+    end if
+    c.info->Resize( c.ast->NodePoolCount( ) )
+    c.info->SetRef( site, Tko.SYMBOL_NONE )
+    if frame > 0 then
+        for i as int32 = firstNew to c.ast->NodePoolCount( ) - 1
+            c.info->SetInstFrame( cast( Tko.NodeId, i ), frame )
+        next
+    end if
+end sub
+
+'' Expand one recorded site. True when the site is now a block to walk.
+private function VfExpandSite_ _
+    ( byref c as Ctx, byval site as Tko.NodeId, byval here as Tko.ScopeId, byval frame as int32 ) as boolean
+    dim as string nm = VfName_( c, site, here )
+    if len( nm ) = 0 then return false
+    dim as containers.Array( of uint32 ) args
+    VfCallee_( c, site, args )
+    dim as Tko.SourceLoc lc = c.ast->Loc( site )
+    dim as int32 firstNew = c.ast->NodePoolCount( )
+    dim as containers.Array( of uint32 ) stmts
+    dim as boolean isFields = (nm = "visitfields")
+    dim as int32 want = iif( isFields, 2, 3 )
+    if args.Count <> want then
+        c.diags->Report( Tko.TKO1283, Tko.PointRange( lc ), nm, iif( isFields, "( x, v )", "( name, e, v )" ) )
+        VfRewrite_( c, site, stmts, firstNew, frame )
+        return false
+    end if
+    dim as Tko.NodeId xn = cast( Tko.NodeId, args[iif( isFields, 0, 1 )] )
+    dim as Tko.NodeId vn = cast( Tko.NodeId, args[want - 1] )
+    dim as Tko.NodeId bad = iif( VfDesignator_( c, xn, here ), Tko.NODE_NONE, xn )
+    if (bad = Tko.NODE_NONE) andalso (VfDesignator_( c, vn, here ) = false) then bad = vn
+    if bad <> Tko.NODE_NONE then
+        c.diags->Report( Tko.TKO1282, Tko.PointRange( c.ast->Loc( bad ) ), nm )
+        VfRewrite_( c, site, stmts, firstNew, frame )
+        return false
+    end if
+    dim as Tko.TypeId t = VfBare_( c, InferArgType_( c, xn, here ) )
+    '' 'this' IS A POINTER underneath, and 'this.f' is still how a field of it is read.
+    if (c.ast->Kind( xn ) = Tko.N_IDENT) andalso (c.types->Kind( t ) = Tko.TK_POINTER) then
+        if lcase( c.names->Spelling( c.ast->IdentOf( xn )->name ) ) = "this" then t = VfBare_( c, c.types->Inner( t ) )
+    end if
+    '' NO TYPE YET: a generic template's body, where it is a type parameter. Each instance
+    '' re-parses its own site; a site that is never anything else is judged in Sem.
+    if t = Tko.TYPE_NONE then return false
+    if isFields then
+        if VfHasFields_( c, t ) = false then
+            c.diags->Report( Tko.TKO1280, Tko.PointRange( lc ), c.types->Name( t ) )
+            VfRewrite_( c, site, stmts, firstNew, frame )
+            return false
+        end if
+        VfFields_( c, stmts, xn, vn, t, lc, 0 )
+    else
+        VfValue_( c, stmts, cast( Tko.NodeId, args[0] ), xn, t, vn, lc, 0 )
+    end if
+    VfRewrite_( c, site, stmts, firstNew, frame )
+    return true
+end function
+
+'' Every site recorded so far, with the walk unwound: the discovery walk's. The real walk meets
+'' the blocks where the calls stood.
+sub VfExpandAll_( byref c as Ctx )
+    for i as int32 = 0 to c.vfSites.Count - 3 step 3
+        VfExpandSite_( c, cast( Tko.NodeId, c.vfSites[i] ), cast( Tko.ScopeId, c.vfSites[i + 1] ), _
+                       cast( int32, c.vfSites[i + 2] ) )
+    next
+    c.vfSites.Clear( )
+end sub
+
+'' The sites an instance body recorded from 'mark' on, expanded and walked now, while its type
+'' parameters are bound: an instance body is walked once.
+sub VfExpandFrom_( byref c as Ctx, byval mark as int32 )
+    dim as int32 i = mark
+    while i + 2 < c.vfSites.Count
+        dim as Tko.NodeId site = cast( Tko.NodeId, c.vfSites[i] )
+        dim as Tko.ScopeId here = cast( Tko.ScopeId, c.vfSites[i + 1] )
+        if VfExpandSite_( c, site, here, cast( int32, c.vfSites[i + 2] ) ) then WalkStmt( c, site, here )
+        i += 3
+    wend
+    while c.vfSites.Count > mark
+        c.vfSites.Pop( )
+    wend
+end sub
+
+end namespace
