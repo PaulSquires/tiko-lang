@@ -1,0 +1,116 @@
+'' std/config's EncodeToml / DecodeToml over visitfields (RFC 0020 P3): a nested table, an array
+'' of tables, an array of integers, a date, snake_case keys; the text; a round trip equal by
+'' 'derive equal'; a missing key keeping its initializer; the wrong kind, an unknown key under
+'' strict and a narrow integer out of range, each with its dotted path; a const value encoded.
+'' The round trip is checked by re-encoding: an Array has no '=', so AppState cannot derive equal.
+#import "std/config"
+#import "std/containers"
+#import "std/chrono"
+using containers
+
+type Fast
+    derive equal, fields
+    as int64 Id
+    as ustring Uid
+    as int64 StartTs, EndTs
+    as float64 GoalHours
+end type
+
+type Settings
+    derive equal, fields
+    as float64 GoalHours = 16
+    as ustring InputUnit = "kg"
+    as int32 WeekStart
+end type
+
+type AppState
+    derive fields
+    as Array( of Fast ) Fasts
+    as Array( of int32 ) Marks
+    as Settings Cfg
+    as int64 Rev
+    as chrono.LocalDate Since
+    as uint8 Small
+end type
+
+dim shared as integer fails = 0
+sub Check( byref what as string, byval ok as boolean )
+    if ok = false then print "FAIL "; what : fails += 1
+end sub
+
+sub EncodeConst( byref s as const AppState )
+    dim as config.ConfigResultToml r = config.EncodeToml( s )
+    Check( "const encode", r.IsOk( ) )
+end sub
+
+dim as AppState s
+dim as Fast f
+f.Id = 1 : f.Uid = "u-1" : f.StartTs = 1000 : f.EndTs = 0 : f.GoalHours = 16.5
+s.Fasts.Push( f )
+f.Id = 2 : f.Uid = "u-2" : f.StartTs = 2000 : f.EndTs = 2500 : f.GoalHours = 18
+s.Fasts.Push( f )
+s.Marks.Push( 3 ) : s.Marks.Push( 4 )
+s.Cfg.WeekStart = 1
+s.Rev = 42
+s.Since = chrono.LocalDate( 2026, 11, 28 )
+s.Small = 7
+
+function SnakeText( byref x as const AppState ) as ustring
+    dim as config.ConfigResultToml r = config.EncodeToml( x, config.TOML_NAMES_SNAKE )
+    if r.IsOk( ) = false then return "encode failed: " & r.Failure( ).Message( )
+    dim as config.TomlValue t = r.Value( )
+    dim as config.ConfigResultText tt = config.ToTomlText( t )
+    if tt.IsOk( ) = false then return "text failed"
+    return tt.Value( )
+end function
+
+function Decoded( byref text as const ustring, byref x as AppState, byval strict as boolean ) as ustring
+    dim as config.ConfigResultToml p = config.ParseToml( text )
+    if p.IsOk( ) = false then return "parse failed: " & p.Failure( ).Message( )
+    dim as config.TomlValue t = p.Value( )
+    dim as config.ConfigResultBool d = config.DecodeToml( t, x, config.TOML_NAMES_SNAKE, strict )
+    if d.IsOk( ) then return ""
+    return d.Failure( ).Message( )
+end function
+
+dim as ustring text = SnakeText( s )
+print text
+EncodeConst( s )
+
+'' ROUND TRIP: the text parsed again, decoded into a fresh value, encoded again: the same text.
+dim as AppState back
+dim as ustring why = Decoded( text, back, true )
+Check( "decode: " & why, len( why ) = 0 )
+Check( "round trip", SnakeText( back ) = text )
+Check( "fast equal", back.Fasts[ 1 ] = s.Fasts[ 1 ] )
+Check( "settings equal", back.Cfg = s.Cfg )
+print "fasts"; back.Fasts.Count( ); "  second uid "; back.Fasts[ 1 ].Uid; "  since"; back.Since.Year; back.Since.Month; back.Since.Day
+
+'' A MISSING KEY keeps the field: the initializer of a fresh value.
+dim as AppState partial
+why = Decoded( "rev = 5" & chr( 10 ) & "[cfg]" & chr( 10 ) & "week_start = 0", partial, false )
+Check( "partial: " & why, len( why ) = 0 )
+print "partial rev"; partial.Rev; "  goal"; partial.Cfg.GoalHours; "  unit "; partial.Cfg.InputUnit
+
+'' THE ERRORS, each with its path.
+sub Expect( byref text as const ustring, byval strict as boolean )
+    dim as AppState x
+    dim as ustring w = Decoded( text, x, strict )
+    if len( w ) = 0 then print "no error for: "; text else print w
+end sub
+Expect( "[cfg]" & chr( 10 ) & "goal_hours = ""many""", false )
+Expect( "[[fasts]]" & chr( 10 ) & "id = 1" & chr( 10 ) & "[[fasts]]" & chr( 10 ) & "uid = 7", false )
+Expect( "rev = 1" & chr( 10 ) & "colour = ""red""", true )
+Expect( "rev = 1" & chr( 10 ) & "colour = ""red""", false )
+Expect( "small = 300", false )
+Expect( "marks = 3", false )
+
+'' DECLARED-CASE KEYS by default.
+dim as config.ConfigResultToml e3 = config.EncodeToml( s.Cfg )
+if e3.IsOk( ) then
+    dim as config.TomlValue t3 = e3.Value( )
+    dim as config.ConfigResultText x3 = config.ToTomlText( t3 )
+    if x3.IsOk( ) then print x3.Value( )
+end if
+
+if fails = 0 then print "ok"

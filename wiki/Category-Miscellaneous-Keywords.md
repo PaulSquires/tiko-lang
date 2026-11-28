@@ -39,6 +39,8 @@
 - [To](To)
 - [TypeOf](Typeof)
 - [Until](Until)
+- [VisitFields](Visitfields)
+- [VisitValue](Visitvalue)
 - [Wait](Wait)
 - [Wend (Or 'End While')](Wend-or-End-While)
 - [While](While)

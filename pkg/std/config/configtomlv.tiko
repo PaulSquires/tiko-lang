@@ -1,0 +1,502 @@
+#module "config"
+#import "std/containers"
+#import "std/outcome"
+#import "std/chrono"
+using containers
+using outcome
+'' std/config: configtomlv -- a type's fields to TOML and back, over visitfields (RFC 0020).
+''
+''     type Settings
+''         derive fields
+''         as float64 GoalHours = 16
+''         as ustring Theme = "system"
+''     end type
+''     dim as config.ConfigResultToml t = config.EncodeToml( s )                 '' GoalHours = 16.0 ...
+''     dim as config.ConfigResultBool r = config.DecodeToml( t.Value( ), s )
+''
+'' THE MAPPING. A field is a key of the table its type walks into; a nested 'derive fields' type
+'' is a sub-table; a containers.Array is a TOML array (an array of tables when its elements
+'' derive fields); integers, floats, booleans, strings and chrono's DateTime / LocalDate /
+'' LocalTime are the TOML values of those kinds; a TomlValue field is copied as it is. An enum,
+'' a pointer or a fixed-size array field has no overload here, so visitfields reports it at the
+'' EncodeToml / DecodeToml instantiation. The key is the declared name, or its snake_case form
+'' (TOML_NAMES_SNAKE: GoalWeightKg is goal_weight_kg).
+''
+'' DECODING. A key that is absent leaves the field as it is -- for a fresh value, its initializer.
+'' A value of the wrong kind is CFG_WRONG_KIND, an integer out of a narrower field's range
+'' CFG_NUMBER_RANGE, both with the key's dotted path; decoding stops at the first. An array
+'' replaces the field's contents, each element decoded into a default one. With strict, a key
+'' no field names is CFG_UNKNOWN_KEY (tkReportDef's rule); without, it is ignored.
+''
+'' ENCODING returns a Result too: a uint64 past the largest longint is CFG_NUMBER_RANGE, as
+'' TOML's integers are 64-bit signed.
+
+public enum TomlNaming
+    TOML_NAMES_AS_DECLARED = 0      '' the key is the field's name as declared
+    TOML_NAMES_SNAKE                '' StartTs -> start_ts, HTTPPort -> http_port
+end enum
+
+'' "GoalWeightKg" -> "goal_weight_kg": a '_' before an upper-case letter that follows a lower-case
+'' one or a digit, or that starts a word after an acronym ("HTTPPort" -> "http_port").
+public function TomlSnakeName( byref s as const ustring ) as ustring
+    dim as ustring r
+    dim as long n = len( s )
+    for i as long = 1 to n
+        dim as ustring ch = mid( s, i, 1 )
+        dim as boolean up = (ch >= "A") andalso (ch <= "Z")
+        if up andalso (i > 1) then
+            dim as ustring pc = mid( s, i - 1, 1 )
+            dim as boolean pLow = ((pc >= "a") andalso (pc <= "z")) orelse ((pc >= "0") andalso (pc <= "9"))
+            dim as boolean pUp = (pc >= "A") andalso (pc <= "Z")
+            dim as boolean nLow = false
+            if i < n then
+                dim as ustring nc = mid( s, i + 1, 1 )
+                nLow = (nc >= "a") andalso (nc <= "z")
+            end if
+            if pLow orelse (pUp andalso nLow) then r &= "_"
+        end if
+        r &= lcase( ch )
+    next
+    return r
+end function
+
+'' ------------------------------------------------------------------------------- encoding
+
+public type TomlEncoder
+    as TomlNaming naming
+    as Array( of TomlValue ) stk        '' the tables and arrays being built, innermost last
+    as Array( of ustring ) keys         '' the key each one goes under in its parent
+    as ConfigError problem
+    as boolean failed
+
+    declare sub Begin_( )
+    declare sub Put_( byref nm as const ustring, byref v as TomlValue )
+    declare function Key_( byref nm as const ustring ) as ustring
+
+    declare sub Visit( byval nm as ustring, byref x as const byte )
+    declare sub Visit( byval nm as ustring, byref x as const ubyte )
+    declare sub Visit( byval nm as ustring, byref x as const short )
+    declare sub Visit( byval nm as ustring, byref x as const ushort )
+    declare sub Visit( byval nm as ustring, byref x as const long )
+    declare sub Visit( byval nm as ustring, byref x as const ulong )
+    declare sub Visit( byval nm as ustring, byref x as const integer )
+    declare sub Visit( byval nm as ustring, byref x as const uinteger )
+    declare sub Visit( byval nm as ustring, byref x as const longint )
+    declare sub Visit( byval nm as ustring, byref x as const ulongint )
+    declare sub Visit( byval nm as ustring, byref x as const single )
+    declare sub Visit( byval nm as ustring, byref x as const double )
+    declare sub Visit( byval nm as ustring, byref x as const boolean )
+    declare sub Visit( byval nm as ustring, byref x as const string )
+    declare sub Visit( byval nm as ustring, byref x as const zstring )
+    declare sub Visit( byval nm as ustring, byref x as const wstring )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.DateTime )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.LocalDate )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.LocalTime )
+    declare sub Visit( byval nm as ustring, byref x as const TomlValue )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as const Array( of U ) )
+end type
+
+sub TomlEncoder.Begin_( )
+    stk.Clear( ) : keys.Clear( )
+    stk.Push( TomlValue.NewTable( ) ) : keys.Push( "" )
+end sub
+
+function TomlEncoder.Key_( byref nm as const ustring ) as ustring
+    if naming = TOML_NAMES_SNAKE then return TomlSnakeName( nm )
+    return nm
+end function
+
+'' Into the innermost open value: pushed when it is an array, set under the key when a table.
+sub TomlEncoder.Put_( byref nm as const ustring, byref v as TomlValue )
+    dim as long top = stk.Count( ) - 1
+    if stk[ top ].Kind( ) = TOML_ARRAY then
+        stk[ top ].Push( v )
+    else
+        stk[ top ].SetKey( Key_( nm ), v )
+    end if
+end sub
+
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const byte )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const ubyte )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const short )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const ushort )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const long )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const ulong )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const integer )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const uinteger )
+    if (failed = false) andalso (x > 9223372036854775807ull) then
+        problem = ConfigError( CFG_NUMBER_RANGE, 0, 0, Key_( nm ) ) : failed = true : return
+    end if
+    dim as TomlValue v = TomlValue.FromInt( cast( longint, x ) ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const longint )
+    dim as TomlValue v = TomlValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const ulongint )
+    if x > 9223372036854775807ull then
+        if failed = false then problem = ConfigError( CFG_NUMBER_RANGE, 0, 0, Key_( nm ) ) : failed = true
+        return
+    end if
+    dim as TomlValue v = TomlValue.FromInt( cast( longint, x ) ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const single )
+    dim as TomlValue v = TomlValue.FromFloat( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const double )
+    dim as TomlValue v = TomlValue.FromFloat( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const boolean )
+    dim as TomlValue v = TomlValue.FromBool( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const string )
+    dim as TomlValue v = TomlValue.FromString( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const zstring )
+    dim as TomlValue v = TomlValue.FromString( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const wstring )
+    dim as TomlValue v = TomlValue.FromString( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const ustring )
+    dim as TomlValue v = TomlValue.FromString( x ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const chrono.DateTime )
+    dim as chrono.DateTime d = x
+    dim as TomlValue v = TomlValue.FromDateTime( d ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const chrono.LocalDate )
+    dim as chrono.LocalDate d = x
+    dim as TomlValue v = TomlValue.FromLocalDate( d ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const chrono.LocalTime )
+    dim as chrono.LocalTime d = x
+    dim as TomlValue v = TomlValue.FromLocalTime( d ) : Put_( nm, v )
+end sub
+sub TomlEncoder.Visit( byval nm as ustring, byref x as const TomlValue )
+    dim as TomlValue v = x : Put_( nm, v )
+end sub
+sub TomlEncoder.Enter( byval nm as ustring )
+    stk.Push( TomlValue.NewTable( ) ) : keys.Push( nm )
+end sub
+sub TomlEncoder.Leave( )
+    dim as TomlValue v = stk.Pop( )
+    dim as ustring k = keys.Pop( )
+    Put_( k, v )
+end sub
+sub TomlEncoder.VisitList( of U )( byval nm as ustring, byref a as const Array( of U ) )
+    stk.Push( TomlValue.NewArray( ) ) : keys.Push( nm )
+    for i as long = 0 to a.Count( ) - 1
+        visitvalue( "", a.Item( i ), this )
+    next
+    Leave( )
+end sub
+
+'' The fields of x as a TOML table.
+public function EncodeToml( of T )( byref x as const T, _
+                                    byval naming as TomlNaming = TOML_NAMES_AS_DECLARED ) as ConfigResultToml
+    dim as TomlEncoder e
+    e.naming = naming
+    e.Begin_( )
+    visitfields( x, e )
+    if e.failed then return Fail( of TomlValue, ConfigError )( e.problem )
+    return Ok( of TomlValue, ConfigError )( e.stk[ 0 ] )
+end function
+
+'' ------------------------------------------------------------------------------- decoding
+
+public type TomlDecoder
+    as TomlNaming naming
+    as boolean strict
+    as Array( of TomlValue ptr ) node   '' per level: the table or array read from, or NULL
+    as Array( of long ) at              '' per level: an array's next element
+    as Array( of ustring ) path         '' per level: the key, for messages
+    as Array( of ustring ) seen         '' per level: the keys a field named, '|'-joined
+    as ConfigError problem
+    as boolean failed
+
+    declare sub Begin_( byval root as TomlValue ptr )
+    declare function Key_( byref nm as const ustring ) as ustring
+    declare function Find_( byref nm as const ustring ) as TomlValue ptr
+    declare function Path_( byref nm as const ustring ) as ustring
+    declare sub Wrong_( byref nm as const ustring, byref want as const ustring )
+    declare sub Unknown_( )
+    declare function Level_( byref nm as const ustring ) as ustring
+    declare function Int_( byref nm as const ustring, byref n as longint, byval lo as longint, byval hi as longint ) as boolean
+
+    declare sub Visit( byval nm as ustring, byref x as byte )
+    declare sub Visit( byval nm as ustring, byref x as ubyte )
+    declare sub Visit( byval nm as ustring, byref x as short )
+    declare sub Visit( byval nm as ustring, byref x as ushort )
+    declare sub Visit( byval nm as ustring, byref x as long )
+    declare sub Visit( byval nm as ustring, byref x as ulong )
+    declare sub Visit( byval nm as ustring, byref x as integer )
+    declare sub Visit( byval nm as ustring, byref x as uinteger )
+    declare sub Visit( byval nm as ustring, byref x as longint )
+    declare sub Visit( byval nm as ustring, byref x as ulongint )
+    declare sub Visit( byval nm as ustring, byref x as single )
+    declare sub Visit( byval nm as ustring, byref x as double )
+    declare sub Visit( byval nm as ustring, byref x as boolean )
+    declare sub Visit( byval nm as ustring, byref x as string )
+    declare sub Visit( byval nm as ustring, byref x as ustring )
+    declare sub Visit( byval nm as ustring, byref x as chrono.DateTime )
+    declare sub Visit( byval nm as ustring, byref x as chrono.LocalDate )
+    declare sub Visit( byval nm as ustring, byref x as chrono.LocalTime )
+    declare sub Visit( byval nm as ustring, byref x as TomlValue )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as Array( of U ) )
+end type
+
+sub TomlDecoder.Begin_( byval root as TomlValue ptr )
+    node.Clear( ) : at.Clear( ) : path.Clear( ) : seen.Clear( )
+    node.Push( root ) : at.Push( 0 ) : path.Push( "" ) : seen.Push( "|" )
+end sub
+
+function TomlDecoder.Key_( byref nm as const ustring ) as ustring
+    if naming = TOML_NAMES_SNAKE then return TomlSnakeName( nm )
+    return nm
+end function
+
+'' The value a field reads: the next element inside an array (named ""), else the key in the
+'' innermost table -- NULL when it is absent or decoding has failed.
+function TomlDecoder.Find_( byref nm as const ustring ) as TomlValue ptr
+    if failed then return 0
+    dim as long top = node.Count( ) - 1
+    dim as TomlValue ptr n = node[ top ]
+    if n = 0 then return 0
+    if n->Kind( ) = TOML_ARRAY then
+        dim as long i = at[ top ]
+        at[ top ] = i + 1
+        if i >= n->Count( ) then return 0
+        return @( n->Item( i ) )
+    end if
+    dim as ustring k = Key_( nm )
+    seen[ top ] &= k & "|"
+    return n->Find( k )
+end function
+
+'' 'a.b[2].c': each level's name, an element's '[i]' joined without a dot.
+private function PathJoin_( byref p as const ustring, byref seg as const ustring ) as ustring
+    if (len( p ) = 0) orelse (left( seg, 1 ) = "[") then return p & seg
+    return p & "." & seg
+end function
+
+function TomlDecoder.Path_( byref nm as const ustring ) as ustring
+    dim as ustring p
+    for i as long = 1 to path.Count( ) - 1
+        p = PathJoin_( p, path[ i ] )
+    next
+    if len( nm ) then return PathJoin_( p, Key_( nm ) )
+    return PathJoin_( p, "[" & str( at[ at.Count( ) - 1 ] - 1 ) & "]" )
+end function
+
+'' A new level's name in a path: its key, or '[i]' for an array's element (the parent's cursor).
+function TomlDecoder.Level_( byref nm as const ustring ) as ustring
+    if len( nm ) then return Key_( nm )
+    dim as ustring r = "[" & str( at[ at.Count( ) - 2 ] - 1 ) & "]"
+    return r
+end function
+
+sub TomlDecoder.Wrong_( byref nm as const ustring, byref want as const ustring )
+    if failed then return
+    problem = ConfigError( CFG_WRONG_KIND, 0, 0, Path_( nm ) & ": expected " & want )
+    failed = true
+end sub
+
+'' With strict: the innermost table's keys that no field named.
+sub TomlDecoder.Unknown_( )
+    if (strict = false) orelse failed then return
+    dim as long top = node.Count( ) - 1
+    dim as TomlValue ptr n = node[ top ]
+    if n = 0 then return
+    if n->Kind( ) <> TOML_TABLE then return
+    for i as long = 0 to n->Count( ) - 1
+        dim as ustring k = n->KeyAt( i )
+        if instr( seen[ top ], "|" & k & "|" ) = 0 then
+            dim as ustring p
+            for j as long = 1 to path.Count( ) - 1
+                p = PathJoin_( p, path[ j ] )
+            next
+            problem = ConfigError( CFG_UNKNOWN_KEY, 0, 0, PathJoin_( p, k ) )
+            failed = true
+            return
+        end if
+    next
+end sub
+
+function TomlDecoder.Int_( byref nm as const ustring, byref n as longint, byval lo as longint, byval hi as longint ) as boolean
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return false
+    dim as Optional( of longint ) o = v->AsInt( )
+    if o.HasValue( ) = false then Wrong_( nm, "an integer" ) : return false
+    n = o.Value( )
+    if (n < lo) orelse (n > hi) then
+        if failed = false then problem = ConfigError( CFG_NUMBER_RANGE, 0, 0, Path_( nm ) ) : failed = true
+        return false
+    end if
+    return true
+end function
+
+sub TomlDecoder.Visit( byval nm as ustring, byref x as byte )
+    dim as longint n
+    if Int_( nm, n, -128, 127 ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as ubyte )
+    dim as longint n
+    if Int_( nm, n, 0, 255 ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as short )
+    dim as longint n
+    if Int_( nm, n, -32768, 32767 ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as ushort )
+    dim as longint n
+    if Int_( nm, n, 0, 65535 ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as long )
+    dim as longint n
+    if Int_( nm, n, -2147483648ll, 2147483647ll ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as ulong )
+    dim as longint n
+    if Int_( nm, n, 0, 4294967295ll ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as integer )
+    dim as longint n
+    #ifdef __FB_64BIT__
+    if Int_( nm, n, -9223372036854775807ll - 1, 9223372036854775807ll ) then x = n
+    #else
+    if Int_( nm, n, -2147483648ll, 2147483647ll ) then x = n
+    #endif
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as uinteger )
+    dim as longint n
+    #ifdef __FB_64BIT__
+    if Int_( nm, n, 0, 9223372036854775807ll ) then x = n
+    #else
+    if Int_( nm, n, 0, 4294967295ll ) then x = n
+    #endif
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as longint )
+    dim as longint n
+    if Int_( nm, n, -9223372036854775807ll - 1, 9223372036854775807ll ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as ulongint )
+    dim as longint n
+    if Int_( nm, n, 0, 9223372036854775807ll ) then x = n
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as single )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of double ) o = v->AsFloat( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a number" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as double )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of double ) o = v->AsFloat( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a number" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as boolean )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of boolean ) o = v->AsBool( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a boolean" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as string )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of ustring ) o = v->AsString( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a string" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as ustring )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of ustring ) o = v->AsString( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a string" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as chrono.DateTime )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of chrono.DateTime ) o = v->AsDateTime( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a date-time" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as chrono.LocalDate )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of chrono.LocalDate ) o = v->AsLocalDate( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a local date" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as chrono.LocalTime )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of chrono.LocalTime ) o = v->AsLocalTime( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a local time" )
+end sub
+sub TomlDecoder.Visit( byval nm as ustring, byref x as TomlValue )
+    dim as TomlValue ptr v = Find_( nm )
+    if v <> 0 then x = *v
+end sub
+'' A sub-table: absent, its fields keep their values (a NULL level); not a table, CFG_WRONG_KIND.
+sub TomlDecoder.Enter( byval nm as ustring )
+    dim as TomlValue ptr v = Find_( nm )
+    if v <> 0 then
+        if v->Kind( ) <> TOML_TABLE then Wrong_( nm, "a table" ) : v = 0
+    end if
+    node.Push( v ) : at.Push( 0 ) : seen.Push( "|" )
+    path.Push( Level_( nm ) )
+end sub
+sub TomlDecoder.Leave( )
+    Unknown_( )
+    node.Pop( ) : at.Pop( ) : path.Pop( ) : seen.Pop( )
+end sub
+'' An array replaces the field's contents: one default U per element, then decoded into.
+sub TomlDecoder.VisitList( of U )( byval nm as ustring, byref a as Array( of U ) )
+    dim as TomlValue ptr v = Find_( nm )
+    if v = 0 then return
+    if v->Kind( ) <> TOML_ARRAY then Wrong_( nm, "an array" ) : return
+    node.Push( v ) : at.Push( 0 ) : seen.Push( "|" )
+    path.Push( Level_( nm ) )
+    a.Clear( )
+    for i as long = 0 to v->Count( ) - 1
+        dim as U it
+        a.Push( it )
+        visitvalue( "", a[ a.Count( ) - 1 ], this )
+        if failed then exit for
+    next
+    node.Pop( ) : at.Pop( ) : path.Pop( ) : seen.Pop( )
+end sub
+
+'' The table t into x's fields. True on success; the first problem otherwise.
+public function DecodeToml( of T )( byref t as TomlValue, byref x as T, _
+                                    byval naming as TomlNaming = TOML_NAMES_AS_DECLARED, _
+                                    byval strict as boolean = false ) as ConfigResultBool
+    if t.Kind( ) <> TOML_TABLE then
+        return Fail( of boolean, ConfigError )( ConfigError( CFG_WRONG_KIND, 0, 0, "the root is not a table" ) )
+    end if
+    dim as TomlDecoder d
+    d.naming = naming
+    d.strict = strict
+    d.Begin_( @t )
+    visitfields( x, d )
+    d.Unknown_( )
+    if d.failed then return Fail( of boolean, ConfigError )( d.problem )
+    return Ok( of boolean, ConfigError )( true )
+end function

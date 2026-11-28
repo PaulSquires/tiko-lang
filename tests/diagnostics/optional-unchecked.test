@@ -2,8 +2,10 @@
 '' IsOk( ) check covers on every path (symbols/semoptcheck.tiko). Warns, in Warns( ), on each
 '' line its source marks; is silent over every guarded form in Guarded( ): a branch, '= false',
 '' 'andalso', 'orelse', 'iif', a 'while', an else arm, an 'elseif', assignment from Some( ),
-'' Assign( ), nested ifs, and early 'return' / 'error' / 'end'. A byref parameter, const or not,
-'' is tracked as a byval one is. A copy of a tracked variable takes its facts; an fbc-style
+'' Assign( ), nested ifs, and early 'return' / 'error' / 'end'. A byref parameter is tracked as a
+'' byval one is; a CONST one cannot call Value( ) at all (TKO0935, fbc's 276) since a generic
+'' instance keeps its const (RFC 0020 P3), so line 76 asks only the const HasValue( ).
+'' A copy of a tracked variable takes its facts; an fbc-style
 '' 'assert_' macro (calling fb_Assert, which ends the program) is a check; a closure's body is
 '' not judged.
 '' TEST: cli
@@ -18,7 +20,6 @@
 '' EXPECT-OUT: optional-unchecked.tiko(35,33): warning TKO1150: 'r.Value( )'
 '' EXPECT-OUT: optional-unchecked.tiko(36,29): warning TKO1150: 'r.Failure( )'
 '' EXPECT-OUT: optional-unchecked.tiko(75,11): warning TKO1150: 'o.Value( )'
-'' EXPECT-OUT: optional-unchecked.tiko(76,11): warning TKO1150: 'k.Value( )'
 '' EXPECT-OUT: optional-unchecked.tiko(87,11): warning TKO1150: 'cpy2.Value( )'
 '' EXPECT-NOT: optional-unchecked.tiko(20,
 '' EXPECT-NOT: optional-unchecked.tiko(84,

@@ -15,7 +15,7 @@ end type
 
 ## Parameters
 
-- `word`: one of `equal`, `order`, `hash` and `text`, in any order, each at most once.
+- `word`: one of `equal`, `order`, `hash`, `text` and `fields`, in any order, each at most once.
 
 ## Description
 
@@ -27,6 +27,7 @@ end type
 | `order` | `operator <`, `>`, `<=` and `>=`, in the same order as `equal`. The first field whose own `=` is false decides, and the operator asked for is applied to that field. When every field is equal, `<=` and `>=` are true and `<` and `>` are false. |
 | `hash` | A hash for [`hashvalue( k )`](Hashvalue), so the type can be a key of a [Map](Category-Map) or an element of a [Set](Category-Set) without extending `containers.Hashable`. It covers exactly the fields `equal` compares, so equal values always hash equal. |
 | `text` | A member `declare function ToText( ) as ustring` that returns `Name(field=value, ...)`. |
+| `fields` | No member. It lets [`visitfields`](Visitfields) and [`visitvalue`](Visitvalue) walk the type's fields, calling a visitor of your own once per field: the way to write a serialiser or a decoder once for every such type. |
 
 ```freebasic
 #import "std/containers"
@@ -82,6 +83,36 @@ A generic instance is named with its arguments: `Box(of int32)(value=3)`.
 
 `derive text` adds a member, not a conversion, so `print p` and `"" & p` are still errors; write `print p.ToText( )`. The error for `print p` carries a note saying so.
 
+### Walking the fields with `derive fields`
+
+`derive fields` writes nothing by itself. It is the type's permission for [`visitfields( x, v )`](Visitfields) to call `v.Visit( "name", x.field )` for each field, base first and private fields included, with `v.Enter` and `v.Leave` around a nested `derive fields` type and `v.VisitList` for a `containers.Array`. The [Reflection Tutorial](Reflection-Tutorial#part-10--serialising-a-type) builds an encoder and a decoder on it.
+
+```freebasic
+type Location
+    derive fields
+    as int32 aisle, bin
+end type
+
+type Printer
+    as integer lines
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+end type
+sub Printer.Visit( byval nm as ustring, byref x as const int32 )
+    print nm; " ="; x
+end sub
+
+dim as Location l = ( 4, 17 )
+dim as Printer p
+visitfields( l, p )
+```
+
+```
+aisle = 4
+bin = 17
+```
+
+A bitfield field has no address, so `derive fields` refuses it (TKO0992).
+
 ### Ordering with `derive order`
 
 `containers.Sort` and the ordered containers ([OrderedMap](Category-OrderedMap), OrderedSet) take a type whose `<` is derived:
@@ -122,7 +153,7 @@ A float field orders as the language does, so `<=` over a NaN field is false.
 - A hand-written operator beside the word that writes it is an error: `derive equal` with your own `operator =`, `derive order` with your own `operator <` (TKO1263). So is `derive text` beside a member named `ToText`, declared or inherited (TKO1269), and `derive hash` beside your own `HashOf( )` (TKO1265). Keep one of the two.
 - Every field must have what the word needs. A field that has no `=` is TKO1261, no hash TKO1262, no order TKO1267, no text TKO1270, each naming the field and its type. A `boolean` has no order, so `derive order` refuses a boolean field. A `string * N` has no hash.
 - A type with an anonymous union is refused (TKO1260): which member is live cannot be known.
-- An unknown word is TKO1258, which lists the four.
+- An unknown word is TKO1258, which lists the five.
 - **In a generic**, the members are checked per instance, and only where they are used. `Box( of Opaque )` with `derive equal` compiles, and is an error only where two such boxes are compared, with a note naming the instance.
 - The members are written in each unit that uses them, privately, so `derive` changes no module's interface: an importer writes its own copy from the type in the module's interface.
 
@@ -159,6 +190,7 @@ Each of these is refused with a diagnostic rather than compiled wrongly:
 
 - [Reflection Tutorial](Reflection-Tutorial)
 - [`hashvalue`](Hashvalue)
+- [`visitfields`](Visitfields) · [`visitvalue`](Visitvalue)
 - [`Type...End Type`](Type-Udt)
 - [`Operator`](Operator)
 - [Map](Category-Map) · [Set](Category-Set) · [OrderedMap](Category-OrderedMap)

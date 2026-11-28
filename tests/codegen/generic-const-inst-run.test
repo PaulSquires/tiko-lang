@@ -1,0 +1,13 @@
+'' RUN: a generic instance stays CONST when a type reference says so ('byref a as const Box( of
+'' long )'), so a const object's field of that type passes to it (fbc: fine; tiko was TKO0699),
+'' and an instance's 'declare const function' stays const where the out-of-line definition does
+'' not repeat it (tiko was TKO0935). Found by RFC 0020 P3's const encoder.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/generic-const-inst.bas -o tests/codegen/genericconstinst.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/genericconstinst.exe
+'' RUN: tests/codegen/genericconstinst.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: get 7
+'' EXPECT-RUN-OUT: field get 7

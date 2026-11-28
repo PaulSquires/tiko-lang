@@ -7,12 +7,14 @@ exists**. Each phase can then show what it changed and what it did not. The harn
 
 | File | What it pins | Changes in |
 | --- | --- | --- |
-| `visitor.tiko` | The **oracle** for `visitfields( x, v )`: the expansion written by hand, in the F12′ protocol. A nested `derive fields` type goes between `Enter` / `Leave`, an `Array( of U )` goes to `VisitList` (its per-element `visitvalue` written out), and anything else goes to `Visit`. The base comes first, then declaration order, with the private field included and the static left out. It covers every F6 shape: the integer, float and boolean kinds, `string`, `ustring`, `zstring * N`, an enum, a pointer, fixed 1-D and 2-D arrays, a dynamic array, a nested UDT and `Array( of Inner )`. An encoder prints each field; a decoder writes each one; a second encode shows where the writes landed. | never; P2 adds a twin that uses `derive fields` + `visitfields` and must print the same |
+| `visitor.tiko` | The **oracle** for `visitfields( x, v )`: the expansion written by hand, in the F12′ protocol. A nested `derive fields` type goes between `Enter` / `Leave`, an `Array( of U )` goes to `VisitList` (its per-element `visitvalue` written out), and anything else goes to `Visit`. The base comes first, then declaration order, with the private field included and the static left out. It covers every F6 shape: the integer, float and boolean kinds, `string`, `ustring`, `zstring * N`, an enum, a pointer, fixed 1-D and 2-D arrays, a dynamic array, a nested UDT and `Array( of Inner )`. An encoder prints each field; a decoder writes each one; a second encode shows where the writes landed. At P2 the decoder's VisitList pushes a DEFAULT element, which is all a generic VisitList can make. | P2 (that one change) |
+| `visitor-derived.tiko` | `visitor.tiko`'s twin: the same types marked `derive fields`, `visitfields( o, e )` in place of the hand-written expansion, and the one generic `VisitList( of U )` visiting its elements with `visitvalue`. TWIN-OF visitor: it must print the oracle's latest trace. | never |
+| `edges.tiko` | Where a site can stand: `this` in a method, a const value (F5), the paren-less form, inside FOR and IF / ELSE, a generic over two types (F8), `Array( of Array( of int32 ) )` (a VisitList instance whose elements are VisitList again), a namespaced type, and a module's type with a private field (`fieldsmod/`). | never |
 | `overloads.bas` | Which ordinary overload each kind of field reaches. A `string` field reaches `byref as const zstring` when both string overloads exist, and a `zstring * N` reaches `byref as const string`. A `byref` takes no widening (a `short` into `byref as const long` is fbc error 58, TKO0698); a `byval` does. Plain FreeBASIC. | **never**, because it is fbc's rule (tiko = fbc) |
 | `generics.tiko` | How a generic procedure ranks against ordinary overloads of its name. The declaration order decides, as in fbc 1.20 (RFC 0020 §14), so every line prints GENERIC. The `F12:` labels show what the replaced F12 would have printed. | **never**: F12′ keeps fbc's rule |
-| `ice.tiko` | A forward-declared generic beside a forward-declared ordinary overload: TKO0993 at P0. | **already**: fixed on master by `aa0fa43ba` after P0 was recorded; re-record it with the next phase |
+| `ice.tiko` | A forward-declared generic beside a forward-declared ordinary overload: TKO0993 at P0; fixed on master by `aa0fa43ba`, so at P2 it builds and prints GENERIC twice, by the declaration-order rule. | never, from P2 |
 | `contextual.bas` | Every name the record adds, used as an ordinary FreeBASIC name: `visitfields` as a procedure, a field and an enum constant; `fields` as a field, a local and an enum constant; `Visit` as a member. Plain FreeBASIC. | **never** |
-| `syntax.tiko` | `derive fields` and `visitfields( v, p )`. Rejected today (TKO1258, TKO0743), so its baseline is the diagnostics. | P2 |
+| `syntax.tiko` | `derive fields` and `visitfields( v, p )`. Rejected at P0 (TKO1258, TKO0743); builds from P2. | P2 |
 
 `TIKO-ONLY` in a header means the file uses a tiko extension, so it has no `.fbc-trace`.
 
@@ -39,3 +41,10 @@ time, `163eac0a5` (11:26). The oracle fbc was `C:\dev\fbc-modern\src\fbc.exe`, F
   rebuilt with `TKORT_TIKO=$PWD/bin/tiko.exe bash lib/rt/build/build.sh Release linux-x86_64`
   (about 2 minutes). On the new runtime `build/derivetrace.sh --linux` is still 17 same.
 - **macOS arm64:** not run. The Mac runs at milestones.
+
+## P2, recorded 2026-11-28 (branch feat/fields-p2)
+
+`derive fields`, `visitfields` and `visitvalue` built (symbols/visitfields.tiko). Recorded with the
+branch's Debug `bin/tiko.exe` on Windows and in WSL: 8 probes, every Linux trace equal to the
+Windows one. `visitor-derived` prints `visitor`'s p2 trace exactly. `contextual`, `overloads` and
+`generics` are unchanged from p0. `build/derivetrace.sh` is still 17 same on both lanes.

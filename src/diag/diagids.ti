@@ -28,7 +28,9 @@
 ''     1150-1199   flow analysis: what holds on every path to a use (std/outcome's checks)
 ''     1200-1239   'tiko test' and 'tiko doc' (docs/tiko-test-doc)
 ''     1240-1257   'match' (docs/tiko-comparison RFC-0001-match)
-''     1258-1279   'derive', 'hashvalue' and the enum intrinsics (RFC 0019)
+''     1258-1273   'derive', 'hashvalue' and the enum intrinsics (RFC 0019)
+''     1274-1279   'move( )' and 'nomove' (RFC 0018)
+''     1280-1289   'visitfields' and 'visitvalue' (RFC 0020)
 ''
 '' FORMAT STRINGS use %0, %1, %2 for the arguments passed to Report( ). A '%' that is
 '' not followed by a digit is literal.
@@ -1253,7 +1255,7 @@
     DIAG( TKO1256, SEV_WARNING, "the binding '%0' hides the constant of the same name; qualify it to compare against it" )
     DIAG( TKO1257, SEV_ERROR,   "a tuple pattern needs a tuple, and the subject is '%0'" )
     '' 1258-1273: 'derive', 'hashvalue' and the enum intrinsics (RFC 0019; parser/derive.tiko, symbols/derive.tiko).
-    DIAG( TKO1258, SEV_ERROR,   "unknown derive '%0': the words are equal, order, hash and text" )
+    DIAG( TKO1258, SEV_ERROR,   "unknown derive '%0': the words are equal, order, hash, text and fields" )
     DIAG( TKO1259, SEV_ERROR,   "'derive' needs a named type or class, not %0" )
     DIAG( TKO1260, SEV_ERROR,   "'derive' in a type with an anonymous union: which member is live cannot be known" )
     DIAG( TKO1261, SEV_ERROR,   "'derive equal' on '%0' needs '=' on every field, and field '%1' is '%2', which has none" )
@@ -1277,6 +1279,11 @@
     DIAG( TKO1277, SEV_ERROR,   "'%0' is nomove, so 'move( )' cannot relocate it; pass it byref or by pointer" )
     DIAG( TKO1278, SEV_ERROR,   "'swap' relocates both objects, and '%0' is nomove" )
     DIAG( TKO1279, SEV_ERROR,   "'redim preserve' relocates every element, and '%0' is nomove" )
+    '' 1280-1289: 'visitfields' and 'visitvalue' (RFC 0020; symbols/visitfields.tiko, symbols/derive.tiko).
+    DIAG( TKO1280, SEV_ERROR,   "visitfields( ) walks a type with 'derive fields', and '%0' has none" )
+    DIAG( TKO1281, SEV_ERROR,   "%0( ) cannot tell the type of its value here" )
+    DIAG( TKO1282, SEV_ERROR,   "%0( ) needs a variable, a field, an element or a dereference here, not an expression" )
+    DIAG( TKO1283, SEV_ERROR,   "%0( ) takes %1" )
 
 #endmacro
 

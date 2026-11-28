@@ -56,6 +56,8 @@ public enum ConfigErrorCode
     CFG_INVALID_DATETIME        '' a date-time that is malformed or does not exist
     CFG_NOT_REPRESENTABLE       '' a value the output format cannot hold
     CFG_IO                      '' reading the file failed; OsCode( ) is the fs.FsErrorCode
+    CFG_WRONG_KIND              '' DecodeToml: a value of another kind than its field (RFC 0020)
+    CFG_UNKNOWN_KEY             '' DecodeToml, strict: a key no field names
 end enum
 
 public function ConfigErrorMessage( byval c as ConfigErrorCode ) as ustring
@@ -69,6 +71,8 @@ public function ConfigErrorMessage( byval c as ConfigErrorCode ) as ustring
     case CFG_INVALID_DATETIME  : return "invalid date-time"
     case CFG_NOT_REPRESENTABLE : return "value not representable"
     case CFG_IO                : return "input/output error"
+    case CFG_WRONG_KIND        : return "value of the wrong kind"
+    case CFG_UNKNOWN_KEY       : return "unknown key"
     end select
     return "unknown error"
 end function

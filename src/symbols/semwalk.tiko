@@ -154,7 +154,7 @@ private sub CheckMemberSym_ _
     if s = nullptr then return
     dim as boolean isPriv = ((s->flags and SYMF_MEMB_PRIVATE) <> 0)
     dim as boolean isProt = ((s->flags and SYMF_MEMB_PROTECTED) <> 0)
-    if (isPriv = false) andalso (isProt = false) then return
+    if ((isPriv = false) andalso (isProt = false)) orelse ((c.ast->Kind( id ) = N_MEMBER) andalso ((c.ast->Flags( id ) and NF_VF_SYNTH) <> 0)) then return   '' RFC 0020
 
     dim as TypeId owner = OwningType_( c, s )
     if owner = TYPE_NONE then return

@@ -57,7 +57,7 @@ sub DiscoverInstantiations_ _
         diags.errors += 1
         c.genArgSeen.Put( cast( uint32, deep[i].range.first ), 1 )
     next
-    InstantiatePending_( c )
+    VfExpandAll_( c ) : InstantiatePending_( c )   '' visitfields.tiko: the sites this walk recorded
     InstantiatePendingProcs_( c )
     '' ...AND SO ARE THE WALK'S USINGS. A 'using ns' is visible from where it stands because
     '' the real walk registers it on reaching it; registered here, every one in the unit was
@@ -82,5 +82,5 @@ function HasGenericDecl_( byref c as Ctx ) as boolean
             if (StmtOf( c, n )->extra and Tko.PF_GENERIC_PROC) <> 0 then return true
         end if
     next
-    return false
+    return VfNamesUsed_( c )   '' visitfields / visitvalue are expanded between the walks too
 end function

@@ -975,12 +975,12 @@ sub InstantiatePendingProcs_( byref c as Ctx )
             '' lowered, which is what says the shape is fine and only the order was
             '' wrong. COLLECT still runs lambdas-first: '@__tko_lambda_...' in the
             '' body has to resolve, and that needs the symbol, not the walk.
-            MarkInstBody_( c, fresh, q, pfr ) : c.diags->EnterInst( pfr )
+            MarkInstBody_( c, fresh, q, pfr ) : c.diags->EnterInst( pfr ) : dim as int32 vfm = c.vfSites.Count
             WalkStmt( c, fresh, home )
             for li as int32 = 0 to q.lambdas.Count - 1
                 WalkStmt( c, cast( Tko.NodeId, q.lambdas[li] ), home )
             next
-            c.diags->LeaveInst( pfr )
+            VfExpandFrom_( c, vfm ) : c.diags->LeaveInst( pfr )   '' visitfields.tiko
             '' Collect declares its own symbol for a fresh unqualified definition, and
             '' that one carries the node. The symbol the CALL SITE was given is the one
             '' declared before the body existed, so it is pointed at the same node here
@@ -1482,12 +1482,12 @@ private sub InstantiateMembers_ _
         '' BODY FIRST, then its lambdas -- the same order and the same reason as in
         '' InstantiatePendingProcs_ above: a capturing lambda's closure type is
         '' synthesised by the walk of the N_CLOSURE node inside the body.
-        MarkInstBody_( c, fresh, q, c.curInstFrame ) : c.diags->EnterInst( c.curInstFrame )
+        MarkInstBody_( c, fresh, q, c.curInstFrame ) : c.diags->EnterInst( c.curInstFrame ) : dim as int32 vfm = c.vfSites.Count
         WalkStmt( c, fresh, scope_ )
         for li as int32 = 0 to q.lambdas.Count - 1
             WalkStmt( c, cast( Tko.NodeId, q.lambdas[li] ), scope_ )
         next
-        c.diags->LeaveInst( c.curInstFrame )
+        VfExpandFrom_( c, vfm ) : c.diags->LeaveInst( c.curInstFrame )   '' visitfields.tiko
     next
     InstClassImplements_( c, gnode, iin )       '' its 'implements', per instance: genericiface.tiko
     while c.gparamName.Count > gmark

@@ -1,0 +1,18 @@
+'' RUN: std/config EncodeToml / DecodeToml over visitfields (RFC 0020 P3): a nested table, an
+'' array of tables, an array of integers, a LocalDate, snake_case and declared keys; a round trip
+'' equal by 'derive equal'; a missing key keeping its initializer; CFG_WRONG_KIND, CFG_UNKNOWN_KEY
+'' and CFG_NUMBER_RANGE with dotted paths; a const value encoded.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-config-fields.tiko -o tests/codegen/stdconfigfields.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdconfigfields.exe
+'' RUN: tests/codegen/stdconfigfields.exe
+'' EXPECT-RUN-OUT: start_ts = 1000
+'' EXPECT-RUN-OUT: partial rev 5  goal 16  unit kg
+'' EXPECT-RUN-OUT: value of the wrong kind: cfg.goal_hours: expected a number
+'' EXPECT-RUN-OUT: value of the wrong kind: fasts[1].uid: expected a string
+'' EXPECT-RUN-OUT: unknown key: colour
+'' EXPECT-RUN-OUT: number out of range: small
+'' EXPECT-RUN-OUT: GoalHours = 16.0
+'' EXPECT-RUN-OUT: ok
