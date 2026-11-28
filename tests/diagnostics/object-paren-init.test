@@ -1,0 +1,21 @@
+'' TKO0912 and TKO0965, fbc's 7 and 99: a '( ... )' list into a type that extends OBJECT, or that
+'' holds a field of one. tiko filled the fields with the vtable pointer counted as the first.
+'' ObjectListBad_ in symbols/tupleconv.bas; braceinit.bas asks it for defaults and arrays.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/object-paren-init.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: object-paren-init.bas(19,16): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(21,28): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(24,12): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(26,16): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(27,24): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(28,18): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(29,18): error TKO0965
+'' EXPECT-OUT: object-paren-init.bas(30,19): error TKO0965
+'' EXPECT-OUT: object-paren-init.bas(31,28): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(32,5): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(33,7): error TKO0912
+'' EXPECT-OUT: object-paren-init.bas(35,24): error TKO0912
+'' EXPECT-NOT: object-paren-init.bas(38,
+'' EXPECT-NOT: object-paren-init.bas(40,
+'' EXPECT-MAX-DIAG: 12
