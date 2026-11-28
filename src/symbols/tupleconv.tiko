@@ -250,6 +250,64 @@ private function TypeLitTextBad_ _
     return true
 end function
 
+'' A '( ... )' LIST INTO A TYPE THAT EXTENDS OBJECT -- fbc's error 7, "Expected ')'", and 99 for
+'' 'type( ... )'. Measured on fbc 1.10.1, 2026-11-28, over 'type Loc extends object : as long
+'' aisle, bin : end type' with no constructor:
+''
+''     dim as Loc k = ( 1, 3 )                  error 7     local, 'shared', 'static' alike
+''     k = type( 1, 3 )                         error 99
+''     dim as Outer o = ( ( 1, 3 ), 5 )         error 7     Outer holds a Loc field
+''     dim as Loc k = ( k0 )                    fine        a copy, not a list
+''
+'' Such a type is constructed -- its first hidden word is the vtable pointer -- and never filled
+'' field by field. tiko filled it anyway, the vtable pointer counted as the first field: '( 1, 3 )'
+'' printed '3  0', and a virtual call through that pointer would crash. 'type<Loc>( 1, 3 )' is
+'' declshape.tiko's TKO0912 already. A type that declares a constructor is a call, not judged.
+'' The type that blocks the list: t itself, or the type of a field holding one, at any depth.
+private function TcObjectFilled_ ( byref c as Ctx, byval t as TypeId, byval depth as int32 ) as TypeId
+    if depth > 8 then return TYPE_NONE
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = TK_ARRAY then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->Kind( t ) <> TK_UDT then return TYPE_NONE
+    if TcTuple_( c, t ) orelse DeclaresAnywhere_( c, t, "__ctor" ) then return TYPE_NONE
+    if ExtendsObject_( c, t ) then return t
+    dim as Symbol ptr us = UdtSymbolOf_( c, t )
+    if (us = nullptr) orelse (us->inner = SCOPE_NONE) then return TYPE_NONE
+    dim as SymScope ptr sc = c.syms->ScopeAt( us->inner )
+    dim as SymbolId cur = iif( sc <> nullptr, sc->firstSym, SYMBOL_NONE )
+    for guard as int32 = 0 to 9999
+        if cur = SYMBOL_NONE then exit for
+        dim as Symbol ptr f = c.syms->SymbolAt( cur )
+        if f = nullptr then exit for
+        if (f->kind = cast( uint8, SYM_FIELD )) andalso (f->type_ <> TYPE_NONE) then
+            if TcObjectFilled_( c, f->type_, depth + 1 ) <> TYPE_NONE then return f->type_
+        end if
+        cur = f->nextInScope
+    next
+    return TYPE_NONE
+end function
+
+'' The list 'rn' filling 't', reported if TcObjectFilled_ finds a type that extends OBJECT: TKO0912
+'' for t itself, TKO0965 for a field. An assignment, a 'dim', a 'return' and an argument ask this
+'' through TupleConvBad_; a field's or a parameter's default and an array's elements through
+'' braceinit.tiko. A 'type<T>( ... )' that names its type is declshape.tiko's.
+function ObjectListBad_ ( byref c as Ctx, byval t as TypeId, byval rn as NodeId ) as boolean
+    if (rn = NODE_NONE) orelse (t = TYPE_NONE) then return false
+    while c.ast->Kind( rn ) = N_PAREN
+        dim as ListPayload ptr pl = c.ast->ListOf( rn )
+        if pl->count <> 1 then exit while
+        rn = cast( NodeId, c.ast->ChildSlot( pl->first ) )
+    wend
+    if c.ast->Kind( rn ) <> N_TUPLE then return false
+    if ((c.ast->Flags( rn ) and NF_TYPE_LITERAL) <> 0) andalso (c.ast->ListOf( rn )->target <> NODE_NONE) then return false
+    dim as TypeId tu = c.types->Unqualify( t )
+    if c.types->Kind( tu ) = TK_REFERENCE then tu = c.types->Unqualify( c.types->Inner( tu ) )
+    dim as TypeId ob = TcObjectFilled_( c, tu, 0 )
+    if ob = TYPE_NONE then return false
+    c.diags->Report( iif( ob = tu, TKO0912, TKO0965 ), PointRange( c.ast->Loc( rn ) ), c.types->Name( tu ) )
+    return true
+end function
+
 private function TupleConvBad_ _
     ( byref c as Ctx, byval t as TypeId, byval rn as NodeId, byval depth as int32 ) as boolean
     if (rn = NODE_NONE) orelse (depth > 8) then return false
@@ -266,6 +324,7 @@ private function TupleConvBad_ _
         c.diags->Report( TKO1009, PointRange( c.ast->Loc( rn ) ), "( ... )", c.types->Name( c.types->Unqualify( t ) ), "" )
         return true
     end if
+    if ObjectListBad_( c, t, rn ) then return true
     if (c.ast->Flags( rn ) and NF_TYPE_LITERAL) <> 0 then return false
     t = c.types->Unqualify( t )
     if TcTuple_( c, t ) = false then return false

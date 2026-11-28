@@ -115,6 +115,8 @@ private sub BrArrayList_ _
                 BrReportList_( c, el )
             end if
         case N_TUPLE, N_PAREN
+            '' An element that extends OBJECT is not filled by a list (tupleconv.tiko); one per row.
+            if ObjectListBad_( c, elemT, el ) then return
             BrTuple_( c, el, elemT )
         end select
     next
@@ -205,6 +207,7 @@ private sub BrWalk_ _
         if fs = nullptr then return
         dim as StmtPayload ptr fp = c.ast->StmtOf( id )
         BrDeclInit_( c, fp->c, fs->type_, fp->name, false )
+        ObjectListBad_( c, fs->type_, fp->c )            '' tupleconv.tiko
         return
     case N_PARAM
         '' NO PARAMETER TAKES ONE: an array parameter has no default at all.
@@ -213,6 +216,7 @@ private sub BrWalk_ _
             if c.ast->Kind( pp->b ) = N_INITIALIZER then
                 c.diags->Report( TKO0845, PointRange( c.ast->Loc( pp->b ) ), c.names->Spelling( pp->name ) )
             end if
+            ObjectListBad_( c, c.info->TypeOf_( pp->a ), pp->b )   '' tupleconv.tiko
         end if
         return
     case N_PROC
