@@ -1,0 +1,14 @@
+'' A generic procedure with a forward 'declare', alone and beside an ordinary overload of
+'' its name -- see the source. Both were TKO0993: the instantiation re-parsed the declare,
+'' which has no parameters to bind and no body.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/generic-proc-declared.bas -o tests/codegen/genericprocdeclared.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0993
+'' RUN: tests/codegen/genericprocdeclared.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  1
+'' EXPECT-RUN-OUT:  2.5
+'' EXPECT-RUN-OUT:  42
+'' EXPECT-RUN-OUT:  2.5

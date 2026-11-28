@@ -187,6 +187,12 @@ private function UndefinedProcWithArity _
         dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
         dim as boolean isProc = (pn <> Tko.NODE_NONE) andalso (pn <> 0)
         if isProc then isProc = (w.ast->Kind( pn ) = Tko.N_PROC)
+        '' A GENERIC BODY JOINS ONLY A GENERIC DECLARATION, an ordinary body only an
+        '' ordinary one. 'declare sub Emit overload( byval x as longint )' beside 'declare
+        '' sub Emit( of U )( byval x as U )' are two of arity 1, so neither body joined
+        '' either; the generic's symbol kept its bodiless declare, and the instantiation
+        '' re-parsed THAT -- a prototype with no parameters (TKO0993, the MIR verifier).
+        if isProc then isProc = (((StmtOf( w, pn )->extra xor sp->extra) and Tko.PF_GENERIC_PROC) = 0)
         '' ...AND ANYWHERE, a body that writes OVERLOAD joins a declaration that did not
         '' only with the same parameters as written: fbc takes 'declare function F( byval x
         '' as long )' then 'function F overload( byval x as long )' as one procedure, but

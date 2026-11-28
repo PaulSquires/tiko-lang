@@ -51,7 +51,9 @@ end function
 
 '' THE DEFINITION of a generic method, which is what an instantiation re-parses. The
 '' method's symbol carries its DECLARATION -- the line inside 'type Box' -- and that has
-'' no body: re-parsed, it produced a prototype and nothing to lower.
+'' no body: re-parsed, it produced a prototype and nothing to lower. A FORWARD-DECLARED
+'' free generic is the same shape: 'declare sub Emit( of U )( byval x as U )' keeps the
+'' symbol's payload, and its instance called with one argument declared none (TKO0993).
 private function GenericMethodDef_( byref c as Ctx, byval msid as Tko.SymbolId ) as Tko.NodeId
     dim as int32 n0 = c.ast->tokenRanges.Count
     for i as int32 = 0 to n0 - 3 step 3
@@ -59,7 +61,6 @@ private function GenericMethodDef_( byref c as Ctx, byval msid as Tko.SymbolId )
         if c.ast->Kind( dn ) <> Tko.N_PROC then continue for
         dim as Tko.StmtPayload ptr dp = StmtOf( c, dn )
         if (dp->extra and Tko.PF_GENERIC_PROC) = 0 then continue for
-        if dp->ownerName = 0 then continue for
         if c.info->RefOf( dn ) <> msid then continue for
         if dp->b = Tko.NODE_NONE then continue for
         return dn
@@ -68,20 +69,15 @@ private function GenericMethodDef_( byref c as Ctx, byval msid as Tko.SymbolId )
 end function
 
 '' THE NODE AN INSTANTIATION OF THIS GENERIC RE-PARSES: 'gn', its symbol's own -- unless
-'' the generic is a METHOD, whose symbol holds the declaration and whose body is the
-'' definition (above). By the symbol's SCOPE, not by how the call was written: 'Put_( of
-'' Person )( r )' inside another method names it with no base at all, instantiated the
+'' that is a DECLARE, as a METHOD's always is and a forward-declared procedure's is, whose
+'' body is the definition (above). By the symbol, not by how the call was written: 'Put_(
+'' of Person )( r )' inside another method names it with no base at all, instantiated the
 '' declaration, and cached that -- so a later 'b.Put_( of Person )' got the same empty
-'' instance. NODE_NONE when a method has no definition to instantiate.
+'' instance. NODE_NONE when there is no definition to instantiate.
 private function GenericMethodBody_ _
     ( byref c as Ctx, byval gsid as Tko.SymbolId, byval gn as Tko.NodeId ) as Tko.NodeId
 
-    dim as Tko.Symbol ptr gs = c.syms->SymbolAt( gsid )
-    if gs = nullptr then return gn
-    dim as Tko.SymScope ptr sc = c.syms->ScopeAt( gs->parent )
-    if sc = nullptr then return gn
-    if sc->kind <> cast( uint8, Tko.SCOPEK_TYPE ) then return gn
-    if StmtOf( c, gn )->b <> Tko.NODE_NONE then return gn   '' defined inside the type
+    if StmtOf( c, gn )->b <> Tko.NODE_NONE then return gn   '' defined where it was declared
     return GenericMethodDef_( c, gsid )
 end function
 
