@@ -51,10 +51,6 @@ jobs:
           mkdir -p toolchains
           cp -r seed/cache/windows/tiko-windows toolchains/tiko-windows || cp -r seed/cache/windows toolchains/tiko-windows
           ls toolchains/tiko-windows/lib
-      # The seed's AfxNova predates '$"' interpolation (RFC-0002): its '$"' literals with
-      # braces become '"', as in utils/AfxNova. See build/afxdollar.py.
-      - name: AfxNova '$"' literals
-        run: python build/afxdollar.py toolchains/tiko-windows/inc
       - name: clang
         run: |
           command -v clang || echo "C:/Program Files/LLVM/bin" >> "$GITHUB_PATH"
