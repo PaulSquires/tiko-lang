@@ -1,0 +1,11 @@
+'' RUN: std/hardware phase P2 -- GetCpu (threads >= cores >= 1, threads >= os.CpuCount, the
+'' hybrid split 0 or every core), GetDisks (a disk at least, sizes, power-of-two sector sizes,
+'' SolidState -1/0/1, distinct ids) and DiskOf( the program ) one of GetDisks' ids, on this
+'' machine; relations only, never values (C:\dev\docs\tiko-stdlib\RFC-0003).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-hardware-p2.tiko -o tests/codegen/stdhwp2.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdhwp2.exe
+'' RUN: tests/codegen/stdhwp2.exe
+'' EXPECT-RUN-OUT: ok
