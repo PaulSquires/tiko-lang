@@ -1,0 +1,83 @@
+'' std/hardware phase P2 (C:\dev\docs\tiko-stdlib\RFC-0003): GetCpu, GetDisks and DiskOf on
+'' this machine -- relations and shapes only, never the values, and no serial number is
+'' printed.  Prints "ok".
+#import "std/hardware"
+#import "std/os"
+#import "std/containers"
+using hardware
+using containers
+
+dim shared as int32 fails = 0
+sub Check( byval cond as boolean, byref what as const string )
+    if( cond = FALSE ) then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+function IsPow2( byval n as int64 ) as boolean
+    return n > 0 andalso ( n and ( n - 1 ) ) = 0
+end function
+
+Check( DiskBusName( DISK_BUS_NVME ) = "NVMe" andalso DiskBusName( DISK_BUS_UNKNOWN ) = "unknown", "bus names" )
+
+#if defined( TIKO_OS_WINDOWS ) or defined( TIKO_OS_LINUX )
+
+'' ---- the CPU
+var rc = GetCpu( )
+Check( rc.IsOk( ), "GetCpu" )
+if( rc.IsOk( ) ) then
+    dim as CpuInfo c = rc.Value( )
+    Check( c.Cores >= 1 andalso c.Threads >= c.Cores, "threads >= cores >= 1" )
+    Check( c.Threads >= os.CpuCount( ), "threads >= the CPUs this process may use" )
+    dim as int32 kinds = c.PerformanceCores + c.EfficiencyCores
+    Check( kinds = 0 orelse kinds = c.Cores, "performance + efficiency cores is 0 or every core" )
+    Check( c.MaxMhz >= 0, "max MHz" )
+    Check( c.Name = trim( c.Name ), "name trimmed" )
+end if
+
+'' ---- the disks
+var rd = GetDisks( )
+Check( rd.IsOk( ), "GetDisks" )
+dim as Array( of DiskInfo ) disks
+if( rd.IsOk( ) ) then disks = rd.Value( )
+Check( disks.Count( ) > 0, "at least one disk" )
+for i as int32 = 0 to disks.Count( ) - 1
+    dim as DiskInfo d = disks[i]
+    Check( len( d.Id ) > 0 andalso len( d.DevicePath ) > 0, "id and path" )
+    Check( d.SizeBytes > 0, "size > 0" )
+    Check( d.LogicalSectorBytes >= 512 andalso IsPow2( d.LogicalSectorBytes ), "logical sector a power of two >= 512" )
+    Check( d.PhysicalSectorBytes >= d.LogicalSectorBytes andalso IsPow2( d.PhysicalSectorBytes ), "physical sector" )
+    Check( d.SolidState >= -1 andalso d.SolidState <= 1, "solid state -1, 0 or 1" )
+    Check( d.Model = trim( d.Model ) andalso d.SerialNumber = trim( d.SerialNumber ), "text trimmed" )
+    if( i > 0 ) then Check( d.Id <> disks[i - 1].Id, "ids distinct" )
+next
+
+'' ---- the disk this program is on: one of the list, or (Linux) a file system on no disk
+var ro = DiskOf( command( 0 ) )
+if( ro.IsOk( ) ) then
+    dim as boolean listed = FALSE
+    for i as int32 = 0 to disks.Count( ) - 1
+        if( disks[i].Id = ro.Value( ).Id ) then listed = TRUE
+    next
+    Check( listed, "DiskOf( the program ) is listed" )
+else
+    #ifdef TIKO_OS_WINDOWS
+    Check( FALSE, "DiskOf( the program ): " & ro.Failure( ).Message( ) )
+    #else
+    Check( ro.Failure( ).Code( ) = HW_NOT_FOUND, "DiskOf( the program ) fails only as not found" )
+    #endif
+end if
+#ifdef TIKO_OS_LINUX
+Check( DiskOf( "/proc/cpuinfo" ).IsOk( ) = FALSE, "proc is on no disk" )
+#endif
+
+#else
+
+Check( GetCpu( ).IsOk( ) = FALSE andalso GetCpu( ).Failure( ).Code( ) = HW_UNSUPPORTED, "GetCpu unsupported" )
+Check( GetDisks( ).IsOk( ) = FALSE andalso GetDisks( ).Failure( ).Code( ) = HW_UNSUPPORTED, "GetDisks unsupported" )
+Check( DiskOf( "/" ).IsOk( ) = FALSE andalso DiskOf( "/" ).Failure( ).Code( ) = HW_UNSUPPORTED, "DiskOf unsupported" )
+
+#endif
+
+if( fails = 0 ) then print "ok"

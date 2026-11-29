@@ -29,7 +29,7 @@ libraries in `inc/fb`; that directory is gone, and its code lives here.
 | `std/uuids` | `Uuid`, `NewV4`, `NewV7`, `Parse` | |
 | `std/hash` | `Hasher`: CRC-32/32C, Adler-32, FNV-1a, xxHash64, MD5, SHA-1, SHA-2; `Hmac( of H )`; `DigestFile` | |
 | `std/os` | `Args`, `GetEnv`/`SetEnv`/`Environment`/`ExpandEnv`, host facts, `ExitWith`, `CatchInterrupt` and the interrupt flag | |
-| `std/hardware` | what machine this is: `GetSystem` (maker, model, serial number, UUID, board), `GetFirmware` (vendor, version, ISO release date), `GetSmbios` and its decoders; Windows and Linux, no rights needed except Linux's serial, UUID and raw table | |
+| `std/hardware` | what machine this is: `GetSystem` (maker, model, serial number, UUID, board), `GetFirmware` (vendor, version, ISO release date), `GetCpu` (name, cores, threads, hybrid split, max MHz), `GetDisks` and `DiskOf` (model, serial, size, sector sizes, bus, SSD), `GetSmbios` and its decoders; Windows and Linux, no rights needed except Linux's serial, UUID and raw table | |
 | `std/process` | `Command`, `Child`, `PipeStream`, `ExitStatus`, `Run`, `Capture`, `Shell` | |
 | `std/net` | `IpAddress`, `SocketAddress`, `Resolve`, `TcpStream` (an `fs.Stream`), `TcpListener`, `UdpSocket`; `Url`, `QueryValues`, `ParseUrl`, `ParseQuery` | |
 | `std/tls` | `TlsStream` (an `fs.Stream`: `ConnectHost`, `Connect`, `Accept`), `TlsConfig`; SChannel on Windows, OpenSSL 3 loaded at run time on Linux | |

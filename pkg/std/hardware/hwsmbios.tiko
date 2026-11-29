@@ -100,3 +100,17 @@ public function FirmwareFromSmbios( byref sd as SmbiosData ) as FirmwareInfo
     r.ReleaseDate = hwIsoDate( hString( p, total, s0, &h08 ) )
     return r
 end function
+
+'' The processor fields SMBIOS has: type 4's version (the name) at 10h, manufacturer at 07h
+'' and maximum speed in MHz at 14h, from the first processor structure.  Cores and threads
+'' come from the OS, which counts every socket and knows the hybrid kinds.
+sub hwCpuFromSmbios( byref sd as SmbiosData, byref c as CpuInfo )
+    dim as int64 total = sd.Table.Count( )
+    if( total < 4 ) then exit sub
+    dim as const ubyte ptr p = sd.Table.Data( )
+    dim as int64 s4 = hFind( p, total, 4 )
+    if( s4 < 0 ) then exit sub
+    c.Name = hString( p, total, s4, &h10 )
+    c.Vendor = hString( p, total, s4, &h07 )
+    if( p[s4 + 1] >= &h16 ) then c.MaxMhz = p[s4 + &h14] or ( cast( int32, p[s4 + &h15] ) shl 8 )
+end sub

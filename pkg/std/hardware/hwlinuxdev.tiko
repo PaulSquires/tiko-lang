@@ -1,0 +1,377 @@
+#module "hardware"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+using containers
+using outcome
+'' std/hardware: hwlinuxdev -- the Linux CPU and disks, all of it readable without root.
+''
+'' CPU.  The name and maker are /proc/cpuinfo's "model name" and "vendor_id" (x86 only: an
+'' arm64 cpuinfo has neither, only implementer and part numbers, so there the name comes
+'' from SMBIOS type 4 when the caller is root, and is empty otherwise).  Cores and threads
+'' are /sys/devices/system/cpu/cpuN/topology: a thread a cpuN, a core a distinct
+'' (physical_package_id, core_id).  A hybrid CPU says which cores are which in one of two
+'' ways: Intel's /sys/devices/cpu_core/cpus and cpu_atom/cpus lists, or a cpu_capacity per
+'' cpuN that differs (ARM big.LITTLE; equal everywhere on a CPU that is not hybrid).
+'' MaxMhz is cpufreq/cpuinfo_max_freq, in kHz.  /proc files report a size of 0, so they are
+'' read to their end here: fs.ReadAllBytes trusts the size (measured: 0 bytes, no error).
+''
+'' DISKS.  /sys/block, keeping the entries with a device link (that leaves out loop, ram,
+'' zram, dm- and md devices) and not sr (CD and DVD drives).  Size is size x 512 whatever
+'' the sector size; the sector sizes, removable and rotational are files beside it.  The
+'' model, serial and revision are the device's own files: an NVMe namespace's device is its
+'' controller, with model, serial and firmware_rev; a SCSI or SATA disk has vendor, model
+'' and rev, and its serial in the vpd_pg80 page or, failing that, the name of its
+'' /dev/disk/by-id/ata- link.  The bus is read from where the device sits (its canonical
+'' path): .../nvme..., .../usb..., .../virtio..., .../ata... and so on.  rotational is 1 on
+'' a virtio disk whatever lies under it (measured), so a virtual disk's SolidState is -1.
+''
+'' DiskOf.  stat( path ).st_dev (fs.GetFileId) names the block device the file system is
+'' on, /sys/dev/block/<major>:<minor>; a partition's disk is its parent directory, and a
+'' device-mapper or md device (LVM, LUKS, RAID) is followed down its first slave.  A file
+'' system on no block device (tmpfs, proc, 9p, NFS) is HW_NOT_FOUND.
+
+#ifdef TIKO_OS_LINUX
+
+extern "C"
+    declare function tkhw_open alias "open" ( byval p as const zstring ptr, byval oflags as long, ... ) as long
+    declare function tkhw_read alias "read" ( byval fd as long, byval buf as any ptr, byval n as uinteger ) as integer
+    declare function tkhw_close alias "close" ( byval fd as long ) as long
+end extern
+
+'' A file's whole text, to its end, whatever size it reports; "" when it cannot be read.
+private function hReadToEnd( byref path as const string ) as string
+    dim as long fd = tkhw_open( strptr( path ), 0 )      '' O_RDONLY
+    if( fd < 0 ) then return ""
+    dim as string r
+    dim as ubyte buf(0 to 4095)
+    do
+        dim as integer n = tkhw_read( fd, @buf(0), 4096 )
+        if( n <= 0 ) then exit do
+        dim as string chunk = space( n )
+        for i as integer = 0 to n - 1
+            chunk[i] = buf(i)
+        next
+        r &= chunk
+    loop
+    tkhw_close( fd )
+    return r
+end function
+
+'' One sysfs value, trimmed; "" when it is missing or unreadable.
+private function hSys( byref path as const ustring ) as ustring
+    dim as Array( of ubyte ) b
+    if( fs.ReadAllBytes( path, b ).IsOk( ) = FALSE ) then return ""
+    return hwText( b.Data( ), b.Count( ) )
+end function
+
+private function hSysInt( byref path as const ustring ) as int64
+    dim as ustring s = hSys( path )
+    if( len( s ) = 0 ) then return -1
+    return vallng( s )
+end function
+
+private function hBaseName( byref p as const ustring ) as ustring
+    dim as int32 k = instrrev( p, "/" )
+    return mid( p, k + 1 )
+end function
+
+private function hDirName( byref p as const ustring ) as ustring
+    dim as int32 k = instrrev( p, "/" )
+    if( k <= 1 ) then return "/"
+    return left( p, k - 1 )
+end function
+
+private function hStarts( byref s as const ustring, byref pre as const ustring ) as boolean
+    return left( s, len( pre ) ) = pre
+end function
+
+'' -------------------------------------------------------------- the CPU
+
+'' A kernel cpulist, "0-7,16-23", as a membership array over cpu numbers.
+private sub hCpuList( byref text as const ustring, flags() as boolean )
+    dim as ustring s = text
+    while( len( s ) > 0 )
+        dim as int32 k = instr( s, "," )
+        dim as ustring part = s
+        if( k > 0 ) then
+            part = left( s, k - 1 )
+            s = mid( s, k + 1 )
+        else
+            s = ""
+        end if
+        dim as int32 d = instr( part, "-" ), a, b
+        if( d > 0 ) then
+            a = valint( left( part, d - 1 ) ) : b = valint( mid( part, d + 1 ) )
+        else
+            a = valint( part ) : b = a
+        end if
+        for c as int32 = a to b
+            if( c >= lbound( flags ) andalso c <= ubound( flags ) ) then flags(c) = TRUE
+        next
+    wend
+end sub
+
+private function hIndexOf( list as Array( of ustring ), byref v as const ustring ) as int32
+    for i as int32 = 0 to list.Count( ) - 1
+        if( list[i] = v ) then return i
+    next
+    return -1
+end function
+
+public function GetCpu( ) as Result( of CpuInfo, HwError )
+    dim as CpuInfo c
+    '' /proc/cpuinfo: the first "model name" and "vendor_id"
+    dim as string info = hReadToEnd( "/proc/cpuinfo" )
+    dim as int32 processors = 0
+    dim as int64 st = 1
+    while( st <= len( info ) )
+        dim as int64 e = instr( st, info, !"\n" )
+        if( e = 0 ) then e = len( info ) + 1
+        dim as string ln = mid( info, st, e - st )
+        st = e + 1
+        dim as int32 colon = instr( ln, ":" )
+        if( colon > 0 ) then
+            dim as string key = trim( left( ln, colon - 1 ), any !" \t" )
+            dim as ustring v = trim( mid( ln, colon + 1 ), any !" \t" )
+            if( key = "processor" ) then processors += 1
+            if( key = "model name" andalso len( c.Name ) = 0 ) then c.Name = v
+            if( key = "vendor_id" andalso len( c.Vendor ) = 0 ) then
+                select case v
+                case "GenuineIntel" : c.Vendor = "Intel"
+                case "AuthenticAMD" : c.Vendor = "AMD"
+                case else           : c.Vendor = v
+                end select
+            end if
+        end if
+    wend
+    if( len( c.Name ) = 0 ) then
+        var t = GetSmbios( )                                 '' root only; empty otherwise
+        if( t.IsOk( ) ) then
+            dim as CpuInfo sm
+            hwCpuFromSmbios( t.Value( ), sm )
+            c.Name = sm.Name
+            if( len( c.Vendor ) = 0 ) then c.Vendor = sm.Vendor
+        end if
+    end if
+
+    '' the topology of every cpuN
+    const HW_MAXCPU = 4095
+    dim as boolean isCore(0 to HW_MAXCPU), isAtom(0 to HW_MAXCPU)
+    dim as boolean hybridLists = fs.Exists( "/sys/devices/cpu_core/cpus" ) andalso fs.Exists( "/sys/devices/cpu_atom/cpus" )
+    if( hybridLists ) then
+        hCpuList( hSys( "/sys/devices/cpu_core/cpus" ), isCore() )
+        hCpuList( hSys( "/sys/devices/cpu_atom/cpus" ), isAtom() )
+    end if
+    dim as Array( of ustring ) cores, perfCores, effCores
+    dim as Array( of int64 ) coreCapacity
+    dim as int64 maxKhz = 0
+    for each r in fs.ReadDir( "/sys/devices/system/cpu" )
+        if( r.IsOk( ) = FALSE ) then continue for
+        dim as ustring nm = r.Value( ).Name( )
+        if( hStarts( nm, "cpu" ) = FALSE orelse len( nm ) < 4 ) then continue for
+        dim as boolean digits = TRUE
+        for i as int32 = 4 to len( nm )
+            dim as int32 ch = asc( mid( nm, i, 1 ) )
+            if( ch < 48 orelse ch > 57 ) then digits = FALSE
+        next
+        if( digits = FALSE ) then continue for
+        dim as ustring base_ = "/sys/devices/system/cpu/" & nm
+        dim as int64 coreId = hSysInt( base_ & "/topology/core_id" )
+        if( coreId < 0 ) then continue for                   '' offline: no topology
+        c.Threads += 1
+        dim as ustring key = hSysInt( base_ & "/topology/physical_package_id" ) & ":" & coreId
+        dim as int32 ix = hIndexOf( cores, key )
+        dim as int64 cap = hSysInt( base_ & "/cpu_capacity" )
+        if( ix < 0 ) then
+            cores.Push( key )
+            coreCapacity.Push( cap )
+        elseif( cap > coreCapacity[ix] ) then
+            coreCapacity[ix] = cap
+        end if
+        dim as int32 n = valint( mid( nm, 4 ) )
+        if( hybridLists andalso n <= HW_MAXCPU ) then
+            if( isCore(n) andalso hIndexOf( perfCores, key ) < 0 ) then perfCores.Push( key )
+            if( isAtom(n) andalso hIndexOf( effCores, key ) < 0 ) then effCores.Push( key )
+        end if
+        dim as int64 khz = hSysInt( base_ & "/cpufreq/cpuinfo_max_freq" )
+        if( khz > maxKhz ) then maxKhz = khz
+    next
+    c.Cores = cores.Count( )
+    if( c.Threads = 0 ) then                                 '' no topology at all: count processors
+        c.Threads = processors
+        c.Cores = processors
+    end if
+    if( hybridLists ) then
+        c.PerformanceCores = perfCores.Count( )
+        c.EfficiencyCores = effCores.Count( )
+    else
+        dim as int64 hi = -1, lo = -1
+        for i as int32 = 0 to coreCapacity.Count( ) - 1
+            if( coreCapacity[i] > hi ) then hi = coreCapacity[i]
+            if( coreCapacity[i] >= 0 andalso ( lo < 0 orelse coreCapacity[i] < lo ) ) then lo = coreCapacity[i]
+        next
+        if( hi > 0 andalso lo >= 0 andalso lo < hi ) then
+            for i as int32 = 0 to coreCapacity.Count( ) - 1
+                if( coreCapacity[i] = hi ) then c.PerformanceCores += 1
+            next
+            c.EfficiencyCores = c.Cores - c.PerformanceCores
+        end if
+    end if
+    if( maxKhz > 0 ) then c.MaxMhz = maxKhz \ 1000
+    return Ok( of CpuInfo, HwError )( c )
+end function
+
+'' -------------------------------------------------------------- disks
+
+private function hBusOf( byref nm as const ustring, byref devPath as const ustring ) as DiskBus
+    dim as ustring p = lcase( devPath )
+    if( hStarts( nm, "nvme" ) orelse instr( p, "/nvme" ) > 0 ) then return DISK_BUS_NVME
+    if( instr( p, "/usb" ) > 0 ) then return DISK_BUS_USB
+    '' Hyper-V's VMBus is ACPI device MSFT1000 (WSL2, measured: no "vmbus" in the path)
+    if( instr( p, "/virtio" ) > 0 orelse instr( p, "/msft1000" ) > 0 orelse instr( p, "/vmbus" ) > 0 orelse instr( p, "/xen" ) > 0 _
+        orelse hStarts( nm, "vd" ) orelse hStarts( nm, "xvd" ) ) then return DISK_BUS_VIRTUAL
+    if( hStarts( nm, "mmcblk" ) orelse instr( p, "/mmc" ) > 0 ) then return DISK_BUS_SD
+    if( instr( p, "/ata" ) > 0 ) then return DISK_BUS_SATA
+    if( instr( p, "/host" ) > 0 ) then return DISK_BUS_SCSI
+    return DISK_BUS_UNKNOWN
+end function
+
+'' The serial number of a SCSI or SATA disk: VPD page 80h (4 header bytes, then the text),
+'' else the end of its /dev/disk/by-id/ata-<model>_<serial> link.
+private function hScsiSerial( byref nm as const ustring, byref base_ as const ustring ) as ustring
+    dim as Array( of ubyte ) b
+    if( fs.ReadAllBytes( base_ & "/device/vpd_pg80", b ).IsOk( ) andalso b.Count( ) > 4 ) then
+        dim as ubyte ptr p = b.Data( )
+        dim as int64 n = p[3]
+        if( 4 + n > b.Count( ) ) then n = b.Count( ) - 4
+        dim as ustring s = hwText( p + 4, n )
+        if( len( s ) > 0 ) then return s
+    end if
+    if( fs.IsDir( "/dev/disk/by-id" ) ) then
+        for each r in fs.ReadDir( "/dev/disk/by-id" )
+            if( r.IsOk( ) = FALSE ) then continue for
+            dim as ustring link = r.Value( ).Name( )
+            if( hStarts( link, "ata-" ) = FALSE ) then continue for
+            var target = fs.ReadLink( "/dev/disk/by-id/" & link )
+            if( target.IsOk( ) andalso hBaseName( target.Value( ) ) = nm ) then
+                dim as int32 k = instrrev( link, "_" )
+                if( k > 0 ) then return mid( link, k + 1 )
+            end if
+        next
+    end if
+    return ""
+end function
+
+'' The DiskInfo of /sys/block/<nm>.
+private function hDiskOf( byref nm as const ustring ) as DiskInfo
+    dim as DiskInfo di
+    dim as ustring base_ = "/sys/block/" & nm
+    di.Id = nm
+    di.DevicePath = "/dev/" & nm
+    dim as int64 sectors = hSysInt( base_ & "/size" )
+    if( sectors > 0 ) then di.SizeBytes = sectors * 512
+    di.LogicalSectorBytes = hSysInt( base_ & "/queue/logical_block_size" )
+    di.PhysicalSectorBytes = hSysInt( base_ & "/queue/physical_block_size" )
+    if( di.LogicalSectorBytes < 0 ) then di.LogicalSectorBytes = 0
+    if( di.PhysicalSectorBytes <= 0 ) then di.PhysicalSectorBytes = di.LogicalSectorBytes
+    di.Removable = ( hSys( base_ & "/removable" ) = "1" )
+    dim as ustring devPath = fs.CanonicalPath( base_ & "/device" ).ValueOr( "" )
+    di.Bus = hBusOf( nm, devPath )
+    if( di.Bus = DISK_BUS_NVME ) then
+        di.Model = hSys( base_ & "/device/model" )
+        di.SerialNumber = hSys( base_ & "/device/serial" )
+        di.Revision = hSys( base_ & "/device/firmware_rev" )
+    else
+        '' only a device with a model has a vendor worth reading: a virtio device's "vendor"
+        '' is its PCI vendor id, 0x1af4 (measured)
+        dim as ustring model = hSys( base_ & "/device/model" )
+        dim as ustring vendor = hSys( base_ & "/device/vendor" )
+        if( len( model ) > 0 ) then di.Model = hwModel( vendor, model )
+        '' an emulated SCSI or SATA disk: Hyper-V's "Msft" (measured), QEMU's, VMware's, VirtualBox's
+        select case ucase( vendor )
+        case "MSFT", "QEMU", "VMWARE", "VMWARE,", "VBOX" : di.Bus = DISK_BUS_VIRTUAL
+        end select
+        di.Revision = hSys( base_ & "/device/rev" )
+        di.SerialNumber = hSys( base_ & "/serial" )            '' virtio-blk has one here
+        if( len( di.SerialNumber ) = 0 ) then di.SerialNumber = hScsiSerial( nm, base_ )
+    end if
+    di.SolidState = -1
+    if( di.Bus <> DISK_BUS_VIRTUAL ) then
+        dim as ustring rot = hSys( base_ & "/queue/rotational" )
+        if( rot = "0" ) then di.SolidState = 1
+        if( rot = "1" ) then di.SolidState = 0
+    end if
+    return di
+end function
+
+private function hIsDisk( byref nm as const ustring ) as boolean
+    if( hStarts( nm, "sr" ) ) then return FALSE
+    if( hStarts( nm, "mmcblk" ) andalso ( instr( nm, "boot" ) > 0 orelse instr( nm, "rpmb" ) > 0 ) ) then return FALSE
+    return fs.Exists( "/sys/block/" & nm & "/device" )
+end function
+
+public function GetDisks( ) as Result( of Array( of DiskInfo ), HwError )
+    dim as Array( of ustring ) names
+    for each r in fs.ReadDir( "/sys/block" )
+        if( r.IsOk( ) ) then
+            dim as ustring nm = r.Value( ).Name( )
+            if( hIsDisk( nm ) ) then
+                '' in name order: a directory lists in no order of its own
+                dim as int32 at = names.Count( )
+                for i as int32 = 0 to names.Count( ) - 1
+                    if( nm < names[i] ) then
+                        at = i
+                        exit for
+                    end if
+                next
+                names.Insert( at, nm )
+            end if
+        end if
+    next
+    dim as Array( of DiskInfo ) list
+    for i as int32 = 0 to names.Count( ) - 1
+        list.Push( hDiskOf( names[i] ) )
+    next
+    return Ok( of Array( of DiskInfo ), HwError )( list )
+end function
+
+public function DiskOf( byref path as const ustring ) as Result( of DiskInfo, HwError )
+    var id = fs.GetFileId( path )
+    if( id.IsOk( ) = FALSE ) then
+        dim as HwErrorCode c = iif( id.Failure( ).Code( ) = fs.FS_NOT_FOUND, HW_NOT_FOUND, HW_SYSTEM )
+        return HwFail( of DiskInfo )( c, id.Failure( ).OsCode( ), "DiskOf", path )
+    end if
+    '' glibc's dev_t: major bits 8-19 and 32-43, minor bits 0-7 and 20-31
+    dim as ulongint dv = id.Value( ).Device
+    dim as ulongint major_ = ( ( dv shr 8 ) and &hFFF ) or ( ( dv shr 32 ) and not &hFFFull )
+    dim as ulongint minor_ = ( dv and &hFF ) or ( ( dv shr 12 ) and not &hFFull )
+    var sysPath = fs.CanonicalPath( "/sys/dev/block/" & major_ & ":" & minor_ )
+    if( sysPath.IsOk( ) = FALSE ) then return HwFail( of DiskInfo )( HW_NOT_FOUND, 0, "DiskOf", path )
+    dim as ustring p = sysPath.Value( )
+    for hop as int32 = 1 to 8
+        if( fs.Exists( p & "/partition" ) ) then
+            p = hDirName( p )
+        elseif( fs.IsDir( p & "/slaves" ) ) then
+            dim as ustring slave = ""
+            for each r in fs.ReadDir( p & "/slaves" )
+                if( r.IsOk( ) ) then
+                    slave = r.Value( ).Name( )
+                    exit for
+                end if
+            next
+            if( len( slave ) = 0 ) then exit for
+            p = fs.CanonicalPath( "/sys/class/block/" & slave ).ValueOr( "" )
+            if( len( p ) = 0 ) then exit for
+        else
+            exit for
+        end if
+    next
+    dim as ustring nm = hBaseName( p )
+    if( len( nm ) = 0 orelse fs.IsDir( "/sys/block/" & nm ) = FALSE ) then
+        return HwFail( of DiskInfo )( HW_NOT_FOUND, 0, "DiskOf", path )
+    end if
+    return Ok( of DiskInfo, HwError )( hDiskOf( nm ) )
+end function
+
+#endif

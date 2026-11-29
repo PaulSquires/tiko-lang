@@ -7,6 +7,16 @@ using outcome
 '' GetSystemFirmwareTable( 'RSMB' ), which needs no rights, and is decoded by hwsmbios.
 '' The buffer it fills is Windows' RawSMBIOSData: Used20CallingMethod, the major and minor
 '' version, the DMI revision, a DWORD length, then the structures.
+''
+'' The CPU's cores and threads are GetLogicalProcessorInformationEx's RelationProcessorCore
+'' records -- one a core, every socket, with its EfficiencyClass (higher is faster; all 0 on
+'' a CPU that is not hybrid) -- and its name, maker and speed are SMBIOS type 4's.
+''
+'' Disks are \\.\PhysicalDriveN, opened for NO access (so no rights are needed and nothing
+'' is locked) and asked: IOCTL_DISK_GET_DRIVE_GEOMETRY_EX for the size,
+'' IOCTL_STORAGE_QUERY_PROPERTY for the device descriptor (model, serial, revision, bus,
+'' removable), the access alignment (sector sizes) and the seek penalty (solid state).
+'' The structures are read at their winioctl.h offsets, written beside each read.
 
 #ifdef TIKO_OS_WINDOWS
 
@@ -14,7 +24,29 @@ extern "Windows"
     declare function tkhw_GetSystemFirmwareTable alias "GetSystemFirmwareTable" ( byval provider as ulong, _
         byval id as ulong, byval buf as any ptr, byval size as ulong ) as ulong
     declare function tkhw_GetLastError alias "GetLastError" ( ) as ulong
+    declare function tkhw_CreateFileW alias "CreateFileW" ( byval nm as const ushort ptr, byval acc as ulong, _
+        byval shareMode as ulong, byval sa as any ptr, byval disposition as ulong, byval attrs as ulong, _
+        byval tmpl as any ptr ) as any ptr
+    declare function tkhw_CloseHandle alias "CloseHandle" ( byval h as any ptr ) as long
+    declare function tkhw_DeviceIoControl alias "DeviceIoControl" ( byval h as any ptr, byval ctl as ulong, _
+        byval inBuf as any ptr, byval inSize as ulong, byval outBuf as any ptr, byval outSize as ulong, _
+        byval returned as ulong ptr, byval ov as any ptr ) as long
+    declare function tkhw_GetLogicalProcessorInformationEx alias "GetLogicalProcessorInformationEx" ( _
+        byval relation as long, byval buf as any ptr, byval size as ulong ptr ) as long
+    declare function tkhw_GetVolumePathNameW alias "GetVolumePathNameW" ( byval p as const ushort ptr, _
+        byval buf as ushort ptr, byval n as ulong ) as long
+    declare function tkhw_GetVolumeNameForVolumeMountPointW alias "GetVolumeNameForVolumeMountPointW" ( _
+        byval mp as const ushort ptr, byval buf as ushort ptr, byval n as ulong ) as long
 end extern
+
+const HW_IOCTL_GEOMETRY_EX = &h000700A0ul       '' IOCTL_DISK_GET_DRIVE_GEOMETRY_EX
+const HW_IOCTL_QUERY_PROPERTY = &h002D1400ul    '' IOCTL_STORAGE_QUERY_PROPERTY
+const HW_IOCTL_DISK_EXTENTS = &h00560000ul      '' IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS
+const HW_PROP_DEVICE = 0                        '' StorageDeviceProperty
+const HW_PROP_ALIGNMENT = 6                     '' StorageAccessAlignmentProperty
+const HW_PROP_SEEK_PENALTY = 7                  '' StorageDeviceSeekPenaltyProperty
+const HW_ERROR_FILE_NOT_FOUND = 2
+const HW_BUS_FILE_BACKED_VIRTUAL = 15           '' a mounted VHD: not a physical disk (W6)
 
 const HW_RSMB = &h52534D42ul      '' 'RSMB', the raw SMBIOS provider
 
@@ -52,6 +84,217 @@ public function GetFirmware( ) as Result( of FirmwareInfo, HwError )
     var t = GetSmbios( )
     if( t.IsOk( ) = FALSE ) then return Fail( of FirmwareInfo, HwError )( t.Failure( ) )
     return Ok( of FirmwareInfo, HwError )( FirmwareFromSmbios( t.Value( ) ) )
+end function
+
+'' -------------------------------------------------------------- the CPU
+
+private function hBits( byval m as ulongint ) as int32
+    dim as int32 n = 0
+    while( m <> 0 )
+        n += m and 1
+        m shr= 1
+    wend
+    return n
+end function
+
+public function GetCpu( ) as Result( of CpuInfo, HwError )
+    dim as CpuInfo c
+    var t = GetSmbios( )
+    if( t.IsOk( ) ) then hwCpuFromSmbios( t.Value( ), c )
+
+    dim as ulong need = 0
+    tkhw_GetLogicalProcessorInformationEx( 0, 0, @need )          '' 0: RelationProcessorCore
+    if( need = 0 ) then return HwFail( of CpuInfo )( HW_SYSTEM, tkhw_GetLastError( ), "GetCpu", "" )
+    dim as Array( of ubyte ) buf
+    buf.Reserve( need )
+    buf.SetCount( need )
+    if( tkhw_GetLogicalProcessorInformationEx( 0, buf.Data( ), @need ) = 0 ) then
+        return HwFail( of CpuInfo )( HW_SYSTEM, tkhw_GetLastError( ), "GetCpu", "" )
+    end if
+    '' SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX: Relationship 0, Size 4, then PROCESSOR_RELATIONSHIP:
+    '' Flags 8, EfficiencyClass 9, GroupCount 30 (WORD), GroupMask 32 (GROUP_AFFINITY, 16 bytes:
+    '' the KAFFINITY mask first).
+    dim as ubyte ptr p = buf.Data( )
+    dim as int32 perClass(0 to 255), maxClass = 0
+    dim as int64 o = 0
+    while( o + 32 <= need )
+        dim as ulong rel = cast( ulong ptr, p + o )[0], sz = cast( ulong ptr, p + o + 4 )[0]
+        if( sz = 0 orelse o + sz > need ) then exit while
+        if( rel = 0 ) then
+            c.Cores += 1
+            dim as int32 cls = p[o + 9]
+            perClass(cls) += 1
+            if( cls > maxClass ) then maxClass = cls
+            dim as int32 groups = cast( ushort ptr, p + o + 30 )[0]
+            for g as int32 = 0 to groups - 1
+                if( o + 32 + 16 * g + 8 <= o + sz ) then c.Threads += hBits( cast( ulongint ptr, p + o + 32 + 16 * g )[0] )
+            next
+        end if
+        o += sz
+    wend
+    if( maxClass > 0 ) then
+        c.PerformanceCores = perClass(maxClass)
+        c.EfficiencyCores = c.Cores - c.PerformanceCores
+    end if
+    return Ok( of CpuInfo, HwError )( c )
+end function
+
+'' -------------------------------------------------------------- disks
+
+'' A NUL-terminated UTF-16 copy; the caller deallocates it.
+private function hToW( byref s as const ustring ) as ushort ptr
+    dim as ushort ptr w = callocate( len( s ) + 1, 2 )
+    for i as int32 = 0 to len( s ) - 1
+        w[i] = s[i]
+    next
+    return w
+end function
+
+private function hFromW( byval w as const ushort ptr ) as ustring
+    dim as int32 n = 0
+    while( w[n] <> 0 )
+        n += 1
+    wend
+    if( n = 0 ) then return ""
+    dim as ustring r = wspace( n )
+    for i as int32 = 0 to n - 1
+        r[i] = w[i]
+    next
+    return r
+end function
+
+private function hOpen( byref path as const ustring ) as any ptr
+    dim as ushort ptr w = hToW( path )
+    '' no access, FILE_SHARE_READ or FILE_SHARE_WRITE, OPEN_EXISTING
+    dim as any ptr h = tkhw_CreateFileW( w, 0, 3, 0, 3, 0, 0 )
+    deallocate( w )
+    if( cast( integer, h ) = -1 ) then return 0
+    return h
+end function
+
+'' One storage property into buf; the bytes returned, 0 when the driver does not answer.
+private function hQuery( byval h as any ptr, byval prop as ulong, byval buf as ubyte ptr, byval size as ulong ) as ulong
+    dim as ulong q(0 to 2) = { prop, 0, 0 }        '' STORAGE_PROPERTY_QUERY: PropertyId, PropertyStandardQuery
+    dim as ulong got = 0
+    if( tkhw_DeviceIoControl( h, HW_IOCTL_QUERY_PROPERTY, @q(0), 12, buf, size, @got, 0 ) = 0 ) then return 0
+    return got
+end function
+
+'' The NUL-terminated string at off in the first n bytes of buf ("" for offset 0).
+private function hZ( byval buf as const ubyte ptr, byval n as ulong, byval off as ulong ) as ustring
+    if( off = 0 orelse off >= n ) then return ""
+    dim as ulong e = off
+    while( e < n andalso buf[e] <> 0 )
+        e += 1
+    wend
+    return hwText( buf + off, e - off )
+end function
+
+private function hBus( byval b as ulong ) as DiskBus
+    select case b
+    case 2, 3, 11      : return DISK_BUS_SATA       '' ATAPI, ATA, SATA
+    case 17            : return DISK_BUS_NVME
+    case 7             : return DISK_BUS_USB
+    case 1, 6, 9, 10   : return DISK_BUS_SCSI       '' SCSI, Fibre, iSCSI, SAS
+    case 12, 13        : return DISK_BUS_SD         '' SD, MMC
+    case 14, 15, 16    : return DISK_BUS_VIRTUAL    '' Virtual, FileBackedVirtual, Spaces
+    end select
+    return DISK_BUS_UNKNOWN
+end function
+
+'' \\.\PhysicalDrive<n>; FALSE with the error when it cannot be opened.
+private function hDisk( byval n as int32, byref di as DiskInfo, byref rawBus as ulong, byref errCode as ulong ) as boolean
+    di.Id = "PhysicalDrive" & n
+    di.DevicePath = "\\.\PhysicalDrive" & n
+    di.SolidState = -1
+    rawBus = 0
+    dim as any ptr h = hOpen( di.DevicePath )
+    if( h = 0 ) then
+        errCode = tkhw_GetLastError( )
+        return FALSE
+    end if
+    dim as ubyte g(0 to 255)
+    dim as ulong got = 0
+    '' DISK_GEOMETRY_EX: Geometry.BytesPerSector 20, DiskSize 24
+    if( tkhw_DeviceIoControl( h, HW_IOCTL_GEOMETRY_EX, 0, 0, @g(0), 256, @got, 0 ) <> 0 andalso got >= 32 ) then
+        di.LogicalSectorBytes = cast( ulong ptr, @g(20) )[0]
+        di.SizeBytes = cast( longint ptr, @g(24) )[0]
+    end if
+    '' STORAGE_DEVICE_DESCRIPTOR: RemovableMedia 10, VendorIdOffset 12, ProductIdOffset 16,
+    '' ProductRevisionOffset 20, SerialNumberOffset 24, BusType 28
+    dim as ubyte d(0 to 4095)
+    got = hQuery( h, HW_PROP_DEVICE, @d(0), 4096 )
+    if( got >= 32 ) then
+        di.Removable = ( d(10) <> 0 )
+        di.Model = hwModel( hZ( @d(0), got, cast( ulong ptr, @d(12) )[0] ), hZ( @d(0), got, cast( ulong ptr, @d(16) )[0] ) )
+        di.Revision = hZ( @d(0), got, cast( ulong ptr, @d(20) )[0] )
+        di.SerialNumber = hZ( @d(0), got, cast( ulong ptr, @d(24) )[0] )
+        rawBus = cast( ulong ptr, @d(28) )[0]
+        di.Bus = hBus( rawBus )
+    end if
+    '' STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR: BytesPerLogicalSector 16, BytesPerPhysicalSector 20
+    dim as ubyte a(0 to 31)
+    if( hQuery( h, HW_PROP_ALIGNMENT, @a(0), 32 ) >= 24 ) then
+        dim as ulong l = cast( ulong ptr, @a(16) )[0], ph = cast( ulong ptr, @a(20) )[0]
+        if( l > 0 ) then di.LogicalSectorBytes = l
+        if( ph > 0 ) then di.PhysicalSectorBytes = ph
+    end if
+    if( di.PhysicalSectorBytes = 0 ) then di.PhysicalSectorBytes = di.LogicalSectorBytes
+    '' DEVICE_SEEK_PENALTY_DESCRIPTOR: IncursSeekPenalty 8
+    dim as ubyte sp(0 to 15)
+    if( hQuery( h, HW_PROP_SEEK_PENALTY, @sp(0), 16 ) >= 9 ) then di.SolidState = iif( sp(8) = 0, 1, 0 )
+    tkhw_CloseHandle( h )
+    return TRUE
+end function
+
+'' Disk numbers can have gaps once a disk is removed: the walk stops after eight numbers in a
+'' row that do not exist.
+public function GetDisks( ) as Result( of Array( of DiskInfo ), HwError )
+    dim as Array( of DiskInfo ) list
+    dim as int32 misses = 0
+    for n as int32 = 0 to 255
+        dim as DiskInfo di
+        dim as ulong rawBus = 0, e = 0
+        if( hDisk( n, di, rawBus, e ) ) then
+            misses = 0
+            if( rawBus <> HW_BUS_FILE_BACKED_VIRTUAL ) then list.Push( di )
+        elseif( e = HW_ERROR_FILE_NOT_FOUND ) then
+            misses += 1
+            if( misses >= 8 ) then exit for
+        end if
+    next
+    return Ok( of Array( of DiskInfo ), HwError )( list )
+end function
+
+'' The volume holding path (GetVolumePathNameW), its \\?\Volume{...} name, and the first disk
+'' its extents lie on.  A network share has no volume name: HW_NOT_FOUND.
+public function DiskOf( byref path as const ustring ) as Result( of DiskInfo, HwError )
+    dim as ushort vol(0 to 1023), guid(0 to 99)
+    dim as ushort ptr w = hToW( path )
+    dim as long gotVol = tkhw_GetVolumePathNameW( w, @vol(0), 1024 )
+    deallocate( w )
+    if( gotVol = 0 ) then return HwFail( of DiskInfo )( HW_NOT_FOUND, tkhw_GetLastError( ), "DiskOf", path )
+    if( tkhw_GetVolumeNameForVolumeMountPointW( @vol(0), @guid(0), 100 ) = 0 ) then
+        return HwFail( of DiskInfo )( HW_NOT_FOUND, tkhw_GetLastError( ), "DiskOf", path )
+    end if
+    dim as ustring volName = hFromW( @guid(0) )
+    if( right( volName, 1 ) = "\" ) then volName = left( volName, len( volName ) - 1 )
+    dim as any ptr h = hOpen( volName )
+    if( h = 0 ) then return HwFail( of DiskInfo )( HW_SYSTEM, tkhw_GetLastError( ), "DiskOf", path )
+    '' VOLUME_DISK_EXTENTS: NumberOfDiskExtents 0, Extents 8 (DISK_EXTENT, 24 bytes: DiskNumber first)
+    dim as ubyte x(0 to 8 + 24 * 32 - 1)
+    dim as ulong got = 0
+    dim as long r = tkhw_DeviceIoControl( h, HW_IOCTL_DISK_EXTENTS, 0, 0, @x(0), 8 + 24 * 32, @got, 0 )
+    dim as ulong e = tkhw_GetLastError( )
+    tkhw_CloseHandle( h )
+    if( r = 0 ) then return HwFail( of DiskInfo )( HW_SYSTEM, e, "DiskOf", path )
+    if( got < 32 orelse cast( ulong ptr, @x(0) )[0] = 0 ) then return HwFail( of DiskInfo )( HW_NOT_FOUND, 0, "DiskOf", path )
+    dim as DiskInfo di
+    dim as ulong rawBus = 0
+    if( hDisk( cast( ulong ptr, @x(8) )[0], di, rawBus, e ) = FALSE ) then
+        return HwFail( of DiskInfo )( HW_SYSTEM, e, "DiskOf", path )
+    end if
+    return Ok( of DiskInfo, HwError )( di )
 end function
 
 #endif

@@ -4,8 +4,8 @@
 using containers
 using outcome
 '' std/hardware -- what machine this is: its maker, model, serial number and UUID, and its
-'' firmware (C:\dev\docs\tiko-stdlib\RFC-0003).  Phase P1: the system, the firmware and the
-'' raw SMBIOS table, on Windows and Linux.
+'' firmware, its CPU and its disks (C:\dev\docs\tiko-stdlib\RFC-0003).  Phases P1 and P2:
+'' all of it on Windows and Linux; macOS is phase P3.
 ''
 ''     #import "std/hardware"
 ''     var r = hardware.GetSystem( )
@@ -14,6 +14,12 @@ using outcome
 ''   GetSystem( )     SystemInfo: Manufacturer, Model, Family, SerialNumber, Uuid, the board's
 ''                    maker and model, and Restricted
 ''   GetFirmware( )   FirmwareInfo: Vendor, Version, ReleaseDate (ISO 8601, "2024-01-02")
+''   GetCpu( )        CpuInfo: Name, Vendor, Cores, Threads, PerformanceCores,
+''                    EfficiencyCores, MaxMhz
+''   GetDisks( )      the physical disks, as DiskInfo: Id, DevicePath, Model, SerialNumber,
+''                    Revision, SizeBytes, the logical and physical sector sizes, Bus,
+''                    Removable, SolidState
+''   DiskOf( path )   the DiskInfo of the disk a file or folder is on
 ''   GetSmbios( )     SmbiosData: the SMBIOS version and the raw structure table
 ''   SystemFromSmbios( ), FirmwareFromSmbios( )
 ''                    the same records decoded from an SmbiosData the caller holds
@@ -141,10 +147,61 @@ public type SmbiosData
     as Array( of ubyte ) Table          '' the structures, type 0 or 1 first, ending at type 127
 end type
 
+public type CpuInfo
+    as ustring Name                     '' "AMD Ryzen 9 7950X3D 16-Core Processor"; empty on Linux arm64 without root
+    as ustring Vendor                   '' "Advanced Micro Devices, Inc.", "AMD"; may be empty
+    as int32 Cores                      '' physical cores, every socket
+    as int32 Threads                    '' logical processors
+    as int32 PerformanceCores           '' 0 unless the CPU is hybrid and the OS says which
+    as int32 EfficiencyCores
+    as int32 MaxMhz                     '' 0 where the OS does not say
+end type
+
+public enum DiskBus
+    DISK_BUS_UNKNOWN = 0
+    DISK_BUS_SATA                       '' and ATA, ATAPI
+    DISK_BUS_NVME
+    DISK_BUS_USB
+    DISK_BUS_SCSI                       '' and SAS, Fibre Channel, iSCSI
+    DISK_BUS_SD                         '' and MMC, eMMC
+    DISK_BUS_VIRTUAL                    '' a virtual machine's disk (virtio, Xen), Storage Spaces
+    DISK_BUS_INTERNAL                   '' Apple Fabric
+end enum
+
+public type DiskInfo
+    as ustring Id                       '' "PhysicalDrive0", "nvme0n1", "disk0"
+    as ustring DevicePath               '' "\\.\PhysicalDrive0", "/dev/nvme0n1"
+    as ustring Model                    '' "Samsung SSD 990 PRO 2TB"; may be empty
+    as ustring SerialNumber             '' as the drive reports it, punctuation included; may be empty
+    as ustring Revision                 '' the firmware revision; may be empty
+    as int64 SizeBytes
+    as int32 LogicalSectorBytes         '' 512 or 4096
+    as int32 PhysicalSectorBytes
+    as DiskBus Bus
+    as boolean Removable
+    as int32 SolidState                 '' 1 yes, 0 no, -1 unknown
+end type
+
+public function DiskBusName( byval b as DiskBus ) as ustring
+    select case b
+    case DISK_BUS_SATA     : return "SATA"
+    case DISK_BUS_NVME     : return "NVMe"
+    case DISK_BUS_USB      : return "USB"
+    case DISK_BUS_SCSI     : return "SCSI"
+    case DISK_BUS_SD       : return "SD"
+    case DISK_BUS_VIRTUAL  : return "virtual"
+    case DISK_BUS_INTERNAL : return "internal"
+    end select
+    return "unknown"
+end function
+
 '' -------------------------------------------------------------- the surface
 
 public declare function GetSystem( ) as Result( of SystemInfo, HwError )
 public declare function GetFirmware( ) as Result( of FirmwareInfo, HwError )
+public declare function GetCpu( ) as Result( of CpuInfo, HwError )
+public declare function GetDisks( ) as Result( of Array( of DiskInfo ), HwError )
+public declare function DiskOf( byref path as const ustring ) as Result( of DiskInfo, HwError )
 public declare function GetSmbios( ) as Result( of SmbiosData, HwError )
 public declare function SystemFromSmbios( byref s as SmbiosData ) as SystemInfo
 public declare function FirmwareFromSmbios( byref s as SmbiosData ) as FirmwareInfo
@@ -194,4 +251,14 @@ function hwUuidText( byref u as const ustring ) as ustring
     next
     if( zeros orelse ones ) then return ""
     return s
+end function
+
+'' A disk's model from the vendor and product strings drivers give: the vendor first unless it
+'' is empty, the generic "ATA", or already the product's start.
+function hwModel( byref vendor as const ustring, byref product as const ustring ) as ustring
+    dim as ustring v = trim( vendor ), p = trim( product )
+    if( len( v ) = 0 orelse ucase( v ) = "ATA" ) then return p
+    if( len( p ) = 0 ) then return v
+    if( ucase( left( p, len( v ) ) ) = ucase( v ) ) then return p
+    return v & " " & p
 end function
