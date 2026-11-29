@@ -870,10 +870,10 @@ verify_std( ) {
     verify_std_run "$1" tasks "$STD_TASKS" "-mt"
 }
 
-# SYS/WIN, shipped by every toolchain, usable for Windows alone. On a Windows target all seven
+# SYS/WIN, shipped by every toolchain, usable for Windows alone. On a Windows target all eight
 # modules are imported from the packaged pkg/sys -- gui builds the largest, and imports win and
 # gdiplus; richedit imports com and gui -- and a string helper, a GDI+ colour, a CWindow, a
-# DVARIANT and a RichEdit type used. On any other target the import must stop at the guard every
+# DVARIANT, a RichEdit type and dmi's CBiosTable used. On any other target the import must stop at the guard every
 # module's header opens with: TKO0309, the #error line, and a failing exit.
 verify_syswin( ) {
     _t=$1
@@ -888,16 +888,18 @@ verify_syswin( ) {
 #import "sys/win/richedit"
 #import "sys/win/direct2d"
 #import "sys/win/webview2"
+#import "sys/win/dmi"
 dim as gui.CWindow w
 dim as com.DVARIANT v
 dim as richedit.CTextRange2 ptr r
+dim as dmi.CBiosTable ptr b
 print win.UpperCase( "tiko" ); " "; hex( gdiplus.GDIP_ARGB( &hFF, 1, 2, 3 ) )
 ' > "$_tmp/syswin.tiko"
         ( cd "$OUT" && TIKO_MODCACHE=".verifysyswin.$_t/cache" "./${BINSUB}tiko$EXT" -target "$_t" \
             ".verifysyswin.$_t/syswin.tiko" -o ".verifysyswin.$_t/syswin$EXT" ) >"$_tmp/log" 2>&1 || true
         if [ -f "$_tmp/syswin$EXT" ] && [ "$( "$_tmp/syswin$EXT" 2>/dev/null | tr -d '' )" = "TIKO FF010203" ]; then
             VERIFY_LINES="$VERIFY_LINES
-  $_t  sys/win PASS -- all seven modules imported, compiled, linked and ran"
+  $_t  sys/win PASS -- all eight modules imported, compiled, linked and ran"
         else
             _why=$( grep -m1 -iE 'error|undefined' "$_tmp/log" | cut -c1-160 )
             [ -n "$_why" ] || _why="built, but did not print 'TIKO FF010203'"

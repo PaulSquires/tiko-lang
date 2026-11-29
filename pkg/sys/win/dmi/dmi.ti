@@ -1,0 +1,69 @@
+' sys/win/dmi (pkg/sys): every header the module's files include, and the
+' macros more than one of its files uses
+#pragma once
+#ifndef TIKO_OS_WINDOWS
+#error "sys/win is Windows-only: build for -target windows-x86_64"
+#endif
+
+#include once "windows.bi"
+#include once "win/winioctl.bi"
+
+' ========================================================================================
+' The raw SMBIOS table provider ('RSMB') retrieves the contents of the raw SMBIOS firmware
+' table. The pFirmwareTableBuffer parameter of the GetSystemFirmwareTable function 
+' receives the following data:
+' ========================================================================================
+
+PUBLIC TYPE RawSMBIOSData
+   Used20CallingMethod AS BYTE
+   SMBIOSMajorVersion AS BYTE
+   SMBIOSMinorVersion AS BYTE
+   DmiRevision AS BYTE
+   Length As DWORD
+   SMBIOSTableData(0) AS BYTE
+END TYPE
+
+PUBLIC TYPE RawSMBIOSTable
+   ' // Spec version 2.0+
+   AS BYTE Type       ' // Offset 00h - Platform Firmware Information indicator
+   AS BYTE Length     ' // Offset 01h - 12h + number of Firmware Characteristics Extension Bytes
+   AS WORD Handle     ' // Offset 02h - Varies
+END TYPE
+
+' Type 0 - Firmware information
+PUBLIC TYPE RawSMBIOSBiosInfo FIELD = 1   ' // packed: Characteristics is at 0Ah
+   AS RawSMBIOSTable Header
+   ' // Spec 2.0+
+   AS BYTE Vendor               ' // Offset 04h - String number of the Firmware Vendor's Name
+   AS BYTE Version              ' // Offset 05h - String number of the Firmware Version
+   AS WORD StartingAddrSeg      ' // Offset 06h - Bios Starting Address Segment
+   AS BYTE ReleaseDate          ' // Offset 08h - Firmware Release Date
+   AS BYTE ROMSize              ' // Offset 09h - Firmware ROM Size
+   AS ULONG64 Characteristics   ' // Offset 0Ah - Firmware Characteistics
+   ' // Spec 2.4+
+   AS BYTE Extension(1)         ' // Offset 12h - Firmware Characteristics Extension Bytes
+   AS BYTE MajorRelease         ' // Offset 14h - Platform Firmare Major Release
+   AS BYTE MinorRelease         ' // Offset 15h - Platform Firmare Minor Release
+   AS BYTE ECFirmwareMajor      ' // Offset 16h - Embedded Controller Firmare Major Release
+   AS BYTE ECFirmwareMinor      ' // Offset 17h - Embedded Controller Firmare Major Release
+   ' // Spec 3.1+
+   AS WORD EFROMSize            ' // Offset 18h - Extended Firmware ROM Size
+END TYPE
+
+' Type 1 - System information
+PUBLIC TYPE RawSMBIOSSystemInfo
+   ' // Spec 2.0+
+   AS RawSMBIOSTable Header
+   AS BYTE Manufacturer   ' // Offset 04h - Manufacturer
+   AS BYTE ProductName    ' // Offset 05h - Product name
+   AS BYTE Version        ' // Offset 06h - Version
+   AS BYTE SerialNumber   ' // Offset 07h - Serial number
+   ' // Spec 2.1+
+   AS BYTE UUID(15)       ' // Offset 08h - 16 bytes - Universal unique ID number
+   AS BYTE Wakeup_Type    ' // Offset 18h - Enum
+   ' // Spec 2.4+
+   AS BYTE SKUNumber      ' // Offset 19h - SKU Number
+   AS BYTE Family         ' // Offset 1Ah - Family
+END TYPE
+
+' ========================================================================================

@@ -1,0 +1,11 @@
+'' sys/win/dmi through #import: the SMBIOS layouts it declares, and its class and functions
+'' linked. Nothing reads the firmware or a disk: what they hold is the machine's, not the test's.
+#import "sys/win"
+#import "sys/win/dmi"
+using dmi
+
+print sizeof( RawSMBIOSTable ); sizeof( RawSMBIOSBiosInfo ); offsetof( RawSMBIOSBiosInfo, Characteristics )
+print sizeof( RawSMBIOSSystemInfo ); offsetof( RawSMBIOSSystemInfo, UUID ); offsetof( RawSMBIOSData, SMBIOSTableData )
+dim pfn1 as function() as string = @GetBiosVendor
+dim pfn2 as function( byref as wstring ) as long = @GetVolumeDiskNumber
+print iif( pfn1 <> 0 andalso pfn2 <> 0, "ok", "missing" )

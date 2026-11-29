@@ -1,0 +1,593 @@
+' ########################################################################################
+' Platform: Microsoft Windows
+' Purpose:  Desktop Managament Interface (DMI)
+' Compiler: tiko-lang
+' Copyright (c) 2026 José Roca
+'
+' License: Distributed under the MIT license.
+'
+' Permission is hereby granted, free of charge, to any person obtaining a copy of this
+' software and associated documentation files (the “Software”), to deal in the Software
+' without restriction, including without limitation the rights to use, copy, modify, merge,
+' publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+' persons to whom the Software is furnished to do so, subject to the following conditions:
+
+' The above copyright notice and this permission notice shall be included in all copies or
+' substantial portions of the Software.
+
+' THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+' INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+' PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+' FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+' OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+' DEALINGS IN THE SOFTWARE.'
+' ########################################################################################
+
+#module "dmi"
+#include once "dmi.ti"
+
+' ########################################################################################
+' CBiosTable class
+' Loads and owns the SMBIOS memory block.
+' ########################################################################################
+
+' ========================================================================================
+PUBLIC TYPE CBiosTable
+
+   Private:
+      m_pRaw AS RawSMBIOSData PTR      ' // Pointer to the persistent firmware bios data
+      m_pTable AS RawSMBIOSTable PTR   ' // Pointer to the raw firmware bios table
+
+   Public:
+      DECLARE CONSTRUCTOR (BYVAL wantedType AS BYTE)
+      DECLARE DESTRUCTOR ()
+      DECLARE FUNCTION GetTable() AS RawSMBIOSTable PTR
+      DECLARE FUNCTION FindTable (BYVAL wantedType AS BYTE) AS BOOLEAN
+      DECLARE FUNCTION GetString (BYVAL offset AS LONG) AS STRING
+      DECLARE FUNCTION GetByte (BYVAL offset AS LONG) AS BYTE
+      DECLARE FUNCTION GetByte (BYVAL offset AS LONG, BYVAL bitAnd AS BYTE) AS BYTE
+      DECLARE FUNCTION GetUByte (BYVAL offset AS LONG) AS UBYTE
+      DECLARE FUNCTION GetUByte (BYVAL offset AS LONG, BYVAL bitAnd AS BYTE) AS UBYTE
+      DECLARE FUNCTION GetWord (BYVAL offset AS LONG) AS WORD
+      DECLARE FUNCTION GetDWord (BYVAL offset AS LONG) AS DWORD
+      DECLARE FUNCTION GetQWord (BYVAL offset AS LONG) AS ULONGINT
+
+END TYPE
+' ========================================================================================
+
+' ========================================================================================
+' Creates an instance of the CBiosTable class and retrieves the specified firmware table.
+' ========================================================================================
+CONSTRUCTOR CBiosTable (BYVAL wantedType AS BYTE)
+   ' // Retrieve the system firmware table (&h52534D42 = MAKEFOURCC("RSMB"))
+   DIM size AS DWORD = GetSystemFirmwareTable(&h52534D42, 0, 0, 0)
+   IF size = 0 THEN EXIT CONSTRUCTOR
+   ' // Allocate a buffer for the firmware table
+   DIM pRoot AS ANY PTR = Allocate(size)
+   IF pRoot = NULL THEN EXIT CONSTRUCTOR
+   ' // Retrieves the specified firmware table from the firmware table provider
+   IF GetSystemFirmwareTable(&h52534D42, 0, pRoot, size) <> size THEN
+      Deallocate(pRoot)
+      EXIT CONSTRUCTOR
+   END IF
+   ' // Store the pointer to the persistent firmware bios data
+   m_pRaw = CAST(RawSMBIOSData PTR, pRoot)
+   ' // Find the address of the SMBIOS Table
+   IF NOT this.FindTable(wantedType) THEN
+      Deallocate(pRoot)
+      m_pRaw = NULL
+      EXIT CONSTRUCTOR
+   END IF
+END CONSTRUCTOR
+' ========================================================================================
+
+' ========================================================================================
+' Deallocates the persistent firmware table data.
+' ========================================================================================
+DESTRUCTOR CBiosTable
+    IF m_pRaw <> NULL THEN Deallocate(m_pRaw)
+END DESTRUCTOR
+' ========================================================================================
+
+' ========================================================================================
+' Returns a pointer to the raw SMBIOS table.
+' ========================================================================================
+FUNCTION CBiosTable.GetTable() AS RawSMBIOSTable PTR
+    RETURN m_pTable
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieve the RawSMBIOSTable pointer
+' ========================================================================================
+FUNCTION CBiosTable.FindTable (BYVAL wantedType AS BYTE) AS BOOLEAN
+   IF m_pRaw = NULL THEN RETURN FALSE
+   DIM pData AS BYTE PTR = @m_pRaw->SMBIOSTableData(0)
+   DIM i AS LONG, structType AS BYTE, structLength AS BYTE
+   WHILE i < m_pRaw->Length
+      structType = pData[i]
+      structLength = pData[i + 1]
+      IF structLength = 0 THEN EXIT WHILE  ' Corrupted data
+      ' It is the type we are looking for?
+      IF structType = wantedType THEN
+         m_pTable = CAST(RawSMBIOSTable PTR, pData + i)
+         RETURN TRUE
+      END IF
+      ' Advance to the strings section
+      DIM pNext AS BYTE PTR = pData + i + structLength
+      ' Skip strings until a double null is found
+      WHILE (pNext[0] <> 0) OR (pNext[1] <> 0)
+         pNext += 1
+      WEND
+      pNext += 2  ' Skip the double null
+      i = pNext - pData
+   WEND
+   RETURN FALSE   ' Not found
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieve the SMBIOS string.
+' Usage example:
+' DIM pBios AS CBiosTable = 4
+' print pBios.GetString(&h10) 
+' Alternate syntax:
+' print CBiosTable(4).GetString(&h10) 
+' Macro:
+' #define SMBIOS_ProcessorVersion   CBiosTable(4).GetString(&h10) 
+' print SMBIOS_ProcessorVersion
+' ========================================================================================
+FUNCTION CBiosTable.GetString (BYVAL offset AS LONG) AS STRING
+   IF m_pTable = NULL THEN RETURN ""
+   IF offset >= m_pTable->Length THEN RETURN ""
+   DIM index AS BYTE = CAST(BYTE PTR, m_pTable)[offset]
+   IF index = 0 THEN RETURN ""
+   DIM pData AS BYTE PTR = cast(BYTE PTR, m_pTable)
+   DIM structLength AS BYTE = m_pTable->Length
+   ' First string immediately after the formatted part
+   DIM pStr AS BYTE PTR = pData + structLength
+   DIM current AS LONG = 1
+   DIM result AS STRING
+   WHILE TRUE
+      ' End of all strings? (double zero)
+      IF pStr[0] = 0 AND pStr[1] = 0 THEN EXIT WHILE
+      IF current = index THEN
+         ' Extract string
+         WHILE *pStr <> 0
+            result += CHR(*pStr)
+            pStr += 1
+         WEND
+         RETURN result
+      END IF
+      ' Skip current string
+      WHILE *pStr <> 0
+         pStr += 1
+      WEND
+      ' Skip the terminating zero
+      pStr += 1
+      current += 1
+   WEND
+   RETURN ""
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Usage example: print CBiosTable(4).GetByte(&h05) 
+' ========================================================================================
+FUNCTION CBiosTable.GetByte (BYVAL offset AS LONG) AS BYTE
+   IF m_pTable = NULL THEN RETURN 0
+   RETURN CAST(BYTE PTR, m_pTable)[offset]
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+' Usage example: print CBiosTable(3).GetByte(&h05, &h7F)   ' bits 0-6
+' ========================================================================================
+FUNCTION CBiosTable.GetByte (BYVAL offset AS LONG, BYVAL bitAnd AS BYTE) AS BYTE
+   IF m_pTable = NULL THEN RETURN 0
+   RETURN CAST(BYTE PTR, m_pTable) [offset] AND bitAnd
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+' Usage example: print CBiosTable(4).GetUByte(&h06) 
+' ========================================================================================
+FUNCTION CBiosTable.GetUByte (BYVAL offset AS LONG) AS UBYTE
+   IF m_pTable = NULL THEN RETURN 0
+   RETURN CAST(UBYTE PTR, m_pTable)[offset]
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+FUNCTION CBiosTable.GetUByte (BYVAL offset AS LONG, BYVAL bitAnd AS BYTE) AS UBYTE
+   IF m_pTable = NULL THEN RETURN 0
+   RETURN CAST(UBYTE PTR, m_pTable)[offset] AND bitAnd
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+FUNCTION CBiosTable.GetWord (BYVAL offset AS LONG) AS WORD
+   IF m_pTable = NULL THEN RETURN 0
+   RETURN *CAST(WORD PTR, CAST(BYTE PTR, m_pTable) + offset)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+FUNCTION CBiosTable.GetDWord (BYVAL offset AS LONG) AS DWORD
+   IF m_pTable = NULL THEN RETURN 0
+   RETURN *CAST(DWORD PTR, CAST(BYTE PTR, m_pTable) + offset)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Usage example:
+' DIM ch AS ULONGINT = CBiosTable(0).GetQWord(&h0A)
+' // Bits 0-2 are reserved / unknown (SMBIOS spec, BIOS Characteristics)
+' IF (ch AND &h0000000000000008ULL) THEN print "BIOS characteristics not supported"
+' IF (ch AND &h0000000000000010ULL) THEN print "ISA supported"
+' IF (ch AND &h0000000000000020ULL) THEN print "MCA supported"
+' IF (ch AND &h0000000000000040ULL) THEN print "EISA supported"
+' IF (ch AND &h0000000000000080ULL) THEN print "PCI supported"
+' IF (ch AND &h0000000000000100ULL) THEN print "PCMCIA supported"
+' IF (ch AND &h0000000000000200ULL) THEN print "Plug-and-Play supported"
+' IF (ch AND &h0000000000000400ULL) THEN print "APM supported"
+' IF (ch AND &h0000000000000800ULL) THEN print "BIOS upgradeable"
+' IF (ch AND &h0000000000001000ULL) THEN print "BIOS shadowing allowed"
+' IF (ch AND &h0000000000002000ULL) THEN print "VL-VESA supported"
+' IF (ch AND &h0000000000004000ULL) THEN print "ESCD supported"
+' IF (ch AND &h0000000000008000ULL) THEN print "Boot from CD supported"
+' IF (ch AND &h0000000000010000ULL) THEN print "Selectable boot supported"
+' IF (ch AND &h0000000000020000ULL) THEN print "BIOS ROM socketed"
+' IF (ch AND &h0000000000040000ULL) THEN print "Boot from PCMCIA supported"
+' IF (ch AND &h0000000000080000ULL) THEN print "EDD supported"
+' ========================================================================================
+FUNCTION CBiosTable.GetQWord (BYVAL offset AS LONG) AS ULONGINT
+   IF m_pTable = NULL THEN RETURN 0
+   ' // UBYTE, not BYTE: a signed byte of 80h or more would sign-extend into the high bits
+   DIM pTable AS UBYTE PTR = CAST(UBYTE PTR, m_pTable)
+   ' 8 bytes (QWORD)
+   DIM ch AS ULONGINT
+   FOR i AS LONG = 0 TO 7
+      ch OR= (CULNGINT(pTable[offset + i]) SHL (i * 8))
+   NEXT
+   RETURN ch
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+PUBLIC FUNCTION SMBIOS_GetSystemUUID () AS STRING
+   DIM pBios AS CBiosTable = 1
+   DIM pTable AS RawSMBIOSTable PTR = pBios.GetTable
+   IF pTable = NULL THEN RETURN ""
+   DIM p AS BYTE PTR = CAST(BYTE PTR, pTable) + &h08
+   ' SMBIOS UUID is 16 bytes
+   DIM uuid AS STRING
+   FOR i AS LONG = 0 TO 15
+      uuid &= HEX(p[i], 2)
+      IF i = 3 OR i = 5 OR i = 7 OR i = 9 THEN uuid &= "-"
+   NEXT
+   RETURN uuid
+END FUNCTION
+' ========================================================================================
+
+
+' // Macros:
+
+' --- Type 0: BIOS Information ---
+'#define SMBIOS_BIOSVendor               CBiosTable(0).GetString(&h04)
+'#define SMBIOS_BIOSVersion              CBiosTable(0).GetString(&h05)
+'#define SMBIOS_BIOSReleaseDate          CBiosTable(0).GetString(&h08)
+'#define SMBIOS_BiosROMSize              CBiosTable(0).GetByte(&h09)
+
+' ========================================================================================
+PUBLIC FUNCTION GetBiosVendor () AS STRING
+   RETURN CBiosTable(0).GetString(&h04)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBiosVersion () AS STRING
+   RETURN CBiosTable(0).GetString(&h05)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBiosReleaseDate () AS STRING
+   RETURN CBiosTable(0).GetString(&h08)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBiosROMSize () AS BYTE
+   RETURN CBiosTable(0).GetByte(&h09)
+END FUNCTION
+' ========================================================================================
+
+' --- Type 1: System Information ---
+'#define SMBIOS_SystemManufacturer       CBiosTable(1).GetString(&h04)
+'#define SMBIOS_SystemProductName        CBiosTable(1).GetString(&h05)
+'#define SMBIOS_SystemVersion            CBiosTable(1).GetString(&h06)
+'#define SMBIOS_SystemSerialNumber       CBiosTable(1).GetString(&h07)
+'#define SMBIOS_SystemSKUNumber          CBiosTable(1).GetString(&h19)
+'#define SMBIOS_SystemFamily             CBiosTable(1).GetString(&h1A)
+'#define SMBIOS_WakeupType               CBiosTable(1).GetByte(&h18)
+' ========================================================================================
+' BIOS Characteristics Extension Bytes (Type 0, offsets 12h y 13h)
+' ========================================================================================
+'#define SMBIOS_BIOSCharacteristicsExt1  CBiosTable(0).GetByte(&h12)
+' ========================================================================================
+'IF (b AND &h01) THEN print "ACPI supported"
+'IF (b AND &h02) THEN print "USB legacy supported"
+'IF (b AND &h04) THEN print "AGP supported"
+'IF (b AND &h08) THEN print "I2O boot supported"
+'IF (b AND &h10) THEN print "LS-120 boot supported"
+'IF (b AND &h20) THEN print "ATAPI ZIP boot supported"
+'IF (b AND &h40) THEN print "1394 boot supported"
+'IF (b AND &h80) THEN print "Smart battery supported"
+' ========================================================================================
+'#define SMBIOS_BIOSCharacteristicsExt2  CBiosTable(0).GetByte(&h13)
+' ========================================================================================
+'IF (b AND &h01) THEN print "BIOS boot spec supported"
+'IF (b AND &h02) THEN print "Function key-initiated network boot supported"
+'IF (b AND &h04) THEN print "Targeted content distribution supported"
+'IF (b AND &h08) THEN print "UEFI supported"
+'IF (b AND &h10) THEN print "SMBIOS table describes virtual machine"
+' ========================================================================================
+
+' --- Type 2: Baseboard ---
+'#define SMBIOS_BaseBoardManufacturer  CBiosTable(2).GetString(&h04)
+'#define SMBIOS_BaseBoardProduct       CBiosTable(2).GetString(&h05)
+'#define SMBIOS_BaseBoardVersion       CBiosTable(2).GetString(&h06)
+'#define SMBIOS_BaseBoardSerialNumber  CBiosTable(2).GetString(&h07)
+'#define SMBIOS_BaseBoardAssetTag      CBiosTable(2).GetString(&h08)
+
+' --- Type 3: Chassis ---
+'#define SMBIOS_ChassisManufacturer    CBiosTable(3).GetString(&h04)
+'#define SMBIOS_ChassisVersion         CBiosTable(3).GetString(&h06)
+'#define SMBIOS_ChassisSerialNumber    CBiosTable(3).GetString(&h07)
+'#define SMBIOS_ChassisAssetTag        CBiosTable(3).GetString(&h08)
+'#define SMBIOS_ChassisType            CBiosTable(3).GetByte(&h05, &h7F)   ' bits 0-6
+'#define SMBIOS_ChassisLockPresent     CBiosTable(3).GetByte(&h05, &h80)   ' bit 7
+
+' --- Type 4: Processor ---
+'#define SMBIOS_ProcessorSocket        CBiosTable(4).GetString(&h04)
+'#define SMBIOS_ProcessorType          CBiosTable(4).GetByte(&h05)
+'#define SMBIOS_ProcessorFamily        CBiosTable(4).GetUByte(&h06)
+'#define SMBIOS_ProcessorManufacturer  CBiosTable(4).GetString(&h07)
+'#define SMBIOS_ProcessorID            CBiosTable(4).GetQWord(&h08)
+'#define SMBIOS_ProcessorVersion       CBiosTable(4).GetString(&h10)
+'#define SMBIOS_ProcessorVoltage       CBiosTable(4).GetUByte(&h11)  ' // deprecated
+'#define SMBIOS_ProcessorExternalClock CBiosTable(4).GetWord(&h12)
+'#define SMBIOS_ProcessorMaxSpeed      CBiosTable(4).GetWord(&h14)
+'#define SMBIOS_ProcessorCurrentSpeed  CBiosTable(4).GetWord(&h16)
+'#define SMBIOS_ProcessorSerialNumber  CBiosTable(4).GetString(&h20)
+'#define SMBIOS_ProcessorAssetTag      CBiosTable(4).GetString(&h21)
+'#define SMBIOS_ProcessorPartNumber    CBiosTable(4).GetString(&h22)
+'#define SMBIOS_ProcessorCoreCount     CBiosTable(4).GetByte(&h23)
+'#define SMBIOS_ProcessorThreadCount   CBiosTable(4).GetByte(&h25)
+
+' --- Type 17: Memory Device ---
+'#define SMBIOS_MemoryDeviceLocator       CBiosTable(17).GetString(&h10)
+'#define SMBIOS_MemoryDeviceBankLocator   CBiosTable(17).GetString(&h11)
+'#define SMBIOS_MemoryDeviceManufacturer  CBiosTable(17).GetString(&h17)
+'#define SMBIOS_MemoryDeviceSerialNumber  CBiosTable(17).GetString(&h18)
+'#define SMBIOS_MemoryDeviceAssetTag      CBiosTable(17).GetString(&h19)
+'#define SMBIOS_MemoryDevicePartNumber    CBiosTable(17).GetString(&h1A)
+
+' ########################################################################################
+
+
+
+' ########################################################################################
+'                    *** IOCTL - Device Input and Output Control ***
+' ########################################################################################
+
+' ========================================================================================
+' Retrieves the number of bytes per sector.
+' Parameter: wszPath = Drive to open.
+' Return value:
+' - bps: The number of bytes per sector.
+' - errcode: The Windows error code
+' Usage example:
+' var (bps, errcode) = GetBytesPerSector
+' if errcode then print GetWinErrMsg(errcode) else print "Bytes per sector: ", bps
+' ========================================================================================
+PUBLIC FUNCTION GetBytesPerSector (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (bps AS DWORD, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM pdg AS DISK_GEOMETRY_EX, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, @pdg, sizeof(pdg), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   RETURN (pdg.Geometry.BytesPerSector, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the number of cylinders of the specified disk.
+' ========================================================================================
+PUBLIC FUNCTION GetCylinders (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (cylinders AS LONGLONG, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM pdg AS DISK_GEOMETRY_EX, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, @pdg, sizeof(pdg), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   RETURN (pdg.Geometry.Cylinders.QuadPart, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the size of the specified disk.
+' ========================================================================================
+PUBLIC FUNCTION GetDiskSize (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (diskSize AS LONGLONG, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM pdg AS DISK_GEOMETRY_EX, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, @pdg, sizeof(pdg), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   RETURN (pdg.DiskSize.QuadPart, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the type of media.
+' ========================================================================================
+PUBLIC FUNCTION GetMediaType (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (mediaType AS MEDIA_TYPE, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM pdg AS DISK_GEOMETRY_EX, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, @pdg, sizeof(pdg), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   RETURN (pdg.Geometry.MediaType, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the number of tracks per cylinder.
+' ========================================================================================
+PUBLIC FUNCTION GetTracksPerCylinder (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (tracks AS DWORD, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM pdg AS DISK_GEOMETRY_EX, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, @pdg, sizeof(pdg), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   RETURN (pdg.Geometry.TracksPerCylinder, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the number of sectors per track
+' ========================================================================================
+PUBLIC FUNCTION GetSectorsPerTrack (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (spt AS DWORD, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM pdg AS DISK_GEOMETRY_EX, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, @pdg, sizeof(pdg), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   RETURN (pdg.Geometry.SectorsPerTrack, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieve STORAGE_DEVICE_DESCRIPTOR using the IOCTL_STORAGE_QUERY_PROPERTY
+' ========================================================================================
+PUBLIC FUNCTION GetStorageDeviceDescriptor (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (pdesc AS PSTORAGE_DEVICE_DESCRIPTOR, errcode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM query AS STORAGE_PROPERTY_QUERY
+   query.PropertyId = StorageDeviceProperty
+   query.QueryType = PropertyStandardQuery
+   ' // First call: get the need size for the full descriptor
+   DIM header AS STORAGE_DESCRIPTOR_HEADER, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl (hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                                          @header, sizeof(header), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN (0, GetLastError)
+   ' // Allocate the device descriptor
+   DIM pDesc AS PSTORAGE_DEVICE_DESCRIPTOR = cast(PSTORAGE_DEVICE_DESCRIPTOR, Allocate(header.Size))
+   IF pDesc = NULL THEN RETURN (0, ERROR_NOT_ENOUGH_MEMORY)
+   ' // Second call: Get the descriptor
+   bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                          pDesc, header.Size, @bytesReturned, NULL)
+   IF bRes = FALSE THEN
+      DIM dwErr AS DWORD = GetLastError
+      Deallocate(pDesc)
+      RETURN (0, dwErr)
+   END IF
+   RETURN (pDesc, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieve the string stored at the specified offset of the STORAGE_DEVICE_DESCRIPTOR stucture.
+' Usage example:
+' var (pdesc, errCode) = GetStorageDeviceDescriptor("//./PhysicalDrive0")
+' IF errCode THEN
+'    PRINT win.GetWinErrMsg(errcode)
+' ELSEIF pdesc <> 0 THEN
+'    print "Vendor: "; GetStorageDeviceDescriptorString(pdesc, pdesc->VendorIdOffset)
+'    print "Product: "; GetStorageDeviceDescriptorString(pdesc, pdesc->ProductIdOffset)
+'    print "Serial: "; GetStorageDeviceDescriptorString(pdesc, pdesc->SerialNumberOffset)
+'    print "BusType: "; pdesc->BusType
+'    ' // Deallocate the STORAGE_DEVICE_DESCRIPTOR structure
+'    Deallocate(pdesc)
+' END IF
+' ========================================================================================
+PUBLIC FUNCTION GetStorageDeviceDescriptorString (BYVAL pdesc AS PSTORAGE_DEVICE_DESCRIPTOR, BYVAL offset AS DWORD) AS STRING
+   IF offset = 0 THEN RETURN ""
+   DIM pstr AS ZSTRING PTR = CAST(ZSTRING PTR, cast(BYTE PTR, pdesc) + offset)
+   IF pstr THEN RETURN *pstr
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the serial number of the specified device.
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   The retrieved serial number on success or an empty string om failure.
+'   0 or an error code returned by GetLastError.
+'   To retrieve a localized error code, use win.GetWinErrMsg(errCode).
+' ========================================================================================
+PUBLIC FUNCTION GetDeviceSerialNumber (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (serialNumber AS STRING, errCode AS DWORD)
+   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN ("", GetLastError)
+   DEFER CloseHandle(hDevice)
+   DIM query AS STORAGE_PROPERTY_QUERY
+   query.PropertyId = StorageDeviceProperty
+   query.QueryType = PropertyStandardQuery
+   ' // First call: get the need size for the full descriptor
+   DIM header AS STORAGE_DESCRIPTOR_HEADER
+   DIM bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                                         @header, sizeof(header), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN ("", GetLastError)
+   ' // Allocate the device descriptor
+   DIM pDesc AS PSTORAGE_DEVICE_DESCRIPTOR = cast(PSTORAGE_DEVICE_DESCRIPTOR, Allocate(header.Size))
+   IF pDesc = NULL THEN RETURN ("", ERROR_NOT_ENOUGH_MEMORY)
+   DEFER Deallocate(pDesc)
+   ' // Second call: Get the descriptor
+   bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                          pDesc, header.Size, @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN ("", GetLastError)
+   IF pDesc->SerialNumberOffset = 0 THEN RETURN ("", ERROR_INVALID_ADDRESS)
+   ' // Retrieve the string
+   DIM serialNumber AS STRING
+   DIM pstr AS ZSTRING PTR = CAST(ZSTRING PTR, cast(BYTE PTR, pDesc) + pDesc->SerialNumberOffset)
+   IF pstr THEN serialNumber = *pstr
+   RETURN (serialNumber, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the physical location of a specified volume on one or more disks.
+' wszVolume: Volume path, e.g. "//./C:"
+' Returns: Disk number on success, or -1 on failure.
+' Usage example:
+' DIM disk AS LONG = dmi.GetVolumeDiskNumber("//./C:")
+' PRINT "C: is in PhysicalDrive" & STR(disk)
+' ========================================================================================
+PUBLIC FUNCTION GetVolumeDiskNumber (BYREF wszVolume AS WSTRING) AS LONG
+   DIM hVolume AS HANDLE = CreateFileW (wszVolume, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hVolume = INVALID_HANDLE_VALUE THEN RETURN -1
+   DEFER CloseHandle(hVolume)
+   ' // First try with a small buffer
+   DIM smallBuf AS VOLUME_DISK_EXTENTS, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl (hVolume, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, NULL, 0, _
+                                          @smallBuf, sizeof(smallBuf),  @bytesReturned, NULL )
+   IF bRes = FALSE THEN RETURN -1
+   ' // If only one extent, no need to allocate more
+   IF smallBuf.NumberOfDiskExtents = 1 THEN RETURN smallBuf.Extents(0).DiskNumber
+   ' // Allocate buffer for multiple extents
+   DIM bufSize AS DWORD = sizeof(VOLUME_DISK_EXTENTS) + _
+                          (smallBuf.NumberOfDiskExtents - 1) * sizeof(DISK_EXTENT)
+   DIM pExt AS VOLUME_DISK_EXTENTS PTR = CAST(VOLUME_DISK_EXTENTS PTR, Allocate(bufSize))
+   IF pExt = NULL THEN RETURN -1
+   DEFER Deallocate(pExt)
+   bRes = DeviceIoControl (hVolume, IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS, NULL, 0, _
+                           pExt, bufSize, @bytesReturned, NULL )
+   IF bRes = FALSE THEN RETURN -1
+   RETURN pExt->Extents(0).DiskNumber
+END FUNCTION
+' ========================================================================================
