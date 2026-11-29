@@ -59,7 +59,9 @@ private sub RelexInto _
 
     dim as FileId vf = e.src->AddVirtual( "<paste>", raw )
     dim as Lex.Result r
-    Lex.Run( *e.src, vf, *e.names, *e.kw, *e.diags, r )
+    '' NOT INTERPOLATED: this text is the preprocessor's own spelling, and a stringized '$"{1,2}"'
+    '' is fbc's plain literal (lexer.ti, 'interp').
+    Lex.Run( *e.src, vf, *e.names, *e.kw, *e.diags, r, false, false )
     MergeLiterals( e, r.tokens, r.literals )
     for i as int32 = 0 to r.tokens.Count - 1
         dim as Token t = r.tokens[i]

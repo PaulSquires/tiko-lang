@@ -238,6 +238,7 @@ print strings.Format( "[{}] [{:>12}] [{:raw}]", m, m, m )    ' [$123.45] [     $
 
 ## See Also
 
+- [String Interpolation](Category-String-Interpolation), `$"{n} items"`: the values written in the format string's holes
 - [Typed Variadics](Category-Typed-Variadics), how `Format` takes its values
 - [String Library](Category-String-Library), the rest of `std/strings`
 - [Result](Category-Result), what `TryFormat` returns

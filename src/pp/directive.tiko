@@ -384,7 +384,16 @@ private function PpEvalRestOfLine _
 
     dim as boolean ok = false
     dim as boolean result = PpEvalCondition( e, expanded, ok )
-    if ok = false then Report( e, TKO0308, at, what )
+    if ok = false then
+        '' An interpolated string (lexer/interp.tiko) is a call to Format, which '#if' cannot run.
+        dim as boolean interp = false
+        for each t as Token in expanded
+            if Tk( t ) = TK_IDENT then
+                if e.names->Spelling( cast( InternId, t.literal ) ) = "__tko_interp_format" then interp = true
+            end if
+        next
+        if interp then Report( e, TKO1304, at ) else Report( e, TKO0308, at, what )
+    end if
     return result
 end function
 

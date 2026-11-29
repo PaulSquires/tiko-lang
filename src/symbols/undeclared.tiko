@@ -308,6 +308,11 @@ sub ReportUndeclared _
             diags.Report( iif( left( nm, 3 ) = "cva", Tko.TKO0987, Tko.TKO0981 ), Tko.PointRange( ast.Loc( id ) ), nm )
             continue for
         end if
+        '' AN INTERPOLATED STRING in a unit that has not imported std/strings (RFC-0002-interpolation).
+        if nm = "__tko_interp_format" then
+            diags.Report( Tko.TKO1300, Tko.PointRange( ast.Loc( id ) ) )
+            continue for
+        end if
         dim as Tko.DiagId d = Tko.TKO0743
         if skip[cast( int32, id )] = SKIP_PROCPTR then d = Tko.TKO0783
         dim as string modOf = syms.HiddenModuleOf( rawNm )

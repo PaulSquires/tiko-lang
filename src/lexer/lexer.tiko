@@ -2,6 +2,7 @@
 
 #import "std/containers"
 #include once "lexer/lexer.ti"
+#include once "lexer/interp.ti"
 #include once "support/text.ti"
 #include once "support/irtext.ti"
 
@@ -211,7 +212,11 @@ type Scanner
     as Tko.Lex.Result ptr outp
     as uint16 pendingFlags
     as int32   remAt = -1            '' where the last REM comment began, -1 when none is open
+    as boolean apostText              '' Run's 'apostText': a "'" is a token, not a comment
+    as boolean interp                 '' Run's 'interp': '$"...{x}..."' interpolates (InterpLiteral_)
 end type
+
+declare sub ScanTokens_( byref s as Scanner )
 
 private function LocAt( byref s as Scanner, byval offset as int32 ) as Tko.SourceLoc
     return s.src->LocFor( s.file, offset )
@@ -713,10 +718,86 @@ end sub
 
 '' -------------------------------------------------------------------- strings
 
+'' ------------------------------------------------------- interpolated strings
+''
+'' '$"{n} items"' with a hole leaves the lexer as '__tko_interp_format( "{0} items", ( n ) )'
+'' (docs/tiko-comparison RFC-0002-interpolation; lexer/interp.tiko splits it and makes the format
+'' literal, symbols/resolveinterp.tiko binds the name). Each argument is lexed IN PLACE.
+
+private sub EmitAt_( byref s as Scanner, byval kind as Tko.TokenKind, byval at as int32, _
+                     byval length as int32, byval payload as uint32 = 0 )
+    dim as Tko.Token t
+    t.kind = cast( uint16, kind )
+    t.flags = s.pendingFlags or Tko.TF_SPACE_BEFORE
+    t.loc = LocAt( s, at )
+    t.length = cast( uint32, length )
+    t.literal = payload
+    s.outp->tokens.Push( t )
+    s.pendingFlags = 0
+end sub
+
+'' THE LITERAL [first, endAt) whose text is [b0, b1) of 'bp' -- the file itself, or a block's
+'' dedented payload with 'm' mapping each of its bytes to the file -- as a call, or as a hole-less
+'' literal. False when the text has no brace, or a refusal was reported: the caller then makes the
+'' literal it always made.
+private function InterpLiteral_ _
+    ( byref s as Scanner, byval kind as Tko.StringKind, byval first as int32, byval endAt as int32, _
+      byval bp as const uint8 ptr, byval b0 as int32, byval b1 as int32, _
+      byval m as containers.Array( of int32 ) ptr, byval wide as boolean, byval block as boolean ) as boolean
+
+    if HasBrace( bp, b0, b1 ) = false then return false
+    dim as boolean escaped = (kind = Tko.STRK_ESCAPED)
+    dim as InterpSplit r
+    SplitInterp( bp, b0, b1, escaped, r )
+    if r.err <> 0 then
+        dim as int32 at = r.errAt
+        if m <> nullptr then at = (*m)[at]
+        dim as Tko.SourceRange rg
+        rg.first = LocAt( s, at )
+        rg.last = LocAt( s, at + 1 )
+        s.diags->Report( r.err, rg, r.errArg )
+        return false
+    end if
+    if m <> nullptr then InterpMap( r, m )
+    '' Under '#lang "fb"' a plain literal processes no escapes: it is what '$"' always was.
+    dim as Tko.StringKind lk = Tko.STRK_PLAIN
+    if escaped then lk = Tko.STRK_ESCAPED
+    dim as int32 length = endAt - first
+    if r.argFirst.Count = 0 then
+        EmitAt_( s, Tko.TK_STRING_LIT, first, length, _
+                 InterpLiteral( *s.src, s.file, *s.outp, lk, wide, block, r.plain, r.plainAt, first, length ) )
+        s.i = endAt
+        return true
+    end if
+
+    dim as Tko.InternId fn = s.names->Fold( s.names->GetString( "__tko_interp_format" ) )
+    EmitAt_( s, Tko.TK_IDENT, first, 0, cast( uint32, fn ) )
+    EmitAt_( s, Tko.TK_LPAREN, first, 0 )
+    EmitAt_( s, Tko.TK_STRING_LIT, first, length, _
+             InterpLiteral( *s.src, s.file, *s.outp, lk, wide, block, r.fmt, r.fmtAt, first, length ) )
+    dim as int32 saveN = s.n
+    for a as int32 = 0 to r.argFirst.Count - 1
+        EmitAt_( s, Tko.TK_COMMA, r.argFirst[a], 0 )
+        EmitAt_( s, Tko.TK_LPAREN, r.argFirst[a], 0 )
+        s.i = r.argFirst[a]
+        s.n = r.argLast[a]
+        s.pendingFlags = Tko.TF_SPACE_BEFORE
+        ScanTokens_( s )
+        s.n = saveN
+        EmitAt_( s, Tko.TK_RPAREN, r.argLast[a], 0 )
+    next
+    EmitAt_( s, Tko.TK_RPAREN, endAt - 1, 0 )
+    s.i = endAt
+    return true
+end function
+
 '' The payload span is recorded UNDECODED: OPTION ESCAPE decides what a plain "..."
 '' means and the lexer does not know it yet (docs/plan/03 section 5.1).
-private sub ScanString( byref s as Scanner, byval kind as Tko.StringKind, byval first as int32 )
+'' 'interp': a '$"' or '!$"' opener, whose literal interpolates (InterpLiteral_).
+private sub ScanString _
+    ( byref s as Scanner, byval kind as Tko.StringKind, byval first as int32, byval interp as boolean = false )
     if kind <> Tko.STRK_PLAIN then s.i += 1     '' past the ! or $
+    if interp andalso (kind = Tko.STRK_ESCAPED) then s.i += 1   '' ...and the $ of '!$"'
     s.i += 1                                    '' past the opening quote
 
     dim as int32 textFirst = s.i
@@ -754,6 +835,10 @@ private sub ScanString( byref s as Scanner, byval kind as Tko.StringKind, byval 
         '' kept it, 'print "abc' wrote abc<CR><CR><LF> (audit F-68).
         Report( s, Tko.TKO0201, first )
         if (textLast > first) andalso (s.p[textLast - 1] = 13) then textLast -= 1
+    end if
+
+    if interp andalso s.interp then
+        if InterpLiteral_( s, kind, first, s.i, s.p, textFirst, textLast, nullptr, wide, false ) then exit sub
     end if
 
     dim as Tko.Literal lit
@@ -809,9 +894,11 @@ private function IsBlockOpener( byref s as Scanner, byval q as int32 ) as boolea
     return (j < s.n) andalso (s.p[j] = 10)
 end function
 
-private sub ScanBlockString( byref s as Scanner, byval kind as Tko.StringKind, byval first as int32 )
+private sub ScanBlockString _
+    ( byref s as Scanner, byval kind as Tko.StringKind, byval first as int32, byval interp as boolean = false )
     dim as int32 q = first
     if kind <> Tko.STRK_PLAIN then q += 1
+    if interp andalso (kind = Tko.STRK_ESCAPED) then q += 1   '' '!$"""'
     dim as int32 j = q + 3
     while s.p[j] <> 10                          '' IsBlockOpener found this newline
         j += 1
@@ -852,6 +939,8 @@ private sub ScanBlockString( byref s as Scanner, byval kind as Tko.StringKind, b
     '' Each body byte becomes at most two ('"' doubles), plus one LF per line.
     dim as string outp = space( 2 * (bodyEnd - bodyFirst) + 2 )
     dim as int32 n = 0
+    '' ...and, for an interpolating block, each payload byte's offset in the file.
+    dim as containers.Array( of int32 ) outAt
     dim as boolean wide = false
     dim as boolean firstLine = true
     dim as boolean joinNext = false
@@ -867,6 +956,7 @@ private sub ScanBlockString( byref s as Scanner, byval kind as Tko.StringKind, b
         if (firstLine = false) andalso (joinNext = false) then
             outp[n] = 10
             n += 1
+            outAt.Push( ls )
         end if
         firstLine = false
         joinNext = false
@@ -914,14 +1004,17 @@ private sub ScanBlockString( byref s as Scanner, byval kind as Tko.StringKind, b
                     outp[n] = c
                     outp[n + 1] = nx
                     n += 2
+                    outAt.Push( k ) : outAt.Push( k + 1 )
                     k += 2
                     continue while
                 end if
                 outp[n] = c
                 n += 1
+                outAt.Push( k )
                 if c = 34 then
                     outp[n] = 34
                     n += 1
+                    outAt.Push( k )
                 end if
                 k += 1
             wend
@@ -934,6 +1027,9 @@ private sub ScanBlockString( byref s as Scanner, byval kind as Tko.StringKind, b
     '' The buffer holds the literal's own spelling, so the payload starts at 1 -- and a
     '' body that begins with a byte-order mark is not taken for one by the source manager.
     dim as string payload = left( outp, n )
+    if interp andalso s.interp andalso (n > 0) then
+        if InterpLiteral_( s, kind, first, s.i, cast( const uint8 ptr, strptr( payload ) ), 0, n, @outAt, wide, true ) then exit sub
+    end if
     dim as Tko.Literal lit
     lit.kind = cast( uint8, Tko.TK_STRING_LIT )
     lit.strKind = cast( uint8, kind )
@@ -1072,30 +1168,9 @@ end sub
 
 '' ------------------------------------------------------------------- the loop
 
-sub Run _
-    ( byref src as Tko.SourceManager, byval file as Tko.FileId, _
-      byref names as Tko.Interner, byref kwmap as Tko.KeywordMap, _
-      byref diags as Tko.DiagnosticEngine, byref outp as Result, _
-      byval apostText as boolean = false )
-
-    Tko.InitTokenTables( )
-
-    dim as Tko.SourceFile ptr f = src.FileAt( file )
-    if f = nullptr then return
-
-    dim as Scanner s
-    s.n = f->text.Count
-    s.p = nullptr
-    if s.n > 0 then s.p = @f->text[0]
-    s.i = 0
-    s.file = file
-    s.src = @src
-    s.names = @names
-    s.kwmap = @kwmap
-    s.diags = @diags
-    s.outp = @outp
-    s.pendingFlags = Tko.TF_AT_LINE_START
-
+'' THE TOKENS OF [s.i, s.n), the whole file for Run and one hole's expression for an
+'' interpolated string (InterpLiteral_), which re-enters here on its own range.
+sub ScanTokens_( byref s as Scanner )
     while s.i < s.n
         dim as uint8 c = s.p[s.i]
 
@@ -1174,7 +1249,7 @@ sub Run _
 
         '' ---- comments
         if c = 39 then                              '' '
-            if apostText then
+            if s.apostText then
                 s.i += 1
                 Emit( s, Tko.TK_INVALID, s.i - 1 )
                 continue while
@@ -1237,10 +1312,20 @@ sub Run _
             if quoteNext then
                 dim as Tko.StringKind k = Tko.STRK_ESCAPED
                 if c = 36 then k = Tko.STRK_RAW
+                '' '$"' INTERPOLATES (RFC-0002): under '#lang "fb"' it meant what '"' means.
                 if IsBlockOpener( s, s.i + 1 ) then
-                    ScanBlockString( s, k, s.i )
+                    ScanBlockString( s, k, s.i, c = 36 )
                 else
-                    ScanString( s, k, s.i )
+                    ScanString( s, k, s.i, c = 36 )
+                end if
+                continue while
+            end if
+            '' '!$"': the escaped interpolating literal -- a syntax error in fbc, so free.
+            if (c = 33) andalso s.interp andalso (s.i + 2 < s.n) andalso (s.p[s.i + 1] = 36) andalso (s.p[s.i + 2] = 34) then
+                if IsBlockOpener( s, s.i + 2 ) then
+                    ScanBlockString( s, Tko.STRK_ESCAPED, s.i, true )
+                else
+                    ScanString( s, Tko.STRK_ESCAPED, s.i, true )
                 end if
                 continue while
             end if
@@ -1258,6 +1343,35 @@ sub Run _
 
         ScanPunct( s )
     wend
+end sub
+
+sub Run _
+    ( byref src as Tko.SourceManager, byval file as Tko.FileId, _
+      byref names as Tko.Interner, byref kwmap as Tko.KeywordMap, _
+      byref diags as Tko.DiagnosticEngine, byref outp as Result, _
+      byval apostText as boolean = false, byval interp as boolean = true )
+
+    Tko.InitTokenTables( )
+
+    dim as Tko.SourceFile ptr f = src.FileAt( file )
+    if f = nullptr then return
+
+    dim as Scanner s
+    s.n = f->text.Count
+    s.p = nullptr
+    if s.n > 0 then s.p = @f->text[0]
+    s.i = 0
+    s.file = file
+    s.src = @src
+    s.names = @names
+    s.kwmap = @kwmap
+    s.diags = @diags
+    s.outp = @outp
+    s.pendingFlags = Tko.TF_AT_LINE_START
+
+    s.apostText = apostText
+    s.interp = interp
+    ScanTokens_( s )
 
     '' Exactly one TK_EOF, at the end-of-file location the source manager reserves.
     dim as Tko.Token eof

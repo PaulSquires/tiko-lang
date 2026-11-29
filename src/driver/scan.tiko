@@ -793,6 +793,7 @@ sub RunUnit _
     fu.diags = @ctx.diags : fu.src = @ctx.sources : fu.info = @info : fu.errFlags = ctx.options.errFlags
     dim as Tko.Resolve.Stats rst
     Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
+    Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )      '' '$"{x}"' (RFC-0002-interpolation)
     dim as Tko.Check.Stats cst
     Tko.Check.Run( fu, cst )
     if pr.langRefused = false then

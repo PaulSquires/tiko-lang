@@ -48,6 +48,12 @@ namespace Tko
         as boolean         isVirtual     '' created from memory, not from disk
         as int32            firstBadByte  '' offset of the first invalid UTF-8 byte, or -1
         as LineMarkVec     lineMarks     '' '#line' directives, by increasing physLine
+        '' A VIRTUAL FILE MADE FROM ANOTHER FILE'S TEXT -- an interpolated string's format literal
+        '' (lexer/interp.tiko): the file it came from, and for each of its bytes the offset in that
+        '' file it stands for, so a diagnostic about a byte here can point at the user's text.
+        '' originFile is FILE_NONE (0) for every other file.
+        as FileId          originFile
+        as LongVec         originAt
     end type
 
     type FileVec as containers.Array( of SourceFile ptr )
@@ -79,6 +85,12 @@ namespace Tko
         '' generated sources; behaves identically to a loaded file thereafter.
         declare function AddVirtual _
             ( byref shownName as ustring, byref content as string ) as FileId
+        '' ...and its ORIGIN (SourceFile.originFile): 'at' holds one offset in 'origin' per byte of
+        '' the virtual file's text. OriginLoc maps a byte back; it is the virtual file's own
+        '' location when the file has no origin or the offset is outside the map.
+        declare sub SetOrigin _
+            ( byval id as FileId, byval origin as FileId, byref at as LongVec )
+        declare function OriginLoc( byval id as FileId, byval offset as int32 ) as SourceLoc
 
         '' A FILE'S UNSAVED TEXT, standing in for the file: loaded under the file's own
         '' absolute path and NOT virtual, so a same-directory '#include' resolves from its

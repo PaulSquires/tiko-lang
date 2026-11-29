@@ -435,6 +435,7 @@ function CompileUnit _
         Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
         ctx.timing.Add( Tko.PH_RESOLVE, tPh )
         if ctx.diags.Stopped( ) then return false
+        Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )  '' '$"{x}"' (RFC-0002-interpolation)
         '' INTERFACES, FLATTENED (docs/tiko-interfaces §7.9): only the resolved 'inherits' and
         '' 'implements' lists are needed, and Check's conversions ask what they say.
         dim as Tko.Interfaces ifs
@@ -834,6 +835,7 @@ function CompileUnit _
     elseif ctx.options.checkOnly then
         dim as Tko.Resolve.Stats rst
         Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
+        Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )  '' '$"{x}"' (RFC-0002-interpolation)
         dim as Tko.Check.Stats cst
         Tko.Check.Run( fu, cst )
         if pr.langRefused = false then
@@ -851,6 +853,7 @@ function CompileUnit _
         '' the error somewhere nobody can fix it.
         dim as Tko.Resolve.Stats rst
         Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
+        Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )  '' '$"{x}"' (RFC-0002-interpolation)
         dim as Tko.Check.Stats cst
         Tko.Check.Run( fu, cst )
         Tko.ModSym.CheckPublicTypes( syms, ctx.types, ctx.diags )
