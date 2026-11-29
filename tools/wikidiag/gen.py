@@ -44,6 +44,7 @@ RANGES = [
     (1274, 1279, "move( ) and nomove"),
     (1280, 1289, "visitfields and visitvalue"),
     (1290, 1299, "Static members defined by their type"),
+    (1300, 1309, "String interpolation"),
 ]
 
 

@@ -1,0 +1,341 @@
+'' interp.tiko -- AN INTERPOLATED STRING'S TEXT, SPLIT (docs/tiko-comparison RFC-0002-interpolation).
+''
+''     $"{n} items, {total,10:.2f} in all"
+''         fmt   "{0} items, {1:>10.2f} in all"         args  n, total
+''
+'' C#'s spelling, std/strings' spec. The lexer (lexer.tiko, InterpLiteral_) turns the literal into
+'' '__tko_interp_format( "<fmt>", ( n ), ( total ) )', lexing each argument from its own place in
+'' the file; Resolve binds the name to std/strings' Format (resolveinterp.tiko). This unit only
+'' reads bytes: no tokens, no symbols.
+''
+'' THE TEXT copies through as written -- '""' stays doubled, which is what a literal holds, and
+'' '{{' / '}}' stay doubled, which is what Format reads as a brace. A HOLE is
+''
+''     '{' expression [',' alignment] [':' spec] '}'
+''
+'' -- the expression ends at the first ',', ':' or '}' outside '( )' and '[ ]' (tiko has no
+'' top-level ':' in an expression, and a call's commas are inside its parentheses). The alignment
+'' is C#'s, '-'? digits: ',8' is Format's '>8' and ',-8' its '<8', whatever the value's type. The
+'' spec is Format's own, and may hold NESTED holes '{expression}' for a dynamic width or
+'' precision. Every hole, nested ones included, gets an EXPLICIT id in order of its '{', so the
+'' arguments are passed in that order and Format's ban on mixing '{}' with '{n}' never arises.
+''
+'' REFUSED, each at the byte that shows it:
+''   TKO1301  a lone '}' in the text
+''   TKO1302  a '"' or a '{' inside a hole: a literal's end must be findable without parsing
+''            expressions, by every tool that colours tiko
+''   TKO1303  a hole with no expression
+''   TKO1307  a '{' whose hole does not close before the literal ends
+''   TKO1308  a hole that is ONLY A LITERAL -- '{3}', '{1,3}': nobody formats a constant, and it
+''            is what a regular expression's quantifier looks like in what was, before this, a
+''            plain '$"..."'. It keeps that old text from changing in silence.
+''   TKO1309  an alignment that is not an integer, or one beside a spec that sets its own
+''            alignment, zero padding or width
+
+#import "std/containers"
+#include once "lexer/interp.ti"
+
+namespace Tko.Lex
+
+function InterpolatesIn( byref path as const string ) as boolean
+    dim as string p = lcase( path )
+    return (right( p, 5 ) = ".tiko") orelse (right( p, 3 ) = ".ti")
+end function
+
+function HasBrace( byval p as const uint8 ptr, byval first as int32, byval last as int32 ) as boolean
+    for k as int32 = first to last - 1
+        if (p[k] = 123) orelse (p[k] = 125) then return true
+    next
+    return false
+end function
+
+private sub Fail_( byref r as InterpSplit, byval id as Tko.DiagId, byval at as int32, byref arg as const string = "" )
+    if r.err <> 0 then exit sub
+    r.err = id : r.errAt = at : r.errArg = arg
+end sub
+
+private sub Put_( byref s as string, byref at as containers.Array( of int32 ), byref text as const string, byval src as int32 )
+    s &= text
+    for k as int32 = 1 to len( text )
+        at.Push( src )
+    next
+end sub
+
+private sub PutByte_( byref s as string, byref at as containers.Array( of int32 ), byval b as uint8, byval src as int32 )
+    s &= chr( b )
+    at.Push( src )
+end sub
+
+private function IsSpace_( byval c as uint8 ) as boolean
+    return (c = 32) orelse (c = 9)
+end function
+
+private function IsDigit_( byval c as uint8 ) as boolean
+    return (c >= 48) andalso (c <= 57)
+end function
+
+'' Whether [a, b) is ONLY A NUMERIC LITERAL, with an optional sign: '3', '-2', '1.5e3', '&hFF', '.5'.
+private function OnlyLiteral_( byval p as const uint8 ptr, byval a as int32, byval b as int32 ) as boolean
+    while (a < b) andalso (IsSpace_( p[a] ) orelse (p[a] = 43) orelse (p[a] = 45))
+        a += 1
+    wend
+    if a >= b then return false
+    dim as uint8 c0 = p[a]
+    if (IsDigit_( c0 ) = false) andalso (c0 <> 46) andalso (c0 <> 38) then return false
+    for k as int32 = a to b - 1
+        dim as uint8 c = p[k]
+        dim as boolean ok = IsDigit_( c ) orelse (c = 46) orelse (c = 38) orelse (c = 95) orelse _
+                            ((c >= 65) andalso (c <= 90)) orelse ((c >= 97) andalso (c <= 122))
+        if ok = false then return false
+    next
+    return true
+end function
+
+'' ONE EXPRESSION from 'j' to the first of 'stops' outside brackets; j is left on that byte, or at
+'' 'last' when there is none (the caller reports TKO1307) -- as at a line's end, which a block's
+'' hole may not cross. A '"' or a '{' is TKO1302.
+private sub ScanExpr_( byval p as const uint8 ptr, byref j as int32, byval last as int32, _
+                       byval stopComma as boolean, byref r as InterpSplit )
+    dim as int32 depth = 0
+    while j < last
+        dim as uint8 c = p[j]
+        if (c = 10) orelse (c = 13) then j = last : exit sub
+        if c = 34 then Fail_( r, Tko.TKO1302, j, chr( 34 ) ) : j = last : exit sub
+        if c = 123 then Fail_( r, Tko.TKO1302, j, "{" ) : j = last : exit sub
+        if (c = 40) orelse (c = 91) then
+            depth += 1
+        elseif (c = 41) orelse (c = 93) then
+            if depth > 0 then depth -= 1
+        elseif depth = 0 then
+            if (c = 125) orelse (c = 58) then exit sub
+            if stopComma andalso (c = 44) then exit sub
+        end if
+        j += 1
+    wend
+end sub
+
+'' The argument [a, b), trimmed, with its checks; its id is returned.
+private function AddArg_( byval p as const uint8 ptr, byval a as int32, byval b as int32, _
+                          byval holeAt as int32, byref r as InterpSplit ) as int32
+    while (a < b) andalso IsSpace_( p[a] )
+        a += 1
+    wend
+    while (b > a) andalso IsSpace_( p[b - 1] )
+        b -= 1
+    wend
+    if a >= b then
+        Fail_( r, Tko.TKO1303, holeAt )
+    elseif OnlyLiteral_( p, a, b ) then
+        Fail_( r, Tko.TKO1308, holeAt )
+    end if
+    r.argFirst.Push( a )
+    r.argLast.Push( b )
+    return r.argFirst.Count - 1
+end function
+
+'' A SPEC [a, b) -- Format's -- with its nested holes made arguments, written to 'spec'/'specAt'.
+private sub Spec_( byval p as const uint8 ptr, byval a as int32, byval b as int32, _
+                   byref spec as string, byref specAt as containers.Array( of int32 ), byref r as InterpSplit )
+    dim as int32 k = a
+    while k < b
+        dim as uint8 c = p[k]
+        if c = 34 then Fail_( r, Tko.TKO1302, k, chr( 34 ) ) : exit sub
+        if c = 123 then
+            dim as int32 j = k + 1
+            ScanExpr_( p, j, b, false, r )
+            if r.err <> 0 then exit sub
+            if (j >= b) orelse (p[j] <> 125) then Fail_( r, Tko.TKO1307, k ) : exit sub
+            dim as int32 id = AddArg_( p, k + 1, j, k, r )
+            Put_( spec, specAt, "{" & id & "}", k )
+            k = j + 1
+            continue while
+        end if
+        PutByte_( spec, specAt, c, k )
+        k += 1
+    wend
+end sub
+
+'' ',8' / ',-8' joined to the spec: Format's [[fill]align][sign]['#']['0'][width]... -- the align
+'' first, the width after any sign and '#'. A spec setting its own align, '0' or width: TKO1309.
+private sub Align_( byval p as const uint8 ptr, byval alignAt as int32, byval neg as boolean, _
+                    byref width_ as const string, byref spec as string, byref specAt as containers.Array( of int32 ), _
+                    byref r as InterpSplit )
+    dim as int32 n = len( spec )
+    dim as int32 k = 0
+    dim as boolean clash = false
+    if (n >= 2) andalso (instr( "<>^", chr( spec[1] ) ) > 0) then
+        clash = true
+    elseif (n >= 1) andalso (instr( "<>^", chr( spec[0] ) ) > 0) then
+        clash = true
+    end if
+    if (k < n) andalso (instr( "+- ", chr( spec[k] ) ) > 0) then k += 1
+    if (k < n) andalso (spec[k] = 35) then k += 1
+    if (k < n) andalso ((spec[k] = 48) orelse IsDigit_( spec[k] ) orelse (spec[k] = 123)) then clash = true
+    if clash then Fail_( r, Tko.TKO1309, alignAt, "and the spec both set the alignment, padding or width" ) : exit sub
+
+    dim as string merged
+    dim as containers.Array( of int32 ) mergedAt
+    Put_( merged, mergedAt, iif( neg, "<", ">" ), alignAt )
+    for q as int32 = 0 to k - 1
+        PutByte_( merged, mergedAt, spec[q], specAt[q] )
+    next
+    Put_( merged, mergedAt, width_, alignAt )
+    for q as int32 = k to n - 1
+        PutByte_( merged, mergedAt, spec[q], specAt[q] )
+    next
+    spec = merged
+    specAt.SetCount( 0 )
+    for q as int32 = 0 to mergedAt.Count - 1
+        specAt.Push( mergedAt[q] )
+    next
+end sub
+
+'' ONE HOLE, its '{' at 'h'; returns the index past its '}'.
+private function Hole_( byval p as const uint8 ptr, byval h as int32, byval last as int32, byref r as InterpSplit ) as int32
+    dim as int32 j = h + 1
+    ScanExpr_( p, j, last, true, r )
+    if r.err <> 0 then return last
+    if j >= last then Fail_( r, Tko.TKO1307, h ) : return last
+    dim as int32 id = AddArg_( p, h + 1, j, h, r )
+    if r.err <> 0 then return last
+
+    '' ',alignment'
+    dim as boolean hasAlign = false, neg = false
+    dim as string width_
+    dim as int32 alignAt = j
+    if p[j] = 44 then
+        hasAlign = true
+        j += 1
+        while (j < last) andalso IsSpace_( p[j] )
+            j += 1
+        wend
+        if (j < last) andalso (p[j] = 45) then neg = true : j += 1
+        while (j < last) andalso IsDigit_( p[j] )
+            width_ &= chr( p[j] )
+            j += 1
+        wend
+        while (j < last) andalso IsSpace_( p[j] )
+            j += 1
+        wend
+        if (len( width_ ) = 0) orelse (j >= last) orelse ((p[j] <> 58) andalso (p[j] <> 125)) then
+            Fail_( r, Tko.TKO1309, alignAt, "must be an integer, as in ',8' or ',-8'" )
+            return last
+        end if
+    end if
+
+    '' ':spec'
+    dim as string spec
+    dim as containers.Array( of int32 ) specAt
+    if p[j] = 58 then
+        dim as int32 s0 = j + 1
+        dim as int32 e = s0
+        dim as int32 nest = 0
+        while e < last
+            if (p[e] = 10) orelse (p[e] = 13) then e = last : exit while
+            if p[e] = 123 then
+                nest += 1
+            elseif p[e] = 125 then
+                if nest = 0 then exit while
+                nest -= 1
+            end if
+            e += 1
+        wend
+        if e >= last then Fail_( r, Tko.TKO1307, h ) : return last
+        Spec_( p, s0, e, spec, specAt, r )
+        if r.err <> 0 then return last
+        j = e
+    end if
+    if hasAlign then
+        Align_( p, alignAt, neg, width_, spec, specAt, r )
+        if r.err <> 0 then return last
+    end if
+
+    Put_( r.fmt, r.fmtAt, "{" & id, h )
+    if len( spec ) > 0 then
+        Put_( r.fmt, r.fmtAt, ":", h )
+        for q as int32 = 0 to len( spec ) - 1
+            PutByte_( r.fmt, r.fmtAt, spec[q], specAt[q] )
+        next
+    end if
+    PutByte_( r.fmt, r.fmtAt, 125, j )
+    return j + 1
+end function
+
+sub InterpMap( byref r as InterpSplit, byval m as containers.Array( of int32 ) ptr )
+    for k as int32 = 0 to r.fmtAt.Count - 1
+        r.fmtAt[k] = (*m)[r.fmtAt[k]]
+    next
+    for k as int32 = 0 to r.plainAt.Count - 1
+        r.plainAt[k] = (*m)[r.plainAt[k]]
+    next
+    for a as int32 = 0 to r.argFirst.Count - 1
+        r.argFirst[a] = (*m)[r.argFirst[a]]
+        r.argLast[a] = (*m)[r.argLast[a] - 1] + 1
+    next
+end sub
+
+function InterpLiteral _
+    ( byref src as Tko.SourceManager, byval file as Tko.FileId, byref outp as Result, _
+      byval kind as Tko.StringKind, byval wide as boolean, byval block as boolean, _
+      byref text as const string, byref at as containers.Array( of int32 ), _
+      byval first as int32, byval length as int32 ) as uint32
+
+    dim as Tko.FileId vf = src.AddVirtual( "<interpolated string>", chr( 34 ) & text & chr( 34 ) )
+    dim as containers.Array( of int32 ) map_
+    map_.Push( first )                                  '' the opening quote
+    for k as int32 = 0 to at.Count - 1
+        map_.Push( at[k] )
+    next
+    map_.Push( first + length - 1 )                     '' the closing quote
+    src.SetOrigin( vf, file, map_ )
+    dim as Tko.Literal lit
+    lit.kind = cast( uint8, Tko.TK_STRING_LIT )
+    lit.strKind = cast( uint8, kind )
+    if wide then lit.strWide = 1
+    if block then lit.strBlock = 1
+    lit.textFile = cast( int32, vf )
+    lit.textOffset = 1
+    lit.textLength = len( text )
+    outp.literals.Push( lit )
+    return cast( uint32, outp.literals.Count - 1 )
+end function
+
+sub SplitInterp _
+    ( byval p as const uint8 ptr, byval first as int32, byval last as int32, _
+      byval escaped as boolean, byref r as InterpSplit )
+
+    dim as int32 i = first
+    while (i < last) andalso (r.err = 0)
+        dim as uint8 c = p[i]
+        dim as boolean twice = (i + 1 < last) andalso (p[i + 1] = c)
+        if (c = 34) andalso twice then                       '' '""', an embedded quote
+            PutByte_( r.fmt, r.fmtAt, 34, i ) : PutByte_( r.fmt, r.fmtAt, 34, i + 1 )
+            PutByte_( r.plain, r.plainAt, 34, i ) : PutByte_( r.plain, r.plainAt, 34, i + 1 )
+            i += 2
+        elseif escaped andalso (c = 92) andalso (i + 1 < last) andalso _
+               (p[i + 1] <> 123) andalso (p[i + 1] <> 125) then
+            '' A backslash protects the next byte of the text -- never a brace (C#'s rule too).
+            PutByte_( r.fmt, r.fmtAt, 92, i ) : PutByte_( r.fmt, r.fmtAt, p[i + 1], i + 1 )
+            PutByte_( r.plain, r.plainAt, 92, i ) : PutByte_( r.plain, r.plainAt, p[i + 1], i + 1 )
+            i += 2
+        elseif (c = 123) andalso twice then                   '' '{{'
+            PutByte_( r.fmt, r.fmtAt, 123, i ) : PutByte_( r.fmt, r.fmtAt, 123, i + 1 )
+            PutByte_( r.plain, r.plainAt, 123, i )
+            i += 2
+        elseif (c = 125) andalso twice then                   '' '}}'
+            PutByte_( r.fmt, r.fmtAt, 125, i ) : PutByte_( r.fmt, r.fmtAt, 125, i + 1 )
+            PutByte_( r.plain, r.plainAt, 125, i )
+            i += 2
+        elseif c = 123 then
+            i = Hole_( p, i, last, r )
+        elseif c = 125 then
+            Fail_( r, Tko.TKO1301, i )
+        else
+            PutByte_( r.fmt, r.fmtAt, c, i )
+            PutByte_( r.plain, r.plainAt, c, i )
+            i += 1
+        end if
+    wend
+end sub
+
+end namespace

@@ -1287,6 +1287,18 @@
     DIAG( TKO1283, SEV_ERROR,   "%0( ) takes %1" )
     '' A static member initialised in its type AND defined outside it -- staticdef.tiko (ADR 0021 R3).
     DIAG( TKO1290, SEV_ERROR,   "'%0' is initialised in its type, so it cannot also be defined outside it" )
+    '' 1300-1309: string interpolation, '$"...{x}..."' (docs/tiko-comparison RFC-0002-interpolation;
+    '' lexer/interp.tiko splits the literal, symbols/resolve.tiko binds its Format).
+    DIAG( TKO1300, SEV_ERROR,   "string interpolation needs '#import ""std/strings""'" )
+    DIAG( TKO1301, SEV_ERROR,   "interpolated string: '}' has no '{'; write '}}' for a brace" )
+    DIAG( TKO1302, SEV_ERROR,   "interpolated string: a hole cannot contain '%0'" )
+    DIAG( TKO1303, SEV_ERROR,   "interpolated string: a hole needs an expression" )
+    DIAG( TKO1304, SEV_ERROR,   "an interpolated string is not allowed in '#if'" )
+    DIAG( TKO1305, SEV_ERROR,   "an interpolated string is not a constant" )
+    DIAG( TKO1306, SEV_ERROR,   "an interpolated string is already formatted; it cannot be a format string" )
+    DIAG( TKO1307, SEV_ERROR,   "interpolated string: '{' has no '}' before the end of the literal" )
+    DIAG( TKO1308, SEV_ERROR,   "interpolated string: a hole cannot be only a literal; for a brace in the text (a regular expression's '{3}'), write '{{3}}', or use ""..."", which has no holes" )
+    DIAG( TKO1309, SEV_ERROR,   "interpolated string: the alignment %0" )
 
 #endmacro
 

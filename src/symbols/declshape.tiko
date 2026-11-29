@@ -712,7 +712,12 @@ sub CheckConstStrInit_ ( byref c as Ctx, byval id as NodeId )
         if bad = NODE_NONE then bad = ConstInitBad_( c, v, 0 )
         if bad = NODE_NONE then continue for
         if c.ast->Kind( bad ) = N_CALL then bad = c.ast->ListOf( bad )->target
-        c.diags->Report( TKO0605, PointRange( c.ast->Loc( bad ) ) )
+        '' An interpolated string's call (lexer/interp.tiko) has its own message (RFC-0002-interpolation).
+        dim as DiagId cid = TKO0605
+        if (bad <> NODE_NONE) andalso (c.ast->Kind( bad ) = N_IDENT) then
+            if c.names->Spelling( c.ast->IdentOf( bad )->name ) = "__tko_interp_format" then cid = TKO1305
+        end if
+        c.diags->Report( cid, PointRange( c.ast->Loc( bad ) ) )
     next
 end sub
 

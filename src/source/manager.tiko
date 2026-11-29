@@ -240,6 +240,27 @@ function SourceManager.AddVirtual _
     return this.Adopt( shownName, shownName, raw, true )
 end function
 
+sub SourceManager.SetOrigin _
+    ( byval id as FileId, byval origin as FileId, byref at as LongVec )
+
+    dim as SourceFile ptr f = this.FileAt( id )
+    if f = nullptr then return
+    f->originFile = origin
+    f->originAt.SetCount( 0 )
+    for i as int32 = 0 to at.Count - 1
+        f->originAt.Push( at[i] )
+    next
+end sub
+
+function SourceManager.OriginLoc( byval id as FileId, byval offset as int32 ) as SourceLoc
+    dim as SourceFile ptr f = this.FileAt( id )
+    if f = nullptr then return this.LocFor( id, offset )
+    if (f->originFile = FILE_NONE) orelse (offset < 0) orelse (offset >= f->originAt.Count) then
+        return this.LocFor( id, offset )
+    end if
+    return this.LocFor( f->originFile, f->originAt[offset] )
+end function
+
 function SourceManager.AddBuffer _
     ( byref path as ustring, byref content as string ) as FileId
 

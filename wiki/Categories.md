@@ -20,6 +20,7 @@ Looking for a function by what it does? The [Function Finder](Function-Finder) g
 - [Match](Category-Match) — 1 pages
 - [Lambdas](Category-Lambdas) — 1 pages
 - [Block Strings](Category-Block-Strings) — 1 pages
+- [String Interpolation](Category-String-Interpolation) — 1 pages
 - [Partial Types](Category-Partial-Types) — 1 pages
 - [String Slices](Category-String-Slices) — 9 pages
 - [Array Slices](Category-Array-Slices) — 1 pages

@@ -1,0 +1,64 @@
+'' interp.ti -- AN INTERPOLATED STRING'S TEXT, SPLIT: '$"Hi {who,8:.2f}"' (docs/tiko-comparison
+'' RFC-0002-interpolation). See interp.tiko.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "diag/engine.ti"
+#include once "lexer/lexer.ti"
+'' The includer imports std/containers first, as every header that names a container expects.
+
+namespace Tko.Lex
+
+    '' What one literal's text [first, last) of a file becomes.
+    ''
+    ''   fmt, fmtAt     THE FORMAT STRING for std/strings' Format, in literal form ('""' kept, each
+    ''                  hole now '{n[:spec]}' with an explicit id), and for each of its bytes the
+    ''                  offset in the file it stands for.
+    ''   plain, plainAt THE TEXT AS A PLAIN LITERAL, '{{' and '}}' undoubled -- what the literal is
+    ''                  when it has no hole.
+    ''   argFirst/Last  each hole's EXPRESSION, by argument id: its [first, last) in the file,
+    ''                  spaces trimmed. A spec's nested hole is an argument of its own.
+    ''   err            the first refusal, TKO1301..TKO1309 (0 for none), at errAt, with errArg.
+    type InterpSplit
+        as string fmt
+        as containers.Array( of int32 ) fmtAt
+        as string plain
+        as containers.Array( of int32 ) plainAt
+        as containers.Array( of int32 ) argFirst
+        as containers.Array( of int32 ) argLast
+        as Tko.DiagId err
+        as int32 errAt
+        as string errArg
+    end type
+
+    '' 'p' is the file's text; 'escaped' is the '!$"' form, whose backslash protects the next
+    '' byte of the TEXT (never a brace, and never inside a hole, where '\' is integer division).
+    declare sub SplitInterp _
+        ( byval p as const uint8 ptr, byval first as int32, byval last as int32, _
+          byval escaped as boolean, byref r as InterpSplit )
+
+    '' A BLOCK'S SPLIT, made over its dedented payload, moved to the file: 'm' holds the file
+    '' offset of each payload byte. A hole never crosses a line, so its end maps from its last byte.
+    declare sub InterpMap( byref r as InterpSplit, byval m as containers.Array( of int32 ) ptr )
+
+    '' THE FORMAT STRING, or a hole-less literal's text, as a literal of 'outp' -- its index. The
+    '' text goes in a virtual file whose bytes map back to [first, first + length) of 'file'
+    '' (SourceManager.SetOrigin), so a diagnostic about one points into the user's '$"...'.
+    declare function InterpLiteral _
+        ( byref src as Tko.SourceManager, byval file as Tko.FileId, byref outp as Result, _
+          byval kind as Tko.StringKind, byval wide as boolean, byval block as boolean, _
+          byref text as const string, byref at as containers.Array( of int32 ), _
+          byval first as int32, byval length as int32 ) as uint32
+
+    '' WHETHER A FILE INTERPOLATES: a tiko source, '.tiko' or '.ti' (the author, 2026-11-29). A
+    '' FreeBASIC file -- '.bas', '.bi', '.inc' -- keeps fbc's '$"', a literal with no escapes: AfxNova's
+    '' own headers write WMI monikers and regular expressions that way. A virtual buffer (a macro
+    '' argument re-read, '<paste>') does not interpolate either.
+    declare function InterpolatesIn( byref path as const string ) as boolean
+
+    '' Whether [first, last) of 'p' holds a '{' or a '}'.
+    declare function HasBrace _
+        ( byval p as const uint8 ptr, byval first as int32, byval last as int32 ) as boolean
+
+end namespace

@@ -586,15 +586,19 @@ private sub FcReport_ _
 
     '' The caret on the offending character -- when the literal's text is in the file the node
     '' is (a macro's or a block string's is not, and those point at the literal).
+    '' An interpolated string's format literal is in a virtual file whose bytes map back to the
+    '' user's '$"...' (SourceManager.OriginLoc; RFC-0002-interpolation), so it points there too.
     dim as Tko.SourceLoc at = ast.Loc( lit )
     dim as Tko.FileId nodeFile
     src.LocOffset( at, nodeFile )
-    if nodeFile = file then
+    dim as Tko.SourceFile ptr lf = src.FileAt( file )
+    dim as boolean mapped = (lf <> nullptr) andalso (lf->originFile <> Tko.FILE_NONE) andalso (lf->originFile = nodeFile)
+    if (nodeFile = file) orelse mapped then
         dim as int32 k = s.offset
         if k >= s.u.Count then
-            at = src.LocFor( file, base_ + s.srcEnd )
+            at = src.OriginLoc( file, base_ + s.srcEnd )
         elseif k >= 0 then
-            at = src.LocFor( file, base_ + s.srcAt[k] )
+            at = src.OriginLoc( file, base_ + s.srcAt[k] )
         end if
     end if
     dim as Tko.DiagId id
@@ -629,6 +633,44 @@ private function FcArrayArg_ _
     if tt = Tko.TYPE_NONE then return false
     return types.Kind( types.Unqualify( tt ) ) = Tko.TK_ARRAY
 end function
+
+'' Whether 'a' is an INTERPOLATED STRING -- the call the lexer made of one, whose first argument is
+'' a format literal in a virtual file mapped back to the user's text (lexer/interp.tiko).
+private function FcInterpCall_ _
+    ( byref ast as Tko.AstArena, byref src as Tko.SourceManager, byval a as Tko.NodeId ) as boolean
+    if (a = Tko.NODE_NONE) orelse (ast.Kind( a ) <> Tko.N_CALL) then return false
+    dim as Tko.ListPayload ptr cp = ast.ListOf( a )
+    if cp->count <= 0 then return false
+    dim as Tko.NodeId l0 = ast.ChildAt( cp->first, 0 )
+    if (l0 = Tko.NODE_NONE) orelse (ast.Kind( l0 ) <> Tko.N_STRING_LIT) then return false
+    dim as Tko.SourceFile ptr f = src.FileAt( cast( Tko.FileId, ast.LiteralOf( l0 )->strFile ) )
+    return (f <> nullptr) andalso (f->originFile <> Tko.FILE_NONE)
+end function
+
+function InterpFormatSym( byref syms as Tko.SymbolTable, byref names as Tko.Interner ) as Tko.SymbolId
+    for k as int32 = 0 to syms.importChains.Count - 1
+        if lcase( syms.importChains[k] ) <> "std.strings" then continue for
+        dim as Tko.Symbol ptr ns = syms.SymbolAt( cast( Tko.SymbolId, syms.importNs[k] ) )
+        if ns = nullptr then continue for
+        dim as Tko.SymbolId f = syms.LookupInNamespaceTyped( ns->inner, names.Fold( names.GetString( "format" ) ), false )
+        if f <> Tko.SYMBOL_NONE then return f
+    next
+    return Tko.SYMBOL_NONE
+end function
+
+sub BindInterpCalls _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref names as Tko.Interner, _
+      byref info as Tko.SemanticInfo )
+    dim as Tko.SymbolId fs = InterpFormatSym( syms, names )
+    if fs = Tko.SYMBOL_NONE then exit sub
+    dim as Tko.InternId nm = names.Fold( names.GetString( "__tko_interp_format" ) )
+    for i as int32 = 1 to ast.Count( )
+        dim as Tko.NodeId n = cast( Tko.NodeId, i )
+        if ast.Kind( n ) <> Tko.N_IDENT then continue for
+        if ast.IdentOf( n )->name <> nm then continue for
+        if info.RefOf( n ) = Tko.SYMBOL_NONE then info.SetRef( n, fs )
+    next
+end sub
 
 sub CheckFormatStrings _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
@@ -679,6 +721,7 @@ sub CheckFormatStrings _
             if (ai < cp->count) andalso FcStdStringsType_( syms, types, names, pt, "formatstring" ) then
                 dim as Tko.NodeId a = ast.ChildAt( cp->first, ai )
                 if (a <> Tko.NODE_NONE) andalso (ast.Kind( a ) = Tko.N_STRING_LIT) then lit = a
+                if FcInterpCall_( ast, src, a ) then diags.Report( Tko.TKO1306, Tko.PointRange( ast.Loc( a ) ) )
             end if
             ai += 1
         next

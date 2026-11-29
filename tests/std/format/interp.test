@@ -1,0 +1,33 @@
+'' String interpolation (docs/tiko-comparison RFC-0002-interpolation): '$"...{x}..."' lowered to
+'' std/strings' Format -- holes, specs, C#'s alignment, '!$"' escapes, hole-less '$"' as the plain
+'' literal (and a constant), evaluation order, '&' beside a plain literal, macros, the block forms, and a
+'' FreeBASIC header (.bi) whose '$"' keeps fbc's meaning.
+'' The refusals are tests/diagnostics/interp-errors.test.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -w all tests/std/format/interp.tiko -o tests/std/format/interp.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/std/format/interp.exe
+'' RUN: tests/std/format/interp.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 1|Hello, Quinn!
+'' EXPECT-RUN-OUT: 2|3 items, 41.50 in all
+'' EXPECT-RUN-OUT: 3|[   Quinn] [Quinn   ]
+'' EXPECT-RUN-OUT: 4|[     41.50] [0x0003]
+'' EXPECT-RUN-OUT: 5|6 / QUINN {literal}
+'' EXPECT-RUN-OUT: 6|[   Quinn]
+'' EXPECT-RUN-OUT: 7|Quinn	3|
+'' EXPECT-RUN-OUT: 8|a\tb 3
+'' EXPECT-RUN-OUT: 9|no holes {x} here
+'' EXPECT-RUN-OUT: 10|const
+'' EXPECT-RUN-OUT: 11|11 22 33 calls=3
+'' EXPECT-RUN-OUT: 12|{plain} 3
+'' EXPECT-RUN-OUT: 13|as string 3 len= 14
+'' EXPECT-RUN-OUT: 14|"Quinn"
+'' EXPECT-RUN-OUT: 15|hello Quinn!
+'' EXPECT-RUN-OUT: 16|x{12}
+'' EXPECT-RUN-OUT: 17|n is 3
+'' EXPECT-RUN-OUT: twice    6
+'' EXPECT-RUN-OUT: 18|tab:	3
+'' EXPECT-RUN-OUT: 19|fb {x} {3} \d{1,3} text
+'' EXPECT-RUN-OUT: end

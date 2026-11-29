@@ -30,6 +30,7 @@
 - [Match](Category-Match)
 - [Lambdas](Category-Lambdas)
 - [Block Strings](Category-Block-Strings)
+- [String Interpolation](Category-String-Interpolation)
 - [Partial Types](Category-Partial-Types)
 - [String Slices](Category-String-Slices)
 - [Array Slices](Category-Array-Slices)

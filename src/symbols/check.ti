@@ -428,6 +428,16 @@ namespace Tko.Check
     '' A LITERAL FORMAT STRING passed to std/strings' Format -- or any procedure taking a
     '' strings.FormatString and a typed variadic of strings.FormatArg -- checked against its
     '' arguments' kinds (formatcheck.tiko; docs/tiko-strings/RFC-0002-format.md section 7.1).
+    '' std/strings' FORMAT, as an interpolated string's call names it (RFC-0002-interpolation):
+    '' found through the import table, SYMBOL_NONE when the unit did not import std/strings.
+    declare function InterpFormatSym _
+        ( byref syms as Tko.SymbolTable, byref names as Tko.Interner ) as Tko.SymbolId
+    '' ...BOUND: every '__tko_interp_format' the lexer wrote (lexer/interp.tiko) refers to it, between
+    '' Resolve and Check. Nothing when the unit did not import std/strings: ReportUndeclared then
+    '' says TKO1300. Here rather than in Resolve, whose unit is at its size cap (lint rule 11).
+    declare sub BindInterpCalls _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref names as Tko.Interner, _
+          byref info as Tko.SemanticInfo )
     declare sub CheckFormatStrings _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
           byref names as Tko.Interner, byref diags as Tko.DiagnosticEngine, _

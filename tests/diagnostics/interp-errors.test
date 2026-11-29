@@ -1,0 +1,20 @@
+'' TKO1301..TKO1309: string interpolation's refusals (docs/tiko-comparison RFC-0002-interpolation),
+'' each at the byte that shows it -- and a spec error (TKO0854) and an error inside a hole at the
+'' user's own character, through the format literal's origin map. A hole-less '$"' draws nothing.
+'' TEST: cli
+'' ARGS: -fmax-errors=1000 -target windows-x86_64 tests/diagnostics/src/interp-errors.tiko -o tests/diagnostics/interp-errors.exe
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: interp-errors.tiko(4,11): error TKO1301:
+'' EXPECT-OUT: interp-errors.tiko(5,20): error TKO1302:
+'' EXPECT-OUT: interp-errors.tiko(6,11): error TKO1303:
+'' EXPECT-OUT: interp-errors.tiko(7,11): error TKO1307:
+'' EXPECT-OUT: interp-errors.tiko(8,11): error TKO1308:
+'' EXPECT-OUT: interp-errors.tiko(9,10): error TKO1308:
+'' EXPECT-OUT: interp-errors.tiko(10,11): error TKO1309:
+'' EXPECT-OUT: interp-errors.tiko(11,11): error TKO1309:
+'' EXPECT-OUT: interp-errors.tiko(12,19): error TKO0854:
+'' EXPECT-OUT: interp-errors.tiko(13,17): error TKO0743:
+'' EXPECT-OUT: interp-errors.tiko(14,23): error TKO1306:
+'' EXPECT-OUT: interp-errors.tiko(15,11): error TKO1305:
+'' EXPECT-OUT: interp-errors.tiko(16,1): error TKO1304:
+'' EXPECT-NOT: interp-errors.tiko(18,

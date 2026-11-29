@@ -3774,7 +3774,7 @@ END FUNCTION
 ' ========================================================================================
 PUBLIC FUNCTION GetChromeVersion () AS USTRING
    DIM hk AS HKEY, wszData AS WSTRING * 1024, cbData AS DWORD = SIZEOF(wszData)
-   IF RegOpenKeyExW(HKEY_LOCAL_MACHINE, $"SOFTWARE\WOW6432Node\Google\Update\Clients\{8A69D345-D564-463c-AFF1-A69D9E530F96}", 0, _
+   IF RegOpenKeyExW(HKEY_LOCAL_MACHINE, "SOFTWARE\WOW6432Node\Google\Update\Clients\{8A69D345-D564-463c-AFF1-A69D9E530F96}", 0, _
                     KEY_QUERY_VALUE, @hk) <> ERROR_SUCCESS THEN EXIT FUNCTION
    IF RegQueryValueExW(hk, "pv", NULL, NULL, cast(BYTE PTR, @wszData), @cbData) <> ERROR_SUCCESS THEN wszData = ""
    RegCloseKey hk

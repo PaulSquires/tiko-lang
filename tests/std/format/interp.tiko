@@ -1,0 +1,64 @@
+'' String interpolation (docs/tiko-comparison RFC-0002-interpolation): '$"...{x}..."' as C# spells
+'' it, lowered to std/strings' Format. One line per behaviour; interp.test holds the expectations.
+#import "std/strings"
+
+dim as ustring who = "Quinn"
+dim as int32 n = 3
+dim as double total = 41.5
+
+'' The forms of a hole: a name, a spec, C#'s alignment, alignment with a spec, an expression and a
+'' call, '{{ }}' text, a nested hole for a dynamic width.
+print $"1|Hello, {who}!"
+print $"2|{n} items, {total:.2f} in all"
+print $"3|[{who,8}] [{who,-8}]"
+print $"4|[{total,10:.2f}] [{n:#06x}]"
+print $"5|{n * 2} / {ucase( who )} {{literal}}"
+print $"6|[{who:>{n + 5}}]"
+
+'' '!$"' processes escapes; '$"' does not, as before.
+print !$"7|{who}\t{n}|"
+print $"8|a\tb {n}"
+
+'' WITHOUT A HOLE '$"' is the plain literal it always was -- braces undoubled, still a constant.
+print $"9|no holes {{x}} here"
+dim as zstring * 16 z = $"10|const"
+print z
+
+'' Each hole is evaluated once, left to right.
+dim shared as int32 calls
+function Tick( byval v as int32 ) as int32
+    calls += 1
+    return v * 10 + calls
+end function
+print $"11|{Tick( 1 )} {Tick( 2 )} {Tick( 3 )} calls={calls}"
+
+'' A plain literal beside an interpolated one keeps its braces as text; '&' joins them (an
+'' interpolated string with a hole is a call, so it does not join to a literal by adjacency).
+print "12|{plain} " & $"{n}"
+
+'' The result is a ustring; a string takes it as any ustring.
+dim as string s = $"13|as string {n}"
+print s; " len="; len( s )
+
+'' Any spec Format has: '?' writes a string escaped and quoted.
+print $"14|{who:?}"
+
+'' A macro body interpolates where it is used; a stringized brace stays text.
+#define GREET( w ) $"15|hello {w}!"
+print GREET( who )
+#define STRZ( x ) #x
+print "16|"; STRZ( x{12} )
+
+'' The block forms.
+dim as ustring blk = $"""
+    17|n is {n}
+    twice {n * 2,4}
+    """
+print blk
+print !$"""
+    18|tab:\t{n}
+    """
+'' A FreeBASIC file it includes keeps fbc's '$"': no holes, the braces are text.
+#include once "interp-fb.bi"
+print FB_TEXT
+print "end"
