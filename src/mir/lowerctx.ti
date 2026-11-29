@@ -189,6 +189,11 @@ type Ctx
     '' Array( of long ) = { 1, 2 }' -- or NODE_NONE. Parallel to modInitGlobal: its calls
     '' run in the module initialiser right after the constructor (lowermodinit.tiko).
     as containers.Array( of uint32 ) modInitColl
+    '' THE STATIC MEMBERS THIS UNIT REFERENCES, in first-reference order (GlobalFor), and the
+    '' ones it DEFINES with fbc's qualified 'dim T.m' (LowerVarItem_). Every other one is
+    '' defined here implicitly -- ADR 0021, EmitImplicitStatics_ in lowermodinit.tiko.
+    as containers.Array( of uint32 ) memberStatics
+    as IdMap                memberStaticDefined
     '' The virtual method tables, for emitting them and for dispatching through one.
     as Tko.VTables ptr      vts
     '' THE UNIT'S INTERFACES (FrontUnit.ifaces), for itables and calls through one -- and the

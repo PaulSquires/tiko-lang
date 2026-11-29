@@ -36,7 +36,7 @@ dim shared noDefault as NeedsArg
 
 type StaticInit
     dummy as integer
-    static si as integer = 1
+    static si as integer = 1      '' accepted since ADR 0021: the type defines it
 end type
 
 union DynInUnion

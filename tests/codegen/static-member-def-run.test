@@ -1,0 +1,22 @@
+'' ADR 0021 R0, RUN. A 'dim T.m' of a constructed type is built in the module initialiser, with
+'' its initialiser evaluated there (y is still 7) and '= 3' calling Inner( 3 ); it is destroyed
+'' in the finaliser, in reverse. fbc 1.10.1 prints exactly the first six lines. tiko built it
+'' at the 'dim' line (start 0 0) and default-constructed over '= 3' (42), and a static LOCAL's
+'' '= 4' was lost the same way.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/static-member-def.tiko -o tests/codegen/staticmemberdef.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/staticmemberdef.exe
+'' RUN: tests/codegen/staticmemberdef.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: ctor( 7)
+'' EXPECT-RUN-OUT: ctor( 3)
+'' EXPECT-RUN-OUT: start 7 3 11
+'' EXPECT-RUN-OUT: after 7 3 11
+'' EXPECT-RUN-OUT: ctor( 4)
+'' EXPECT-RUN-OUT: local 4
+'' EXPECT-RUN-OUT: local 4
+'' EXPECT-RUN-OUT: dtor 4
+'' EXPECT-RUN-OUT: dtor 3
+'' EXPECT-RUN-OUT: dtor 7

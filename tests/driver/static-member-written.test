@@ -1,0 +1,16 @@
+'' ADR 0021 R2: ONE UNIT WRITES fbc's 'dim T.m', TWO DO NOT. The writing unit defines
+'' '<name>$hasdef' as 1, the linker resolves the others' common 0 to it, and their implicit
+'' default construction never runs: 'Inner( 5 )' alone builds the member, once, as fbc builds it,
+'' and Inner( )'s own count -- a static member defined by its type -- stays 0.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/driver/src/static-member-written-a.tiko tests/driver/src/static-member-written-b.tiko tests/driver/src/static-member-written-c.tiko -o tests/driver/staticmemberwritten.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/driver/staticmemberwritten.exe
+'' RUN: tests/driver/staticmemberwritten.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: ctor( 5)
+'' EXPECT-RUN-OUT: main 5
+'' EXPECT-RUN-OUT: after 15
+'' EXPECT-RUN-OUT: defaults 0
+'' EXPECT-RUN-OUT: dtor 15

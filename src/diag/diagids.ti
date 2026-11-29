@@ -31,6 +31,7 @@
 ''     1258-1273   'derive', 'hashvalue' and the enum intrinsics (RFC 0019)
 ''     1274-1279   'move( )' and 'nomove' (RFC 0018)
 ''     1280-1289   'visitfields' and 'visitvalue' (RFC 0020)
+''     1290-1299   static members defined by their type (ADR 0021)
 ''
 '' FORMAT STRINGS use %0, %1, %2 for the arguments passed to Report( ). A '%' that is
 '' not followed by a digit is literal.
@@ -1284,6 +1285,8 @@
     DIAG( TKO1281, SEV_ERROR,   "%0( ) cannot tell the type of its value here" )
     DIAG( TKO1282, SEV_ERROR,   "%0( ) needs a variable, a field, an element or a dereference here, not an expression" )
     DIAG( TKO1283, SEV_ERROR,   "%0( ) takes %1" )
+    '' A static member initialised in its type AND defined outside it -- staticdef.tiko (ADR 0021 R3).
+    DIAG( TKO1290, SEV_ERROR,   "'%0' is initialised in its type, so it cannot also be defined outside it" )
 
 #endmacro
 

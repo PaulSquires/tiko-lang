@@ -49,6 +49,14 @@ declare sub EmitDimensionCheck_ _
         ( byref c as Ctx, byval t as Tko.TypeId ) as MirType
     declare function IsSharedVar( byref c as Ctx, byval sid as Tko.SymbolId ) as boolean
     declare function IsStaticLocal( byref c as Ctx, byval sid as Tko.SymbolId ) as boolean
+    '' A type's static member variable, its in-type initialiser, and whether a global has a value
+    '' -- lowerglobal.tiko (ADR 0021).
+    declare function IsStaticMember_( byref c as Ctx, byval sid as Tko.SymbolId ) as boolean
+    declare function StaticMemberInit_( byref c as Ctx, byval sid as Tko.SymbolId ) as Tko.NodeId
+    declare function GlobalValued_( byref c as Ctx, byval g as int32 ) as boolean
+    declare sub NoteStaticMemberDef_( byref c as Ctx, byval sid as Tko.SymbolId )
+    '' The static members a type alone defines in this unit -- lowermodinit.tiko (ADR 0021).
+    declare sub FoldImplicitStatics_( byref c as Ctx )
     declare function GlobalFor( byref c as Ctx, byval sid as Tko.SymbolId ) as int32
     declare function BindAliasStorage _
         ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId, _
@@ -61,8 +69,15 @@ declare sub EmitDimensionCheck_ _
         ( byref c as Ctx, byval at as Tko.TypeId, byval pt as Tko.TypeId ) as int32
     '' A STATIC LOCAL that needs constructing: the guard flag, the constructor and the
     '' atexit thunk fbc emits for one.
+    '' IMPLICIT is a static member no qualified 'dim' defines in this unit (ADR 0021): the guard is
+    '' common, gated on '<name>$hasdef', and the thunk is weak.
     declare function LowerStaticLocalInit_ _
-        ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId ) as boolean
+        ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId, _
+          byval implicit_ as boolean = false ) as boolean
+    '' Whether a static of type 't' needs code run on it: a constructor, or a destructor.
+    declare function StaticWants_ _
+        ( byref c as Ctx, byval t as Tko.TypeId, byval init_ as Tko.NodeId, _
+          byref wantsC as boolean, byref wantsD as boolean ) as boolean
     declare function LowerArrayResult_ _
         ( byref c as Ctx, byval valueE as Tko.NodeId ) as boolean
     declare function ArrayCallArg_ _
@@ -73,7 +88,9 @@ declare sub EmitDimensionCheck_ _
     declare function CharLvalueTy_( byref c as Ctx, byval id as Tko.NodeId ) as MirType
     declare function NumericTerm_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     declare function StaticDynBoundsOnce_( byref c as Ctx, byval sid as Tko.SymbolId, byval ip as Tko.StmtPayload ptr ) as boolean
-    declare function StaticOnceBegin_( byref c as Ctx, byval g as int32, byval suffix as string ) as int32
+    declare function StaticOnceBegin_ _
+        ( byref c as Ctx, byval g as int32, byval suffix as string, _
+          byval tentative as boolean = false ) as int32
     declare sub StaticOnceEnd_( byref c as Ctx, byval skipB as int32 )
     '' USTRING -- the UTF-16 string flavour, lowerstr.tiko.
     '' 'T( args )' as an addressable temporary -- lowerswap.tiko.

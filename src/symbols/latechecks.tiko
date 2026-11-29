@@ -959,18 +959,10 @@ sub CheckExternInitAndDefaultCtor_( byref c as Ctx )
             c.ast->StmtOf( item )
 
         if ip->b <> NODE_NONE then
-            '' A STATIC MEMBER IS REALLY AN EXTERN -- its storage lives outside the type
-            '' and is defined elsewhere -- so 'static i as integer = 1' inside a TYPE is
-            '' fbc error 135 just as a plain extern is. dim/member-var-bad-1.bas says so
-            '' in its own comment.
-            dim as boolean staticMember = false
-            if (s->flags and SYMF_STATIC) <> 0 then
-                dim as SymScope ptr ms = c.syms->ScopeAt( s->parent )
-                if ms <> nullptr then
-                    staticMember = (ms->kind = cast( uint8, SCOPEK_TYPE ))
-                end if
-            end if
-            if ((s->flags and (SYMF_EXTERN or SYMF_COMMON)) <> 0) orelse staticMember then
+            '' NOT A STATIC MEMBER. fbc treats one as an extern -- 'static i as integer = 1'
+            '' inside a TYPE is its error 135 (dim/member-var-bad-1.bas) -- but in tiko the
+            '' type is the member's definition and may carry its initial value (ADR 0021 R3).
+            if (s->flags and (SYMF_EXTERN or SYMF_COMMON)) <> 0 then
                 c.diags->Report( TKO0656, PointRange( c.ast->Loc( item ) ), _
                                  c.names->Spelling( s->name ) )
             end if

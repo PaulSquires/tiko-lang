@@ -6,7 +6,8 @@
 
 
 declare function EmitStaticDtorThunk_ _
-    ( byref c as Ctx, byval g as int32, byval t as Tko.TypeId ) as int32
+    ( byref c as Ctx, byval g as int32, byval t as Tko.TypeId, _
+      byval implicit_ as boolean = false ) as int32
 
 '' A STATIC LOCAL COPIED OUT OF AN EXPRESSION OF ITS OWN TYPE -- 'static as H s = mk( 3 )',
 '' 'static as H s = mk', 'static as H s = obj.mk( 3 )'. LowerCtorInit takes a constructor
@@ -101,10 +102,17 @@ end function
 '' static local is not at all. It went out external, so two modules each with a 'private function
 '' nextId' holding a constructed 'static c' failed the link on 'duplicate symbol: NEXTID$c$init'
 '' -- fbc emits the guard module-local (measured 2026-09-27: nothing external for it).
-function StaticOnceBegin_( byref c as Ctx, byval g as int32, byval suffix as string ) as int32
+''
+'' TENTATIVE makes the guard a COMMON symbol instead: an implicitly defined static member's
+'' (ADR 0021), which every unit that constructs it shares, so the first unit's initialiser to
+'' run builds it and the others find the flag set.
+function StaticOnceBegin_ _
+    ( byref c as Ctx, byval g as int32, byval suffix as string, _
+      byval tentative as boolean = false ) as int32
     dim as Tko.InternId gnm = c.names->GetString( c.names->Spelling( c.m->globals[g].name ) & suffix )
     dim as int32 gg = c.m->AddVarGlobal( gnm, MT_I64, Tko.TYPE_NONE, 8 )
     c.m->globals[gg].isInternal = c.m->globals[g].isInternal
+    c.m->globals[gg].isTentative = tentative
     dim as MirValue gaddr
     gaddr.kind = cast( uint8, MV_GLOBAL ) : gaddr.ty = cast( uint8, MT_PTR ) : gaddr.id = gg
     dim as MirValue gv = LowerExprLoad( c, gaddr, MT_I64 )
@@ -150,24 +158,19 @@ function StaticDynBoundsOnce_( byref c as Ctx, byval sid as Tko.SymbolId, byval 
     return true
 end function
 
-function LowerStaticLocalInit_ _
-    ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId ) as boolean
+'' WHETHER A STATIC OF TYPE 't' NEEDS CODE RUN ON IT -- a constructor, or a destructor -- and so a
+'' run-once guard: the question LowerStaticLocalInit_ asks first, and a static member defined by
+'' its type alone asks it too (lowermodinit.tiko, ADR 0021).
+function StaticWants_ _
+    ( byref c as Ctx, byval t as Tko.TypeId, byval init_ as Tko.NodeId, _
+      byref wantsC as boolean, byref wantsD as boolean ) as boolean
 
-    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
-    if s = nullptr then return false
-    dim as Tko.TypeId t = s->type_
+    wantsC = false
+    wantsD = false
     if t = Tko.TYPE_NONE then return false
-
-    dim as Tko.SymbolId ctors = Tko.SYMBOL_NONE
-    dim as Tko.SymbolId dtor = Tko.SYMBOL_NONE
-    dim as boolean wantsC = false
-    dim as boolean wantsD = false
-    dim as boolean isUdt = (c.types->Kind( t ) = Tko.TK_UDT)
-    if isUdt then
-        ctors = StructorOf( c, t, "__ctor" )
-        dtor = StructorWithArity( c, StructorOf( c, t, "__dtor" ), 0 )
-        wantsC = (ctors <> Tko.SYMBOL_NONE) orelse TypeNeedsInit_( c, t )
-        wantsD = (dtor <> Tko.SYMBOL_NONE) orelse TypeNeedsDtor_( c, t )
+    if c.types->Kind( t ) = Tko.TK_UDT then
+        wantsC = (StructorOf( c, t, "__ctor" ) <> Tko.SYMBOL_NONE) orelse TypeNeedsInit_( c, t )
+        wantsD = (StructorWithArity( c, StructorOf( c, t, "__dtor" ), 0 ) <> Tko.SYMBOL_NONE) orelse TypeNeedsDtor_( c, t )
     else
         wantsC = ArrayElemNeedsInit_( c, t )
         wantsD = ArrayElemNeedsDtor_( c, t )
@@ -193,7 +196,24 @@ function LowerStaticLocalInit_ _
             end if
         end if
     end if
-    if (wantsC = false) andalso (wantsD = false) then return false
+    return wantsC orelse wantsD
+end function
+
+function LowerStaticLocalInit_ _
+    ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId, _
+      byval implicit_ as boolean = false ) as boolean
+
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if s = nullptr then return false
+    dim as Tko.TypeId t = s->type_
+    if t = Tko.TYPE_NONE then return false
+
+    dim as boolean wantsC = false
+    dim as boolean wantsD = false
+    if StaticWants_( c, t, init_, wantsC, wantsD ) = false then return false
+    dim as boolean isUdt = (c.types->Kind( t ) = Tko.TK_UDT)
+    dim as Tko.SymbolId ctors = Tko.SYMBOL_NONE
+    if isUdt then ctors = StructorOf( c, t, "__ctor" )
 
     dim as int32 g = GlobalFor( c, sid )
     if g < 0 then return false
@@ -215,7 +235,29 @@ function LowerStaticLocalInit_ _
             if c.m->globals[g].hasInit then return true
         end select
     end if
-    dim as int32 skipB = StaticOnceBegin_( c, g, "$init" )
+    '' AN IMPLICIT DEFINITION STANDS ASIDE for a written one (ADR 0021 R2): the unit holding fbc's
+    '' 'dim T.m' defines '<name>$hasdef' as 1, every other unit's is a common 0, and the linker
+    '' resolves them to the one definition -- so no default construction runs where it exists.
+    dim as int32 hasdefB = -1
+    if implicit_ then
+        dim as Tko.InternId hnm = c.names->GetString( c.names->Spelling( c.m->globals[g].name ) & "$hasdef" )
+        dim as int32 hg = c.m->AddVarGlobal( hnm, MT_I64, Tko.TYPE_NONE, 8 )
+        c.m->globals[hg].isTentative = true
+        dim as MirValue haddr
+        haddr.kind = cast( uint8, MV_GLOBAL ) : haddr.ty = cast( uint8, MT_PTR ) : haddr.id = hg
+        dim as MirValue hv = LowerExprLoad( c, haddr, MT_I64 )
+        if hv.kind = cast( uint8, MV_NONE ) then return false
+        dim as MirInst htst
+        htst.op = cast( uint16, M_ICMP_NE ) : htst.ty = cast( uint8, MT_I32 )
+        htst.a = hv : htst.b = ConstInt( c, 0, MT_I64 )
+        dim as MirValue written = Emit( c, htst )
+        if written.kind = cast( uint8, MV_NONE ) then return false
+        dim as int32 contB = NewBlock( c, "static.implicit" )
+        hasdefB = NewBlock( c, "static.written" )
+        Terminate( c, MTERM_CONDBR, hasdefB, contB, written )
+        c.curBlock = contB
+    end if
+    dim as int32 skipB = StaticOnceBegin_( c, g, "$init", implicit_ )
     if skipB < 0 then return false
 
     '' THE CONSTRUCTOR. 'static as T a = T( 1 )' selects one by its arguments exactly
@@ -231,6 +273,15 @@ function LowerStaticLocalInit_ _
     end if
     if (constructed = false) andalso isUdt andalso (init_ <> Tko.NODE_NONE) then
         constructed = LowerStaticCopyInit_( c, t, init_, ga )
+    end if
+    '' ...OR A VALUE FOR A CONVERTING CONSTRUCTOR: 'static as T j = 3' is T( 3 ), as fbc's module
+    '' initialiser builds 'dim T.j as T = 3'. The default constructor ran over it, the value lost.
+    if (constructed = false) andalso isUdt andalso (init_ <> Tko.NODE_NONE) then
+        select case c.ast->Kind( init_ )
+        case Tko.N_CALL, Tko.N_TUPLE, Tko.N_INITIALIZER
+        case else
+            if ctors <> Tko.SYMBOL_NONE then constructed = LowerConvCtorInit_( c, -1, t, init_, @ga )
+        end select
     end if
     if constructed = false then
         if isUdt then
@@ -259,7 +310,7 @@ function LowerStaticLocalInit_ _
     '' THE DESTRUCTOR, through a thunk of its own -- atexit takes a void() and the
     '' destructor takes the object, so there is nothing to register directly.
     if wantsD then
-        dim as int32 thunk = EmitStaticDtorThunk_( c, g, t )
+        dim as int32 thunk = EmitStaticDtorThunk_( c, g, t, implicit_ )
         if thunk >= 0 then
             dim as MirInst fa
             fa.op = cast( uint16, M_FUNC_ADDR )
@@ -287,18 +338,25 @@ function LowerStaticLocalInit_ _
     ReleaseUdtTemps_( c, umark )
 
     StaticOnceEnd_( c, skipB )
+    if hasdefB >= 0 then StaticOnceEnd_( c, hasdefB )
     return constructed orelse wantsD
 end function
 
 '' The thunk atexit is handed: a void() that destroys ONE static, built beside the
 '' procedure that declared it rather than inside it.
+''
+'' AN IMPLICITLY DEFINED STATIC MEMBER'S thunk is '<name>$idtor', WEAK: every unit that constructs
+'' the member writes one and the linker keeps one. The name is not '$dtor', so it never meets a
+'' written definition's strong thunk (ADR 0021).
 private function EmitStaticDtorThunk_ _
-    ( byref c as Ctx, byval g as int32, byval t as Tko.TypeId ) as int32
+    ( byref c as Ctx, byval g as int32, byval t as Tko.TypeId, _
+      byval implicit_ as boolean = false ) as int32
 
     dim as Tko.InternId nm = _
-        c.names->GetString( c.names->Spelling( c.m->globals[g].name ) & "$dtor" )
+        c.names->GetString( c.names->Spelling( c.m->globals[g].name ) & iif( implicit_, "$idtor", "$dtor" ) )
     dim as MirFunction ptr f = c.m->AddFunction( nm, MT_VOID )
     f->isDefinition = true
+    f->isWeak = implicit_
     dim as int32 idx = c.m->functions.Count - 1
 
     dim as MirFunction ptr savedF = c.f

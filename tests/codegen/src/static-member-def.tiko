@@ -1,0 +1,36 @@
+'' ADR 0021 R0: fbc's 'dim T.m' builds a static member as a 'dim shared' is built -- in the
+'' module initialiser, before the first statement, with the initialiser evaluated there and a
+'' converting one honoured. Measured on fbc 1.10.1 (the same program with 'long').
+type Inner
+    as int32 v
+    declare constructor( )
+    declare constructor( byval n as int32 )
+    declare destructor( )
+end type
+constructor Inner( )
+    v = 42 : print "ctor()"
+end constructor
+constructor Inner( byval n as int32 )
+    v = n : print "ctor("; n; ")"
+end constructor
+destructor Inner( )
+    print "dtor"; v
+end destructor
+type Holder
+    as int32 dummy
+    static as Inner i
+    static as Inner j
+    static as int32 k
+end type
+dim shared as int32 y = 7
+print "start"; Holder.i.v; Holder.j.v; Holder.k
+y = 9
+dim as Inner Holder.i = Inner( y )
+dim as Inner Holder.j = 3
+dim as int32 Holder.k = 11
+print "after"; Holder.i.v; Holder.j.v; Holder.k
+sub Counter( )
+    static as Inner s = 4          '' a converting initialiser on a static LOCAL, built on first call
+    print "local"; s.v
+end sub
+Counter( ) : Counter( )

@@ -177,12 +177,13 @@ function AutoPropMember _
     '' THE FIELD: private, named '<name>@prop' -- '@' never lexes into an identifier.
     dim as Tko.InternId fieldNm = p.names->GetString( Tko.Text.LowerAscii( spelled ) & "@prop" )
     if isStatic then
-        '' ...A STATIC MEMBER for a static one (R11): 'static as T <name>@prop'. Its initialiser goes
-        '' on the 'dim' written after 'end type', and lowering emits that storage weak, so every
-        '' unit may write it (lowerglobal.tiko).
+        '' ...A STATIC MEMBER for a static one (R11): 'static as T <name>@prop', carrying its
+        '' initialiser. The type is the member's definition (ADR 0021), so every unit that uses
+        '' it defines it, a constant weak and anything else under a shared run-once guard.
         dim as Tko.StmtPayload ip
         ip.name = fieldNm
         ip.a = tyField
+        ip.b = init_
         dim as Tko.NodeId itn = MakeStmt( p, Tko.N_VAR_ITEM, nameTok.loc, ip )
         dim as Tko.StmtPayload vp0
         vp0.op = cast( uint16, Tko.KW_STATIC )
@@ -289,27 +290,16 @@ sub AutoPropBodies( byref p as ParserState, byval own0 as int32, byval own1 as i
         dim as int32 ty1 = p.autoProps[e + 2]
         dim as Tko.InternId fieldNm = cast( Tko.InternId, p.autoProps[e + 3] )
         dim as boolean isStatic = (p.autoProps[e + 4] <> 0)
-        dim as int32 init0 = p.autoProps[e + 5], init1 = p.autoProps[e + 6]
         dim as Tko.SourceLoc at = p.toks->At( nameAt ).loc
 
         if isStatic then
             '' A GENERIC's static member has no storage to define (one per instance would be owed).
+            '' Its storage needs no 'dim' written after 'end type': the member is defined by the
+            '' type, initialiser and all (ADR 0021 R4).
             if own1 - own0 > 1 then
                 if p.silent = false then p.diags->Report( Tko.TKO0595, Tko.PointRange( at ), _
                     p.names->Spelling( p.toks->At( nameAt ).ident ), "a static auto-property cannot be declared in a generic type" )
                 continue for
-            end if
-            '' dim as T Owner.<field> [= init]
-            Eol_( v, at )
-            Put_( v, Tko.KW_DIM, at ) : LineStart_( v )
-            Put_( v, Tko.KW_AS, at )
-            Copy_( p, v, ty0, ty1 )
-            Copy_( p, v, own0, own1 )
-            Put_( v, Tko.TK_DOT, at )
-            Put_( v, Tko.TK_IDENT, at, fieldNm )
-            if init0 >= 0 then
-                Put_( v, Tko.TK_EQ, at )
-                Copy_( p, v, init0, init1 )
             end if
         end if
 

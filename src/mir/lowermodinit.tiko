@@ -14,6 +14,9 @@ namespace Tko.Mir
 declare function CopyCallResultOnAddr_ _
     ( byref c as Ctx, byref addr as MirValue, byval t as Tko.TypeId, _
       byval init as Tko.NodeId ) as boolean
+'' Below: the static members a type alone defines in this unit (ADR 0021).
+declare function ImplicitStaticsToBuild_( byref c as Ctx ) as boolean
+declare sub EmitImplicitStatics_( byref c as Ctx )
 
 '' THE MODULE INITIALISER AND FINALISER.
 ''
@@ -25,10 +28,14 @@ declare function CopyCallResultOnAddr_ _
 '' uninitialised for the whole program, and the first assignment through it freed
 '' whatever was in the image at that address.
 sub EmitModuleInit_( byref c as Ctx )
-    if c.modInitGlobal.Count = 0 then return
+    FoldImplicitStatics_( c )
+    dim as boolean implicitWork = ImplicitStaticsToBuild_( c )
+    if (c.modInitGlobal.Count = 0) andalso (implicitWork = false) then return
 
     for pass as int32 = 0 to 1
         dim as boolean isCtor = (pass = 0)
+        '' Implicit static members register their own atexit thunk: no finaliser for them alone.
+        if (isCtor = false) andalso (c.modInitGlobal.Count = 0) then exit for
         dim as Tko.InternId nm = c.names->GetString( iif( isCtor, "_GLOBAL__I", "_GLOBAL__D" ) )
         dim as MirFunction ptr f = c.m->AddFunction( nm, MT_VOID )
         f->isDefinition = true
@@ -130,11 +137,69 @@ sub EmitModuleInit_( byref c as Ctx )
                 if wants then EmitArrayElemsAt_( c, ga, gt, isCtor )
             end if
         next
+        if isCtor andalso implicitWork then EmitImplicitStatics_( c )
 
         Terminate( c, MTERM_RET, -1, -1, NoVal( ) )
         c.f = savedF
         c.curBlock = savedB
     next
+end sub
+
+'' A STATIC MEMBER THE TYPE ALONE DEFINES IN THIS UNIT (ADR 0021): one this unit references, with
+'' no qualified 'dim T.m' here. SYMBOL_NONE for any other.
+function ImplicitStaticAt_( byref c as Ctx, byval i as int32 ) as Tko.SymbolId
+    dim as Tko.SymbolId sid = cast( Tko.SymbolId, c.memberStatics[i] )
+    if c.memberStaticDefined.Find( cast( uint32, sid ) ) >= 0 then return Tko.SYMBOL_NONE
+    return sid
+end function
+
+function ImplicitStaticNeedsBuild_( byref c as Ctx, byval sid as Tko.SymbolId ) as boolean
+    dim as boolean wc = false, wd = false
+    return StaticWants_( c, c.syms->SymbolAt( sid )->type_, StaticMemberInit_( c, sid ), wc, wd )
+end function
+
+'' AN INITIALISER IN THE TYPE THAT IS DATA -- 'static as int32 n = 5' -- is folded into the storage
+'' like any static's, and the storage goes out WEAK (linkonce_odr): every unit that references
+'' the member defines it, with the same value, and the linker keeps one -- C++17's inline static
+'' member. TKO0778 has already refused one that is not a constant.
+sub FoldImplicitStatics_( byref c as Ctx )
+    for i as int32 = 0 to c.memberStatics.Count - 1
+        dim as Tko.SymbolId sid = ImplicitStaticAt_( c, i )
+        if sid = Tko.SYMBOL_NONE then continue for
+        dim as Tko.NodeId init_ = StaticMemberInit_( c, sid )
+        if init_ = Tko.NODE_NONE then continue for
+        if ImplicitStaticNeedsBuild_( c, sid ) then continue for
+        InitSharedGlobal( c, sid, init_ )
+        dim as int32 g = GlobalFor( c, sid )
+        if GlobalValued_( c, g ) then c.m->globals[g].isWeak = true
+    next
+end sub
+
+function ImplicitStaticsToBuild_( byref c as Ctx ) as boolean
+    for i as int32 = 0 to c.memberStatics.Count - 1
+        dim as Tko.SymbolId sid = ImplicitStaticAt_( c, i )
+        if sid = Tko.SYMBOL_NONE then continue for
+        if ImplicitStaticNeedsBuild_( c, sid ) then return true
+    next
+    return false
+end function
+
+'' ...AND ONE THAT NEEDS CODE -- a constructor, a destructor, or an initialiser that calls one --
+'' is built in this unit's initialiser, after its own globals, under a run-once guard every such
+'' unit shares and only while no unit's 'dim T.m' defines it (LowerStaticLocalInit_'s implicit
+'' mode). Its destructor is registered with atexit, as a static local's is. The count is read
+'' each pass: an initialiser naming another static member adds it to the list.
+sub EmitImplicitStatics_( byref c as Ctx )
+    dim as int32 i = 0
+    while i < c.memberStatics.Count
+        dim as Tko.SymbolId sid = ImplicitStaticAt_( c, i )
+        i += 1
+        if sid = Tko.SYMBOL_NONE then continue while
+        if ImplicitStaticNeedsBuild_( c, sid ) = false then continue while
+        LowerStaticLocalInit_( c, sid, StaticMemberInit_( c, sid ), true )
+        dim as int32 g = GlobalFor( c, sid )
+        if GlobalValued_( c, g ) then c.m->globals[g].isWeak = true
+    wend
 end sub
 
 '' 'dim shared as bar b( 1 to 3 ) = { bar( 1 ), bar( 2 ), bar( 3 ) }' -- A FIXED ARRAY OF A

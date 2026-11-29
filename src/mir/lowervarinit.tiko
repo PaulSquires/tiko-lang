@@ -105,7 +105,14 @@ sub LowerVarItem_ _
         '' a guard flag, the constructor and an atexit thunk. Module storage
         '' with no code run on it left a string field's descriptor
         '' uninitialised for the life of the program.
-        if IsStaticLocal( c, sid ) then
+        '' ...BUT A STATIC MEMBER'S DEFINITION, 'dim T.m as X = 3', IS A DIM SHARED (ADR 0021 R0).
+        '' Measured on fbc 1.10.1: it is built in the module initialiser, before the first
+        '' statement, with its initialiser evaluated there, and a converting one honoured. The
+        '' lazy path built it at this line and called the default constructor over '= 3'.
+        dim as boolean memberDef = IsStaticMember_( c, sid ) andalso _
+                                   ((c.ast->Flags( item ) and Tko.NF_QUALIFIED) <> 0)
+        if memberDef then NoteStaticMemberDef_( c, sid )
+        if IsStaticLocal( c, sid ) andalso (memberDef = false) then
             if LowerStaticLocalInit_( c, sid, ip->b ) then return
         end if
         InitSharedGlobal( c, sid, ip->b )

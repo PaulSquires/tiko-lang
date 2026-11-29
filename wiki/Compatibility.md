@@ -54,6 +54,8 @@ Each of these is a diagnostic, not a silent difference:
 | `F( 5 )` where `F` is overloaded, one overload takes `byref w as const W`, and `W` has `constructor( byval n as long )` | `error 99: No matching overloaded function` | accepted: the constructor builds a temporary `W` and that overload runs |
 | `declare function F( byval x as long ) as long` then `declare function F overload( byref s as string ) as string` -- `OVERLOAD` on a later declaration only | `error 4: Duplicated definition` | accepted: both are one overload set, and each call picks by signature |
 | the same with `function F overload( ... )`, a definition, after the plain `declare` -- or after `windows.bi`'s `GetWindowText`, `GetWindowRect` | `error 40: Return type here does not match DECLARE prototype` | accepted, as above |
+| a `static` member variable with no `dim T.m` anywhere | link error: undefined reference to the member | accepted: the type defines it, and a member with a constructor is constructed once before the first statement (see [Static (Member)](Static-Member)) |
+| `static count as long = 5` inside a `type` | `error 135: EXTERN or COMMON variables cannot be initialized` | accepted: the member starts at 5 |
 | on Windows, `open "日本.txt" for output as #1` (a UTF-8 name from the source), or the same name as a `wstring` | creates `æ—¥æœ¬.txt` -- the bytes read as the ANSI code page; the `wstring` fails (file not found) | creates `日本.txt` |
 
 The constructor case is the one form fbc leaves out. Both compilers accept the same call when the overload takes `byval w as W` or `byref w as W`, and when `F` is not overloaded at all. tiko applies the conversion to `byref ... as const` too.

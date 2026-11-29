@@ -978,10 +978,10 @@ sub InitSharedGlobal _
     '' holding a string left the descriptor uninitialised for the whole program, and
     '' the first assignment through it freed whatever was in the image at that address.
     ''
-    '' ONLY SHARED. A STATIC local is constructed LAZILY by fbc -- a guard flag and an
-    '' atexit thunk, measured -- and putting one in the module initialiser would run it
-    '' before the procedure it belongs to was ever called.
-    if (g >= 0) andalso IsSharedVar( c, sid ) then
+    '' ONLY SHARED, and a static member this unit's 'dim T.m' defines (ADR 0021 R0). A STATIC
+    '' local is constructed LAZILY by fbc -- a guard flag and an atexit thunk, measured -- and
+    '' the module initialiser would run it before its procedure was ever called.
+    if (g >= 0) andalso (IsSharedVar( c, sid ) orelse (c.memberStaticDefined.Find( cast( uint32, sid ) ) >= 0)) then
         dim as Tko.Symbol ptr gs = c.syms->SymbolAt( sid )
         if gs <> nullptr then
             dim as boolean wants = false

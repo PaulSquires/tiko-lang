@@ -1,0 +1,28 @@
+'' ADR 0021: A STATIC MEMBER THE TYPE ALONE DEFINES, across two units, with no 'dim T.m'
+'' anywhere. Each member is built once for the program and destroyed once:
+'' - default-constructed;
+'' - built from an initialiser written in the type, a converting one included;
+'' - a static auto-property of a constructed type (R4).
+'' Both units hold a common guard, and the destructor thunk is weak. A constant is weak data that
+'' even a 'constructor 101' reads. fbc rejects this program: no definition links, and the in-type
+'' initialisers are its error 135.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/driver/src/static-member-implicit-a.tiko tests/driver/src/static-member-implicit-b.tiko -o tests/driver/staticmemberimplicit.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: duplicate symbol
+'' EXPECT-FILE: tests/driver/staticmemberimplicit.exe
+'' RUN: tests/driver/staticmemberimplicit.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: ctor101 5
+'' EXPECT-RUN-OUT: ctor()
+'' EXPECT-RUN-OUT: ctor()
+'' EXPECT-RUN-OUT: ctor( 9)
+'' EXPECT-RUN-OUT: ctor( 3)
+'' EXPECT-RUN-OUT: main 42 9 3 5 8 42
+'' EXPECT-RUN-OUT: dtor 42
+'' EXPECT-RUN-OUT: after 43 109 6
+'' EXPECT-RUN-OUT: dtor 3
+'' EXPECT-RUN-OUT: dtor 109
+'' EXPECT-RUN-OUT: dtor 43
+'' EXPECT-RUN-OUT: dtor 42

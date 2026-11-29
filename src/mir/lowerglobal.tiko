@@ -20,6 +20,54 @@ function IsStaticLocal( byref c as Ctx, byval sid as Tko.SymbolId ) as boolean
     return ((s->flags and Tko.SYMF_STATIC) <> 0)
 end function
 
+'' A STATIC MEMBER VARIABLE -- 'static as X m' inside a type. Its symbol carries the static-local
+'' flags but its parent is the TYPE, and it is one object for the whole program (ADR 0021).
+function IsStaticMember_( byref c as Ctx, byval sid as Tko.SymbolId ) as boolean
+    if IsStaticLocal( c, sid ) = false then return false
+    dim as Tko.SymScope ptr ps = c.syms->ScopeAt( c.syms->SymbolAt( sid )->parent )
+    if ps = nullptr then return false
+    return (ps->kind = cast( uint8, Tko.SCOPEK_TYPE ))
+end function
+
+'' ...AND THE INITIALISER WRITTEN ON IT IN THE TYPE, 'static as int32 n = 5', or NODE_NONE. The
+'' member's payload is its in-type declarator: a qualified 'dim T.m' never replaces it.
+function StaticMemberInit_( byref c as Ctx, byval sid as Tko.SymbolId ) as Tko.NodeId
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if s = nullptr then return Tko.NODE_NONE
+    dim as Tko.NodeId it = cast( Tko.NodeId, s->payload )
+    if it = Tko.NODE_NONE then return Tko.NODE_NONE
+    if c.ast->Kind( it ) <> Tko.N_VAR_ITEM then return Tko.NODE_NONE
+    return c.ast->StmtOf( it )->b
+end function
+
+'' A STATIC MEMBER THIS UNIT DEFINES with fbc's qualified 'dim T.m'. Its construction is this
+'' unit's (InitSharedGlobal), and when it has any, '<name>$hasdef' is defined here as 1: every
+'' unit that does not define it holds a common 0 and builds it only while that reads 0
+'' (LowerStaticLocalInit_'s implicit mode), so a program written the fbc way is built once, here.
+sub NoteStaticMemberDef_( byref c as Ctx, byval sid as Tko.SymbolId )
+    if c.memberStaticDefined.Find( cast( uint32, sid ) ) >= 0 then return
+    c.memberStaticDefined.Put( cast( uint32, sid ), 1 )
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if s = nullptr then return
+    dim as boolean wc = false, wd = false
+    if StaticWants_( c, s->type_, Tko.NODE_NONE, wc, wd ) = false then return
+    dim as int32 g = GlobalFor( c, sid )
+    if g < 0 then return
+    dim as Tko.InternId hnm = c.names->GetString( c.names->Spelling( c.m->globals[g].name ) & "$hasdef" )
+    dim as int32 hg = c.m->AddVarGlobal( hnm, MT_I64, Tko.TYPE_NONE, 8 )
+    c.m->globals[hg].initInt = 1
+    c.m->globals[hg].hasInit = true
+end sub
+
+'' Whether a module global was given a value, by any of the routes the emitter accepts -- the
+'' question VarLinkage asks before calling a tentative one 'common'.
+function GlobalValued_( byref c as Ctx, byval g as int32 ) as boolean
+    if g < 0 then return false
+    if c.m->globals[g].hasInit orelse (len( c.m->globals[g].initBytes ) > 0) then return true
+    if (c.m->globals[g].initReloc >= 0) orelse (c.m->globals[g].initRelocFn <> 0) then return true
+    return (c.m->globals[g].ptrCount > 0)
+end function
+
 '' The storage name for a static local, which must be unique PER PROCEDURE.
 ''
 '' fbc names both of these N$1 and relies on C function scoping to keep them apart:
@@ -175,15 +223,15 @@ function GlobalFor( byref c as Ctx, byval sid as Tko.SymbolId ) as int32
         end if
     elseif sharedOut then
         c.m->globals[g].isTentative = true
-        '' AN AUTO-PROPERTY'S STATIC STORAGE ('<name>@prop' -- no source can spell it) is defined by
-        '' every unit that reads its type, so it folds as the accessors do (docs/tiko-properties R11).
-        if memberStatic andalso (right( c.names->Spelling( s->name ), 5 ) = "@prop") then c.m->globals[g].isWeak = true
     else
         c.m->globals[g].isInternal = true
     end if
     c.gvarSym.Push( cast( uint32, sid ) )
     c.gvarSlot.Push( g )
     c.gvarBySym.Put( cast( uint32, sid ), g )
+    '' Every static member this unit reaches, for EmitImplicitStatics_: the ones no qualified
+    '' 'dim' defines here are defined by the type alone (ADR 0021).
+    if memberStatic then c.memberStatics.Push( cast( uint32, sid ) )
     return g
 end function
 

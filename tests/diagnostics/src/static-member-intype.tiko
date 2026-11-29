@@ -1,0 +1,12 @@
+'' ADR 0021 R3: a static member initialised in its type -- a constant, as any static's value
+'' must be (TKO0778) -- and defined by the type alone, so an outside 'dim' is refused (TKO1290).
+function side( byval n as int32 ) as int32
+    return n
+end function
+type B
+    as int32 x
+    static as int32 n = 5
+    static as int32 d = side( 7 )                 '' TKO0778
+    static as int32 ok = 3 * 4                    '' fine
+end type
+dim as int32 B.n = 6                              '' TKO1290

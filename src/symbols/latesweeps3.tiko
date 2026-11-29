@@ -1287,7 +1287,7 @@ private function StaticStorage_ ( byref c as Ctx, byval s as Symbol ptr ) as boo
         guard += 1
         dim as SymScope ptr sc = c.syms->ScopeAt( cur )
         if sc = nullptr then exit while
-        if sc->kind = cast( uint8, SCOPEK_TYPE ) then return false
+        if sc->kind = cast( uint8, SCOPEK_TYPE ) then return (cur = s->parent) andalso ((s->flags and SYMF_STATIC) <> 0)   '' an in-type static member's initialiser (ADR 0021)
         if sc->kind = cast( uint8, SCOPEK_PROC ) then return flagged
         if sc->kind = cast( uint8, SCOPEK_NAMESPACE ) then return true
         cur = sc->parent

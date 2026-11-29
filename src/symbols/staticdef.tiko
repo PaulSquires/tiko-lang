@@ -39,6 +39,15 @@ sub CheckStaticMemberDef_ ( byref c as Ctx, byval id as NodeId )
         next
         if ms = nullptr then continue for
         if (ms->flags and SYMF_STATIC) = 0 then continue for
+        '' ONE PLACE SETS ITS VALUE: a member initialised in the type is defined by the type in
+        '' every unit that uses it, and an outside 'dim' would be a second definition (ADR 0021 R3).
+        if (ms->payload <> 0) andalso (c.ast->Kind( cast( NodeId, ms->payload ) ) = N_VAR_ITEM) then
+            if c.ast->StmtOf( cast( NodeId, ms->payload ) )->b <> NODE_NONE then
+                c.diags->Report( TKO1290, PointRange( c.ast->Loc( item ) ), _
+                                 c.names->Spelling( ip->ownerName ) & "." & c.names->Spelling( ip->name ) )
+                continue for
+            end if
+        end if
         if ms->type_ = TYPE_NONE then continue for
         dim as boolean declByref = ((ms->flags and SYMF_BYREF) <> 0) orelse (c.types->Kind( ms->type_ ) = TK_REFERENCE)
         dim as boolean defByref = (((c.ast->Flags( id ) or c.ast->Flags( item )) and NF_BYREF) <> 0)
