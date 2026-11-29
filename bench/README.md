@@ -64,11 +64,16 @@ tiko and C go through the same clang, so the gap between them is what the langua
 library cost. On eight of the ten programs tiko is within 9% of C on both targets, and faster on
 some. The two exceptions are both library, not code generation:
 
-- **k-nucleotide, 1.5x** (1.9x before `9edff823f`). It counts with `std/containers` `Map`. The
-  same algorithm with a hand-written table in tiko runs at C's speed; what is left is that every
-  `m[ k ] += 1` is two real calls -- the map's indexer, which LLVM declines to inline, and the
-  key's `HashOf`, which lives in another module (tiko does not inline across modules yet).
-  Computing the hash inside the map instead took the run from 6.0 s to 5.4 s in a test build.
+- **k-nucleotide, 1.5x in the tables, 1.2x now** (1.9x before `9edff823f`). It counts with
+  `std/containers` `Map`. The tables were measured before two `Map` changes,
+  `08c4909a6` (an identity `HashOf` for integers, and no `alloca` in the indexer) and `61e9a600c`
+  (fingerprints and a single probe). Re-measured 2026-11-29 with `run.py --only k-nucleotide
+  --lang tiko,c`, on Windows only: tiko 0.1.8 took 4.28 s against C's 3.52 s (clang 23.1.5),
+  which is 1.21x.
+  - Every `m[ k ] += 1` in the hot loop is now inlined. The only call left in `CountAll` is the
+    map's `InsertBlank`, which runs only when a key is new.
+  - So the remaining gap is inside the unit, not across modules. Cross-module inlining does not
+    help it: the same objects relinked with ThinLTO (`-flto=thin`) ran about 4% slower.
 - **reverse-complement on Linux, 1.4x** (1.1x on Windows). tiko's arrays are zero-filled when
   they are dimensioned and `redim preserve` copies, where C's `malloc` leaves memory untouched
   and glibc's `realloc` grows a large block without copying it; switching the two output arrays to
