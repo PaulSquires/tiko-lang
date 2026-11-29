@@ -419,6 +419,19 @@ if [ "$DO_INC" = "1" ]; then
     [ -z "$_dang" ] || { rm -rf "$_newinc"; die "shipped headers include excluded ones (build/inc-exclude.txt): $_dang"; }
     note "headers -> inc/  $_nex entries left out (build/inc-exclude.txt)"
     INC_STATE="$INC_STATE; $_nex entries left out by build/inc-exclude.txt"
+    # AFXNOVA'S '$"' LITERALS (RFC-0002-interpolation). An AfxNova up to the one in 0.1.8
+    # writes '$"' with braces, which tiko now reads as holes (TKO1303); build/afxdollar.py
+    # makes them '"', as utils/AfxNova has them. Refused without python, never shipped as is.
+    if [ -d "$_newinc/AfxNova" ]; then
+        _py=
+        for _c in python3 python; do      # Windows' python3 may be the Store stub, which fails
+            command -v "$_c" >/dev/null 2>&1 && "$_c" -c '' 2>/dev/null && { _py=$_c; break; }
+        done
+        [ -n "$_py" ] || { rm -rf "$_newinc"; die "AfxNova is bundled but no python runs build/afxdollar.py"; }
+        _afx=$( "$_py" "$ROOT/build/afxdollar.py" "$_newinc" ) \
+            || { rm -rf "$_newinc"; die "build/afxdollar.py failed on the bundled AfxNova"; }
+        note "headers -> inc/  AfxNova '\$\"' literals with braces -> '\"': $( printf '%s' "$_afx" | grep -c . ) files"
+    fi
     [ -n "$( ls -A "$_newinc" 2>/dev/null )" ] || { rm -rf "$_newinc"; die "packaged inc/ is EMPTY -- the compiler would find no headers at all"; }
     # include/ was fbc-modern-linux's header tree, copied whole beside inc/. The compiler
     # never looked in it (<exe-dir>/inc, <exe-dir>/../inc); it goes.
