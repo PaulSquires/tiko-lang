@@ -362,6 +362,7 @@ print chr( 65 ); asc( "B" ); " "; str( 42 ); val( "2.5" ) * 2
 
 '' std/strings
 print strings.Format( "{} + {} = {:05}", 2, 3, 5 )            '' {} {0} {:>8} {:.3f} {:x}
+print $"{left( s, 3 )} has {len( s ),4} chars, {len( s ):x} in hex"   '' interpolation: {expr,align:spec}
 var parts = strings.Split( "a,b,,c", "," )                    '' containers.Array( of ustring )
 print parts.Count( ); " "; strings.Join( parts, "|" )
 print strings.Replace( "a-b-c", "-", "+" ); " "; strings.StartsWith( s, "The" )
@@ -382,6 +383,7 @@ print sql
 '' → pad|  ===
 '' → A66 42 5
 '' → 2 + 3 = 00005
+'' → The has   19 chars, 13 in hex
 '' →  4 a|b||c
 '' → a+b+c true
 '' → 007 ababab
@@ -390,6 +392,9 @@ print sql
 '' →   from users
 ```
 
+- `$"…{x}…"` is [string interpolation](Category-String-Interpolation), lowered to `strings.Format`:
+  needs `#import "std/strings"`; no `"` inside a hole; `!$"…"` reads escapes. A brace meant as text
+  (a regex's `{3}`) goes in a plain `"…"` literal.
 - Build long strings with `&=` (amortised), or collect pieces and `strings.Join` them.
 - `s[lo to hi]` is a zero-copy `uslice`, 0-based and inclusive. Assign it to a `ustring` to
   keep it.

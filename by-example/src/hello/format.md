@@ -34,6 +34,10 @@ error at build time, not a surprise at run time.
 `#import "std/strings"` brings in the module; its procedures are then called
 through the module name, as `strings.Format`.
 
+When the values are names already in hand,
+[string interpolation](../strings/interpolation.md) writes them inside the
+format string itself: `$"{n:>6}"` is `strings.Format( "{:>6}", n )`.
+
 ### Activities
 
 1. Print `pi` with 2, 5 and 10 digits after the point.

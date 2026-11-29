@@ -155,6 +155,11 @@ The usual mistakes, side by side:
   program whose object expression has a side effect can tell.
 - **A `"""` that ends its line starts a block string** (Chapter 9). In fbc it is a string missing
   its closing quote, warning 12. `"""abc"""` and `""""` mean what they always meant, in both.
+- **A `$"…"` with braces in it interpolates** (Chapter 9): `{n}` is the value of `n`. In fbc `$"…"`
+  is a literal with no escape sequences, which is what every literal already is under `#lang "fb"`.
+  A `$"…"` with no brace means the same in both; one with braces written for fbc — a WMI moniker,
+  a regular expression — is written `"…"` to keep its text, and a hole that is only a number, a
+  quantifier's `{3}`, is `TKO1308`. `!$"…"`, the escaped form, is an error in fbc.
 - **`defer` is a contextual keyword**, and so are the other words in Appendix A's list. Where they
   are not in their statement's position they are ordinary names, as they are in fbc 1.20.
 - **Properties do more.** fbc allows at most one index, no `static` property, no property outside

@@ -38,6 +38,8 @@ The pages in this section:
   of a string without copying it.
 - [Block strings](block.md) and [Escape sequences](escapes.md): writing text
   in the source.
+- [String interpolation](interpolation.md): `$"{qty} x {item}"`, values
+  written where they appear in the text.
 - [Unicode](unicode.md): what `len` counts.
 - [Building strings](building.md): assembling text from many pieces.
 - [Base64, hex and URLs](encodings.md): bytes as text, and text inside URLs.

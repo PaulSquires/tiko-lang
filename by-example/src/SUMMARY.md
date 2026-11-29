@@ -74,6 +74,7 @@
   - [Slices](strings/slices.md)
   - [Slices and lifetime](strings/slicelife.md)
   - [Block strings](strings/block.md)
+  - [String interpolation](strings/interpolation.md)
   - [Escape sequences](strings/escapes.md)
   - [Unicode](strings/unicode.md)
   - [Building strings](strings/building.md)
