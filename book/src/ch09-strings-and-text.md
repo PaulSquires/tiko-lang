@@ -546,6 +546,62 @@ says which, `Value( )` is the text, and `Failure( )` carries a `message`, an `of
 format string counted from 0, and a `code` to test against. `TryFormat` takes a plain `ustring`, so
 even a literal passed to it is left for run time.
 
+### Values written into the string
+
+A format string keeps its values apart from it, so a reader matches each `{}` to a value by
+counting. An **interpolated string** writes the value where it goes: `$"…"` is a string literal in
+which each `{…}` holds an expression, and the compiler turns the literal into the `Format` call:
+
+```tiko
+{{#include ../examples/ch09/interp.tiko}}
+```
+
+```text
+{{#include ../examples/ch09/interp.out}}
+```
+
+Each `{…}` is a **hole**. A hole holds any expression — a name, `n * 2`, a call — and after a `:`
+the same spec as a `Format` field. Before the spec, C#'s `,8` right-aligns the value in eight
+columns and `,-8` left-aligns it, whatever its type. A width can come from a variable,
+`{who:>{cols}}`. `{{` and `}}` are braces, and the holes are evaluated once each, left to right.
+
+The result is a `ustring`, and `std/strings` must be imported, as for `Format`. `!$"…"` reads
+escape sequences as `!"…"` does, and `$"""` opens a block string whose lines interpolate. A hole
+cannot contain a `"`: put text in a variable and name the variable.
+
+The format string is a literal, so the compiler checks every hole's spec against its value, as it
+checks a `Format` call:
+
+```tiko
+{{#include ../examples/ch09/interpcheck.tiko}}
+```
+
+```text
+interpcheck.tiko(6,16): error TKO0854: format string: 's' is no presentation type for an integer
+     |
+   6 | print $"{count:s} items"   '' error: 's' is for text
+     |                ^
+```
+
+The caret is on the spec, inside the hole.
+
+````admonish danger title="Pitfall"
+**In FreeBASIC, `$"…"` is a string with no escape sequences — and braces in one are text.**
+
+Every literal in tiko's dialect is already free of escapes, so `$` had nothing left to do, and tiko
+gave it C#'s meaning. A `$"…"` with no brace reads as it always did. One with braces, written for
+fbc, now has holes: a WMI moniker such as `"winmgmts:{impersonationLevel=impersonate}"`, or a
+regular expression such as `"\d{3}"`. A hole that is only a number, which is what a quantifier
+looks like, is error `TKO1308` rather than a silent change. Write such text as `"…"`, which means
+the same in both compilers.
+````
+
+````admonish warning title="Status in this version"
+Interpolated strings arrive after tiko 0.1.8, the toolchain this book is pinned to. The listings in
+this section were compiled and run with the development toolchain; the book's harness reports them
+as blocked (`pin-0.1.8`) until the pin moves to a release that has them.
+````
+
 ## Reading a table
 
 ```tiko
@@ -711,6 +767,9 @@ form`. Give the type an `operator cast( ) as ustring` — Chapter 13 — and it 
 - **A literal format string is checked when the program compiles** (`TKO0847` to `TKO0858`). One held
   in a variable is checked when it runs, and a bad one stops the program; for format strings that
   are data, `TryFormat` returns a `Result` instead.
+- **`$"…"` interpolates**: each `{…}` holds an expression, then `,8`/`,-8` to align and `:` and a
+  spec as in `Format`, checked when the program compiles. `!$"…"` reads escapes; a `$"…"` with
+  braces written for fbc is text there, so write it as `"…"`.
 - **`s[lo to hi]` is a slice**: part of `s`, counted from 0, both ends included, never copied.
   `uslice`, `slice` and `wslice` match `ustring`, `string` and `wstring`. A slice is as writable as
   its source; assigning it to a `ustring` keeps a copy.
@@ -743,6 +802,9 @@ form`. Give the type an `operator cast( ) as ustring` — Chapter 13 — and it 
    check?
 5. Read a CSV line with `SplitCsvRow`, then split the same line on commas with `Split`, and print
    both field counts. Construct a line where they differ.
+6. Rewrite each line of `format.tiko` as an interpolated string, with each value inside its hole.
+   Two kinds of value cannot go in a hole as they stand. Which are they, what does the compiler say
+   for each, and how do you write those lines instead?
 6. Print a multiplication table for 1 to 12 with `strings.Format`, every column right-aligned.
    Then make the column width depend on the largest product, so the table still lines up for 1 to
    99.

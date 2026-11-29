@@ -1,0 +1,22 @@
+'' String interpolation: each {...} in a $"..." literal is a value.
+#import "std/strings"
+
+dim as ustring item = "coffee"
+dim as int32 qty = 3
+dim as float64 price = 4.25
+
+print $"{qty} x {item} at {price:.2f} = {qty * price:.2f}"
+
+'' ,n aligns: right in n columns, or left with ,-n.
+print $"|{item,-10}|{qty,4}|{price,8:.2f}|"
+
+'' Any expression, and a width from a variable.
+dim as int32 cols = 12
+print $"|{ucase( item ):^{cols}}|"
+
+'' {{ and }} are braces; !$"..." reads escapes.
+print $"{{qty}} is {qty}"
+print !$"{item}\t{qty}"
+
+'' A $"..." with no hole is an ordinary literal.
+print $"no holes here"

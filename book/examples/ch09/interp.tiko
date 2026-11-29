@@ -1,0 +1,23 @@
+'' interp.tiko -- values written into the string.
+#import "std/strings"
+
+dim as ustring who = "Quinn"
+dim as int32 n = 42
+dim as float64 price = 3.5
+dim as int32 cols = 9
+
+'' Each {...} holds an expression, and its value takes the place.
+print $"Hello, {who}! You have {n} messages."
+print $"{n} doubled is {n * 2}, and {ucase( who )} shouts."
+
+'' After ':' comes a spec -- the same as a Format field.
+print $"{price:.2f} {n:#x} {n:08b}"
+
+'' C#'s alignment: ,8 right-aligns in 8 columns, ,-8 left-aligns.
+print $"[{who,8}] [{who,-8}] [{price,8:.2f}]"
+
+'' A width taken from a variable, and a literal pair of braces.
+print $"[{who:>{cols}}] {{braces}}"
+
+'' !$"..." reads escape sequences, as !"..." does.
+print !$"{who}\t{n}"
