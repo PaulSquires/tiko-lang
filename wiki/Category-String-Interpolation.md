@@ -16,9 +16,9 @@ print $"{n * 2} / {ucase( who )} {{braces}}"    ' 6 / QUINN {braces}
 print !$"{who}\t{n}"                            ' Quinn<TAB>3
 ```
 
-In a tiko source file (`.tiko` or `.ti`), a string literal written `$"…"` **interpolates**, as in C# and VB.NET: each `{…}` in it is a **hole** holding an expression, and the hole is replaced by the expression's value. The value is formatted by [`strings.Format`](Category-Format), so everything `Format` accepts can go in a hole, and a hole can carry `Format`'s spec after a colon.
+A string literal written `$"…"` **interpolates**, as in C# and VB.NET: each `{…}` in it is a **hole** holding an expression, and the hole is replaced by the expression's value. The value is formatted by [`strings.Format`](Category-Format), so everything `Format` accepts can go in a hole, and a hole can carry `Format`'s spec after a colon.
 
-`$"…"` with a hole needs `#import "std/strings"`. In a FreeBASIC file (`.bas`, `.bi`, `.inc`) `$"…"` keeps fbc's meaning: see [Differences from fbc](#differences-from-fbc).
+`$"…"` with a hole needs `#import "std/strings"`.
 
 ## Holes
 
@@ -94,10 +94,9 @@ An error inside a hole's expression points into the hole, too.
 
 ## Differences from fbc
 
-In fbc, `$"…"` is a literal with no escape processing. Under `#lang "fb"` every literal already has none, so `$"…"` meant exactly what `"…"` means. tiko gives it C#'s meaning **in `.tiko` and `.ti` files only**:
+In fbc, `$"…"` is a literal with no escape processing. Under `#lang "fb"` every literal already has none, so `$"…"` meant exactly what `"…"` means, and tiko gives it the meaning C# does. A `$"…"` that contains no brace is unchanged. One that contains a brace now interpolates, or is an error. To keep it as text, write `"…"` (the same literal it was, in both compilers) or double the braces.
 
-- In a `.bas`, `.bi` or `.inc` file, `$"…"` is fbc's literal, braces and all. FreeBASIC code, AfxNova's headers among it, writes WMI monikers (`$"winmgmts:{impersonationLevel=impersonate}"`) and regular expressions (`$"\d{3}"`) that way, and a `.tiko` program that includes such a file gets exactly what fbc gives.
-- In a `.tiko` file, a `$"…"` with no brace is unchanged. One with a brace interpolates. To keep it as text, write `"…"` (the same literal it was) or double the braces.
+FreeBASIC code writes such literals for WMI monikers (`"winmgmts:{impersonationLevel=impersonate}"`) and regular expressions (`"\d{3}"`). A hole holding only a literal, which is what a regex quantifier looks like, is `TKO1308`, so none of them changes meaning silently. AfxNova's own headers write them as `"…"`.
 
 `!$"…"` is new: fbc rejects it.
 
