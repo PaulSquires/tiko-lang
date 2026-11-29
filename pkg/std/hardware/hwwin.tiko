@@ -1,0 +1,57 @@
+#module "hardware"
+#import "std/containers"
+#import "std/outcome"
+using containers
+using outcome
+'' std/hardware: hwwin -- the Windows side.  The whole SMBIOS table comes from kernel32's
+'' GetSystemFirmwareTable( 'RSMB' ), which needs no rights, and is decoded by hwsmbios.
+'' The buffer it fills is Windows' RawSMBIOSData: Used20CallingMethod, the major and minor
+'' version, the DMI revision, a DWORD length, then the structures.
+
+#ifdef TIKO_OS_WINDOWS
+
+extern "Windows"
+    declare function tkhw_GetSystemFirmwareTable alias "GetSystemFirmwareTable" ( byval provider as ulong, _
+        byval id as ulong, byval buf as any ptr, byval size as ulong ) as ulong
+    declare function tkhw_GetLastError alias "GetLastError" ( ) as ulong
+end extern
+
+const HW_RSMB = &h52534D42ul      '' 'RSMB', the raw SMBIOS provider
+
+public function GetSmbios( ) as Result( of SmbiosData, HwError )
+    dim as ulong need = tkhw_GetSystemFirmwareTable( HW_RSMB, 0, 0, 0 )
+    if( need = 0 ) then return HwFail( of SmbiosData )( HW_SYSTEM, tkhw_GetLastError( ), "GetSmbios", "" )
+    dim as Array( of ubyte ) raw
+    raw.Reserve( need )
+    raw.SetCount( need )
+    dim as ulong got = tkhw_GetSystemFirmwareTable( HW_RSMB, 0, raw.Data( ), need )
+    if( got < 8 orelse got > need ) then
+        return HwFail( of SmbiosData )( HW_SYSTEM, tkhw_GetLastError( ), "GetSmbios", "" )
+    end if
+    dim as ubyte ptr p = raw.Data( )
+    dim as SmbiosData r
+    r.MajorVersion = p[1]
+    r.MinorVersion = p[2]
+    dim as int64 n = cast( ulong ptr, p + 4 )[0]
+    if( n > got - 8 ) then n = got - 8                     '' never trust a length over the buffer
+    r.Table.Reserve( n )
+    r.Table.SetCount( n )
+    for i as int64 = 0 to n - 1
+        r.Table[i] = p[8 + i]
+    next
+    return Ok( of SmbiosData, HwError )( r )
+end function
+
+public function GetSystem( ) as Result( of SystemInfo, HwError )
+    var t = GetSmbios( )
+    if( t.IsOk( ) = FALSE ) then return Fail( of SystemInfo, HwError )( t.Failure( ) )
+    return Ok( of SystemInfo, HwError )( SystemFromSmbios( t.Value( ) ) )
+end function
+
+public function GetFirmware( ) as Result( of FirmwareInfo, HwError )
+    var t = GetSmbios( )
+    if( t.IsOk( ) = FALSE ) then return Fail( of FirmwareInfo, HwError )( t.Failure( ) )
+    return Ok( of FirmwareInfo, HwError )( FirmwareFromSmbios( t.Value( ) ) )
+end function
+
+#endif

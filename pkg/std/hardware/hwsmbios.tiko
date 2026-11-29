@@ -1,0 +1,102 @@
+#module "hardware"
+#import "std/containers"
+#import "std/outcome"
+using containers
+using outcome
+'' std/hardware: hwsmbios -- the SMBIOS decoder, the same on every OS.  A table is a run of
+'' structures: a formatted area (byte 0 the type, byte 1 its length, then fields at the
+'' offsets of the DMTF specification, DSP0134) and its strings, each NUL-terminated, the
+'' last followed by a second NUL.  A field holding text holds a string number: 1 for the
+'' first string, 0 for none.  Every read is bounded by the table: a truncated or corrupt
+'' table gives empty fields, never a read past its end.
+''
+'' Read here: type 0 (firmware) vendor 04h, version 05h, date 08h; type 1 (system)
+'' manufacturer 04h, product 05h, serial 07h, UUID 08h (2.1+), family 1Ah (2.4+); type 2
+'' (board) manufacturer 04h, product 05h.  The first structure of each type is used.
+
+'' The offset of the first structure of type t, or -1.
+private function hFind( byval p as const ubyte ptr, byval total as int64, byval t as int32 ) as int64
+    dim as int64 i = 0
+    while( i + 4 <= total )
+        dim as int32 ty = p[i], l = p[i + 1]
+        if( l < 4 orelse i + l > total ) then return -1   '' corrupt
+        if( ty = t ) then return i
+        if( ty = 127 ) then return -1                    '' end of table
+        dim as int64 j = i + l
+        while( j + 1 < total andalso ( p[j] <> 0 orelse p[j + 1] <> 0 ) )
+            j += 1
+        wend
+        i = j + 2
+    wend
+    return -1
+end function
+
+'' The text of the string field at offset f of the structure at s.
+private function hString( byval p as const ubyte ptr, byval total as int64, byval s as int64, byval f as int32 ) as ustring
+    if( s < 0 ) then return ""
+    dim as int32 l = p[s + 1]
+    if( f >= l ) then return ""
+    dim as int32 n = p[s + f]
+    if( n = 0 ) then return ""
+    dim as int64 j = s + l
+    dim as int32 k = 1
+    while( j < total andalso p[j] <> 0 )
+        dim as int64 st = j
+        while( j < total andalso p[j] <> 0 )
+            j += 1
+        wend
+        if( j >= total ) then return ""                  '' no NUL: the table was cut short
+        if( k = n ) then return hwText( p + st, j - st )
+        k += 1
+        j += 1
+    wend
+    return ""
+end function
+
+'' The UUID at 08h of the system structure.  SMBIOS 2.6 and later store its first three
+'' fields lowest byte first; written out they are reversed, as Windows, Linux and macOS do.
+private function hUuid( byval p as const ubyte ptr, byval s as int64, byval major as int32, byval minor as int32 ) as ustring
+    if( s < 0 ) then return ""
+    if( p[s + 1] < &h18 ) then return ""
+    dim as boolean swapped = ( major > 2 ) orelse ( major = 2 andalso minor >= 6 )
+    dim as int32 order(0 to 15) = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 }
+    if( swapped ) then
+        order(0) = 3 : order(1) = 2 : order(2) = 1 : order(3) = 0
+        order(4) = 5 : order(5) = 4 : order(6) = 7 : order(7) = 6
+    end if
+    dim as ustring u
+    for i as int32 = 0 to 15
+        u &= hex( p[s + 8 + order(i)], 2 )
+        if( i = 3 orelse i = 5 orelse i = 7 orelse i = 9 ) then u &= "-"
+    next
+    return hwUuidText( u )
+end function
+
+public function SystemFromSmbios( byref sd as SmbiosData ) as SystemInfo
+    dim as SystemInfo r
+    dim as int64 total = sd.Table.Count( )
+    if( total < 4 ) then return r
+    dim as const ubyte ptr p = sd.Table.Data( )
+    dim as int64 s1 = hFind( p, total, 1 ), s2 = hFind( p, total, 2 )
+    r.Manufacturer = hString( p, total, s1, &h04 )
+    r.Model = hString( p, total, s1, &h05 )
+    r.SerialNumber = hString( p, total, s1, &h07 )
+    r.Uuid = hUuid( p, s1, sd.MajorVersion, sd.MinorVersion )
+    r.Family = hString( p, total, s1, &h1A )
+    r.BoardManufacturer = hString( p, total, s2, &h04 )
+    r.BoardModel = hString( p, total, s2, &h05 )
+    r.Restricted = FALSE
+    return r
+end function
+
+public function FirmwareFromSmbios( byref sd as SmbiosData ) as FirmwareInfo
+    dim as FirmwareInfo r
+    dim as int64 total = sd.Table.Count( )
+    if( total < 4 ) then return r
+    dim as const ubyte ptr p = sd.Table.Data( )
+    dim as int64 s0 = hFind( p, total, 0 )
+    r.Vendor = hString( p, total, s0, &h04 )
+    r.Version = hString( p, total, s0, &h05 )
+    r.ReleaseDate = hwIsoDate( hString( p, total, s0, &h08 ) )
+    return r
+end function

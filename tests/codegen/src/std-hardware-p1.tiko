@@ -1,0 +1,156 @@
+'' std/hardware phase P1 (C:\dev\docs\tiko-stdlib\RFC-0003): the SMBIOS decoder on a
+'' SYNTHETIC table -- never a captured one, which would hold a machine's serial numbers --
+'' and the shapes of the live calls, never their values.  Prints "ok".
+#import "std/hardware"
+#import "std/containers"
+using hardware
+using containers
+
+dim shared as int32 fails = 0
+sub Check( byval cond as boolean, byref what as const string )
+    if( cond = FALSE ) then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+'' One structure: type, the formatted area after the 4-byte header, then the strings.
+sub AddStruct( byref t as Array( of ubyte ), byval ty as int32, fields() as ubyte, strs() as string )
+    dim as int32 l = 4 + ( ubound( fields ) - lbound( fields ) + 1 )
+    t.Push( cubyte( ty ) ) : t.Push( cubyte( l ) ) : t.Push( &h34 ) : t.Push( &h12 )
+    for i as int32 = lbound( fields ) to ubound( fields )
+        t.Push( fields(i) )
+    next
+    dim as int32 n = ubound( strs ) - lbound( strs ) + 1
+    for i as int32 = lbound( strs ) to ubound( strs )
+        for k as int32 = 0 to len( strs(i) ) - 1
+            t.Push( strs(i)[k] )
+        next
+        t.Push( 0 )
+    next
+    if( n = 0 ) then t.Push( 0 )
+    t.Push( 0 )
+end sub
+
+'' A type 1 system structure (formatted length 1Bh), with the UUID bytes given.
+sub AddSystem( byref t as Array( of ubyte ), uuid() as ubyte )
+    dim as ubyte f(0 to 22)
+    f(0) = 1 : f(1) = 2 : f(2) = 0 : f(3) = 3              '' 04h maker, 05h product, 06h none, 07h serial
+    for i as int32 = 0 to 15
+        f(4 + i) = uuid(i)                                 '' 08h..17h
+    next
+    f(20) = 6 : f(21) = 0 : f(22) = 4                      '' 18h wake-up, 19h SKU none, 1Ah family
+    dim as string s(0 to 3) = { "  Maker Co.  ", "Model 7", "SN-0001", "Family X" }
+    AddStruct( t, 1, f(), s() )
+end sub
+
+sub AddFirmware( byref t as Array( of ubyte ), byref dateText as const string )
+    dim as ubyte f(0 to 4) = { 1, 2, 0, 0, 3 }             '' 04h vendor, 05h version, 06h-07h segment, 08h date
+    dim as string s(0 to 2) = { "Firmware Inc.", "1.2.3", dateText }
+    AddStruct( t, 0, f(), s() )
+end sub
+
+sub AddBoard( byref t as Array( of ubyte ) )
+    dim as ubyte f(0 to 1) = { 1, 2 }
+    dim as string s(0 to 1) = { "Board Maker", "Board 9" }
+    AddStruct( t, 2, f(), s() )
+end sub
+
+'' The end-of-table structure: type 127, length 4, no strings.
+sub AddEnd( byref t as Array( of ubyte ) )
+    t.Push( 127 ) : t.Push( 4 ) : t.Push( 0 ) : t.Push( 0 ) : t.Push( 0 ) : t.Push( 0 )
+end sub
+
+dim as ubyte uuidBytes(0 to 15) = { &h50, &h7E, &h96, &h4A, &h5E, &h2B, &h31, &hA3, _
+                                    &hE6, &h54, &hC8, &h7F, &h54, &h71, &h26, &h07 }
+
+'' ---- a 3.x table, system before firmware: the UUID's first three fields reversed
+dim as SmbiosData sd
+sd.MajorVersion = 3 : sd.MinorVersion = 3
+AddSystem( sd.Table, uuidBytes() )
+AddFirmware( sd.Table, "01/02/2024" )
+AddBoard( sd.Table )
+AddEnd( sd.Table )
+dim as SystemInfo si = SystemFromSmbios( sd )
+Check( si.Manufacturer = "Maker Co.", "maker trimmed" )
+Check( si.Model = "Model 7", "model" )
+Check( si.SerialNumber = "SN-0001", "serial" )
+Check( si.Family = "Family X", "family" )
+Check( si.Uuid = "4A967E50-2B5E-A331-E654-C87F54712607", "uuid 3.3 reversed" )
+Check( si.BoardManufacturer = "Board Maker" andalso si.BoardModel = "Board 9", "board" )
+Check( si.Restricted = FALSE, "not restricted" )
+dim as FirmwareInfo fi = FirmwareFromSmbios( sd )
+Check( fi.Vendor = "Firmware Inc." andalso fi.Version = "1.2.3", "firmware" )
+Check( fi.ReleaseDate = "2024-01-02", "iso date" )
+
+'' ---- SMBIOS 2.5 keeps the bytes in order; 2.6 reverses them
+sd.MajorVersion = 2 : sd.MinorVersion = 5
+Check( SystemFromSmbios( sd ).Uuid = "507E964A-5E2B-31A3-E654-C87F54712607", "uuid 2.5 as stored" )
+sd.MinorVersion = 6
+Check( SystemFromSmbios( sd ).Uuid = "4A967E50-2B5E-A331-E654-C87F54712607", "uuid 2.6 reversed" )
+
+'' ---- dates, UUIDs not set, a missing type
+dim as ubyte ones(0 to 15)
+for i as int32 = 0 to 15 : ones(i) = &hFF : next
+dim as ubyte zeros(0 to 15)
+dim as SmbiosData d2
+d2.MajorVersion = 3
+AddSystem( d2.Table, ones() )
+AddFirmware( d2.Table, "12/31/99" )
+AddEnd( d2.Table )
+Check( SystemFromSmbios( d2 ).Uuid = "", "uuid all ones is empty" )
+Check( FirmwareFromSmbios( d2 ).ReleaseDate = "1999-12-31", "two-digit year" )
+Check( SystemFromSmbios( d2 ).BoardModel = "", "no board structure" )
+dim as SmbiosData d3
+d3.MajorVersion = 3
+AddSystem( d3.Table, zeros() )
+AddFirmware( d3.Table, "2024-01-02" )
+AddEnd( d3.Table )
+Check( SystemFromSmbios( d3 ).Uuid = "", "uuid all zeros is empty" )
+Check( FirmwareFromSmbios( d3 ).ReleaseDate = "", "a date not mm/dd/yyyy is empty" )
+
+'' ---- a table cut short, and one whose length byte lies: empty fields, no read past the end
+dim as SmbiosData d4
+d4.MajorVersion = 3
+AddFirmware( d4.Table, "01/02/2024" )
+AddSystem( d4.Table, uuidBytes() )
+d4.Table.SetCount( d4.Table.Count( ) - 30 )
+Check( SystemFromSmbios( d4 ).Manufacturer = "", "truncated system" )
+Check( FirmwareFromSmbios( d4 ).Vendor = "Firmware Inc.", "firmware before the cut" )
+d4.Table[1] = 250
+Check( FirmwareFromSmbios( d4 ).Vendor = "", "length past the end" )
+dim as SmbiosData empty
+Check( SystemFromSmbios( empty ).Manufacturer = "", "empty table" )
+
+'' ---- the error text
+Check( HwError( HW_ACCESS_DENIED, 13, "GetSmbios", "/x" ).Message( ) = "GetSmbios '/x': access denied (os error 13)", "message" )
+
+'' ---- the live calls: shapes only, never the values
+var rs = GetSystem( )
+var rf = GetFirmware( )
+var rt = GetSmbios( )
+#if defined( TIKO_OS_WINDOWS )
+Check( rs.IsOk( ) andalso rf.IsOk( ) andalso rt.IsOk( ), "windows: all three succeed" )
+#endif
+if( rs.IsOk( ) ) then
+    dim as ustring u = rs.Value( ).Uuid
+    Check( len( u ) = 0 orelse ( len( u ) = 36 andalso mid( u, 9, 1 ) = "-" andalso u = ucase( u ) ), "uuid shape" )
+else
+    Check( rs.Failure( ).Code( ) = HW_UNSUPPORTED, "GetSystem fails only as unsupported" )
+end if
+if( rf.IsOk( ) ) then
+    dim as ustring dt = rf.Value( ).ReleaseDate
+    Check( len( dt ) = 0 orelse ( len( dt ) = 10 andalso mid( dt, 5, 1 ) = "-" ), "date shape" )
+end if
+if( rt.IsOk( ) ) then
+    Check( rt.Value( ).MajorVersion >= 2 andalso rt.Value( ).Table.Count( ) > 0, "smbios version and table" )
+    if( rs.IsOk( ) andalso rs.Value( ).Restricted = FALSE ) then
+        dim as SystemInfo dec = SystemFromSmbios( rt.Value( ) )
+        Check( dec.Uuid = rs.Value( ).Uuid andalso dec.Model = rs.Value( ).Model, "decoded table agrees with GetSystem" )
+    end if
+else
+    dim as HwErrorCode c = rt.Failure( ).Code( )
+    Check( c = HW_UNSUPPORTED orelse c = HW_ACCESS_DENIED, "GetSmbios fails only as unsupported or denied" )
+end if
+
+if( fails = 0 ) then print "ok"
