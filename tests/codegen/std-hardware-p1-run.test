@@ -1,0 +1,12 @@
+'' RUN: std/hardware phase P1 -- the SMBIOS decoder on a synthetic table (string fields trimmed,
+'' the UUID's first three fields reversed from SMBIOS 2.6 on, all-zero and all-one UUIDs empty,
+'' mm/dd/yyyy and mm/dd/yy dates as ISO, a table cut short or with a lying length read as empty
+'' fields), the error text, and the shapes of GetSystem / GetFirmware / GetSmbios on this
+'' machine, never their values (C:\dev\docs\tiko-stdlib\RFC-0003).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-hardware-p1.tiko -o tests/codegen/stdhwp1.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdhwp1.exe
+'' RUN: tests/codegen/stdhwp1.exe
+'' EXPECT-RUN-OUT: ok

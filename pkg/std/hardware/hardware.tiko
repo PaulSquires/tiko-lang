@@ -1,0 +1,197 @@
+#module "hardware"
+#import "std/containers"
+#import "std/outcome"
+using containers
+using outcome
+'' std/hardware -- what machine this is: its maker, model, serial number and UUID, and its
+'' firmware (C:\dev\docs\tiko-stdlib\RFC-0003).  Phase P1: the system, the firmware and the
+'' raw SMBIOS table, on Windows and Linux.
+''
+''     #import "std/hardware"
+''     var r = hardware.GetSystem( )
+''     if r.IsOk( ) then print r.Value( ).Manufacturer; " "; r.Value( ).Model
+''
+''   GetSystem( )     SystemInfo: Manufacturer, Model, Family, SerialNumber, Uuid, the board's
+''                    maker and model, and Restricted
+''   GetFirmware( )   FirmwareInfo: Vendor, Version, ReleaseDate (ISO 8601, "2024-01-02")
+''   GetSmbios( )     SmbiosData: the SMBIOS version and the raw structure table
+''   SystemFromSmbios( ), FirmwareFromSmbios( )
+''                    the same records decoded from an SmbiosData the caller holds
+''
+'' NO RIGHTS ARE NEEDED, except where the OS keeps a value from an ordinary user: on Linux
+'' the system serial number and UUID are readable by root alone, and come back empty with
+'' Restricted set; GetSmbios( ) on Linux is root's alone and fails HW_ACCESS_DENIED.
+''
+'' WHERE IT COMES FROM.  Windows: the SMBIOS table, GetSystemFirmwareTable( 'RSMB' ), decoded
+'' here (after José Roca's sys/win/dmi).  Linux: the kernel's decoded copy in
+'' /sys/class/dmi/id, and the raw table in /sys/firmware/dmi/tables.  WSL2 and other machines
+'' without DMI fail HW_UNSUPPORTED, as macOS (phase P3) and Android do.
+''
+'' THESE ARE IDENTIFIERS.  A serial number and a UUID name the machine and so its owner:
+'' do not log or send them without saying so.
+''
+'' Text is trimmed.  Placeholders a maker left in ("System Product Name", "To Be Filled By
+'' O.E.M.", "Default string") come back as they are.  A UUID is upper-case canonical text,
+'' the order Windows, the Linux kernel and macOS show; one the firmware left all zeros or
+'' all ones is empty.
+
+#if __FB_LANG__ <> "fb"
+    #error "std/hardware requires -lang fb"
+#endif
+
+'' -------------------------------------------------------------- errors
+
+public enum HwErrorCode
+    HW_OK = 0
+    HW_UNSUPPORTED          '' the platform has no such source: macOS's SMBIOS, WSL2's DMI
+    HW_ACCESS_DENIED        '' the OS keeps it from this user (Linux's raw table)
+    HW_NOT_FOUND            '' nothing to report
+    HW_SYSTEM               '' the OS call failed; OsCode( ) says why
+end enum
+
+public function HwErrorMessage( byval c as HwErrorCode ) as ustring
+    select case c
+    case HW_OK            : return "no error"
+    case HW_UNSUPPORTED   : return "not available on this platform"
+    case HW_ACCESS_DENIED : return "access denied"
+    case HW_NOT_FOUND     : return "not found"
+    case HW_SYSTEM        : return "operating system call failed"
+    end select
+    return "unknown error"
+end function
+
+public type HwError
+    '' Default-constructible because Result default-constructs both slots.
+    declare constructor( )
+    declare constructor( byval c as HwErrorCode, byval osc as int32, byref op as const ustring, byref subj as const ustring )
+    declare const function Code( ) as HwErrorCode
+    declare const function OsCode( ) as int32          '' GetLastError / errno; 0 when none
+    declare const function Operation( ) as ustring     '' "GetSmbios", ...
+    declare const function Subject( ) as ustring       '' the file or table it was about, or ""
+    declare const function Message( ) as ustring       '' "GetSmbios '/sys/firmware/dmi/tables/DMI': access denied (os error 13)"
+private:
+    as HwErrorCode m_code
+    as int32 m_os
+    as ustring m_op
+    as ustring m_subj
+end type
+
+constructor HwError( )
+    this.m_code = HW_SYSTEM
+    this.m_os = 0
+end constructor
+
+constructor HwError( byval c as HwErrorCode, byval osc as int32, byref op as const ustring, byref subj as const ustring )
+    this.m_code = c
+    this.m_os = osc
+    this.m_op = op
+    this.m_subj = subj
+end constructor
+
+const function HwError.Code( ) as HwErrorCode
+    return this.m_code
+end function
+
+const function HwError.OsCode( ) as int32
+    return this.m_os
+end function
+
+const function HwError.Operation( ) as ustring
+    return this.m_op
+end function
+
+const function HwError.Subject( ) as ustring
+    return this.m_subj
+end function
+
+const function HwError.Message( ) as ustring
+    dim as ustring m = this.m_op
+    if( len( this.m_subj ) > 0 ) then m &= " '" & this.m_subj & "'"
+    m &= ": " & HwErrorMessage( this.m_code )
+    if( this.m_os <> 0 ) then m &= " (os error " & this.m_os & ")"
+    return m
+end function
+
+function HwFail( of T )( byval c as HwErrorCode, byval osc as int32, byref op as const ustring, byref subj as const ustring ) as Result( of T, HwError )
+    return Fail( of T, HwError )( HwError( c, osc, op, subj ) )
+end function
+
+'' -------------------------------------------------------------- the records
+
+public type SystemInfo
+    as ustring Manufacturer             '' "ASUS", "Apple Inc."
+    as ustring Model                    '' "System Product Name", "MacBookAir10,1"
+    as ustring Family                   '' often empty
+    as ustring SerialNumber             '' empty and Restricted on Linux without root
+    as ustring Uuid                     '' "4A967E50-2B5E-A331-E654-C87F54712607"
+    as ustring BoardManufacturer        '' the motherboard's; empty in many virtual machines
+    as ustring BoardModel
+    as boolean Restricted               '' a field above was kept from this user
+end type
+
+public type FirmwareInfo
+    as ustring Vendor                   '' "American Megatrends Inc."
+    as ustring Version                  '' "2214"
+    as ustring ReleaseDate              '' ISO 8601 "2024-01-02"; empty when not given
+end type
+
+public type SmbiosData
+    as int32 MajorVersion               '' 3 for SMBIOS 3.3
+    as int32 MinorVersion
+    as Array( of ubyte ) Table          '' the structures, type 0 or 1 first, ending at type 127
+end type
+
+'' -------------------------------------------------------------- the surface
+
+public declare function GetSystem( ) as Result( of SystemInfo, HwError )
+public declare function GetFirmware( ) as Result( of FirmwareInfo, HwError )
+public declare function GetSmbios( ) as Result( of SmbiosData, HwError )
+public declare function SystemFromSmbios( byref s as SmbiosData ) as SystemInfo
+public declare function FirmwareFromSmbios( byref s as SmbiosData ) as FirmwareInfo
+
+'' -------------------------------------------------------------- shared helpers
+
+'' Trimmed text from UTF-8 bytes: spaces, tabs and line ends off both ends.
+function hwText( byval p as const ubyte ptr, byval n as int64 ) as ustring
+    if( n <= 0 ) then return ""
+    dim as string s = space( n )
+    for i as int64 = 0 to n - 1
+        s[i] = p[i]
+    next
+    dim as ustring u = s
+    return trim( u, any !" \t\r\n" )
+end function
+
+'' SMBIOS's "mm/dd/yyyy", or "mm/dd/yy" from before 2.3, as "yyyy-mm-dd"; "" for anything else.
+function hwIsoDate( byref d as const ustring ) as ustring
+    dim as ustring s = trim( d )
+    if( len( s ) <> 10 andalso len( s ) <> 8 ) then return ""
+    if( mid( s, 3, 1 ) <> "/" orelse mid( s, 6, 1 ) <> "/" ) then return ""
+    for i as int32 = 1 to len( s )
+        if( i <> 3 andalso i <> 6 ) then
+            dim as int32 c = asc( mid( s, i, 1 ) )
+            if( c < 48 orelse c > 57 ) then return ""
+        end if
+    next
+    dim as int32 m = valint( mid( s, 1, 2 ) ), dd = valint( mid( s, 4, 2 ) )
+    dim as int32 y = valint( mid( s, 7 ) )
+    if( len( s ) = 8 ) then y += iif( y < 70, 2000, 1900 )
+    if( m < 1 orelse m > 12 orelse dd < 1 orelse dd > 31 ) then return ""
+    return right( "000" & y, 4 ) & "-" & right( "0" & m, 2 ) & "-" & right( "0" & dd, 2 )
+end function
+
+'' A UUID's text, upper case; "" for one that is all zeros or all ones (not set, not present).
+function hwUuidText( byref u as const ustring ) as ustring
+    dim as ustring s = ucase( trim( u ) )
+    if( len( s ) <> 36 ) then return ""
+    dim as boolean zeros = TRUE, ones = TRUE
+    for i as int32 = 1 to 36
+        dim as ustring c = mid( s, i, 1 )
+        if( c <> "-" ) then
+            if( c <> "0" ) then zeros = FALSE
+            if( c <> "F" ) then ones = FALSE
+        end if
+    next
+    if( zeros orelse ones ) then return ""
+    return s
+end function

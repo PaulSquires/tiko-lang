@@ -1,0 +1,90 @@
+#module "hardware"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+using containers
+using outcome
+'' std/hardware: hwlinux -- the Linux side, all of it files.  The kernel decodes the SMBIOS
+'' table into /sys/class/dmi/id, one value a file; everyone may read them except
+'' product_serial, product_uuid, board_serial and chassis_serial (0400 root), and the kernel
+'' has already put product_uuid in canonical order.  The raw table is
+'' /sys/firmware/dmi/tables/DMI, with its entry point beside it, both root's alone
+'' (measured 2026-11-29, Ubuntu 24.04 arm64 under Apple's Virtualization framework).  WSL2
+'' has neither directory.
+
+#ifdef TIKO_OS_LINUX
+
+const HW_DMI_ID = "/sys/class/dmi/id/"
+const HW_DMI_TABLES = "/sys/firmware/dmi/tables/"
+
+'' One DMI value: trimmed text, or "" when the file is missing or unreadable; a file the
+'' kernel keeps from this user sets restricted.
+private function hDmi( byref name_ as const string, byref restricted as boolean ) as ustring
+    dim as Array( of ubyte ) b
+    var r = fs.ReadAllBytes( HW_DMI_ID & name_, b )
+    if( r.IsOk( ) = FALSE ) then
+        if( r.Failure( ).Code( ) = fs.FS_ACCESS_DENIED ) then restricted = TRUE
+        return ""
+    end if
+    return hwText( b.Data( ), b.Count( ) )
+end function
+
+private function hHaveDmi( ) as boolean
+    return fs.IsDir( HW_DMI_ID )
+end function
+
+public function GetSystem( ) as Result( of SystemInfo, HwError )
+    if( hHaveDmi( ) = FALSE ) then return HwFail( of SystemInfo )( HW_UNSUPPORTED, 0, "GetSystem", HW_DMI_ID )
+    dim as SystemInfo s
+    dim as boolean restricted = FALSE
+    s.Manufacturer = hDmi( "sys_vendor", restricted )
+    s.Model = hDmi( "product_name", restricted )
+    s.Family = hDmi( "product_family", restricted )
+    s.SerialNumber = hDmi( "product_serial", restricted )
+    s.Uuid = hwUuidText( hDmi( "product_uuid", restricted ) )
+    s.BoardManufacturer = hDmi( "board_vendor", restricted )
+    s.BoardModel = hDmi( "board_name", restricted )
+    s.Restricted = restricted
+    return Ok( of SystemInfo, HwError )( s )
+end function
+
+public function GetFirmware( ) as Result( of FirmwareInfo, HwError )
+    if( hHaveDmi( ) = FALSE ) then return HwFail( of FirmwareInfo )( HW_UNSUPPORTED, 0, "GetFirmware", HW_DMI_ID )
+    dim as FirmwareInfo f
+    dim as boolean restricted = FALSE
+    f.Vendor = hDmi( "bios_vendor", restricted )
+    f.Version = hDmi( "bios_version", restricted )
+    f.ReleaseDate = hwIsoDate( hDmi( "bios_date", restricted ) )
+    return Ok( of FirmwareInfo, HwError )( f )
+end function
+
+'' The entry point says the version: "_SM3_" (the 64-bit one, SMBIOS 3) has it at 07h/08h,
+'' "_SM_" (the 32-bit one, SMBIOS 2) at 06h/07h.
+public function GetSmbios( ) as Result( of SmbiosData, HwError )
+    if( fs.IsDir( HW_DMI_TABLES ) = FALSE ) then
+        return HwFail( of SmbiosData )( HW_UNSUPPORTED, 0, "GetSmbios", HW_DMI_TABLES )
+    end if
+    dim as SmbiosData r
+    dim as ustring tablePath = HW_DMI_TABLES & "DMI"
+    var t = fs.ReadAllBytes( tablePath, r.Table )
+    if( t.IsOk( ) = FALSE ) then
+        dim as HwErrorCode c = iif( t.Failure( ).Code( ) = fs.FS_ACCESS_DENIED, HW_ACCESS_DENIED, HW_SYSTEM )
+        return HwFail( of SmbiosData )( c, t.Failure( ).OsCode( ), "GetSmbios", tablePath )
+    end if
+    dim as Array( of ubyte ) ep
+    if( fs.ReadAllBytes( HW_DMI_TABLES & "smbios_entry_point", ep ).IsOk( ) ) then
+        dim as ubyte ptr p = ep.Data( )
+        if( ep.Count( ) >= 9 andalso p[0] = asc( "_" ) andalso p[1] = asc( "S" ) andalso p[2] = asc( "M" ) _
+            andalso p[3] = asc( "3" ) andalso p[4] = asc( "_" ) ) then
+            r.MajorVersion = p[7]
+            r.MinorVersion = p[8]
+        elseif( ep.Count( ) >= 8 andalso p[0] = asc( "_" ) andalso p[1] = asc( "S" ) andalso p[2] = asc( "M" ) _
+            andalso p[3] = asc( "_" ) ) then
+            r.MajorVersion = p[6]
+            r.MinorVersion = p[7]
+        end if
+    end if
+    return Ok( of SmbiosData, HwError )( r )
+end function
+
+#endif
