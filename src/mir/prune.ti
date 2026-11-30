@@ -1,0 +1,21 @@
+'' prune.ti -- dropping what nothing in the unit reaches, after lowering.
+
+#ifndef __TKO_MIR_PRUNE_BI__
+#define __TKO_MIR_PRUNE_BI__
+
+#include once "mir/mir.ti"
+
+namespace Tko.Mir
+
+    type PruneStats
+        as int32 functions      '' definitions and declarations dropped
+        as int32 globals
+    end type
+
+    '' Run once, after Lower and before the ABI pass. mir/prune.tiko says what goes.
+    declare sub PruneUnreferenced _
+        ( byref m as MirModule, byref names as Tko.Interner, byref st as PruneStats )
+
+end namespace
+
+#endif

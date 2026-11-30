@@ -1,0 +1,442 @@
+'' prune.tiko -- an instantiated generic's members are emitted only where something calls them.
+''
+'' THE COST THIS REMOVES. Resolve instantiates EVERY member of a generic type the unit
+'' names, and the unit names every type its imports' interfaces mention: '#import
+'' "std/strings"' and 'print "hi"' lowered 322 functions -- 190-odd containers.Array
+'' members, 100-odd outcome.Result ones, the implicit structors of every imported UDT --
+'' and handed all of them to clang, which spent 66 ms on a unit that needs 25
+'' (docs/tiko-speed LANGS.md, 2026-11-29). C++ instantiates a member's definition only
+'' where it is odr-used; this is that rule, applied where it is exact: to MIR, whose
+'' every reference is explicit.
+''
+'' WHAT MAY GO, and why each is sound:
+''
+''   a WEAK definition        an instantiated generic member, an implicit structor of a
+''                            type, an auto-property: 'linkonce_odr', which already
+''                            licenses LLVM to discard an unreferenced copy -- every
+''                            unit that references one emits its own (llvmemit.tiko).
+''   a declaration            no body, so no code and no symbol in the object.
+''   a weak global, a string  the same licence; a literal is module-local.
+''   an internal pointer      a vtable, an RTTI record, a class descriptor: fbc's
+''     table, an extern one   'static', one per unit that needs it (lowervtab.tiko) --
+''                            but only one whose every word this unit defines (GMustStay_).
+''
+'' Everything else is a ROOT: every strong definition, private ones included, every
+'' variable and DATA block. A candidate is kept when a root reaches it -- through a
+'' call, a function's address, a global's address in an operand or a call argument, a
+'' pointer word or relocation of a kept global -- to a FIXPOINT: an unused Array( of
+'' string ).Push is dropped together with the Grow only it called.
+''
+'' A PRIVATE PROCEDURE'S FATE IS NOT CHANGED. The emitter drops an unreferenced private
+'' one by a deliberately single-pass rule that is fbc's (codegen/llvmrefs.tiko), and a
+'' candidate dropped here would no longer count as referencing it. So a candidate that
+'' names a strong private definition directly is a root as well, and every reference the
+'' emitter counts for a private procedure survives this pass.
+''
+'' NOTHING THE FRONT END SAYS CHANGES. Every member is still instantiated, resolved and
+'' checked, so a member body fbc would reject is still reported (fbc instantiates them
+'' all: generic.tiko, probe (1)); only code no one can reach stops being written.
+''
+'' FUNCTIONS ARE COMPACTED and every index into the table is renumbered: a call's, a
+'' function address's, an indirect call's signature (index plus one), procSigByType and
+'' the two name indexes. GLOBALS TOO: an operand's, a call argument's (the pool holds
+'' kind/id pairs, so every pair naming a global is one), a pointer word's (kinds 1 and
+'' 3), a DATA entry's, a relocation's, strByText and globalByName. A string literal is
+'' renamed after its new index, so '$str0' is still the first literal of the module.
+
+#import "std/containers"
+#include once "mir/prune.ti"
+
+namespace Tko.Mir
+
+type PruneCtx_
+    as MirModule ptr m
+    as containers.Array( of uint8 ) fLive
+    as containers.Array( of uint8 ) gLive
+    as containers.Array( of int32 ) fWork
+    as containers.Array( of int32 ) gWork
+    as InternId objRtti                  '' __fb_ZTS6Object, the runtime's
+end type
+
+private function IsGlobalCandidate_( byref g as MirGlobal ) as boolean
+    if g.isWeak orelse g.isString then return true
+    '' An EXTERN TABLE (the runtime's Object record) may go; an extern VARIABLE stays, as
+    '' every variable does: it costs a declaration, and its lowering is what tests read.
+    if g.isExternal then return (g.isVar = false)
+    return g.isPtrTable andalso g.isInternal andalso (g.isVar = false)
+end function
+
+private function IsFuncCandidate_( byval f as MirFunction ptr ) as boolean
+    if f->isDefinition = false then return true
+    if f->isWeak = false then return false
+    if f->isExported orelse f->isModuleCtor orelse f->isModuleDtor then return false
+    return true
+end function
+
+'' A strong private definition: what the emitter's own reference rule decides about.
+private function IsStrongPrivate_( byval f as MirFunction ptr ) as boolean
+    if f = nullptr then return false
+    return f->isPrivate andalso f->isDefinition andalso (f->isWeak = false)
+end function
+
+'' Marked by INDEX, and the mark travels down the name's chain: a call lowered before its
+'' callee was reached names a DECLARATION, and the definition is a later entry of the same
+'' name (the same rule as llvmrefs.tiko).
+private sub MarkFn_( byref p as PruneCtx_, byval fi as int32 )
+    if (fi < 0) orelse (fi >= p.fLive.Count) then return
+    if p.fLive[fi] <> 0 then return
+    dim as MirFunction ptr f = p.m->functions[fi]
+    if f = nullptr then return
+    dim as int32 at = p.m->FirstFunctionNamed( f->name )
+    while at >= 0
+        if p.m->functions[at] = nullptr then exit while
+        if p.fLive[at] = 0 then
+            p.fLive[at] = 1
+            p.fWork.Push( at )
+        end if
+        at = p.m->functions[at]->nextSameName - 1
+    wend
+    '' ...and the entry itself, should the chain not hold it.
+    if p.fLive[fi] = 0 then
+        p.fLive[fi] = 1
+        p.fWork.Push( fi )
+    end if
+end sub
+
+private sub MarkFnNamed_( byref p as PruneCtx_, byval nm as InternId )
+    if nm = 0 then return
+    MarkFn_( p, p.m->FirstFunctionNamed( nm ) )
+end sub
+
+private sub MarkG_( byref p as PruneCtx_, byval gi as int32 )
+    if (gi < 0) orelse (gi >= p.gLive.Count) then return
+    if p.gLive[gi] <> 0 then return
+    p.gLive[gi] = 1
+    p.gWork.Push( gi )
+end sub
+
+private sub MarkVal_( byref p as PruneCtx_, byref v as MirValue )
+    if v.kind = cast( uint8, MV_GLOBAL ) then MarkG_( p, cast( int32, v.id ) )
+end sub
+
+'' The function an instruction names by index, or -1.
+private function CalleeOf_( byref ins as MirInst ) as int32
+    select case cast( MirOp, ins.op )
+    case M_CALL, M_CALL_RTL, M_FUNC_ADDR
+        return cast( int32, ins.callee )
+    case M_CALL_IND
+        return cast( int32, ins.callee ) - 1
+    end select
+    return -1
+end function
+
+private function IsCall_( byref ins as MirInst ) as boolean
+    select case cast( MirOp, ins.op )
+    case M_CALL, M_CALL_RTL, M_CALL_IND
+        return true
+    end select
+    return false
+end function
+
+private sub ScanFn_( byref p as PruneCtx_, byval f as MirFunction ptr )
+    for bi as int32 = 0 to f->blocks.Count - 1
+        dim as MirBlock ptr b = @f->blocks[bi]
+        for ii as int32 = 0 to b->insts.Count - 1
+            dim as MirInst ptr ins = @b->insts[ii]
+            MarkFn_( p, CalleeOf_( *ins ) )
+            MarkVal_( p, ins->a )
+            MarkVal_( p, ins->b )
+            '' A CALL'S arguments only: 'count' means something else on other opcodes,
+            '' and read as an extent there it marked the pool's first pair.
+            if IsCall_( *ins ) = false then continue for
+            for k as int32 = 0 to ins->count - 1
+                dim as int32 slot = (ins->first + k) * 2
+                if (slot < 0) orelse (slot + 1 >= p.m->argPool.Count) then exit for
+                if p.m->argPool[slot] = cast( uint32, MV_GLOBAL ) then MarkG_( p, cast( int32, p.m->argPool[slot + 1] ) )
+            next
+        next
+        MarkVal_( p, b->cond )
+        MarkVal_( p, b->ret2 )
+    next
+end sub
+
+private sub ScanG_( byref p as PruneCtx_, byref g as MirGlobal )
+    for i as int32 = 0 to g.ptrCount - 1
+        dim as int32 e = g.ptrFirst + i
+        select case p.m->ptrKinds[e]
+        case 1, 3 : MarkG_( p, cast( int32, p.m->ptrRefs[e] ) )
+        case 2    : MarkFnNamed_( p, cast( InternId, p.m->ptrRefs[e] ) )
+        end select
+    next
+    if g.isData then
+        for i as int32 = 0 to g.dataCount - 1
+            MarkG_( p, p.m->dataRefs[g.dataFirst + i] )
+        next
+    end if
+    '' A RELOCATION is a variable's only: AddVarGlobal alone sets 'none' (-1), so every other
+    '' global reads 0 there, which is global 0 -- marked by every string, it was never dropped.
+    if g.isVar = false then return
+    if g.initReloc >= 0 then MarkG_( p, g.initReloc )
+    MarkFnNamed_( p, g.initRelocFn )
+end sub
+
+'' Does this candidate name a strong private definition directly? See the header.
+private function FnNamesPrivate_( byref p as PruneCtx_, byval f as MirFunction ptr ) as boolean
+    for bi as int32 = 0 to f->blocks.Count - 1
+        for ii as int32 = 0 to f->blocks[bi].insts.Count - 1
+            dim as int32 ci = CalleeOf_( f->blocks[bi].insts[ii] )
+            if (ci >= 0) andalso (ci < p.m->functions.Count) then
+                if IsStrongPrivate_( p.m->functions[ci] ) then return true
+            end if
+        next
+    next
+    return false
+end function
+
+private function NamesPrivate_( byref p as PruneCtx_, byval nm as InternId ) as boolean
+    if nm = 0 then return false
+    dim as int32 at = p.m->FirstFunctionNamed( nm )
+    while at >= 0
+        dim as MirFunction ptr f = p.m->functions[at]
+        if f = nullptr then exit while
+        if IsStrongPrivate_( f ) then return true
+        at = f->nextSameName - 1
+    wend
+    return false
+end function
+
+private function DefinedHere_( byref p as PruneCtx_, byval nm as InternId ) as boolean
+    dim as int32 at = p.m->FirstFunctionNamed( nm )
+    while at >= 0
+        dim as MirFunction ptr f = p.m->functions[at]
+        if f = nullptr then exit while
+        if f->isDefinition then return true
+        at = f->nextSameName - 1
+    wend
+    return false
+end function
+
+'' MUST THIS GLOBAL STAY, though nothing reaches it? When it names a strong private
+'' definition (the header's rule), and when DROPPING IT COULD CHANGE THE LINK: a table
+'' naming a function this unit does not define, or an external global other than the
+'' runtime's own Object record. fbc keeps an unreferenced class's static vtable, and its
+'' link then needs every slot -- measured 2026-11-29 with fbc64 1.10.1 on a type whose
+'' 'declare virtual sub V( )' has no body and which nothing constructs: "undefined
+'' reference to `T::V()'". A table whose every word is defined here is a pure local: an
+'' instantiated generic's, or one of this unit's own classes with all its bodies.
+private function GMustStay_( byref p as PruneCtx_, byref g as MirGlobal ) as boolean
+    for i as int32 = 0 to g.ptrCount - 1
+        dim as int32 e = g.ptrFirst + i
+        select case p.m->ptrKinds[e]
+        case 2
+            dim as InternId fnm = cast( InternId, p.m->ptrRefs[e] )
+            if NamesPrivate_( p, fnm ) then return true
+            if DefinedHere_( p, fnm ) = false then return true
+        case 1, 3
+            dim as int32 ri = cast( int32, p.m->ptrRefs[e] )
+            if (ri >= 0) andalso (ri < p.m->globals.Count) then
+                if p.m->globals[ri].isExternal andalso (p.m->globals[ri].name <> p.objRtti) then return true
+            end if
+        end select
+    next
+    if g.isVar = false then return false
+    return NamesPrivate_( p, g.initRelocFn )
+end function
+
+'' 'prefix & old' becomes 'prefix & new', for the names AddStringLiteral and its wide
+'' twin give: the name carries the index it was created at.
+private sub RenameByIndex_ _
+    ( byref g as MirGlobal, byref names as Tko.Interner, byval oldIdx as int32, byval newIdx as int32 )
+    if oldIdx = newIdx then return
+    dim as string sp = names.Spelling( g.name )
+    dim as string tail_ = str( oldIdx )
+    if len( sp ) <= len( tail_ ) then return
+    if right( sp, len( tail_ ) ) <> tail_ then return
+    dim as string pre = left( sp, len( sp ) - len( tail_ ) )
+    if (pre <> "$str") andalso (pre <> "$wstr") then return
+    g.name = names.GetString( pre & str( newIdx ) )
+end sub
+
+private sub RemapVal_( byref v as MirValue, byref gMap as containers.Array( of int32 ) )
+    if v.kind <> cast( uint8, MV_GLOBAL ) then return
+    dim as int32 gi = cast( int32, v.id )
+    if (gi >= 0) andalso (gi < gMap.Count) then
+        if gMap[gi] >= 0 then v.id = cast( uint32, gMap[gi] )
+    end if
+end sub
+
+private function MapG_( byval gi as int32, byref gMap as containers.Array( of int32 ) ) as int32
+    if (gi < 0) orelse (gi >= gMap.Count) then return gi
+    if gMap[gi] < 0 then return gi
+    return gMap[gi]
+end function
+
+sub PruneUnreferenced _
+    ( byref m as MirModule, byref names as Tko.Interner, byref st as PruneStats )
+
+    dim as PruneCtx_ p
+    p.m = @m
+    p.objRtti = names.GetString( "__fb_ZTS6Object" )
+    dim as int32 nf = m.functions.Count
+    dim as int32 ng = m.globals.Count
+    for i as int32 = 0 to nf - 1
+        p.fLive.Push( 0 )
+    next
+    for i as int32 = 0 to ng - 1
+        p.gLive.Push( 0 )
+    next
+
+    '' THE ROOTS.
+    for i as int32 = 0 to nf - 1
+        dim as MirFunction ptr f = m.functions[i]
+        if f = nullptr then continue for
+        dim as boolean root = (IsFuncCandidate_( f ) = false)
+        if root = false then root = FnNamesPrivate_( p, f )
+        if root then MarkFn_( p, i )
+    next
+    for i as int32 = 0 to ng - 1
+        dim as boolean root = (IsGlobalCandidate_( m.globals[i] ) = false)
+        if root = false then root = GMustStay_( p, m.globals[i] )
+        if root then MarkG_( p, i )
+    next
+
+    '' THE FIXPOINT.
+    while (p.fWork.Count > 0) orelse (p.gWork.Count > 0)
+        while p.fWork.Count > 0
+            dim as int32 fi = p.fWork.Pop( )
+            ScanFn_( p, m.functions[fi] )
+        wend
+        while p.gWork.Count > 0
+            dim as int32 gi = p.gWork.Pop( )
+            ScanG_( p, m.globals[gi] )
+        wend
+    wend
+
+    '' THE FUNCTIONS, compacted.
+    dim as containers.Array( of int32 ) fMap
+    dim as int32 w = 0
+    for i as int32 = 0 to nf - 1
+        if (m.functions[i] <> nullptr) andalso (p.fLive[i] <> 0) then
+            fMap.Push( w )
+            m.functions[w] = m.functions[i]
+            w += 1
+        else
+            fMap.Push( -1 )
+            if m.functions[i] <> nullptr then
+                delete m.functions[i]
+                st.functions += 1
+            end if
+        end if
+    next
+    while m.functions.Count > w
+        m.functions.Pop( )
+    wend
+
+    '' THE GLOBALS, compacted.
+    dim as containers.Array( of int32 ) gMap
+    w = 0
+    for i as int32 = 0 to ng - 1
+        if p.gLive[i] <> 0 then
+            gMap.Push( w )
+            if w <> i then
+                m.globals[w] = m.globals[i]
+                RenameByIndex_( m.globals[w], names, i, w )
+            end if
+            w += 1
+        else
+            gMap.Push( -1 )
+            st.globals += 1
+        end if
+    next
+    while m.globals.Count > w
+        m.globals.Pop( )
+    wend
+    if (st.functions = 0) andalso (st.globals = 0) then return
+
+    '' EVERY INDEX, renumbered.
+    for fi as int32 = 0 to m.functions.Count - 1
+        dim as MirFunction ptr f = m.functions[fi]
+        for bi as int32 = 0 to f->blocks.Count - 1
+            dim as MirBlock ptr b = @f->blocks[bi]
+            for ii as int32 = 0 to b->insts.Count - 1
+                dim as MirInst ptr ins = @b->insts[ii]
+                dim as int32 ci = CalleeOf_( *ins )
+                if (ci >= 0) andalso (ci < nf) then
+                    if fMap[ci] >= 0 then
+                        if cast( MirOp, ins->op ) = M_CALL_IND then
+                            ins->callee = cast( uint32, fMap[ci] + 1 )
+                        else
+                            ins->callee = cast( uint32, fMap[ci] )
+                        end if
+                    end if
+                end if
+                RemapVal_( ins->a, gMap )
+                RemapVal_( ins->b, gMap )
+            next
+            RemapVal_( b->cond, gMap )
+            RemapVal_( b->ret2, gMap )
+        next
+    next
+    for k as int32 = 0 to (m.argPool.Count \ 2) - 1
+        if m.argPool[k * 2] = cast( uint32, MV_GLOBAL ) then
+            m.argPool[k * 2 + 1] = cast( uint32, MapG_( cast( int32, m.argPool[k * 2 + 1] ), gMap ) )
+        end if
+    next
+    for gi as int32 = 0 to m.globals.Count - 1
+        dim as MirGlobal ptr g = @m.globals[gi]
+        for i as int32 = 0 to g->ptrCount - 1
+            dim as int32 e = g->ptrFirst + i
+            select case m.ptrKinds[e]
+            case 1, 3 : m.ptrRefs[e] = cast( uint32, MapG_( cast( int32, m.ptrRefs[e] ), gMap ) )
+            end select
+        next
+        if g->isData then
+            for i as int32 = 0 to g->dataCount - 1
+                m.dataRefs[g->dataFirst + i] = MapG_( m.dataRefs[g->dataFirst + i], gMap )
+            next
+        end if
+        if g->isVar andalso (g->initReloc >= 0) then g->initReloc = MapG_( g->initReloc, gMap )
+    next
+    for k as int32 = 0 to m.procSigByType.Count - 1
+        dim as int32 si = m.procSigByType[k] - 1
+        if (si >= 0) andalso (si < nf) then m.procSigByType[k] = fMap[si] + 1
+    next
+    for k as int32 = 0 to m.strByText.Count - 1
+        dim as int32 si = m.strByText[k] - 1
+        if (si >= 0) andalso (si < ng) then m.strByText[k] = gMap[si] + 1
+    next
+
+    '' THE NAME INDEXES, rebuilt in table order -- newest first along each chain, as
+    '' AddFunction and the global adders keep them.
+    for k as int32 = 0 to m.funcByName.Count - 1
+        m.funcByName[k] = 0
+    next
+    for k as int32 = 0 to m.funcOldestByName.Count - 1
+        m.funcOldestByName[k] = 0
+    next
+    for fi as int32 = 0 to m.functions.Count - 1
+        dim as int32 key = cast( int32, m.functions[fi]->name )
+        while m.funcByName.Count <= key
+            m.funcByName.Push( 0 )
+        wend
+        while m.funcOldestByName.Count <= key
+            m.funcOldestByName.Push( 0 )
+        wend
+        m.functions[fi]->nextSameName = m.funcByName[key]
+        m.funcByName[key] = fi + 1
+        if m.funcOldestByName[key] = 0 then m.funcOldestByName[key] = fi + 1
+    next
+    for k as int32 = 0 to m.globalByName.Count - 1
+        m.globalByName[k] = 0
+    next
+    for gi as int32 = 0 to m.globals.Count - 1
+        dim as int32 key = cast( int32, m.globals[gi].name )
+        while m.globalByName.Count <= key
+            m.globalByName.Push( 0 )
+        wend
+        m.globals[gi].nextSameName = m.globalByName[key]
+        m.globalByName[key] = gi + 1
+    next
+end sub
+
+end namespace

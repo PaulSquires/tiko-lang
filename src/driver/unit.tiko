@@ -22,6 +22,7 @@
 #include once "mir/lower.ti"
 #include once "mir/dump.ti"
 #include once "mir/verify.ti"
+#include once "mir/prune.ti"
 #include once "codegen/abi.ti"
 #include once "codegen/toolchain.ti"
 #include once "codegen/objinfo.ti"
@@ -529,6 +530,11 @@ function CompileUnit _
             ctx.link.threadSafe = true
             ctx.unit.unitThreadRtl = true
         end if
+        '' WHAT NOTHING REACHES GOES (mir/prune.tiko): an imported interface's generic members,
+        '' every one instantiated, most never called. After the thread-runtime choice above,
+        '' which reads every body lowering wrote, as it did before.
+        dim as Tko.Mir.PruneStats pst
+        Tko.Mir.PruneUnreferenced( mm, ctx.names, pst )
         if ctx.types.target.wcharBytes <> 2 then mm.SplitUtf16Literals( ctx.names )
         '' WHO INITIALISES WHAT (RFC-0006): a module unit, its direct imports, in build
         '' order; a root of a build with modules, every module, in build order.
