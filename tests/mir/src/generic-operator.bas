@@ -27,3 +27,5 @@ end namespace
 
 dim v as FB.Arr( of long )
 v.Reserve( 4 )
+'' ...AND THE SUBSCRIPT IS USED: an instantiated member nothing calls is not emitted (mir/prune.tiko).
+dim as long x = v[0]
