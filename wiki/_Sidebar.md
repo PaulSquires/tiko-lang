@@ -62,6 +62,7 @@
 - [Hash](Category-Hash)
 - [UUID](Category-UUID)
 - [OS](Category-OS)
+- [Hardware](Category-Hardware)
 - [Process](Category-Process)
 - [Net](Category-Net)
 - [HTTP and TLS](Category-Http)

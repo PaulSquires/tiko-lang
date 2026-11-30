@@ -49,6 +49,7 @@ Looking for a function by what it does? The [Function Finder](Function-Finder) g
 - [BitSet](Category-BitSet) — 1 pages
 - [Optional](Category-Optional) — 7 pages
 - [OS](Category-OS) — 1 pages
+- [Hardware](Category-Hardware) — 1 pages
 - [Process](Category-Process) — 1 pages
 - [Net](Category-Net) — 1 pages
 - [HTTP and TLS](Category-Http) — 1 pages
