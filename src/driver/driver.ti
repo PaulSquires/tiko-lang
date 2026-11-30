@@ -47,6 +47,10 @@ namespace Tko
         as string                 modName
         as int32                   modFileCount
         as FileIdVec              modFiles
+        '' ...beside each, its path, and '<length> <hash>' when the build graph's scan record
+        '' vouched for it and it is not loaded -- modFiles FILE_NONE (driver/modscan.tiko).
+        as StrVec                 modPaths
+        as StrVec                 modSums
         '' ...and its PACKAGE: the name, and the root its relative imports stay inside.
         as string                 modPkgName
         as string                 modPkgRoot
@@ -120,6 +124,9 @@ namespace Tko
         '' ...each one's interface text -- what its cache entry records (modcache.tiko), with
         '' the unit's own read files and thread use (UnitState).
         as StrVec                 ifaceTexts
+        '' ...and each one's Hash, made where it is set -- SetInterface, the one writer of
+        '' ifaceTexts -- since every key of a module that imports it names it (ModuleKey).
+        as StrVec                 ifaceHashes
         as FileIdVec              ifaceFiles
         '' ...and its public headers apart, '<chain>.pub.tki', or FILE_NONE: read only where
         '' the import, a 'public' re-export or another interface's '' uses wants them.
@@ -155,6 +162,11 @@ namespace Tko
         '' copied beside the output after the link (CopyVendorLibs).
         as StrVec                 runtimeFiles
         as boolean                pkgRootKnown
+        '' WHILE THE BUILD GRAPH IS BUILT (BuildGraph), what each directory probe of an
+        '' '#import' found: the same few directories, asked four times an import, were 4.5
+        '' ms of a warm build importing std/strings. Kept for that one walk, and cleared.
+        as boolean                probeMemoOn
+        as containers.Map( of string, int32 ) probeMemo
         as string                 pkgRootName
         as string                 pkgRootDir
         '' ...and the build order, as indices into ifaceChains: what modules initialise in.

@@ -50,6 +50,11 @@ function FirstInvalidUtf8 _
 
     dim as int32 i = 0
     while i < n
+        '' EIGHT ASCII BYTES AT A TIME: source text is mostly ASCII.
+        while (i + 8 <= n) andalso ((*cast( const uint64 ptr, @p[i] ) and &h8080808080808080ull) = 0)
+            i += 8
+        wend
+        if i >= n then exit while
         dim as uint8 b = p[i]
         if b < &h80 then
             i += 1
@@ -221,9 +226,8 @@ private sub CopyFrom( byref src as ByteBuf, byref dst as ByteBuf, byval first as
     dim as int32 n = src.Count
     if first >= n then return
     dst.Reserve( n - first )
-    for i as int32 = first to n - 1
-        dst.Push( src[i] )
-    next
+    dst.SetCount( n - first )
+    memcpy( @dst[0], @src[first], n - first )
 end sub
 
 

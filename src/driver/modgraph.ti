@@ -24,6 +24,14 @@ type ModGraph
     as Tko.IdVec  fileFirst
     as Tko.IdVec  fileCount
     as Tko.IdVec  fileIds
+    '' ...beside each, its path, and '<length> <hash>' when the scan record vouched for it and
+    '' it was not loaded: fileIds FILE_NONE (driver/modscan.tiko). "" when loaded.
+    as Tko.StrVec filePaths
+    as Tko.StrVec fileSums
+    '' THE POOL THE SCAN RECORDS ARE IN, set by the caller; "" (the default): none are read.
+    '' vouched: some file was taken from one.
+    as string     scanRoot
+    as boolean    vouched
     as Tko.IdVec  edgeFrom
     as Tko.IdVec  edgeTo
     as Tko.IdVec  edgeLoc       '' the '#import', for TKO0906

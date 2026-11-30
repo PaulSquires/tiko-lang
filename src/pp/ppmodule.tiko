@@ -41,6 +41,15 @@ end function
 
 '' Runs between PpDefineBuiltins and PpDefineFromCommandLine, so every macro defined so far
 '' is a builtin and every one defined later is the user's.
+'' THE MACROS AN ENGINE STARTS WITH: the predefined ones, then '-d'. None for a bare scan
+'' (PpConfig.scanBare).
+sub PpModPredefine( byref e as PpEngine )
+    if e.cfg->scanHeader andalso e.cfg->scanBare then return
+    PpDefineBuiltins( e )
+    PpModAfterBuiltins( e )
+    PpDefineFromCommandLine( e )
+end sub
+
 sub PpModAfterBuiltins( byref e as PpEngine )
     for i as int32 = 0 to e.macroSlot.Count - 1
         if e.macroSlot[i] = 0 then continue for
@@ -192,6 +201,10 @@ function PpModPreDirective _
     if PpModInRoot_( e ) andalso (word <> "lang") then e.modst.directives += 1
     if word = "import" then PpModCheckConds_( e, at )
     if e.modst.headerClosed then return false
+    select case word
+    case "if", "ifdef", "ifndef", "elseif", "elseifdef", "elseifndef", "else", "endif"
+        e.outp->scanSawCond = true
+    end select
     if Emitting( e ) = false then return false
 
     '' '#cmdline' TOO (T75): it chooses the options the IMPORTED modules are built with --
@@ -213,6 +226,8 @@ function PpModPreDirective _
     e.modst.headerClosed = true
     if e.cfg->scanHeader = false then return false
     e.stopped = true
+    e.outp->scanStopped = true
+    e.outp->scanStopAt = at
     return true
 end function
 
@@ -227,6 +242,9 @@ function PpModBeforeEmit( byref e as PpEngine, byref t as Token ) as boolean
     e.modst.headerClosed = true
     if e.cfg->scanHeader = false then return false
     e.stopped = true
+    e.outp->scanStopped = true
+    e.outp->scanStopAt = t.loc
+    e.outp->scanStopIdent = (Tk( t ) = TK_IDENT)
     return true
 end function
 

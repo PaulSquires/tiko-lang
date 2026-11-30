@@ -1,0 +1,213 @@
+'' modscan.tiko -- the build graph's scan record (ADR 0017; modgraph.tiko): what each file
+'' of a module imports, by the file's stamp, so that a warm build neither reads nor scans a
+'' module file that has not changed. Loading and scanning std/strings' closure -- 51 files,
+'' 860 KB -- was 7 of a warm build's 14 ms of module work once the scan itself was cheap
+'' (2026-11-29).
+''
+'' <pool>/scans/<hash of the first three lines>.txt:
+''
+''     scan-record 1
+''     tiko <the compiler's stamp>
+''     dir <the module's directory, as a key spells it>
+''     file <name> <tab> <size> <tab> <mtime> <tab> <length> <hash>
+''     import <link> <tab> <path>         each '#import' of the file above, in order
+''
+'' ONLY WHAT HOLDS OF THE BYTES ALONE IS RECORDED. A file whose header scan held BARE
+'' (PpConfig.scanBare: no conditional, no macro consulted), so no target or option changes
+'' what it imports; whose bytes the source manager keeps verbatim, so '<length> <hash>' is
+'' the module key's own (ModuleKey, SourceSums); and whose mtime was two seconds or more
+'' before it was stamped. The stamp is taken BEFORE the bytes are read, so a write between
+'' the two leaves a stamp the next build does not match; the two seconds are for a write
+'' inside the file system's clock tick, which can leave the stamp as it was (git's "racily
+'' clean" entries). A file's size and mtime are what deps.txt already trusts of a header.
+''
+'' A RECORD VOUCHES FOR A FILE whose stamp is the recorded one: the graph takes its imports
+'' from the record and does not load it, and the module key its length and hash. Its module
+'' loads it only on a miss (modbuild.tiko). A record that is unreadable, another compiler's
+'' or another directory's is empty. A graph that reports anything, having taken a file from
+'' a record, is built again without them (BuildGraph), so every diagnostic has its place.
+''
+'' Trimmed like a link record: unused for seven days, it goes (modcache.tiko). A record
+'' vouching for a file is written again when a day old, so one in use stays.
+
+#import "std/containers"
+#import "std/fs"
+#include once "driver/modscan.ti"
+#include once "driver/modresolve.ti"
+#include once "support/diskcache.ti"
+#include once "support/text.ti"
+
+extern "C"
+    declare function fb_DtClockUtcNow( ) as int64
+end extern
+
+namespace Tko.Modules
+
+const SCAN_TRUST_TICKS as int64 = 20000000ll        '' two seconds, in 100 ns ticks
+const SCAN_TOUCH_TICKS as int64 = 864000000000ll    '' a day
+
+function SourceSums( byval sf as Tko.SourceFile ptr ) as string
+    if sf = nullptr then return ""
+    if (sf->encoding <> Tko.Text.ENC_UTF8) andalso (sf->encoding <> Tko.Text.ENC_BYTES) then return ""
+    dim as int32 n = sf->text.Count
+    dim as const uint8 ptr bp = nullptr
+    if n > 0 then bp = @sf->text[0]
+    return n & " " & Tko.DiskCache.HashBytes( bp, n )
+end function
+
+'' The directory as a key spells it: absolute, and case-folded on Windows (modcache.tiko,
+'' KeyPath_).
+private function DirKey_( byref d as string ) as string
+    #ifdef __FB_WIN32__
+        return Tko.Text.LowerAscii( AbsPath( d ) )
+    #else
+        return AbsPath( d )
+    #endif
+end function
+
+private sub Empty_( byref rec as ScanRecord )
+    rec.names.Clear( )
+    rec.stamps.Clear( )
+    rec.sums.Clear( )
+    rec.imps.Clear( )
+end sub
+
+private function HasBreak_( byref s as string ) as boolean
+    return (instr( s, chr( 9 ) ) > 0) orelse (instr( s, chr( 10 ) ) > 0) orelse (instr( s, chr( 13 ) ) > 0)
+end function
+
+sub ScanRecordOpen( byref rec as ScanRecord, byref root as string, byref dir_ as string )
+    rec.path_ = ""
+    rec.head_ = ""
+    rec.dirty = false
+    rec.vouched = false
+    Empty_( rec )
+    if len( root ) = 0 then return
+    dim as string stamp_ = Tko.DiskCache.CompilerStamp( )
+    if len( stamp_ ) = 0 then return
+    dim as string nl = chr( 10 )
+    rec.head_ = "scan-record 1" & nl & "tiko " & stamp_ & nl & "dir " & DirKey_( dir_ ) & nl
+    rec.path_ = JoinPath( JoinPath( root, "scans" ), Tko.DiskCache.Hash( rec.head_ ) & ".txt" )
+    dim as string t
+    if Tko.DiskCache.ReadAll( rec.path_, t ) = false then return
+    if left( t, len( rec.head_ ) ) <> rec.head_ then return
+    dim as int32 p = len( rec.head_ ) + 1
+    while p <= len( t )
+        dim as int32 e = instr( p, t, nl )
+        if e = 0 then e = len( t ) + 1
+        dim as string ln = mid( t, p, e - p )
+        p = e + 1
+        if left( ln, 5 ) = "file " then
+            dim as int32 t1 = instr( ln, chr( 9 ) )
+            dim as int32 t2 = 0, t3 = 0
+            if t1 > 0 then t2 = instr( t1 + 1, ln, chr( 9 ) )
+            if t2 > 0 then t3 = instr( t2 + 1, ln, chr( 9 ) )
+            if t3 = 0 then
+                Empty_( rec )
+                return
+            end if
+            rec.names.Push( mid( ln, 6, t1 - 6 ) )
+            rec.stamps.Push( mid( ln, t1 + 1, t3 - t1 - 1 ) )
+            rec.sums.Push( mid( ln, t3 + 1 ) )
+            rec.imps.Push( "" )
+        elseif (left( ln, 7 ) = "import ") andalso (rec.imps.Count > 0) andalso (instr( ln, chr( 9 ) ) > 0) then
+            rec.imps[rec.imps.Count - 1] &= mid( ln, 8 ) & nl
+        else
+            Empty_( rec )
+            return
+        end if
+    wend
+end sub
+
+function ScanRecordVouch _
+    ( byref rec as ScanRecord, byref name_ as string, byref stamp as string, _
+      byref sums as string, byref pr as Tko.PpResult ) as boolean
+    if (len( rec.path_ ) = 0) orelse (len( stamp ) = 0) then return false
+    for i as int32 = 0 to rec.names.Count - 1
+        if rec.names[i] <> name_ then continue for
+        if rec.stamps[i] <> stamp then return false
+        dim as string im = rec.imps[i]
+        dim as int32 p = 1
+        while p <= len( im )
+            dim as int32 e = instr( p, im, chr( 10 ) )
+            if e = 0 then e = len( im ) + 1
+            dim as string ln = mid( im, p, e - p )
+            p = e + 1
+            dim as int32 t1 = instr( ln, chr( 9 ) )
+            dim as Tko.PpImport r
+            r.link_ = valint( left( ln, t1 - 1 ) )
+            r.path = mid( ln, t1 + 1 )
+            r.alias_ = ""
+            r.isPublic = false
+            r.loc = Tko.LOC_NONE
+            pr.imports.Push( r )
+        wend
+        pr.isModuleFile = true
+        sums = rec.sums[i]
+        rec.vouched = true
+        return true
+    next
+    return false
+end function
+
+sub ScanRecordNote _
+    ( byref rec as ScanRecord, byref name_ as string, byref stamp as string, _
+      byval sf as Tko.SourceFile ptr, byref pr as Tko.PpResult, byval bare as boolean )
+    if (len( rec.path_ ) = 0) orelse (bare = false) orelse (pr.isModuleFile = false) then return
+    if HasBreak_( name_ ) then return
+    dim as int32 t1 = instr( stamp, chr( 9 ) )
+    if t1 = 0 then return
+    if fb_DtClockUtcNow( ) - vallng( mid( stamp, t1 + 1 ) ) < SCAN_TRUST_TICKS then return
+    dim as string sums = SourceSums( sf )
+    if len( sums ) = 0 then return
+    dim as string im = ""
+    for k as int32 = 0 to pr.imports.Count - 1
+        dim as string pa = pr.imports[k].path
+        if HasBreak_( pa ) then return
+        im &= pr.imports[k].link_ & chr( 9 ) & pa & chr( 10 )
+    next
+    dim as int32 at = -1
+    for i as int32 = 0 to rec.names.Count - 1
+        if rec.names[i] = name_ then at = i : exit for
+    next
+    if at < 0 then
+        rec.names.Push( name_ ) : rec.stamps.Push( stamp ) : rec.sums.Push( sums ) : rec.imps.Push( im )
+    else
+        rec.stamps[at] = stamp : rec.sums[at] = sums : rec.imps[at] = im
+    end if
+    rec.dirty = true
+end sub
+
+sub ScanRecordClose( byref rec as ScanRecord, byref keep as Tko.StrVec )
+    if len( rec.path_ ) = 0 then return
+    if rec.dirty = false then
+        if rec.vouched = false then return
+        dim as fs.FsResultInfo r = fs.Stat( rec.path_ )
+        if r.IsOk( ) then
+            if fb_DtClockUtcNow( ) - r.Value( ).ModifiedUtc( ) < SCAN_TOUCH_TICKS then return
+        end if
+    end if
+    dim as string nl = chr( 10 )
+    dim as string t = rec.head_
+    for i as int32 = 0 to rec.names.Count - 1
+        dim as boolean present = false
+        for each k as string in keep
+            if k = rec.names[i] then present = true : exit for
+        next
+        if present = false then continue for
+        t &= "file " & rec.names[i] & chr( 9 ) & rec.stamps[i] & chr( 9 ) & rec.sums[i] & nl
+        dim as string im = rec.imps[i]
+        dim as int32 p = 1
+        while p <= len( im )
+            dim as int32 e = instr( p, im, nl )
+            if e = 0 then e = len( im ) + 1
+            t &= "import " & mid( im, p, e - p ) & nl
+            p = e + 1
+        wend
+    next
+    dim as string sd = DirOfFile( rec.path_ )
+    if fs.IsDir( sd ) = false then fs.CreateDirAll( sd )
+    Tko.DiskCache.Commit( rec.path_, t, 9 )
+end sub
+
+end namespace

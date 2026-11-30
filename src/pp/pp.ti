@@ -202,6 +202,19 @@ namespace Tko
         '' compiles it, and the compile reports what the header got wrong; reporting it from
         '' the scan too would say everything twice. --print-graph scans aloud.
         as boolean    scanQuiet
+        '' ...AND LEX ONLY THE ROOT FILE'S FIRST scanPrefix BYTES (0: all of it). A header is a
+        '' few lines and the file may be 100 KB, all of it lexed to read them -- 10 ms of a
+        '' warm build importing std/strings. Only for an engine with its OWN token cache: a
+        '' cut-short lex must never reach the shared one. The caller judges the result by
+        '' PpResult.scanStopped / scanStopAt / scanPrefixSpoke, and scans again in full when
+        '' the header did not close well inside the prefix (modgraph.tiko, ScanFile_).
+        as int32      scanPrefix
+        '' ...AND, BARE, DEFINE NO MACRO -- no predefined one, no '-d': 65 us of setup a file,
+        '' for a header that seldom consults one. A header consults macros in a conditional
+        '' alone (PpResult.scanSawCond), and in the token that ends it, if that is a name
+        '' that expands (PpResult.scanStopIdent: every predefined macro is named by an
+        '' identifier, none by a keyword). The caller scans again with them when either did.
+        as boolean    scanBare
         '' THE DRIVER BUILDS THIS UNIT'S IMPORTS (ADR 0017, P3): '#import' is not TKO0992.
         as boolean    importsBuilt
         '' ...and reads each one's interface in where it stands, as a PpImportFn. NULL:
@@ -319,6 +332,13 @@ namespace Tko
         '' THE FILE'S MODULE HEADER (ADR 0017). isModuleFile: it began '#module "name"'.
         '' imports: its '#import' lines, in source order, form-checked but unresolved.
         as boolean     isModuleFile
+        '' A SCAN THAT STOPPED where the header ended: there, the '#' or token that ended it.
+        '' scanPrefixSpoke: lexing the cut-short root reported something (PpConfig.scanPrefix).
+        as boolean     scanStopped
+        as SourceLoc   scanStopAt
+        as boolean     scanPrefixSpoke
+        as boolean     scanSawCond
+        as boolean     scanStopIdent
         as string      moduleName
         as SourceLoc   moduleLoc
         as PpImportVec imports

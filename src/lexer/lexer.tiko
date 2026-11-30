@@ -1349,7 +1349,8 @@ sub Run _
     ( byref src as Tko.SourceManager, byval file as Tko.FileId, _
       byref names as Tko.Interner, byref kwmap as Tko.KeywordMap, _
       byref diags as Tko.DiagnosticEngine, byref outp as Result, _
-      byval apostText as boolean = false, byval interp as boolean = true )
+      byval apostText as boolean = false, byval interp as boolean = true, _
+      byval limit as int32 = -1 )
 
     Tko.InitTokenTables( )
 
@@ -1358,6 +1359,9 @@ sub Run _
 
     dim as Scanner s
     s.n = f->text.Count
+    '' A LIMIT LEXES ONLY THE FIRST 'limit' BYTES, as if the file ended there: the build
+    '' graph's header scan (PpConfig.scanPrefix), which reads a few lines of each file.
+    if (limit >= 0) andalso (limit < s.n) then s.n = limit
     s.p = nullptr
     if s.n > 0 then s.p = @f->text[0]
     s.i = 0

@@ -17,6 +17,8 @@
 
 #import "std/containers"
 #include once "driver/modgraph.ti"
+#include once "driver/modscan.ti"
+#include once "support/diskcache.ti"
 #include once "driver/modresolve.ti"
 #include once "driver/unit.ti"
 #include once "build/events.ti"
@@ -71,12 +73,21 @@ private sub NoteLink_ _
     end if
 end sub
 
-'' THE HEADER OF ONE FILE. isRoot: scanned with the command line's defines.
-private sub ScanFile_ _
+private sub ScanOnce_ _
     ( byref ctx as Tko.CompilerContext, byval id as Tko.FileId, byval isRoot as boolean, _
-      byref pr as Tko.PpResult, byval quiet as boolean )
+      byref pr as Tko.PpResult, byval quiet as boolean, byval prefix as int32, _
+      byval bare as boolean )
 
+    '' prefix: 0, the scan as it always was, sharing the invocation's token cache (a
+    '' compile of the file reuses its lex); else a private one, of the first 'prefix'
+    '' bytes, or of all of them for -1. bare: PpConfig.scanBare.
     dim as Tko.PpConfig cfg = Tko.Driver.MakePpConfig( ctx )
+    if prefix <> 0 then
+        cfg.scanPrefix = iif( prefix > 0, prefix, 0 )
+        cfg.scanBare = bare
+        cfg.sharedLits = nullptr      '' both or neither (PpConfig.sharedLits)
+        cfg.sharedLexed = nullptr
+    end if
     cfg.scanHeader = true
     cfg.scanQuiet = quiet
     cfg.cmdlineIgnored = true
@@ -91,6 +102,95 @@ private sub ScanFile_ _
     Tko.PpRun( ctx.sources, id, ctx.names, ctx.keywords, ctx.diags, cfg, pr )
     ctx.diags.RollBack( p0, e0, w0, s0 )
 end sub
+
+'' HOW MUCH OF A FILE THE SCAN LEXES FIRST. A header is a few lines, and a std module file
+'' is 5-60 KB: lexing all of std/strings' closure (51 files, 860 KB) to read their headers was
+'' 10 of the 33 ms of a warm build's module phase (2026-11-29).
+const SCAN_PREFIX as int32 = 2048
+
+'' WHERE A CUT-SHORT SCAN MAY END: the byte after the first LF at or past SCAN_PREFIX, so
+'' the prefix is whole lines; 0 when the file is no longer than that. lastLine: where the
+'' prefix's last line begins.
+private function PrefixCut_( byval f as Tko.SourceFile ptr, byref lastLine as int32 ) as int32
+    if f = nullptr then return 0
+    dim as int32 n = f->text.Count
+    if n <= SCAN_PREFIX then return 0
+    dim as int32 cut = 0
+    for i as int32 = SCAN_PREFIX - 1 to n - 2
+        if f->text[i] = 10 then cut = i + 1 : exit for
+    next
+    if cut = 0 then return 0
+    lastLine = 0
+    for i as int32 = cut - 2 to 0 step -1
+        if f->text[i] = 10 then lastLine = i + 1 : exit for
+    next
+    return cut
+end function
+
+'' DOES A CUT-SHORT OR BARE SCAN SAY WHAT THE FULL ONE WOULD? A bare one (no macros), when
+'' the header consulted none -- no conditional, and it did not end at a name. A cut-short
+'' one, when the header ENDED inside the prefix, on a line before its last (a token's
+'' lexing never looks past its own line), and lexing the prefix reported nothing (a block
+'' comment or string the cut split does).
+private function Holds_ _
+    ( byref ctx as Tko.CompilerContext, byval id as Tko.FileId, byref pr as Tko.PpResult, _
+      byval bare as boolean, byval cut as int32, byval lastLine as int32 ) as boolean
+    if bare then
+        if pr.scanSawCond then return false
+        if pr.scanStopped andalso pr.scanStopIdent then return false
+    end if
+    if cut = 0 then return true
+    if (pr.scanStopped = false) orelse pr.scanPrefixSpoke then return false
+    dim as Tko.FileId at = Tko.FILE_NONE
+    dim as int32 off = ctx.sources.LocOffset( pr.scanStopAt, at )
+    return (at = id) andalso (off < lastLine)
+end function
+
+'' THE HEADER OF ONE FILE. isRoot: scanned with the command line's defines.
+''
+'' CHEAPEST FIRST: a module file bare (PpConfig.scanBare), a root with its macros, either
+'' from a prefix (SCAN_PREFIX) -- in an engine with its own token cache, so a cut-short lex
+'' is never what a later compile reuses. When that does not hold (Holds_), a bare scan of
+'' the whole file, the header having run past the prefix; and when that does not either,
+'' the scan it always was. Each is the same engine run on the same bytes, and says only
+'' what the next would; the order costs 0.15 ms a std file where the last cost 0.3.
+'' TRUE: what it found came from a bare scan -- of the file's bytes alone (modscan.tiko).
+private function ScanFile_ _
+    ( byref ctx as Tko.CompilerContext, byval id as Tko.FileId, byval isRoot as boolean, _
+      byref pr as Tko.PpResult, byval quiet as boolean ) as boolean
+
+    dim as int32 lastLine = 0
+    dim as int32 cut = PrefixCut_( ctx.sources.FileAt( id ), lastLine )
+    dim as boolean bare = (isRoot = false)
+    if (cut > 0) orelse bare then
+        ScanOnce_( ctx, id, isRoot, pr, quiet, iif( cut > 0, cut, -1 ), bare )
+        if Holds_( ctx, id, pr, bare, cut, lastLine ) then return bare
+        dim as boolean consulted = bare andalso _
+            (pr.scanSawCond orelse (pr.scanStopped andalso pr.scanStopIdent))
+        dim as Tko.PpResult again
+        if consulted andalso (cut > 0) then
+            '' The header consults macros: with them, from the prefix.
+            ScanOnce_( ctx, id, isRoot, again, quiet, cut, false )
+            if Holds_( ctx, id, again, false, cut, lastLine ) then
+                pr = again
+                return false
+            end if
+        elseif bare andalso (cut > 0) then
+            '' It ran past the prefix (its end-of-file ended the scan), or the cut split a
+            '' comment: bare, the whole file.
+            ScanOnce_( ctx, id, isRoot, again, quiet, -1, true )
+            if Holds_( ctx, id, again, true, 0, 0 ) then
+                pr = again
+                return true
+            end if
+        end if
+    end if
+    dim as Tko.PpResult full_
+    ScanOnce_( ctx, id, isRoot, full_, quiet, 0, false )
+    pr = full_
+    return false
+end function
+
 
 '' Every import of one file, resolved and added as an edge from node 'from' -- or, for a
 '' root file, from nowhere (from = -1): a root is never imported, so it needs no node.
@@ -128,26 +228,44 @@ private sub ExpandNode_ _
         g.fileCount.Push( 0 )
         return
     end if
+    '' THE SCAN RECORD (modscan.tiko), when the caller named a pool: a file it vouches for is
+    '' neither loaded nor scanned. Each file's stamp is taken before it is read.
+    dim as ScanRecord rec
+    ScanRecordOpen( rec, g.scanRoot, dir_ )
     for each nm as string in files
         dim as string path_ = JoinPath( dir_, nm )
-        dim as ustring why = ""
-        dim as Tko.FileId id = ctx.sources.LoadFile( path_, why )
-        if id = Tko.FILE_NONE then
-            ctx.diags.ReportGlobal( Tko.TKO0001, path_, Tko.Text.UStringToUtf8( why ) )
-            continue for
-        end if
-        g.fileIds.Push( cast( uint32, id ) )
+        dim as string stamp = ""
+        if len( rec.path_ ) > 0 then stamp = Tko.DiskCache.Stamp( path_ )
         dim as Tko.PpResult pr
-        ScanFile_( ctx, id, false, pr, quiet )
-        '' A module file that is not one is the compile's to report when the scan is quiet.
-        if (pr.isModuleFile = false) andalso (quiet = false) then
-            ctx.diags.Report( Tko.TKO0145, Tko.PointRange( ctx.sources.LocFor( id, 0 ) ), path_, dir_ )
+        dim as string sums = ""
+        if ScanRecordVouch( rec, nm, stamp, sums, pr ) then
+            g.fileIds.Push( cast( uint32, Tko.FILE_NONE ) )
+            g.filePaths.Push( path_ )
+            g.fileSums.Push( sums )
+            g.vouched = true
+        else
+            dim as ustring why = ""
+            dim as Tko.FileId id = ctx.sources.LoadFile( path_, why )
+            if id = Tko.FILE_NONE then
+                ctx.diags.ReportGlobal( Tko.TKO0001, path_, Tko.Text.UStringToUtf8( why ) )
+                continue for
+            end if
+            g.fileIds.Push( cast( uint32, id ) )
+            g.filePaths.Push( path_ )
+            g.fileSums.Push( "" )
+            dim as boolean bare = ScanFile_( ctx, id, false, pr, quiet )
+            ScanRecordNote( rec, nm, stamp, ctx.sources.FileAt( id ), pr, bare )
+            '' A module file that is not one is the compile's to report when the scan is quiet.
+            if (pr.isModuleFile = false) andalso (quiet = false) then
+                ctx.diags.Report( Tko.TKO0145, Tko.PointRange( ctx.sources.LocFor( id, 0 ) ), path_, dir_ )
+            end if
         end if
         '' Copies, not references into the arrays AddImports_ is about to grow.
         dim as string pn = g.pkgNames[n]
         dim as string pr_ = g.pkgRoots[n]
         AddImports_( ctx, g, pr, n, dir_, pn, pr_ )
     next
+    ScanRecordClose( rec, files )
     g.fileCount.Push( cast( uint32, g.fileIds.Count ) - g.fileFirst[n] )
 end sub
 
@@ -257,7 +375,7 @@ private sub Order_( byref g as ModGraph, byref order as Tko.IdVec )
     next
 end sub
 
-function BuildGraph _
+private function BuildGraph_ _
     ( byref ctx as Tko.CompilerContext, byval rootCount as int32, byval quiet as boolean, _
       byref g as ModGraph ) as boolean
 
@@ -298,6 +416,46 @@ function BuildGraph _
     if ctx.diags.ErrorCount( ) > errorsBefore then return false
     Order_( g, g.order )
     return true
+end function
+
+'' Every part of the graph emptied, but what the caller set: scanRoot.
+private sub ResetGraph_( byref g as ModGraph )
+    g.chains.Clear( ) : g.dirs.Clear( ) : g.pkgNames.Clear( ) : g.pkgRoots.Clear( )
+    g.firstLoc.Clear( ) : g.linkMode.Clear( ) : g.linkLoc.Clear( )
+    g.fileFirst.Clear( ) : g.fileCount.Clear( ) : g.fileIds.Clear( )
+    g.filePaths.Clear( ) : g.fileSums.Clear( ) : g.vouched = false
+    g.edgeFrom.Clear( ) : g.edgeTo.Clear( ) : g.edgeLoc.Clear( )
+    g.nodeOf.Clear( )
+    g.outFirst.Clear( ) : g.outEdge.Clear( ) : g.inFirst.Clear( ) : g.inEdge.Clear( )
+    g.color.Clear( ) : g.stackNode.Clear( ) : g.stackEdge.Clear( ) : g.cycled = false
+    g.order.Clear( ) : g.rootFirst.Clear( ) : g.rootMods.Clear( )
+end sub
+
+'' WITH ITS DIRECTORY PROBES REMEMBERED (CompilerContext.probeMemo): the graph is built from
+'' one look at the filesystem, as it always was in effect -- a directory made or removed
+'' while it is built was a race either way.
+''
+'' A GRAPH THAT SAID ANYTHING, having taken a file from a scan record, is built again from
+'' the files themselves: a record's imports have no location, and a diagnostic needs one.
+function BuildGraph _
+    ( byref ctx as Tko.CompilerContext, byval rootCount as int32, byval quiet as boolean, _
+      byref g as ModGraph ) as boolean
+    BeginProbeMemo( ctx )
+    dim as int32 p0, e0, w0, s0
+    ctx.diags.Snapshot( p0, e0, w0, s0 )
+    dim as int32 said = ctx.diags.ErrorCount( ) + ctx.diags.WarningCount( )
+    dim as boolean ok = BuildGraph_( ctx, rootCount, quiet, g )
+    dim as boolean spoke = (ctx.diags.ErrorCount( ) + ctx.diags.WarningCount( )) <> said
+    if g.vouched andalso ((ok = false) orelse spoke) then
+        ctx.diags.RollBack( p0, e0, w0, s0 )
+        dim as string root = g.scanRoot
+        ResetGraph_( g )
+        g.scanRoot = ""
+        ok = BuildGraph_( ctx, rootCount, quiet, g )
+        g.scanRoot = root
+    end if
+    EndProbeMemo( ctx )
+    return ok
 end function
 
 function PrintGraph( byref ctx as Tko.CompilerContext, byval rootCount as int32 ) as int32

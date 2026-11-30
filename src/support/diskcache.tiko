@@ -13,13 +13,18 @@
 
 namespace Tko.DiskCache
 
-function Hash( byref s as string ) as string
+function HashBytes( byval p as const uint8 ptr, byval n as int32 ) as string
     dim as uint64 h = &hCBF29CE484222325ull
-    for i as int32 = 0 to len( s ) - 1
-        h xor= s[i]
+    for i as int32 = 0 to n - 1
+        h xor= p[i]
         h *= &h100000001B3ull
     next
     return lcase( hex( h, 16 ) )
+end function
+
+function Hash( byref s as string ) as string
+    if len( s ) = 0 then return HashBytes( nullptr, 0 )
+    return HashBytes( cast( const uint8 ptr, strptr( s ) ), len( s ) )
 end function
 
 function Stamp( byref path_ as string ) as string
