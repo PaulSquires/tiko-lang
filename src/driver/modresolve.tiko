@@ -143,6 +143,26 @@ private sub SearchRoots_( byref ctx as Tko.CompilerContext, byref roots as Tko.S
     wend
 end sub
 
+'' fs.IsDir, remembered while the build graph is built (CompilerContext.probeMemo).
+private function IsDir_( byref ctx as Tko.CompilerContext, byref p as string ) as boolean
+    if ctx.probeMemoOn = false then return fs.IsDir( p )
+    dim as int32 v = 0
+    if ctx.probeMemo.TryGet( p, v ) then return (v <> 0)
+    dim as boolean r = fs.IsDir( p )
+    ctx.probeMemo.Put( p, iif( r, 1, 0 ) )
+    return r
+end function
+
+sub BeginProbeMemo( byref ctx as Tko.CompilerContext )
+    ctx.probeMemo.Clear( )
+    ctx.probeMemoOn = true
+end sub
+
+sub EndProbeMemo( byref ctx as Tko.CompilerContext )
+    ctx.probeMemoOn = false
+    ctx.probeMemo.Clear( )
+end sub
+
 '' THE TOOLCHAIN'S PACKAGE TREE: --pkg-dir, else TIKO_PKG, else <exe-dir>/pkg, else
 '' <exe-dir>/../pkg -- the same two layouts the default include directory is found in
 '' (cmdline.tiko). --pkg-dir is for a host whose executable is not tiko's: in the editor's
@@ -154,9 +174,9 @@ private function PkgDir_( byref ctx as Tko.CompilerContext ) as string
     dim as string exeDir = exepath( )
     if len( exeDir ) = 0 then return ""
     dim as string cand = JoinPath( exeDir, "pkg" )
-    if fs.IsDir( cand ) then return cand
+    if IsDir_( ctx, cand ) then return cand
     cand = JoinPath( exeDir, "../pkg" )
-    if fs.IsDir( cand ) then return cand
+    if IsDir_( ctx, cand ) then return cand
     return ""
 end function
 
@@ -578,7 +598,7 @@ function ResolveImport _
             ctx.diags.Report( Tko.TKO0142, at, p, pkgRoot )
             return false
         end if
-        if fs.IsDir( target ) = false then
+        if IsDir_( ctx, target ) = false then
             ctx.diags.Report( Tko.TKO0140, at, p, target )
             return false
         end if
@@ -604,7 +624,7 @@ function ResolveImport _
                 if (ctx.pkgDepOwner[k] = owner) andalso (ctx.pkgDepName[k] = lfirst) then proot = ctx.pkgDepPath[k]
             next
             if len( proot ) > 0 then
-                if fs.IsDir( proot ) = false then
+                if IsDir_( ctx, proot ) = false then
                     ctx.diags.ReportGlobal( Tko.TKO0146, lfirst, "no directory at '" & proot & "'" )
                     return false
                 end if
@@ -613,7 +633,7 @@ function ResolveImport _
         end if
         if len( proot ) > 0 then
             dim as string target = iif( len( rest ) = 0, proot, JoinPath( proot, rest ) )
-            if fs.IsDir( target ) = false then
+            if IsDir_( ctx, target ) = false then
                 ctx.diags.Report( Tko.TKO0140, at, p, target )
                 return false
             end if
@@ -635,14 +655,14 @@ function ResolveImport _
     dim as string tried = ""
     for i as int32 = 0 to roots.Count - 1
         dim as string proot = JoinPath( roots[i], first_ )
-        if fs.IsDir( proot ) = false then
+        if IsDir_( ctx, proot ) = false then
             tried += iif( len( tried ) > 0, ", ", "" ) & proot
             continue for
         end if
         '' THE PACKAGE IS FOUND, so this is the answer whether or not the module is in it:
         '' a later root holding another package of the same name does not get a say.
         dim as string target = iif( len( rest ) = 0, proot, JoinPath( proot, rest ) )
-        if fs.IsDir( target ) = false then
+        if IsDir_( ctx, target ) = false then
             ctx.diags.Report( Tko.TKO0140, at, p, target )
             return false
         end if

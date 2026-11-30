@@ -1,0 +1,47 @@
+'' modscan.ti -- the build graph's scan record (ADR 0017): what each file of a module
+'' imports, by the file's stamp. See modscan.tiko.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+#include once "pp/pp.ti"
+
+namespace Tko.Modules
+
+'' ONE MODULE DIRECTORY'S RECORD, read in, noted to and written back by the graph walk.
+type ScanRecord
+    as string     path_         '' where it lives; "" for no record at all
+    as string     head_         '' the lines it must begin with
+    as Tko.StrVec names         '' per file: its name in the directory
+    as Tko.StrVec stamps        '' ...its stamp, 'size <tab> mtime'
+    as Tko.StrVec sums          '' ...'<length> <hash>' of its bytes, as ModuleKey writes them
+    as Tko.StrVec imps          '' ...its imports, '<link> <tab> <path>' a line
+    as boolean    dirty         '' a file was noted: write it back
+    as boolean    vouched       '' a file was taken from it
+end type
+
+'' The record of the module in dir_, from the pool at root ("": none, and nothing is kept).
+declare sub ScanRecordOpen( byref rec as ScanRecord, byref root as string, byref dir_ as string )
+
+'' TRUE: the record vouches for the file -- its stamp is the recorded one -- and pr holds its
+'' header as a scan would (a module file, its imports with no location), sums its length and
+'' hash.
+declare function ScanRecordVouch _
+    ( byref rec as ScanRecord, byref name_ as string, byref stamp as string, _
+      byref sums as string, byref pr as Tko.PpResult ) as boolean
+
+'' A file just loaded and scanned: noted, if what its scan found holds of its bytes alone
+'' (bare: PpConfig.scanBare held) and its stamp is old enough to trust (modscan.tiko).
+declare sub ScanRecordNote _
+    ( byref rec as ScanRecord, byref name_ as string, byref stamp as string, _
+      byval sf as Tko.SourceFile ptr, byref pr as Tko.PpResult, byval bare as boolean )
+
+'' Written back, if anything was noted, holding only the files the directory has now.
+declare sub ScanRecordClose( byref rec as ScanRecord, byref keep as Tko.StrVec )
+
+'' '<length> <hash>' of a loaded file's bytes, as ModuleKey writes a source; "" when the
+'' source manager did not keep them verbatim.
+declare function SourceSums( byval sf as Tko.SourceFile ptr ) as string
+
+end namespace

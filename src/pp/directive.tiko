@@ -49,8 +49,14 @@ private function PpLexFile( byref e as PpEngine, byval file as FileId ) as Token
 
     dim as int32 before = e.diags->ErrorCount( ) + e.diags->WarningCount( )
     dim as Lex.Result ptr r = new Lex.Result
-    Lex.Run( *e.src, file, *e.names, *e.kw, *e.diags, *r )
+    '' THE SCAN'S PREFIX (PpConfig.scanPrefix): the root alone, and never into a shared cache.
+    dim as int32 limit = -1
+    if e.cfg->scanHeader andalso (e.cfg->scanPrefix > 0) andalso e.ownsLexed andalso (file = e.rootFile) then
+        limit = e.cfg->scanPrefix
+    end if
+    Lex.Run( *e.src, file, *e.names, *e.kw, *e.diags, *r, , , limit )
     dim as boolean spoke = (e.diags->ErrorCount( ) + e.diags->WarningCount( )) <> before
+    if limit >= 0 then e.outp->scanPrefixSpoke = spoke
     MergeLiterals( e, r->tokens, r->literals )
     '' AND THE RESULT'S OWN POOL IS DEAD. MergeLiterals copied every entry into the pool
     '' the tokens now index and rewrote them to point there, and nothing reaches a cached

@@ -85,6 +85,25 @@ private function PrivateTempDir_( ) as string
     return ""
 end function
 
+'' The files of module n the graph did not load (a scan record vouched for them), loaded.
+'' False, with TKO0001 reported, when one cannot be.
+private function LoadVouched_( byref ctx as Tko.CompilerContext, byref g as ModGraph, byval n as int32 ) as boolean
+    for k as int32 = 0 to ctx.unit.modFiles.Count - 1
+        if ctx.unit.modFiles[k] <> cast( uint32, Tko.FILE_NONE ) then continue for
+        dim as ustring why = ""
+        dim as Tko.FileId id = ctx.sources.LoadFile( ctx.unit.modPaths[k], why )
+        if id = Tko.FILE_NONE then
+            ctx.diags.ReportGlobal( Tko.TKO0001, ctx.unit.modPaths[k], Tko.Text.UStringToUtf8( why ) )
+            return false
+        end if
+        ctx.unit.modFiles[k] = cast( uint32, id )
+        ctx.unit.modSums[k] = ""
+        g.fileIds[g.fileFirst[n] + k] = cast( uint32, id )
+        g.fileSums[g.fileFirst[n] + k] = ""
+    next
+    return true
+end function
+
 function BuildImports _
     ( byref ctx as Tko.CompilerContext, byval rootCount as int32, _
       byref linkObjs as Tko.StrVec, byref tempObjs as Tko.StrVec, _
@@ -92,6 +111,8 @@ function BuildImports _
 
     dim as ModGraph g
     ctx.runtimeFiles.Clear( )
+    '' A BUILD READS THE SCAN RECORDS (modscan.tiko); a scan, which stores nothing, does not.
+    if scanOnly = false then g.scanRoot = ScanRecordRoot( ctx )
     if BuildGraph( ctx, rootCount, true, g ) = false then return false
     '' HOW MANY UNITS THIS BUILD HAS, now that the graph says: every module and every root.
     '' A 'tiko build' tells its caller, for a progress count (src/build/events.ti).
@@ -153,12 +174,14 @@ function BuildImports _
     ctx.ifaceChains.Clear( )
     ctx.ifaceDirs.Clear( )
     ctx.ifaceTexts.Clear( )
+    ctx.ifaceHashes.Clear( )
     ctx.ifaceFiles.Clear( )
     ctx.ifacePubFiles.Clear( )
     for i as int32 = 0 to g.chains.Count - 1
         ctx.ifaceChains.Push( g.chains[i] )
         ctx.ifaceDirs.Push( NormPath( g.dirs[i] ) )
         ctx.ifaceTexts.Push( "" )
+        ctx.ifaceHashes.Push( "" )
         ctx.ifaceFiles.Push( cast( uint32, Tko.FILE_NONE ) )
         ctx.ifacePubFiles.Push( cast( uint32, Tko.FILE_NONE ) )
     next
@@ -198,8 +221,12 @@ function BuildImports _
         ctx.unit.modLinkMode = cast( int32, g.linkMode[n] )
         ctx.unit.modName = mid( ctx.unit.modChain, instrrev( ctx.unit.modChain, "." ) + 1 )
         ctx.unit.modFiles.Clear( )
+        ctx.unit.modPaths.Clear( )
+        ctx.unit.modSums.Clear( )
         for k as int32 = 0 to g.fileCount[n] - 1
             ctx.unit.modFiles.Push( g.fileIds[g.fileFirst[n] + k] )
+            ctx.unit.modPaths.Push( g.filePaths[g.fileFirst[n] + k] )
+            ctx.unit.modSums.Push( g.fileSums[g.fileFirst[n] + k] )
         next
         ctx.unit.modFileCount = ctx.unit.modFiles.Count
         if ctx.unit.modFileCount = 0 then continue for
@@ -242,6 +269,10 @@ function BuildImports _
         if ctx.options.verbose andalso (len( cacheRoot ) > 0) then
             print "module " & ctx.unit.modChain & ": miss (" & MissReason( cacheRoot, ctx.unit.modChain, key ) & ")"
         end if
+        '' A MISS COMPILES, so the files a scan record vouched for are loaded now -- and the key
+        '' is made again from what was read, so the entry stored names the bytes compiled.
+        if LoadVouched_( ctx, g, n ) = false then exit for
+        if len( key ) > 0 then key = ModuleKey( ctx, n )
 
         '' WHAT THIS MODULE ADDS TO THE LINK is what its compile appends, and is recorded.
         dim as int32 libs0 = ctx.link.pragmaLibs.Count
@@ -287,6 +318,8 @@ function BuildImports _
     ctx.unit.modName = ""
     ctx.unit.modLinkMode = 0
     ctx.unit.modFiles.Clear( )
+    ctx.unit.modPaths.Clear( )
+    ctx.unit.modSums.Clear( )
     ctx.unit.modFileCount = 0
     if len( privDir ) > 0 then
         ctx.options.outputPath = ""

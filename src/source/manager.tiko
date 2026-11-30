@@ -111,22 +111,25 @@ private sub BuildLineIndex( byval f as SourceFile ptr )
     '' A LONE CR IS A LINE END, as in a classic Mac file: fbc compiles 'print 1<CR>print 2'
     '' and tiko refused it (audit F-54). Rewritten to LF in place -- one byte for one, so
     '' no offset moves -- before the lines are indexed and anything lexes the text.
-    for k as int32 = 0 to f->text.Count - 1
-        if f->text[k] = 13 then
-            if (k + 1 >= f->text.Count) orelse (f->text[k + 1] <> 10) then f->text[k] = 10
-        end if
-    next
+    '' ONE PASS, through a pointer: the rewrite at k never changes the byte at k + 1 it
+    '' looks at, so this is the rewrite then the index, as two passes were.
     f->lineStarts.Clear( )
     f->lineStarts.Push( 0 )
-
     dim as int32 n = f->text.Count
-    dim as int32 i = 0
-    while i < n
-        if f->text[i] = 10 then                 '' LF ends a line; a preceding CR
-            f->lineStarts.Push( i + 1 )         '' belongs to the line it terminates
+    if n = 0 then return
+    dim as uint8 ptr t = @f->text[0]
+    for k as int32 = 0 to n - 1
+        dim as uint8 c = t[k]
+        if c = 13 then
+            if (k + 1 >= n) orelse (t[k + 1] <> 10) then
+                t[k] = 10
+                c = 10
+            end if
         end if
-        i += 1
-    wend
+        if c = 10 then                          '' LF ends a line; a preceding CR
+            f->lineStarts.Push( k + 1 )         '' belongs to the line it terminates
+        end if
+    next
 end sub
 
 function SourceManager.Adopt _
@@ -198,6 +201,29 @@ sub SourceManager.AddOverlay( byref path as ustring, byref content as string )
     this.overlayText.Push( content )
 end sub
 
+'' THE FILE'S BYTES IN ONE READ, into a buffer sized once. fs.ReadAllBytes pushes them a
+'' byte at a time -- 1.5 ms of the 6 a warm build spent loading std/strings' 860 KB of
+'' module sources (2026-11-29). False when it cannot: ReadAllBytes then says why.
+private function ReadWhole_( byref p as ustring, byref raw as ByteBuf ) as boolean
+    dim as fs.File fh
+    if fh.OpenRead( p ).IsOk( ) = false then return false
+    dim as fs.FsResultI64 sz = fh.Size( )
+    dim as boolean good = sz.IsOk( )
+    dim as int64 n = 0
+    if good then n = sz.Value( )
+    if good then good = (n >= 0) andalso (n < &h7FFFFFFF)
+    if good andalso (n > 0) then
+        raw.Reserve( cast( int32, n ) )
+        raw.SetCount( cast( int32, n ) )
+        dim as fs.FsResultI64 got = fh.ReadAt( 0, @raw[0], n )
+        good = got.IsOk( )
+        if good then good = (got.Value( ) = n)
+    end if
+    fh.Close( )
+    if good = false then raw.Clear( )
+    return good
+end function
+
 function SourceManager.LoadFile _
     ( byref path as ustring, byref errOut as ustring ) as FileId
 
@@ -218,25 +244,31 @@ function SourceManager.LoadFile _
     end if
 
     dim as ByteBuf raw
-    dim as fs.FsResultI64 r = fs.ReadAllBytes( absPath, raw )
-    if r.IsOk( ) = false then
-        errOut = r.Failure( ).Message( )
-        return FILE_NONE
+    if ReadWhole_( absPath, raw ) = false then
+        dim as fs.FsResultI64 r = fs.ReadAllBytes( absPath, raw )
+        if r.IsOk( ) = false then
+            errOut = r.Failure( ).Message( )
+            return FILE_NONE
+        end if
     end if
 
     return this.Adopt( absPath, path, raw, false )
 end function
 
+'' A string's bytes, copied whole: a byte at a time was the cost of every interface read.
+private sub BytesOf_( byref content as string, byref raw as ByteBuf )
+    dim as int32 n = len( content )
+    if n = 0 then return
+    raw.Reserve( n )
+    raw.SetCount( n )
+    memcpy( @raw[0], strptr( content ), n )
+end sub
+
 function SourceManager.AddVirtual _
     ( byref shownName as ustring, byref content as string ) as FileId
 
     dim as ByteBuf raw
-    dim as int32 n = len( content )
-    raw.Reserve( n )
-    for i as int32 = 0 to n - 1
-        raw.Push( cast( uint8, content[i] ) )
-    next
-
+    BytesOf_( content, raw )
     return this.Adopt( shownName, shownName, raw, true )
 end function
 
@@ -271,11 +303,7 @@ function SourceManager.AddBuffer _
     if already <> FILE_NONE then return already
 
     dim as ByteBuf raw
-    dim as int32 n = len( content )
-    raw.Reserve( n )
-    for i as int32 = 0 to n - 1
-        raw.Push( cast( uint8, content[i] ) )
-    next
+    BytesOf_( content, raw )
     return this.Adopt( absPath, path, raw, false )
 end function
 

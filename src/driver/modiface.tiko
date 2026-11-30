@@ -22,6 +22,7 @@
 #include once "driver/tkiemit.ti"
 #include once "symbols/modsym.ti"
 #include once "support/text.ti"
+#include once "support/diskcache.ti"
 
 namespace Tko.Modules
 
@@ -468,28 +469,51 @@ sub PublishInterface _
     SetInterface( ctx, self_, text_ )
 end sub
 
+'' A run of lines between two markers, into the main part or the public one -- whose lines
+'' the main part keeps, as blanks, so the lines below keep their numbers.
+private sub TakeRun_( byref run_ as string, byval inPub as boolean, byref main_ as string, byref pub_ as string )
+    if len( run_ ) = 0 then return
+    if inPub = false then
+        main_ &= run_
+        return
+    end if
+    pub_ &= run_
+    dim as int32 lines_ = 0
+    dim as int32 at = instr( run_, chr( 10 ) )
+    while at > 0
+        lines_ += 1
+        at = instr( at + 1, run_, chr( 10 ) )
+    wend
+    if right( run_, 1 ) <> chr( 10 ) then lines_ += 1
+    main_ &= string( lines_, 10 )
+end sub
+
+'' BY RUNS OF LINES, from one '' tki-pub marker to the next: a line at a time, each appended
+'' to a growing string, was 1 ms of a warm build reading std/strings' 290 KB of interfaces.
 sub SetInterface( byref ctx as Tko.CompilerContext, byval n as int32, byref text_ as string )
     ctx.ifaceTexts[n] = text_
+    if n < ctx.ifaceHashes.Count then ctx.ifaceHashes[n] = Tko.DiskCache.Hash( text_ )
+    const MARK = "'' tki-pub"
     dim as string main_ = "", pub_ = ""
     dim as boolean inPub = false
+    dim as int32 tl = len( text_ )
     dim as int32 p = 1
-    while p <= len( text_ )
-        dim as int32 e = instr( p, text_, chr( 10 ) )
-        if e = 0 then e = len( text_ )
-        dim as string ln = mid( text_, p, e - p + 1 )
-        p = e + 1
-        if left( ln, 10 ) = "'' tki-pub" then
-            inPub = (mid( ln, 11, 4 ) <> "-end")
-            '' The marker's line stays, as a blank: the lines below keep their numbers.
-            main_ &= chr( 10 )
-            continue while
+    while p <= tl
+        '' The next marker that begins a line.
+        dim as int32 m = instr( p, text_, MARK )
+        while (m > 1) andalso (text_[m - 2] <> 10)
+            m = instr( m + 1, text_, MARK )
+        wend
+        if m = 0 then
+            TakeRun_( mid( text_, p ), inPub, main_, pub_ )
+            exit while
         end if
-        if inPub then
-            pub_ &= ln
-            main_ &= chr( 10 )
-        else
-            main_ &= ln
-        end if
+        TakeRun_( mid( text_, p, m - p ), inPub, main_, pub_ )
+        inPub = (mid( text_, m + 10, 4 ) <> "-end")
+        '' The marker's line stays, as a blank.
+        main_ &= chr( 10 )
+        dim as int32 e = instr( m, text_, chr( 10 ) )
+        p = iif( e = 0, tl + 1, e + 1 )
     wend
     ctx.ifaceFiles[n] = cast( uint32, ctx.sources.AddVirtual( ctx.ifaceChains[n] & ".tki", main_ ) )
     ctx.ifacePubFiles[n] = cast( uint32, Tko.FILE_NONE )
