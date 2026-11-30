@@ -56,13 +56,6 @@ expression. In tiko those braces are holes. Write such text as `"..."`, which
 means the same in both compilers.
 ```
 
-```admonish warning title="Status in this version"
-String interpolation arrives after tiko 0.1.8, the toolchain this site is
-pinned to. The listings on this page were compiled and run with the
-development toolchain; the harness reports them as blocked (`pin-0.1.8`)
-until the pin moves to a release that has them.
-```
-
 ### Activities
 
 1. Print a three-line receipt with item names left-aligned in 12 columns

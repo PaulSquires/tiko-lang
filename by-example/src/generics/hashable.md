@@ -32,21 +32,19 @@ A key type with `=` but no hash does not build:
 ```
 
 ```text
-map.tiko(150,35): error TKO0632: no overload of 'hashof' matches these arguments
+map.tiko(198,19): error TKO1266: hashvalue( ) cannot hash 'cell': it is not a built-in type, has no 'derive hash' and no HashOf( ) method
      |
- 150 | dim as long i = cast( long, HashOf( k ) and cast( ulongint, mask ) )
-     |                                   ^
+ 198 | return hashvalue( k ) * CONTAINERS_FIB_MULT
+     |                   ^
+nohash.tiko(12,14): note: in instantiation of 'map( of cell, ustring )'
+     |
+  12 | dim board as containers.Map( of Cell, ustring )
+     |              ^
 ```
 
 As on the [previous page](constraints.md), the error is reported inside the
-generic, here in the container module's own source.
-
-```admonish warning title="Status in this version"
-When the generic lives in a module, the error does not yet carry the
-`note: in instantiation of` line that names your program's line, and it is
-repeated for each place in the map's code that needs the hash. Look for the
-`containers.Map( of ... )` your program declares.
-```
+generic, here in the container module's own source; the note under it names
+the line of your program that asked for the map.
 
 Key types for every container are covered in
 [Custom keys](../containers/custom-keys.md).

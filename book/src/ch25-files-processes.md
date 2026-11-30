@@ -447,11 +447,6 @@ gzip, with its minizip for `.zip`), zstd, xz's liblzma, brotli, lz4 and bzip2 �
 `vendor/compression/codecs` is the tiko way to them: byte arrays, files and `fs.Stream`s, the
 format read from the data, `std/fs` errors.
 
-```admonish warning title="Status in this version"
-`vendor/compression` comes after tiko 0.1.8, the toolchain this book is checked with: the two
-listings below were compiled and run with the development compiler, on Windows and Linux.
-```
-
 ```tiko
 {{#include ../examples/ch25/compress-codecs.tiko}}
 ```
@@ -925,12 +920,6 @@ followed for you, up to ten.
 Files that live on another computer travel over **FTP** — encrypted, **FTPS** — or over SSH as
 **SFTP** and **SCP**. `vendor/libcurl` is curl's library, which speaks all four by URL, with libssh2
 and the encryption inside it:
-
-```admonish warning title="Status in this version"
-`vendor/libcurl` comes after tiko 0.1.8, the toolchain this book is checked with: the listing
-below was compiled and run with the development compiler, on Windows and Linux, against a test
-SSH server.
-```
 
 ```tiko
 {{#include ../examples/ch25/transfer.tiko}}

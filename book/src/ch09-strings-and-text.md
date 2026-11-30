@@ -596,12 +596,6 @@ looks like, is error `TKO1308` rather than a silent change. Write such text as `
 the same in both compilers.
 ````
 
-````admonish warning title="Status in this version"
-Interpolated strings arrive after tiko 0.1.8, the toolchain this book is pinned to. The listings in
-this section were compiled and run with the development toolchain; the book's harness reports them
-as blocked (`pin-0.1.8`) until the pin moves to a release that has them.
-````
-
 ## Reading a table
 
 ```tiko

@@ -36,12 +36,13 @@ Without a hash, the key type is refused when the `Map` is declared:
 ```
 
 ```text
-map.tiko(150,35): error TKO0632: no overload of 'hashof' matches these arguments
+map.tiko(198,19): error TKO1266: hashvalue( ) cannot hash 'cell': it is not a built-in type, has no 'derive hash' and no HashOf( ) method
+nohash.tiko(12,16): note: in instantiation of 'map( of cell, ustring )'
 ```
 
-The message points into the module's own `map.tiko`, where the hash is used,
-not at your declaration. When you see `hashof` named in an error from inside
-`std/containers`, a key type is missing its `HashOf( )`.
+The error points into the module's own `map.tiko`, where the hash is used, and
+the note under it names your declaration. Give the key type a `HashOf( )`, or
+let the compiler write one with `derive hash`.
 
 The [ordered containers](ordered.md) need no hash, only `<` on the key.
 `extends` and `override` are covered in

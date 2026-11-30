@@ -34,7 +34,12 @@ RANGES = [
     (1100, 1149, "128-bit integers"),
     (1150, 1199, "Flow analysis"),
     (1200, 1239, "Tests and documentation"),
-    (1240, 1279, "Pattern matching"),
+    (1240, 1257, "Pattern matching"),
+    (1258, 1273, "Derive, hashvalue and enum intrinsics"),
+    (1274, 1279, "Moves"),
+    (1280, 1289, "Field iteration"),
+    (1290, 1299, "Static members"),
+    (1300, 1309, "String interpolation"),
 ]
 
 

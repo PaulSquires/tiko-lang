@@ -411,12 +411,6 @@ Both listings do what `contacts-db.tiko` did, so the three can be read side by s
 should not carry a database password in its source, so they take the connection from the
 environment.
 
-```admonish warning title="Status in this version"
-`vendor/libpq` and `vendor/mariadb` come after tiko 0.1.8, the toolchain this book is checked
-with: the two listings below were compiled and run with the development compiler, on Windows,
-Linux (x86-64 and arm64) and macOS, against PostgreSQL 14 and MySQL 8.0.
-```
-
 ### PostgreSQL
 
 ```tiko
@@ -492,12 +486,6 @@ separate file its user could replace, so `link static` is refused (`TKO0156`). T
 `libmariadb_macos_arm64.dylib`) beside the program, to ship with it.
 
 ## Sound and video
-
-```admonish warning title="Status in this version"
-`vendor/miniaudio` and `vendor/pl_mpeg` come after tiko 0.1.8, the toolchain this book is checked
-with: the listings below were compiled and run with the development compiler, on Windows and
-Linux (x86-64); the packages' own examples, which do the same, ran on Linux arm64 and macOS too.
-```
 
 Sound needs the operating system's audio — WASAPI on Windows, PulseAudio or ALSA on Linux, Core
 Audio on macOS — and every one of them is different. **`vendor/miniaudio`** is miniaudio, an audio
