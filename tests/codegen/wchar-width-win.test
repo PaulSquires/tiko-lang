@@ -1,7 +1,9 @@
 '' A wstring element on Windows is 2 bytes -- the counterpart of wchar-width-linux.
+'' The stored value is a literal: the narrowing pass (src/codegen/narrow.tiko) folds a constant's
+'' trunc, so the width shows in the store and its alignment.
 '' TEST: cli
 '' ARGS: -target windows-x86_64 --emit-ir tests/codegen/src/wchar-width.tiko
 '' EXPECT-EXIT: 0
 '' EXPECT-OUT: mul i64 %t4, 2
-'' EXPECT-OUT: store i16 %t14, ptr %t12, align 2
+'' EXPECT-OUT: store i16 0, ptr %t12, align 2
 '' EXPECT-OUT: load i16, ptr %t9, align 2

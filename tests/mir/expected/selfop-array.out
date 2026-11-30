@@ -36,8 +36,6 @@ func void _ZN1TC1Ev(ptr $0) {
 func void _ZN1TC1ER7FBARRAYIu7INTEGERE(ptr $0, ptr $1) {
   local ptr this
   local ptr array
-  local i64 $tmp2
-  local i64 $tmp3
   entry0:
     %1 = alloca ptr this
     store @this, $0
@@ -75,48 +73,40 @@ func void _ZN1TC1ER7FBARRAYIu7INTEGERE(ptr $0, ptr $1) {
     %23 = field.addr %22, 0
     %24 = const i64 0
     %25 = load @array
-    %26 = alloca ptr $tmp2
-    %27 = load %25
-    %37 = alloca ptr $tmp3
-    condbr %27, bound.dim1, bound.miss3
-  bound.dim1:
-    %28 = field.addr %25, 32
-    %29 = load %28
-    %30 = const i64 0
-    %31 = icmp.ult %30, %29
-    condbr %31, bound.hit2, bound.miss3
-  bound.hit2:
-    %32 = field.addr %25, 56
-    %33 = load %32
-    store @$tmp2, %33
-    br bound.join4
-  bound.miss3:
-    %34 = const i64 0
-    store @$tmp2, %34
-    br bound.join4
-  bound.join4:
-    %35 = load @$tmp2
-    %36 = load @array
-    %38 = load %36
-    condbr %38, bound.dim5, bound.miss7
-  bound.dim5:
-    %39 = field.addr %36, 32
-    %40 = load %39
-    %41 = const i64 0
-    %42 = icmp.ult %41, %40
-    condbr %42, bound.hit6, bound.miss7
-  bound.hit6:
-    %43 = field.addr %36, 64
-    %44 = load %43
-    store @$tmp3, %44
-    br bound.join8
-  bound.miss7:
-    %45 = const i64 -1
-    store @$tmp3, %45
-    br bound.join8
-  bound.join8:
-    %46 = load @$tmp3
-    %47 = call.rtl i32 fb_ArrayRedimEx(%23, 8, -1, 0, 1, %35, %46)
+    %26 = load %25
+    %27 = const ptr 0
+    %28 = icmp.ne %26, %27
+    %29 = field.addr %25, 32
+    %30 = load %29
+    %31 = const i64 0
+    %32 = icmp.ult %31, %30
+    %33 = and %28, %32
+    %34 = zext %33
+    %35 = const i64 0
+    %36 = sub %35, %34
+    %37 = field.addr %25, 56
+    %38 = load %37
+    %39 = and %38, %36
+    %40 = load @array
+    %41 = load %40
+    %42 = const ptr 0
+    %43 = icmp.ne %41, %42
+    %44 = field.addr %40, 32
+    %45 = load %44
+    %46 = const i64 0
+    %47 = icmp.ult %46, %45
+    %48 = and %43, %47
+    %49 = zext %48
+    %50 = const i64 0
+    %51 = sub %50, %49
+    %52 = field.addr %40, 64
+    %53 = load %52
+    %54 = const i64 1
+    %55 = add %53, %54
+    %56 = and %55, %51
+    %57 = const i64 1
+    %58 = sub %56, %57
+    %59 = call.rtl i32 fb_ArrayRedimEx(%23, 8, -1, 0, 1, %39, %58)
     ret
 }
 declare i32 fb_ArrayRedimEx(ptr $0, i64 $1, i32 $2, i32 $3, i64 $4, ...)
@@ -125,8 +115,6 @@ func void _ZN1TpLER7FBARRAYIu7INTEGERE(ptr $0, ptr $1) {
   local ptr array
   local i64 i
   local i64 $tmp3
-  local i64 $tmp4
-  local i64 $tmp5
   entry0:
     %1 = alloca ptr this
     store @this, $0
@@ -134,82 +122,74 @@ func void _ZN1TpLER7FBARRAYIu7INTEGERE(ptr $0, ptr $1) {
     store @array, $1
     %3 = alloca ptr i
     %4 = load @array
-    %5 = alloca ptr $tmp3
-    %6 = load %4
-    %15 = alloca ptr $tmp4
-    %17 = alloca ptr $tmp5
-    condbr %6, bound.dim1, bound.miss3
-  bound.dim1:
-    %7 = field.addr %4, 32
-    %8 = load %7
-    %9 = const i64 0
-    %10 = icmp.ult %9, %8
-    condbr %10, bound.hit2, bound.miss3
-  bound.hit2:
-    %11 = field.addr %4, 56
-    %12 = load %11
-    store @$tmp3, %12
-    br bound.join4
-  bound.miss3:
-    %13 = const i64 0
-    store @$tmp3, %13
-    br bound.join4
-  bound.join4:
-    %14 = load @$tmp3
-    store @i, %14
-    %16 = load @array
-    %18 = load %16
-    condbr %18, bound.dim5, bound.miss7
-  bound.dim5:
-    %19 = field.addr %16, 32
-    %20 = load %19
-    %21 = const i64 0
-    %22 = icmp.ult %21, %20
-    condbr %22, bound.hit6, bound.miss7
-  bound.hit6:
-    %23 = field.addr %16, 64
-    %24 = load %23
-    store @$tmp5, %24
-    br bound.join8
-  bound.miss7:
-    %25 = const i64 -1
-    store @$tmp5, %25
-    br bound.join8
-  bound.join8:
-    %26 = load @$tmp5
-    store @$tmp4, %26
-    br for.head9
-  for.head9:
-    %27 = load @i
-    %28 = load @$tmp4
-    %29 = icmp.sle %27, %28
-    condbr %29, for.body10, for.exit12
-  for.body10:
-    %30 = load @this
-    %31 = field.addr %30, 0
-    %32 = load @i
-    %33 = const i64 8
-    %34 = mul %32, %33
-    %35 = load %31
-    %36 = ptr.add %35, %34
-    %37 = load %36
-    %38 = load @array
+    %5 = load %4
+    %6 = const ptr 0
+    %7 = icmp.ne %5, %6
+    %8 = field.addr %4, 32
+    %9 = load %8
+    %10 = const i64 0
+    %11 = icmp.ult %10, %9
+    %12 = and %7, %11
+    %13 = zext %12
+    %14 = const i64 0
+    %15 = sub %14, %13
+    %16 = field.addr %4, 56
+    %17 = load %16
+    %18 = and %17, %15
+    store @i, %18
+    %19 = alloca ptr $tmp3
+    %20 = load @array
+    %21 = load %20
+    %22 = const ptr 0
+    %23 = icmp.ne %21, %22
+    %24 = field.addr %20, 32
+    %25 = load %24
+    %26 = const i64 0
+    %27 = icmp.ult %26, %25
+    %28 = and %23, %27
+    %29 = zext %28
+    %30 = const i64 0
+    %31 = sub %30, %29
+    %32 = field.addr %20, 64
+    %33 = load %32
+    %34 = const i64 1
+    %35 = add %33, %34
+    %36 = and %35, %31
+    %37 = const i64 1
+    %38 = sub %36, %37
+    store @$tmp3, %38
+    br for.head1
+  for.head1:
     %39 = load @i
-    %40 = const i64 8
-    %41 = mul %39, %40
-    %42 = load %38
-    %43 = ptr.add %42, %41
-    %44 = load %43
-    %45 = add %37, %44
-    store %36, %45
-    br for.step11
-  for.step11:
-    %46 = load @i
-    %47 = const i64 1
-    %48 = add %46, %47
-    store @i, %48
-    br for.head9
-  for.exit12:
+    %40 = load @$tmp3
+    %41 = icmp.sle %39, %40
+    condbr %41, for.body2, for.exit4
+  for.body2:
+    %42 = load @this
+    %43 = field.addr %42, 0
+    %44 = load @i
+    %45 = const i64 8
+    %46 = mul %44, %45
+    %47 = load %43
+    %48 = ptr.add %47, %46
+    %49 = load %48
+    %50 = load @array
+    %51 = load @i
+    %52 = const i64 8
+    %53 = mul %51, %52
+    %54 = load %50
+    %55 = ptr.add %54, %53
+    %56 = load %55
+    %57 = add %49, %56
+    store %48, %57
+    br for.step3
+  for.step3:
+    %58 = load @i
+    %59 = const i64 1
+    %60 = add %58, %59
+    store @i, %60
+    br for.head1
+  for.exit4:
     ret
 }
 func i32 main(i32 $0, ptr $1) {
@@ -326,4 +306,4 @@ func void _ZN1TD1Ev(ptr $0) {
 }
 declare i32 fb_ArrayErase(ptr $0)
 verify: ok
-lowered: 5 functions, 29 blocks, 233 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 5 functions, 13 blocks, 249 insts, 0 statements not lowered, 0 scope imbalance

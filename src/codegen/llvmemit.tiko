@@ -9,6 +9,7 @@
 #include once "support/irtext.ti"
 #include once "support/dec128.ti"
 #include once "codegen/irsink.ti"
+#include once "codegen/llvmfuse.ti"
 
 namespace Tko.Codegen
 
@@ -50,6 +51,7 @@ type EmitCtx
     as containers.Array( of int32 )   tempAggSize
     '' A LARGE AGGREGATE LOAD WRITTEN AS A MEMCPY -- see llvmaggcopy.tiko's MarkAggCopies_.
     as containers.Array( of int32 )   tempShadow
+    as containers.Array( of uint8 )   fusedCmp     '' llvmfuse.tiko: a compare branched on as i1
     '' WHERE THE EMITTER IS, so an ICE names it. "an aggregate value with no size" is
     '' true and useless on its own: the corpus file it came from has three thousand
     '' instructions and the message pointed at none of them.
@@ -60,7 +62,7 @@ type EmitCtx
     as boolean               curOpSet     '' false until the first instruction: then "" was printed
     '' '-g': the line tables, when asked for, and the line the next body line is on.
     as DebugInfo ptr         dbg
-    as boolean               asan, optSize '' -fsanitize=address: each DEFINITION says sanitize_address; '-Os': optsize
+    as boolean               asan, optSize, optimizing '' -fsanitize: sanitize_address; '-Os': optsize; -O1+
     as int32                  dbgLine
     '' WHICH HALF OF AN M_ALLOCA TO WRITE -- see EmitBlock's split: 0 both, 1 the 'alloca'
     '' line alone (hoisted to the top of the entry block), 2 everything but that line.
@@ -754,8 +756,9 @@ private sub EmitInst( byref e as EmitCtx, byref ins as MirInst )
                  ", " & ValStr( e, ins.b ) )
         '' WIDENED, because MIR's comparison yields an integer and every use expects
         '' that width. ZERO extension: a MIR comparison is 0 or 1, and FreeBASIC's own
-        '' -1 for true is produced above this by lowering, not here.
-        Line( e, res & " = zext i1 " & i1 & " to " & ty )
+        '' -1 for true is produced above this by lowering, not here. Not for a compare
+        '' whose one use is its block's branch, which takes the i1 (llvmfuse.tiko).
+        if IsFusedCompare( e.fusedCmp, ins.result ) = false then Line( e, res & " = zext i1 " & i1 & " to " & ty )
 
     case M_TRUNC, M_SEXT, M_ZEXT, M_FPTRUNC, M_FPEXT, M_FPTOSI, M_FPTOUI, _
          M_SITOFP, M_UITOFP, M_BITCAST
@@ -1009,37 +1012,28 @@ private sub EmitBlock _
     case MTERM_BR
         Line( e, "br label %" & BlockName( b.target ) )
     case MTERM_CONDBR
-        '' NARROWED TO i1. MIR's condition is an integer of whatever width the
-        '' comparison produced, and LLVM's branch takes an i1 and nothing else. The
-        '' test is against ZERO rather than against one, because FreeBASIC's true is
-        '' -1 and any non-zero value is true.
+        '' A FUSED COMPARE IS ITS OWN i1 -- its only use is this branch (llvmfuse.tiko).
+        if (b.cond.kind = cast( uint8, MV_TEMP )) andalso IsFusedCompare( e.fusedCmp, b.cond.id ) then
+            Line( e, "br i1 " & TempName( b.cond.id ) & ".c, label %" & BlockName( b.target ) & _
+                     ", label %" & BlockName( b.target2 ) )
+            exit select
+        end if
+        '' NARROWED TO i1 otherwise. MIR's condition is an integer of whatever width the
+        '' comparison produced, and LLVM's branch takes an i1 and nothing else. The test is
+        '' against ZERO rather than one: FreeBASIC's true is -1 and any non-zero is true.
+        '' And it depends on the condition's TYPE -- one hard-coded `icmp ne ..., 0` was
+        '' wrong for two of the three cases, where ValStr spelled both right all along:
         ''
-        '' AND THE COMPARISON DEPENDS ON THE CONDITION'S TYPE. This was one
-        '' hard-coded `icmp ne ..., 0` -- the only hard-coded zero in this file --
-        '' and it was wrong for two of the three cases it has to serve. Every other
-        '' constant reaches LLVM through ValStr, which has spelled both correctly all
-        '' along; only this line bypassed it.
-        ''
-        ''   POINTER   `icmp ne ptr %p, null`. An integer literal against a pointer
-        ''             operand is rejected outright -- "integer constant must have
-        ''             integer type" -- so `if p then` and `while p` emitted IR that
-        ''             would not assemble. Found 2026-09-04 compiling fbcunit, the
-        ''             first thing this compiler was asked to build that tests a
-        ''             pointer for truth.
-        ''   FLOAT     `fcmp une <ty> %f, 0.0`. Wrong twice over before: `icmp` does
-        ''             not accept a float operand at all, and the literal needed a
-        ''             point. `if d then` on a DOUBLE is ordinary FreeBASIC and could
-        ''             never have compiled.
+        ''   POINTER   `icmp ne ptr %p, null`. An integer literal against a pointer is
+        ''             rejected ("integer constant must have integer type"), so `if p then`
+        ''             and `while p` did not assemble -- found 2026-09-04 building fbcunit.
+        ''   FLOAT     `fcmp une <ty> %f, 0.0`. `icmp` takes no float, and the literal needs
+        ''             a point. `if d then` on a DOUBLE is ordinary FreeBASIC.
         ''   INTEGER   `icmp ne <ty> %i, 0`, which is what it always did.
         ''
-        '' UNE, NOT ONE, AND THAT IS MEASURED. `une` is unordered-or-not-equal and is
-        '' TRUE for a NaN; `one` is ordered and is false. fbc was asked, with a NaN
-        '' built from its bit pattern:
-        ''
-        ''     NaN is TRUE   0.0 is FALSE   1.5 is TRUE
-        ''
-        '' so `une` is the one that agrees. Choosing `one` would have made
-        '' `if nan then` silently take the other branch.
+        '' UNE, NOT ONE, AND THAT IS MEASURED: une is true for a NaN, one is false. fbc, with
+        '' a NaN built from its bit pattern: NaN is TRUE, 0.0 FALSE, 1.5 TRUE -- so une
+        '' agrees, and `one` would silently take the other branch of `if nan then`.
         dim as string c1 = "%b" & str( bi ) & ".c"
         dim as string ct = ValType( e, b.cond )
         dim as string cmpOp = "icmp ne ", zero = "0"
@@ -1066,9 +1060,14 @@ private sub EmitBlock _
         next
         Line( e, "indirectbr ptr " & ValStr( e, b.cond ) & ", [ " & dsts & " ]" )
     case MTERM_SWITCH
-        '' 'select case as const'. The values were narrowed to the subject's width
+        '' 'select case' (lowerswitch.tiko). The values were narrowed to the subject's width
         '' when they were lowered, so each prints as the signed literal LLVM expects.
         dim as string sty = ValType( e, b.cond )
+        if (e.optimizing = false) andalso (b.indirectTargets.Count <= SWITCH_CHAIN_MAX) then   '' llvmfuse.ti
+            e.outp += SwitchAsCompares( bi, sty, ValStr( e, b.cond ), b.switchVals, b.indirectTargets, _
+                b.target2, iif( e.dbg <> nullptr, DbgLocSuffix( *e.dbg, e.dbgLine ), "" ) )
+            exit select
+        end if
         dim as string arms = ""
         for ti as int32 = 0 to b.indirectTargets.Count - 1
             arms += " " & sty & " " & str( b.switchVals[ti] ) & ", label %" & _
@@ -1260,6 +1259,7 @@ private sub EmitFunction( byref e as EmitCtx, byval f as MirFunction ptr )
         e.tempShadow.Push( 0 )
     next
     MarkAggCopies_( e )
+    MarkFusedCompares( *e.m, *e.f, e.fusedCmp )
 
     for bi as int32 = 0 to f->blocks.Count - 1
         EmitBlock( e, f->blocks[bi], bi )
@@ -1390,11 +1390,11 @@ end sub
 function EmitLlvm _
     ( byref m as MirModule, byref names as Tko.Interner, _
       byref target as TargetDescription, byval sm as Tko.SourceManager ptr, _
-      byval debugInfo as boolean, byval mainPath as string, byval dfe as DebugFrontend ptr, byval sanitizeAddress as boolean, byval optSize as boolean ) as EmitResult
+      byval debugInfo as boolean, byval mainPath as string, byval dfe as DebugFrontend ptr, byval sanitizeAddress as boolean, byval optSize as boolean, byval optimizing as boolean ) as EmitResult
 
     dim as EmitResult res
     dim as EmitCtx e
-    e.m = @m : e.asan = sanitizeAddress : e.optSize = optSize
+    e.m = @m : e.asan = sanitizeAddress : e.optSize = optSize : e.optimizing = optimizing
     e.names = @names
     e.tgt = @target
     if m.abiLowered = false then Ice( e, "the module reached the emitter without the ABI pass" )

@@ -1,0 +1,67 @@
+'' llvmfuse.tiko -- see the header.
+
+#import "std/containers"
+#include once "codegen/llvmfuse.ti"
+#include once "mir/miruses.ti"
+
+namespace Tko.Codegen
+
+using Tko.Mir
+
+sub MarkFusedCompares _
+    ( byref m as MirModule, byref f as MirFunction, byref fused as containers.Array( of uint8 ) )
+
+    dim as int32 nt = f.nextTemp
+    fused.Clear( )
+    dim as int32 uses( any )
+    CountTempUses( m, f, uses() )
+    for i as int32 = 0 to nt
+        fused.Push( 0 )
+    next
+
+    for bi as int32 = 0 to f.blocks.Count - 1
+        dim as MirBlock ptr bk = @f.blocks[bi]
+        if bk->term <> cast( uint8, MTERM_CONDBR ) then continue for
+        if bk->cond.kind <> cast( uint8, MV_TEMP ) then continue for
+        dim as int32 t = cast( int32, bk->cond.id )
+        if (t < 0) orelse (t > nt) orelse (uses( t ) <> 1) then continue for
+        for ii as int32 = bk->insts.Count - 1 to 0 step -1
+            if cast( int32, bk->insts[ii].result ) <> t then continue for
+            select case cast( MirOp, bk->insts[ii].op )
+            case M_ICMP_EQ, M_ICMP_NE, M_ICMP_SLT, M_ICMP_SGT, M_ICMP_SLE, M_ICMP_SGE, _
+                 M_ICMP_ULT, M_ICMP_UGT, M_ICMP_ULE, M_ICMP_UGE, _
+                 M_FCMP_EQ, M_FCMP_NE, M_FCMP_LT, M_FCMP_GT, M_FCMP_LE, M_FCMP_GE
+                fused[t] = 1
+            end select
+            exit for
+        next
+    next
+end sub
+
+function IsFusedCompare _
+    ( byref fused as containers.Array( of uint8 ), byval t as uint32 ) as boolean
+    dim as int32 i = cast( int32, t )
+    if (i < 0) orelse (i >= fused.Count) then return false
+    return fused[i] <> 0
+end function
+
+function SwitchAsCompares _
+    ( byval bi as int32, byref sty as string, byref subj as string, _
+      byref vals as containers.Array( of int64 ), byref targets as containers.Array( of uint32 ), _
+      byval dflt as int32, byref dbgSuffix as string ) as string
+
+    dim as int32 n = targets.Count
+    if n = 0 then return "  br label %L" & str( dflt ) & dbgSuffix & chr( 10 )
+    dim as string r, nl = dbgSuffix & chr( 10 )
+    for k as int32 = 0 to n - 1
+        dim as string c = "%sw" & str( bi ) & "." & str( k )
+        dim as string nxt = "L" & str( bi ) & ".sw" & str( k + 1 )
+        if k = n - 1 then nxt = "L" & str( dflt )
+        r += "  " & c & " = icmp eq " & sty & " " & subj & ", " & str( vals[k] ) & nl
+        r += "  br i1 " & c & ", label %L" & str( targets[k] ) & ", label %" & nxt & nl
+        if k < n - 1 then r += nxt & ":" & chr( 10 )
+    next
+    return r
+end function
+
+end namespace

@@ -1,0 +1,21 @@
+'' miruses.ti -- how many times a function reads each of its temps.
+''
+'' Shared by the codegen passes that ask "is this result read once, and where": the narrowing
+'' pass (codegen/narrow.tiko) and the emitter's compare fusion (codegen/llvmfuse.tiko).
+
+#ifndef __TKO_MIRUSES_BI__
+#define __TKO_MIRUSES_BI__
+
+#include once "tko.ti"
+#include once "mir/mir.ti"
+
+namespace Tko.Mir
+
+    '' uses( t ) = reads of temp t: instruction operands, call arguments (the module's
+    '' argPool) and terminator values. Resized to 0 .. f.nextTemp and zeroed first.
+    declare sub CountTempUses _
+        ( byref m as MirModule, byref f as MirFunction, uses() as int32 )
+
+end namespace
+
+#endif

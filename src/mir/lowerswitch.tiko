@@ -1,4 +1,4 @@
-'' lowerswitch.tiko -- 'select case as const' as ONE MTERM_SWITCH, LLVM's 'switch'.
+'' lowerswitch.tiko -- an integer SELECT CASE as ONE MTERM_SWITCH, LLVM's 'switch'.
 ''
 '' fbc lowers AS CONST to a jump table: a computed goto under -gen gcc, a 'switch' under
 '' -gen llvm. tiko lowered it to the same compare chain as a plain SELECT, so
@@ -9,17 +9,26 @@
 '' the branch predictor cannot learn -- the k-nucleotide benchmark's DNA -- that was 1.3x
 '' the time of the same loop in C.
 ''
+'' A PLAIN SELECT TAKES IT TOO, under the same proof (2026-11-29). The chain is a slot, a
+'' load and a compare-and-branch per value; one switch is one terminator, which is about a
+'' quarter of the IR clang has to read for 'select case x mod 4 : case 0 ... case 2, 3'
+'' (docs/tiko-speed/LANGS.md in the workspace). Its table is capped lower than AS CONST's:
+'' a plain 'case 1 to 100000' is legal FB, and stays a chain rather than a 100000-arm
+'' switch.
+''
 '' THE SWITCH IS USED ONLY WHERE IT IS PROVABLY THE CHAIN'S ANSWER. Every case value must
 '' fold to an integer the subject's own type holds; anything else -- a value out of the
 '' subject's range, which the chain compares in the PROMOTED type (fbc: 'case 300' over a
 '' ubyte never matches, 'case -1' over a ulongint does), a boolean subject, a float or a
-'' string one -- keeps the chain, which is measured against fbc case by case. For a value
-'' in range the two agree: the promotion is injective on the subject's values, so the
-'' promoted equality holds exactly when the narrow one does.
+'' string one, a 'case is', a value only known at run time -- keeps the chain, which is
+'' measured against fbc case by case. For a value in range the two agree: the promotion is
+'' injective on the subject's values, so the promoted equality holds exactly when the
+'' narrow one does. The case values are constants, so testing them in table order rather
+'' than source order evaluates nothing the chain would not.
 ''
-'' A VALUE THAT REPEATS keeps its FIRST case, as the chain does. fbc refuses the
-'' repetition outright (error 4), and Resolve reports it, so this matters only for a
-'' build that goes on past errors.
+'' A VALUE THAT REPEATS keeps its FIRST case, as the chain does. Under AS CONST fbc refuses
+'' the repetition outright (error 4), and Resolve reports it; a plain SELECT may repeat a
+'' value, and the first case is the one the chain would have entered.
 
 #import "std/containers"
 #include once "mir/lowerctx.ti"
@@ -85,7 +94,10 @@ function LowerSelectSwitch _
       byval mt as MirType, byval isUns as boolean, byval subjT as Tko.TypeId, _
       byval joinB as int32 ) as boolean
 
-    if cast( Tko.TokenKind, sp->op ) <> Tko.KW_CONST then return false
+    '' AS CONST may make a table as wide as Resolve allows; a plain SELECT, whose ranges
+    '' Resolve does not bound, a small one.
+    dim as int64 maxEntries = 256
+    if cast( Tko.TokenKind, sp->op ) = Tko.KW_CONST then maxEntries = 8192
     dim as int32 w = SwitchWidth_( mt )
     if w = 0 then return false
     if IsBooleanType( c, subjT ) then return false
@@ -123,9 +135,9 @@ function LowerSelectSwitch _
                 if SwitchVal_( c, pn, w, isUns, a ) = false then return false
                 entries += 1
             end if
-            '' Resolve already refuses a span over 8192; this only bounds the table a
-            '' build that carried on past that error would make.
-            if entries > 8192 then return false
+            '' Resolve already refuses an AS CONST span over 8192; this bounds the table a
+            '' build that carried on past that error would make, and a plain SELECT's.
+            if entries > maxEntries then return false
         next
     next
 

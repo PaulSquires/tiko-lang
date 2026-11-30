@@ -1,0 +1,35 @@
+'' narrow.ti -- integer arithmetic done at the width its result is kept at.
+''
+'' FreeBASIC promotes every operand narrower than INTEGER to INTEGER, so on a 64-bit target
+'' 'best += arr( j ) * k' over int32s is lowered faithfully as two sign extensions, an i64
+'' multiply, an i64 add and a truncation back to i32. The low 32 bits of an add, subtract,
+'' multiply or bitwise operation depend only on the low 32 bits of its operands, so the
+'' same answer is an i32 multiply and an i32 add: this pass rewrites the one into the other,
+'' and the compares and constant conversions that have the same shape. Every rule is an
+'' identity on values -- nothing about FB's promotion changes, only the IR that spells it.
+''
+'' It runs on the MIR the emitter is about to print, after the ABI pass and before the
+'' verifier (driver/unit.tiko), and only for a build: '--dump-ir' still shows what lowering
+'' produced. The rules, and why each is exact, are in narrow.tiko.
+
+#ifndef __TKO_NARROW_BI__
+#define __TKO_NARROW_BI__
+
+#include once "tko.ti"
+#include once "mir/mir.ti"
+
+namespace Tko.Codegen
+
+    '' Counts, for '--time-passes'-style curiosity and the tests: instructions rewritten to a
+    '' narrower width, uses redirected, instructions deleted as dead.
+    type NarrowStats
+        as int32 narrowed
+        as int32 redirected
+        as int32 removed
+    end type
+
+    declare sub NarrowModule( byref m as Tko.Mir.MirModule, byref st as NarrowStats )
+
+end namespace
+
+#endif

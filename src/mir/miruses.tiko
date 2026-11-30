@@ -1,0 +1,45 @@
+'' miruses.tiko -- see the header.
+
+#import "std/containers"
+#include once "mir/miruses.ti"
+
+namespace Tko.Mir
+
+private sub CountUse_( uses() as int32, byref v as MirValue, byval nt as int32 )
+    if v.kind <> cast( uint8, MV_TEMP ) then return
+    dim as int32 t = cast( int32, v.id )
+    if (t >= 0) andalso (t <= nt) then uses( t ) += 1
+end sub
+
+'' EVERY PLACE A TEMP CAN BE READ. A call's arguments are not in its 'a'/'b' but in the
+'' module's argument pool, two words each (kind, id) from 'first'; a terminator reads 'cond'
+'' and, for a two-register return, 'ret2'. Missing one would make a read value look dead.
+sub CountTempUses _
+    ( byref m as MirModule, byref f as MirFunction, uses() as int32 )
+
+    dim as int32 nt = f.nextTemp
+    redim uses( 0 to nt )
+    for bi as int32 = 0 to f.blocks.Count - 1
+        dim as MirBlock ptr bk = @f.blocks[bi]
+        for ii as int32 = 0 to bk->insts.Count - 1
+            dim as MirInst ptr ins = @bk->insts[ii]
+            CountUse_( uses(), ins->a, nt )
+            CountUse_( uses(), ins->b, nt )
+            dim as MirOp op = cast( MirOp, ins->op )
+            if (op = M_CALL) orelse (op = M_CALL_RTL) orelse (op = M_CALL_IND) then
+                for q as int32 = 0 to ins->count - 1
+                    dim as int32 k = (ins->first + q) * 2
+                    if (k + 1) >= m.argPool.Count then exit for
+                    if m.argPool[k] = cast( uint32, MV_TEMP ) then
+                        dim as int32 t = cast( int32, m.argPool[k + 1] )
+                        if (t >= 0) andalso (t <= nt) then uses( t ) += 1
+                    end if
+                next
+            end if
+        next
+        CountUse_( uses(), bk->cond, nt )
+        CountUse_( uses(), bk->ret2, nt )
+    next
+end sub
+
+end namespace

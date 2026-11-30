@@ -1168,6 +1168,60 @@ function LowerDynArrayIndex _
     return Emit( c, pa )
 end function
 
+'' One binary MIR instruction -- BoundMasked_'s arithmetic.
+private function BoundBin_ _
+    ( byref c as Ctx, byval op as MirOp, byval ty as MirType, byref a as MirValue, _
+      byref b as MirValue ) as MirValue
+    dim as MirInst i
+    i.op = cast( uint16, op )
+    i.ty = cast( uint8, ty )
+    i.a = a
+    i.b = b
+    return Emit( c, i )
+end function
+
+'' DynBoundInline_ for k = 0 (DIMTB[0]) and k = -1 (UBOUND( a, 0 ), the dimension count),
+'' as a MASK rather than blocks. 'ok' is the runtime's two tests -- DATA set, and k below
+'' DIMENSIONS -- as 0 or 1; 'm' is 0 - ok, so all ones or zero; then
+''
+''     LBOUND   v and m                   0 when not ok
+''     UBOUND   ((v + 1) and m) - 1       -1 when not ok
+''     k = -1   DIMENSIONS and m          0 when not ok
+''
+'' Every word loaded is one the descriptor has (DynBoundInline_), so loading before the test
+'' is safe, and a not-ok answer does not depend on what it held.
+private function BoundMasked_ _
+    ( byref c as Ctx, byref desc as MirValue, byval k as int32, byval isU as boolean, _
+      byval zt as MirType ) as MirValue
+
+    dim as MirValue dataP = DynArrayDataPtr( c, desc )
+    dim as MirValue ok = BoundBin_( c, M_ICMP_NE, MT_I8, dataP, ConstInt( c, 0, MT_PTR ) )
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FIELD_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.a = desc
+    fa.imm = 4 * DescPtrBytes_( c )                  '' DIMENSIONS
+    dim as MirValue n = LowerExprLoad( c, Emit( c, fa ), zt )
+    if k = 0 then
+        dim as MirValue inRange = BoundBin_( c, M_ICMP_ULT, MT_I8, ConstInt( c, 0, zt ), n )
+        ok = BoundBin_( c, M_AND, MT_I8, ok, inRange )
+    end if
+    dim as MirInst zx
+    zx.op = cast( uint16, M_ZEXT )
+    zx.ty = cast( uint8, zt )
+    zx.a = ok
+    dim as MirValue m = BoundBin_( c, M_SUB, zt, ConstInt( c, 0, zt ), Emit( c, zx ) )
+    if k = -1 then return BoundBin_( c, M_AND, zt, n, m )
+
+    dim as int32 which = 1
+    if isU then which = 2
+    dim as MirValue v = DescDimField_( c, desc, 0, which, zt )
+    if isU = false then return BoundBin_( c, M_AND, zt, v, m )
+    dim as MirValue v1 = BoundBin_( c, M_ADD, zt, v, ConstInt( c, 1, zt ) )
+    dim as MirValue vm = BoundBin_( c, M_AND, zt, v1, m )
+    return BoundBin_( c, M_SUB, zt, vm, ConstInt( c, 1, zt ) )
+end function
+
 '' LBOUND / UBOUND OVER A DYNAMIC ARRAY WITH A CONSTANT DIMENSION, READ FROM THE DESCRIPTOR.
 '' fbc calls fb_ArrayLBound / fb_ArrayUBound for every one of them, and so did this: two
 '' calls for each 'ubound( a ) - lbound( a ) + 1', which was std/containers Map's
@@ -1187,6 +1241,11 @@ end function
 '' read past its end; and DATA is tested first, because an unallocated array's table
 '' holds zeros, which would read as 'ubound = 0'. A dimension only known at run time
 '' stays a runtime call.
+''
+'' EXCEPT DIMTB[0], WHICH EVERY DESCRIPTOR HOLDS -- fbc 1.10.1's C gives 'dim a()' 8 entries,
+'' 'dim b( any )' 1, a fixed array passed as 'p()' a one-entry temporary (workspace
+'' docs/tiko-speed/lessir-probes). So a bare 'lbound( a )' / 'ubound( a )' and 'ubound( a, 0 )'
+'' are a mask over three loads (BoundMasked_), not three to four blocks and a slot.
 function DynBoundInline_ _   '' public for lowerderive.tiko
     ( byref c as Ctx, byref desc as MirValue, byval k as int32, byval isU as boolean ) as MirValue
 
@@ -1198,6 +1257,7 @@ function DynBoundInline_ _   '' public for lowerderive.tiko
         if isU = false then return ConstInt( c, 1, zt )
         empty_ = 0
     end if
+    if k <= 0 then return BoundMasked_( c, desc, k, isU, zt )
 
     dim as int32 pb = DescPtrBytes_( c )
     dim as int32 slot = NewTempLocal( c, zt, pb )

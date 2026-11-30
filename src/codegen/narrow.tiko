@@ -1,0 +1,427 @@
+'' narrow.tiko -- see the header.
+''
+'' THE RULES. N is the width a value is kept at, W the wider one FB computed it in. None of
+'' them touches int128 or a float, and each is an identity on every input:
+''
+''   CONSTANT CONVERSIONS   trunc / sext / zext of an integer constant is the constant
+''       converted, so the instruction goes and its uses read the literal ('trunc i64 15 to
+''       i32' was 2,000 of medium-400's 137,233 lines). Not for a temp passed as a call
+''       argument: the argument pool carries no type, and a variadic tail types a temp by
+''       its producer.
+''
+''   LOW BITS               trunc W->N of an add, sub, mul, and, or, xor, neg, not, or shl by
+''       a constant below N, read once, is that operation done at N on its operands' low N
+''       bits: bit k of those results depends only on bits 0..k of the operands. An operand's
+''       low N bits are a sext or zext from N's source, a constant's low N bits, or another
+''       such operation, rewritten the same way. So 'sext, sext, mul i64, add i64, trunc'
+''       becomes 'mul i32, add i32'.
+''
+''   EXACT                  sdiv / srem by a constant C, C not 0 or -1, of a value that is
+''       a sext from N, read once and then truncated to N, is the same division at N: the
+''       quotient is no larger than the dividend and the remainder no larger than C, so both
+''       fit N and the truncation drops nothing. -1 is left alone because INT_MIN / -1
+''       traps at N and not at W. udiv / urem of a zext from N likewise.
+''
+''   COMPARES               icmp of two sext-from-N values (a constant counts when N holds
+''       it) is the same icmp at N, for every predicate: sign extension preserves equality and
+''       both orders. Of two zext-from-N values, equality and the unsigned orders hold as
+''       they are and a signed order becomes the unsigned one, since both are non-negative.
+''
+''   DEAD CODE              afterwards a pure instruction nobody reads -- a sext whose
+''       uses all moved to its source -- is deleted, to a fixed point. Loads, calls and
+''       divisions are never deleted: a division by a run-time zero must still trap.
+''
+'' A REPLACEMENT ALWAYS DOMINATES WHAT IT REPLACES: it is an operand of the definition it
+'' stands in for, or that definition rewritten where it stands, so every use the old value
+'' had, the new one reaches.
+
+#import "std/containers"
+#include once "codegen/narrow.ti"
+#include once "mir/miruses.ti"
+
+namespace Tko.Codegen
+
+using Tko.Mir
+
+type NarrowCtx_
+    as MirModule ptr   m
+    as MirFunction ptr f
+    as int32           nt
+    as containers.Array( of int32 )    defB      '' the block defining each temp, -1 none
+    as containers.Array( of int32 )    defI      '' ...and its index there
+    as containers.Array( of int32 )    uses
+    as containers.Array( of uint8 )    argUse    '' read as a call argument
+    as containers.Array( of MirValue ) repl      '' what each temp's uses read instead
+    as NarrowStats ptr st
+end type
+
+private function Bits_( byval t as uint8 ) as int32
+    select case cast( MirType, t )
+    case MT_I8  : return 8
+    case MT_I16 : return 16
+    case MT_I32 : return 32
+    case MT_I64 : return 64
+    end select
+    return 0
+end function
+
+'' The signed value of v's low n bits.
+private function Norm_( byval v as int64, byval n as int32 ) as int64
+    if n >= 64 then return v
+    dim as int64 u = v and ((1ll shl n) - 1)
+    if u >= (1ll shl (n - 1)) then u -= (1ll shl n)
+    return u
+end function
+
+private function FitsS_( byval v as int64, byval n as int32 ) as boolean
+    if n >= 64 then return true
+    return (v >= -(1ll shl (n - 1))) andalso (v <= (1ll shl (n - 1)) - 1)
+end function
+
+'' An MV_CONST_INT reads back as its id, sign-extended from 32 bits (llvmemit's ValStr).
+private function MakeConst_( byval v as int64, byval ty as uint8 ) as MirValue
+    dim as MirValue r
+    r.kind = cast( uint8, MV_CONST_INT )
+    r.ty = ty
+    r.id = cast( uint32, cast( int32, v ) )
+    return r
+end function
+
+private function DefOf_( byref x as NarrowCtx_, byval t as uint32 ) as MirInst ptr
+    dim as int32 i = cast( int32, t )
+    if (i < 0) orelse (i > x.nt) then return nullptr
+    if x.defB[i] < 0 then return nullptr
+    return @x.f->blocks[x.defB[i]].insts[x.defI[i]]
+end function
+
+private function ConstOf_( byref x as NarrowCtx_, byref v as MirValue, byref outv as int64 ) as boolean
+    if Bits_( v.ty ) = 0 then return false
+    if v.kind = cast( uint8, MV_CONST_INT ) then
+        outv = cast( int64, cast( int32, v.id ) )
+        return true
+    end if
+    if v.kind <> cast( uint8, MV_TEMP ) then return false
+    dim as MirInst ptr d = DefOf_( x, v.id )
+    if d = nullptr then return false
+    if cast( MirOp, d->op ) <> M_CONST then return false
+    if Bits_( d->ty ) = 0 then return false
+    outv = d->imm
+    return true
+end function
+
+private function ReadOnce_( byref x as NarrowCtx_, byref v as MirValue ) as boolean
+    if v.kind <> cast( uint8, MV_TEMP ) then return false
+    dim as int32 i = cast( int32, v.id )
+    if (i < 0) orelse (i > x.nt) then return false
+    return x.uses[i] = 1
+end function
+
+'' v is a sext (signed) or zext from exactly n bits, or a constant n holds that way.
+private function Exact_( byref x as NarrowCtx_, byref v as MirValue, byval n as int32, _
+                         byval signed_ as boolean ) as boolean
+    dim as int64 cv
+    if ConstOf_( x, v, cv ) then
+        if signed_ then return FitsS_( cv, n )
+        return (cv >= 0) andalso ((n >= 64) orelse (cv < (1ll shl n)))
+    end if
+    if v.kind <> cast( uint8, MV_TEMP ) then return false
+    dim as MirInst ptr d = DefOf_( x, v.id )
+    if d = nullptr then return false
+    dim as MirOp want = iif( signed_, M_SEXT, M_ZEXT )
+    return (cast( MirOp, d->op ) = want) andalso (Bits_( d->a.ty ) = n)
+end function
+
+'' Exact_'s value at n bits.
+private function ExactVal_( byref x as NarrowCtx_, byref v as MirValue, byval n as int32, _
+                            byval nty as uint8 ) as MirValue
+    dim as int64 cv
+    if ConstOf_( x, v, cv ) then return MakeConst_( Norm_( cv, n ), nty )
+    return DefOf_( x, v.id )->a
+end function
+
+'' Can v's low n bits be had without the wide computation? (No change is made.)
+private function CanLow_( byref x as NarrowCtx_, byref v as MirValue, byval n as int32, _
+                          byval depth as int32 ) as boolean
+    if depth > 32 then return false
+    dim as int64 cv
+    if ConstOf_( x, v, cv ) then return true
+    if v.kind <> cast( uint8, MV_TEMP ) then return false
+    dim as MirInst ptr d = DefOf_( x, v.id )
+    if d = nullptr then return false
+    dim as MirOp op = cast( MirOp, d->op )
+    if (op = M_SEXT) orelse (op = M_ZEXT) then return Bits_( d->a.ty ) = n
+    if Bits_( d->ty ) <= n then return false
+    if ReadOnce_( x, v ) = false then return false
+    select case op
+    case M_ADD, M_SUB, M_MUL, M_AND, M_OR, M_XOR
+        return CanLow_( x, d->a, n, depth + 1 ) andalso CanLow_( x, d->b, n, depth + 1 )
+    case M_NEG, M_NOT
+        return CanLow_( x, d->a, n, depth + 1 )
+    case M_SHL
+        if ConstOf_( x, d->b, cv ) = false then return false
+        if (cv < 0) orelse (cv >= n) then return false
+        return CanLow_( x, d->a, n, depth + 1 )
+    case M_SDIV, M_SREM, M_UDIV, M_UREM
+        dim as boolean sg = (op = M_SDIV) orelse (op = M_SREM)
+        if ConstOf_( x, d->b, cv ) = false then return false
+        if (cv = 0) orelse (sg andalso (cv = -1)) then return false
+        if Exact_( x, d->b, n, sg ) = false then return false
+        return Exact_( x, d->a, n, sg )
+    end select
+    return false
+end function
+
+'' CanLow_'s answer, made so: the operations are rewritten at n where they stand.
+private function DoLow_( byref x as NarrowCtx_, byval v as MirValue, byval n as int32, _
+                         byval nty as uint8 ) as MirValue
+    dim as int64 cv
+    if ConstOf_( x, v, cv ) then return MakeConst_( Norm_( cv, n ), nty )
+    dim as MirInst ptr d = DefOf_( x, v.id )
+    dim as MirOp op = cast( MirOp, d->op )
+    select case op
+    case M_SEXT, M_ZEXT
+        return d->a
+    case M_ADD, M_SUB, M_MUL, M_AND, M_OR, M_XOR
+        dim as MirValue na = DoLow_( x, d->a, n, nty )
+        dim as MirValue nb = DoLow_( x, d->b, n, nty )
+        d->a = na : d->b = nb
+    case M_NEG, M_NOT
+        dim as MirValue na = DoLow_( x, d->a, n, nty )
+        d->a = na
+    case M_SHL
+        ConstOf_( x, d->b, cv )
+        dim as MirValue na = DoLow_( x, d->a, n, nty )
+        d->a = na
+        d->b = MakeConst_( cv, nty )
+    case M_SDIV, M_SREM, M_UDIV, M_UREM
+        dim as MirValue na = ExactVal_( x, d->a, n, nty )
+        dim as MirValue nb = ExactVal_( x, d->b, n, nty )
+        d->a = na : d->b = nb
+    end select
+    d->ty = nty
+    x.st->narrowed += 1
+    dim as MirValue r = v
+    r.ty = nty
+    return r
+end function
+
+private function Resolve_( byref x as NarrowCtx_, byval v as MirValue ) as MirValue
+    for hop as int32 = 0 to 64
+        if v.kind <> cast( uint8, MV_TEMP ) then return v
+        dim as int32 i = cast( int32, v.id )
+        if (i < 0) orelse (i > x.nt) then return v
+        if x.repl[i].kind = cast( uint8, MV_NONE ) then return v
+        v = x.repl[i]
+    next
+    return v
+end function
+
+private function UnsignedPred_( byval op as MirOp ) as MirOp
+    select case op
+    case M_ICMP_SLT : return M_ICMP_ULT
+    case M_ICMP_SGT : return M_ICMP_UGT
+    case M_ICMP_SLE : return M_ICMP_ULE
+    case M_ICMP_SGE : return M_ICMP_UGE
+    end select
+    return op
+end function
+
+'' The width a compare operand came from, 0 if it is not a sext / zext.
+private function ExtWidth_( byref x as NarrowCtx_, byref v as MirValue, byref isZ as boolean ) as int32
+    if v.kind <> cast( uint8, MV_TEMP ) then return 0
+    dim as MirInst ptr d = DefOf_( x, v.id )
+    if d = nullptr then return 0
+    dim as MirOp op = cast( MirOp, d->op )
+    if (op <> M_SEXT) andalso (op <> M_ZEXT) then return 0
+    isZ = (op = M_ZEXT)
+    return Bits_( d->a.ty )
+end function
+
+private sub NarrowCompare_( byref x as NarrowCtx_, byval ins as MirInst ptr )
+    dim as int32 w = Bits_( ins->a.ty )
+    if (w = 0) orelse (Bits_( ins->b.ty ) <> w) then return
+    dim as boolean za = false, zb = false
+    dim as int32 n = ExtWidth_( x, ins->a, za )
+    if n = 0 then n = ExtWidth_( x, ins->b, zb ) : za = zb
+    if (n = 0) orelse (n >= w) then return
+    dim as boolean sg = (za = false)
+    if (Exact_( x, ins->a, n, sg ) = false) orelse (Exact_( x, ins->b, n, sg ) = false) then return
+    dim as uint8 nty = cast( uint8, MT_I8 )
+    if n = 16 then nty = cast( uint8, MT_I16 )
+    if n = 32 then nty = cast( uint8, MT_I32 )
+    dim as MirValue na = ExactVal_( x, ins->a, n, nty )
+    dim as MirValue nb = ExactVal_( x, ins->b, n, nty )
+    ins->a = na : ins->b = nb
+    if sg = false then ins->op = cast( uint16, UnsignedPred_( cast( MirOp, ins->op ) ) )
+    x.st->narrowed += 1
+end sub
+
+'' trunc / sext / zext of an integer constant, and trunc of a computation that can be done
+'' narrow. The instruction is marked M_NONE and its uses redirected (x.repl).
+private sub NarrowConv_( byref x as NarrowCtx_, byval ins as MirInst ptr )
+    dim as MirOp op = cast( MirOp, ins->op )
+    dim as int32 dn = Bits_( ins->ty ), sn = Bits_( ins->a.ty )
+    if (dn = 0) orelse (sn = 0) then return
+    dim as int32 r = cast( int32, ins->result )
+    if (r < 0) orelse (r > x.nt) then return
+    dim as int64 cv
+    if ConstOf_( x, ins->a, cv ) then
+        if x.argUse[r] <> 0 then return
+        dim as int64 nv = Norm_( cv, dn )
+        if op = M_SEXT then nv = Norm_( cv, sn )
+        if op = M_ZEXT then
+            nv = cv
+            if sn < 64 then nv = cv and ((1ll shl sn) - 1)
+            nv = Norm_( nv, dn )
+        end if
+        if FitsS_( nv, 32 ) = false then return
+        x.repl[r] = MakeConst_( nv, ins->ty )
+        ins->op = cast( uint16, M_NONE )
+        x.st->redirected += 1
+        return
+    end if
+    if (op <> M_TRUNC) orelse (sn <= dn) then return
+    if CanLow_( x, ins->a, dn, 0 ) = false then return
+    '' A call argument may only be redirected to another TEMP (see the header).
+    if x.argUse[r] <> 0 then
+        dim as MirInst ptr d = DefOf_( x, ins->a.id )
+        if (d = nullptr) orelse (cast( MirOp, d->op ) = M_SEXT) orelse _
+           (cast( MirOp, d->op ) = M_ZEXT) then return
+    end if
+    x.repl[r] = DoLow_( x, ins->a, dn, ins->ty )
+    ins->op = cast( uint16, M_NONE )
+    x.st->redirected += 1
+end sub
+
+private function PureOp_( byval op as MirOp ) as boolean
+    select case op
+    case M_CONST, M_SEXT, M_ZEXT, M_TRUNC, M_ADD, M_SUB, M_MUL, M_AND, M_OR, M_XOR, _
+         M_NEG, M_NOT, M_SHL, M_LSHR, M_ASHR, _
+         M_ICMP_EQ, M_ICMP_NE, M_ICMP_SLT, M_ICMP_SGT, M_ICMP_SLE, M_ICMP_SGE, _
+         M_ICMP_ULT, M_ICMP_UGT, M_ICMP_ULE, M_ICMP_UGE
+        return true
+    end select
+    return false
+end function
+
+'' Drop every M_NONE instruction, keeping the order of the rest.
+private function Compact_( byval f as MirFunction ptr ) as int32
+    dim as int32 gone = 0
+    for bi as int32 = 0 to f->blocks.Count - 1
+        dim as MirBlock ptr bk = @f->blocks[bi]
+        dim as int32 w = 0
+        for ii as int32 = 0 to bk->insts.Count - 1
+            if bk->insts[ii].op = cast( uint16, M_NONE ) then continue for
+            if w <> ii then bk->insts[w] = bk->insts[ii]
+            w += 1
+        next
+        gone += bk->insts.Count - w
+        if w < bk->insts.Count then bk->insts.SetCount( w )
+    next
+    return gone
+end function
+
+private sub NarrowFunction_( byref m as MirModule, byval f as MirFunction ptr, byref st as NarrowStats )
+    dim as NarrowCtx_ x
+    x.m = @m : x.f = f : x.st = @st
+    x.nt = f->nextTemp
+    dim as MirValue none_
+    for i as int32 = 0 to x.nt
+        x.defB.Push( -1 ) : x.defI.Push( -1 ) : x.argUse.Push( 0 ) : x.repl.Push( none_ )
+    next
+    for bi as int32 = 0 to f->blocks.Count - 1
+        for ii as int32 = 0 to f->blocks[bi].insts.Count - 1
+            dim as int32 r = cast( int32, f->blocks[bi].insts[ii].result )
+            if (r > 0) andalso (r <= x.nt) andalso OpHasResult( cast( MirOp, f->blocks[bi].insts[ii].op ) ) then
+                x.defB[r] = bi : x.defI[r] = ii
+            end if
+            dim as MirOp op = cast( MirOp, f->blocks[bi].insts[ii].op )
+            if (op = M_CALL) orelse (op = M_CALL_RTL) orelse (op = M_CALL_IND) then
+                dim as MirInst ptr ci = @f->blocks[bi].insts[ii]
+                for q as int32 = 0 to ci->count - 1
+                    dim as int32 k = (ci->first + q) * 2
+                    if (k + 1) >= m.argPool.Count then exit for
+                    if m.argPool[k] = cast( uint32, MV_TEMP ) then
+                        dim as int32 t = cast( int32, m.argPool[k + 1] )
+                        if (t >= 0) andalso (t <= x.nt) then x.argUse[t] = 1
+                    end if
+                next
+            end if
+        next
+    next
+    dim as int32 u( any )
+    CountTempUses( m, *f, u() )
+    for i as int32 = 0 to x.nt
+        x.uses.Push( u( i ) )
+    next
+
+    for bi as int32 = 0 to f->blocks.Count - 1
+        for ii as int32 = 0 to f->blocks[bi].insts.Count - 1
+            dim as MirInst ptr ins = @f->blocks[bi].insts[ii]
+            ins->a = Resolve_( x, ins->a )
+            ins->b = Resolve_( x, ins->b )
+            select case cast( MirOp, ins->op )
+            case M_TRUNC, M_SEXT, M_ZEXT
+                NarrowConv_( x, ins )
+            case M_ICMP_EQ, M_ICMP_NE, M_ICMP_SLT, M_ICMP_SGT, M_ICMP_SLE, M_ICMP_SGE, _
+                 M_ICMP_ULT, M_ICMP_UGT, M_ICMP_ULE, M_ICMP_UGE
+                NarrowCompare_( x, ins )
+            end select
+        next
+    next
+
+    '' Every read of a redirected temp, wherever it is.
+    for bi as int32 = 0 to f->blocks.Count - 1
+        dim as MirBlock ptr bk = @f->blocks[bi]
+        for ii as int32 = 0 to bk->insts.Count - 1
+            bk->insts[ii].a = Resolve_( x, bk->insts[ii].a )
+            bk->insts[ii].b = Resolve_( x, bk->insts[ii].b )
+            dim as MirOp op = cast( MirOp, bk->insts[ii].op )
+            if (op = M_CALL) orelse (op = M_CALL_RTL) orelse (op = M_CALL_IND) then
+                for q as int32 = 0 to bk->insts[ii].count - 1
+                    dim as int32 k = (bk->insts[ii].first + q) * 2
+                    if (k + 1) >= m.argPool.Count then exit for
+                    if m.argPool[k] <> cast( uint32, MV_TEMP ) then continue for
+                    dim as MirValue av
+                    av.kind = cast( uint8, MV_TEMP )
+                    av.id = m.argPool[k + 1]
+                    av = Resolve_( x, av )
+                    if av.kind = cast( uint8, MV_TEMP ) then m.argPool[k + 1] = av.id
+                next
+            end if
+        next
+        bk->cond = Resolve_( x, bk->cond )
+        bk->ret2 = Resolve_( x, bk->ret2 )
+    next
+
+    '' Dead pure instructions, to a fixed point.
+    st.removed += Compact_( f )
+    for pass_ as int32 = 1 to 8
+        CountTempUses( m, *f, u() )
+        dim as int32 marked = 0
+        for bi as int32 = 0 to f->blocks.Count - 1
+            for ii as int32 = 0 to f->blocks[bi].insts.Count - 1
+                dim as MirInst ptr ins = @f->blocks[bi].insts[ii]
+                if PureOp_( cast( MirOp, ins->op ) ) = false then continue for
+                dim as int32 r = cast( int32, ins->result )
+                if (r <= 0) orelse (r > x.nt) then continue for
+                if u( r ) <> 0 then continue for
+                ins->op = cast( uint16, M_NONE )
+                marked += 1
+            next
+        next
+        if marked = 0 then exit for
+        st.removed += Compact_( f )
+    next
+end sub
+
+sub NarrowModule( byref m as Tko.Mir.MirModule, byref st as NarrowStats )
+    for fi as int32 = 0 to m.functions.Count - 1
+        dim as MirFunction ptr f = m.functions[fi]
+        if f = nullptr then continue for
+        if f->blocks.Count = 0 then continue for
+        NarrowFunction_( m, f, st )
+    next
+end sub
+
+end namespace

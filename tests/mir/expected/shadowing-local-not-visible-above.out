@@ -38,67 +38,62 @@ func i32 main(i32 $0, ptr $1) {
     %7 = load @v
     %8 = alloca ptr $tmp2
     store @$tmp2, %7
-    %9 = const i64 11
-    %10 = trunc %9
-    %11 = load @$tmp2
-    %12 = icmp.eq %11, %10
-    %14 = alloca ptr v$3
-    %18 = alloca ptr w
-    %21 = alloca ptr w$5
-    %28 = alloca ptr s
-    %37 = alloca ptr u
-    condbr %12, sel.body2, sel.next3
+    %9 = load @$tmp2
+    %11 = alloca ptr v$3
+    %15 = alloca ptr w
+    %18 = alloca ptr w$5
+    %25 = alloca ptr s
+    %34 = alloca ptr u
+    switch %9, sel.join1, 11: sel.body2
   sel.join1:
-    %19 = const i64 11
-    %20 = trunc %19
-    store @w, %20
-    %22 = load @w$5
-    %23 = const i64 1
-    %24 = sext %22
-    %25 = add %24, %23
-    %26 = trunc %25
-    store @w$5, %26
-    %27 = load @w$5
-    store @@sink, %27
+    %16 = const i64 11
+    %17 = trunc %16
+    store @w, %17
+    %19 = load @w$5
+    %20 = const i64 1
+    %21 = sext %19
+    %22 = add %21, %20
+    %23 = trunc %22
+    store @w$5, %23
+    %24 = load @w$5
+    store @@sink, %24
+    %26 = const i64 11
+    %27 = trunc %26
+    store @s, %27
+    %28 = load @s
     %29 = const i64 11
-    %30 = trunc %29
-    store @s, %30
-    %31 = load @s
-    %32 = const i64 11
-    %33 = sext %31
-    %34 = icmp.eq %33, %32
-    condbr %34, if.then5, if.else6
+    %30 = sext %28
+    %31 = icmp.eq %30, %29
+    condbr %31, if.then4, if.else5
   sel.body2:
-    %13 = load @v
-    store @@sink, %13
-    %15 = const i64 22
-    %16 = trunc %15
-    store @v$3, %16
-    %17 = load @v$3
-    store @@sink, %17
+    %10 = load @v
+    store @@sink, %10
+    %12 = const i64 22
+    %13 = trunc %12
+    store @v$3, %13
+    %14 = load @v$3
+    store @@sink, %14
     br sel.join1
-  sel.next3:
-    br sel.join1
-  if.join4:
-    %38 = const i64 55
-    %39 = trunc %38
-    store @u, %39
-    %40 = load @u
-    store @@sink, %40
-    %41 = const i32 0
-    call.rtl void fb_End(%41)
-    %42 = load @$tmp0
-    ret %42
-  if.then5:
-    %35 = load @s
-    store @@sink, %35
-    %36 = load @@main$s
-    store @@sink, %36
-    br if.join4
-  if.else6:
-    br if.join4
+  if.join3:
+    %35 = const i64 55
+    %36 = trunc %35
+    store @u, %36
+    %37 = load @u
+    store @@sink, %37
+    %38 = const i32 0
+    call.rtl void fb_End(%38)
+    %39 = load @$tmp0
+    ret %39
+  if.then4:
+    %32 = load @s
+    store @@sink, %32
+    %33 = load @@main$s
+    store @@sink, %33
+    br if.join3
+  if.else5:
+    br if.join3
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 2 functions, 8 blocks, 68 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 2 functions, 7 blocks, 65 insts, 0 statements not lowered, 0 scope imbalance
