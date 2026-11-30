@@ -1,0 +1,397 @@
+#module "hardware"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+using containers
+using outcome
+'' std/hardware: hwmac -- the macOS side.  An Apple Silicon Mac has no SMBIOS; everything
+'' comes from sysctl (libc) and the IOKit registry, read through CoreFoundation, with no
+'' rights needed (measured 2026-11-29, M1 MacBook Air, macOS 27.2.1).  IOKit and
+'' CoreFoundation ship with the OS, so RFC-0001 S2 allows them; every CF object this file is
+'' handed is released.
+''
+'' SYSTEM.  IOPlatformExpertDevice: manufacturer and model (CFData, "Apple Inc.",
+'' "MacBookAir10,1"), IOPlatformSerialNumber and IOPlatformUUID (CFString).  Family is the
+'' device tree's /product product-name, "MacBook Air (M1, 2020)".  There is no board.
+'' FIRMWARE.  IODeviceTree:/chosen firmware-version, "mBoot-20457.41.3": the part after the
+'' first '-' is what System Information shows.  No release date.
+'' CPU.  sysctl machdep.cpu.brand_string, hw.physicalcpu, hw.logicalcpu, and on a CPU with
+'' hw.nperflevels > 1 hw.perflevel0.physicalcpu (Performance) and hw.perflevel1.physicalcpu
+'' (Efficiency).  Apple Silicon reports no clock frequency: MaxMhz 0.
+''
+'' DISKS.  Every IOMedia with Whole = Yes is a disk to diskutil, but APFS containers are
+'' whole IOMedia too (AppleAPFSMedia, synthesized "disk3").  The registry says which is
+'' which: walking up the IOService plane from a whole medium, the physical one reaches its
+'' IOBlockStorageDevice through IOBlockStorageDriver alone, while a container passes its
+'' physical store's partition (disk0s2) and the whole disk (disk0) on the way.  So a disk's
+'' PHYSICAL medium is the last whole IOMedia met before the IOBlockStorageDevice, and a
+'' disk is listed when that is itself.  The device's "Device Characteristics" give the
+'' product name, vendor, serial, revision and medium type, its "Protocol Characteristics"
+'' the interconnect ("Apple Fabric" internally).  A disk image's interconnect is "Virtual
+'' Interface" and it is not listed (W6).
+''
+'' DiskOf.  stat( path ).st_dev (fs.GetFileId) is the volume's BSD major (bits 24-31) and
+'' minor; the IOMedia with those "BSD Major" / "BSD Minor" is the volume (~ is disk3s5,
+'' minor 17), and its physical medium is found the same way as above.
+
+#ifdef TIKO_OS_MACOS
+
+#inclib "framework:IOKit"
+#inclib "framework:CoreFoundation"
+
+extern "C"
+    declare function tkhw_sysctlbyname alias "sysctlbyname" ( byval nm as const zstring ptr, byval oldp as any ptr, _
+        byval oldlenp as uinteger ptr, byval newp as any ptr, byval newlen as uinteger ) as long
+    declare function tkhw_IOServiceMatching alias "IOServiceMatching" ( byval nm as const zstring ptr ) as any ptr
+    declare function tkhw_IOServiceGetMatchingService alias "IOServiceGetMatchingService" ( byval mainPort as ulong, _
+        byval matching as any ptr ) as ulong
+    declare function tkhw_IOServiceGetMatchingServices alias "IOServiceGetMatchingServices" ( byval mainPort as ulong, _
+        byval matching as any ptr, byval iter as ulong ptr ) as long
+    declare function tkhw_IOIteratorNext alias "IOIteratorNext" ( byval iter as ulong ) as ulong
+    declare function tkhw_IORegistryEntryFromPath alias "IORegistryEntryFromPath" ( byval mainPort as ulong, _
+        byval path as const zstring ptr ) as ulong
+    declare function tkhw_IORegistryEntryGetParentEntry alias "IORegistryEntryGetParentEntry" ( byval entry as ulong, _
+        byval plane as const zstring ptr, byval parent as ulong ptr ) as long
+    declare function tkhw_IORegistryEntryCreateCFProperty alias "IORegistryEntryCreateCFProperty" ( byval entry as ulong, _
+        byval key as any ptr, byval allocator as any ptr, byval options as ulong ) as any ptr
+    declare function tkhw_IOObjectConformsTo alias "IOObjectConformsTo" ( byval o as ulong, byval cls as const zstring ptr ) as long
+    declare function tkhw_IOObjectRetain alias "IOObjectRetain" ( byval o as ulong ) as long
+    declare function tkhw_IOObjectRelease alias "IOObjectRelease" ( byval o as ulong ) as long
+    declare function tkhw_CFStringCreateWithCString alias "CFStringCreateWithCString" ( byval alloc as any ptr, _
+        byval cStr as const zstring ptr, byval encoding as ulong ) as any ptr
+    declare function tkhw_CFStringGetCString alias "CFStringGetCString" ( byval s as any ptr, byval buffer as zstring ptr, _
+        byval bufferSize as integer, byval encoding as ulong ) as ubyte
+    declare function tkhw_CFGetTypeID alias "CFGetTypeID" ( byval cf as any ptr ) as uinteger
+    declare function tkhw_CFStringGetTypeID alias "CFStringGetTypeID" ( ) as uinteger
+    declare function tkhw_CFDataGetTypeID alias "CFDataGetTypeID" ( ) as uinteger
+    declare function tkhw_CFNumberGetTypeID alias "CFNumberGetTypeID" ( ) as uinteger
+    declare function tkhw_CFBooleanGetTypeID alias "CFBooleanGetTypeID" ( ) as uinteger
+    declare function tkhw_CFDictionaryGetTypeID alias "CFDictionaryGetTypeID" ( ) as uinteger
+    declare function tkhw_CFDataGetBytePtr alias "CFDataGetBytePtr" ( byval d as any ptr ) as const ubyte ptr
+    declare function tkhw_CFDataGetLength alias "CFDataGetLength" ( byval d as any ptr ) as integer
+    declare function tkhw_CFNumberGetValue alias "CFNumberGetValue" ( byval n as any ptr, byval kind as long, _
+        byval valuePtr as any ptr ) as ubyte
+    declare function tkhw_CFBooleanGetValue alias "CFBooleanGetValue" ( byval b as any ptr ) as ubyte
+    declare function tkhw_CFDictionaryGetValue alias "CFDictionaryGetValue" ( byval d as any ptr, byval key as any ptr ) as any ptr
+    declare sub tkhw_CFRelease alias "CFRelease" ( byval cf as any ptr )
+end extern
+
+const HW_UTF8 = &h08000100ul          '' kCFStringEncodingUTF8
+const HW_SINT64 = 4                   '' kCFNumberSInt64Type
+const HW_MAIN_PORT = 0ul              '' kIOMainPortDefault
+
+'' -------------------------------------------------------------- sysctl
+
+private function hSysctlStr( byref key as const string ) as ustring
+    dim as uinteger n = 0
+    if( tkhw_sysctlbyname( strptr( key ), 0, @n, 0, 0 ) <> 0 orelse n = 0 ) then return ""
+    dim as string buf = space( n )
+    if( tkhw_sysctlbyname( strptr( key ), strptr( buf ), @n, 0, 0 ) <> 0 ) then return ""
+    return hwText( cast( const ubyte ptr, strptr( buf ) ), iif( n > 0, n - 1, 0 ) )
+end function
+
+'' An integer sysctl, 4 or 8 bytes; -1 when the key does not exist.
+private function hSysctlInt( byref key as const string ) as int64
+    dim as int64 v = 0
+    dim as uinteger n = 8
+    if( tkhw_sysctlbyname( strptr( key ), @v, @n, 0, 0 ) <> 0 ) then return -1
+    if( n = 4 ) then return cast( long ptr, @v )[0]
+    return v
+end function
+
+'' -------------------------------------------------------------- CoreFoundation values
+
+private function hKey( byref k as const string ) as any ptr
+    return tkhw_CFStringCreateWithCString( 0, strptr( k ), HW_UTF8 )
+end function
+
+'' A CFString, or CFData holding text up to its first NUL, as trimmed text.
+private function hCfText( byval v as any ptr ) as ustring
+    if( v = 0 ) then return ""
+    dim as uinteger t = tkhw_CFGetTypeID( v )
+    if( t = tkhw_CFStringGetTypeID( ) ) then
+        dim as zstring * 1024 buf
+        if( tkhw_CFStringGetCString( v, @buf, 1024, HW_UTF8 ) <> 0 ) then
+            dim as int64 n = len( buf )
+            return hwText( cast( const ubyte ptr, @buf ), n )
+        end if
+    elseif( t = tkhw_CFDataGetTypeID( ) ) then
+        dim as const ubyte ptr p = tkhw_CFDataGetBytePtr( v )
+        dim as int64 n = tkhw_CFDataGetLength( v ), e = 0
+        while( e < n andalso p[e] <> 0 )
+            e += 1
+        wend
+        return hwText( p, e )
+    end if
+    return ""
+end function
+
+private function hCfInt( byval v as any ptr ) as int64
+    if( v = 0 ) then return -1
+    if( tkhw_CFGetTypeID( v ) <> tkhw_CFNumberGetTypeID( ) ) then return -1
+    dim as int64 r = 0
+    if( tkhw_CFNumberGetValue( v, HW_SINT64, @r ) = 0 ) then return -1
+    return r
+end function
+
+private function hCfBool( byval v as any ptr ) as boolean
+    if( v = 0 ) then return FALSE
+    if( tkhw_CFGetTypeID( v ) <> tkhw_CFBooleanGetTypeID( ) ) then return FALSE
+    return tkhw_CFBooleanGetValue( v ) <> 0
+end function
+
+'' A registry entry's property, which the caller releases (0 when it has none).
+private function hProp( byval entry as ulong, byref k as const string ) as any ptr
+    if( entry = 0 ) then return 0
+    dim as any ptr key = hKey( k )
+    dim as any ptr v = tkhw_IORegistryEntryCreateCFProperty( entry, key, 0, 0 )
+    tkhw_CFRelease( key )
+    return v
+end function
+
+private function hPropText( byval entry as ulong, byref k as const string ) as ustring
+    dim as any ptr v = hProp( entry, k )
+    dim as ustring r = hCfText( v )
+    if( v ) then tkhw_CFRelease( v )
+    return r
+end function
+
+private function hPropInt( byval entry as ulong, byref k as const string ) as int64
+    dim as any ptr v = hProp( entry, k )
+    dim as int64 r = hCfInt( v )
+    if( v ) then tkhw_CFRelease( v )
+    return r
+end function
+
+private function hPropBool( byval entry as ulong, byref k as const string ) as boolean
+    dim as any ptr v = hProp( entry, k )
+    dim as boolean r = hCfBool( v )
+    if( v ) then tkhw_CFRelease( v )
+    return r
+end function
+
+'' A text value inside a CFDictionary (the dictionary is not released here).
+private function hDictText( byval d as any ptr, byref k as const string ) as ustring
+    if( d = 0 ) then return ""
+    if( tkhw_CFGetTypeID( d ) <> tkhw_CFDictionaryGetTypeID( ) ) then return ""
+    dim as any ptr key = hKey( k )
+    dim as ustring r = hCfText( tkhw_CFDictionaryGetValue( d, key ) )   '' a Get: not ours to release
+    tkhw_CFRelease( key )
+    return r
+end function
+
+private function hDictInt( byval d as any ptr, byref k as const string ) as int64
+    if( d = 0 ) then return -1
+    if( tkhw_CFGetTypeID( d ) <> tkhw_CFDictionaryGetTypeID( ) ) then return -1
+    dim as any ptr key = hKey( k )
+    dim as int64 r = hCfInt( tkhw_CFDictionaryGetValue( d, key ) )
+    tkhw_CFRelease( key )
+    return r
+end function
+
+'' -------------------------------------------------------------- system, firmware, CPU
+
+public function GetSystem( ) as Result( of SystemInfo, HwError )
+    dim as ulong pe = tkhw_IOServiceGetMatchingService( HW_MAIN_PORT, tkhw_IOServiceMatching( "IOPlatformExpertDevice" ) )
+    if( pe = 0 ) then return HwFail( of SystemInfo )( HW_SYSTEM, 0, "GetSystem", "IOPlatformExpertDevice" )
+    dim as SystemInfo s
+    s.Manufacturer = hPropText( pe, "manufacturer" )
+    s.Model = hPropText( pe, "model" )
+    s.SerialNumber = hPropText( pe, "IOPlatformSerialNumber" )
+    s.Uuid = hwUuidText( hPropText( pe, "IOPlatformUUID" ) )
+    tkhw_IOObjectRelease( pe )
+    if( len( s.Model ) = 0 ) then s.Model = hSysctlStr( "hw.model" )
+    dim as ulong prod = tkhw_IORegistryEntryFromPath( HW_MAIN_PORT, "IODeviceTree:/product" )
+    if( prod ) then
+        s.Family = hPropText( prod, "product-name" )
+        tkhw_IOObjectRelease( prod )
+    end if
+    s.Restricted = FALSE
+    return Ok( of SystemInfo, HwError )( s )
+end function
+
+public function GetFirmware( ) as Result( of FirmwareInfo, HwError )
+    dim as FirmwareInfo f
+    dim as ulong pe = tkhw_IOServiceGetMatchingService( HW_MAIN_PORT, tkhw_IOServiceMatching( "IOPlatformExpertDevice" ) )
+    if( pe ) then
+        f.Vendor = hPropText( pe, "manufacturer" )
+        tkhw_IOObjectRelease( pe )
+    end if
+    dim as ulong ch = tkhw_IORegistryEntryFromPath( HW_MAIN_PORT, "IODeviceTree:/chosen" )
+    if( ch = 0 ) then return HwFail( of FirmwareInfo )( HW_SYSTEM, 0, "GetFirmware", "IODeviceTree:/chosen" )
+    dim as ustring v = hPropText( ch, "firmware-version" )
+    tkhw_IOObjectRelease( ch )
+    dim as int32 k = instr( v, "-" )
+    f.Version = iif( k > 0, mid( v, k + 1 ), v )
+    return Ok( of FirmwareInfo, HwError )( f )
+end function
+
+public function GetSmbios( ) as Result( of SmbiosData, HwError )
+    return HwFail( of SmbiosData )( HW_UNSUPPORTED, 0, "GetSmbios", "" )
+end function
+
+public function GetCpu( ) as Result( of CpuInfo, HwError )
+    dim as CpuInfo c
+    c.Name = hSysctlStr( "machdep.cpu.brand_string" )
+    if( left( c.Name, 6 ) = "Apple " ) then c.Vendor = "Apple"
+    c.Cores = hSysctlInt( "hw.physicalcpu" )
+    c.Threads = hSysctlInt( "hw.logicalcpu" )
+    if( c.Cores < 0 orelse c.Threads < 0 ) then return HwFail( of CpuInfo )( HW_SYSTEM, 0, "GetCpu", "hw.physicalcpu" )
+    if( hSysctlInt( "hw.nperflevels" ) > 1 ) then
+        dim as int64 perf = hSysctlInt( "hw.perflevel0.physicalcpu" ), eff = hSysctlInt( "hw.perflevel1.physicalcpu" )
+        if( perf > 0 andalso eff > 0 andalso perf + eff = c.Cores ) then
+            c.PerformanceCores = perf
+            c.EfficiencyCores = eff
+        end if
+    end if
+    dim as int64 hz = hSysctlInt( "hw.cpufrequency_max" )      '' Intel Macs; absent on Apple Silicon
+    if( hz > 0 ) then c.MaxMhz = hz \ 1000000
+    return Ok( of CpuInfo, HwError )( c )
+end function
+
+'' -------------------------------------------------------------- disks
+
+'' From a medium up the IOService plane: the last whole IOMedia before the
+'' IOBlockStorageDevice (retained; 0 if there is none), and the device (retained, or 0).
+private sub hPhysical( byval media as ulong, byref whole as ulong, byref dev as ulong )
+    whole = 0
+    dev = 0
+    dim as ulong cur = media
+    tkhw_IOObjectRetain( cur )
+    for hop as int32 = 1 to 64
+        if( tkhw_IOObjectConformsTo( cur, "IOBlockStorageDevice" ) <> 0 ) then
+            dev = cur
+            exit sub
+        end if
+        if( tkhw_IOObjectConformsTo( cur, "IOMedia" ) <> 0 andalso hPropBool( cur, "Whole" ) ) then
+            if( whole ) then tkhw_IOObjectRelease( whole )
+            whole = cur
+            tkhw_IOObjectRetain( whole )
+        end if
+        dim as ulong parent = 0
+        dim as long kr = tkhw_IORegistryEntryGetParentEntry( cur, "IOService", @parent )
+        tkhw_IOObjectRelease( cur )
+        if( kr <> 0 orelse parent = 0 ) then exit sub
+        cur = parent
+    next
+    tkhw_IOObjectRelease( cur )
+end sub
+
+private function hBus( byref interconnect as const ustring ) as DiskBus
+    select case ucase( interconnect )
+    case "APPLE FABRIC"                 : return DISK_BUS_INTERNAL
+    case "USB"                          : return DISK_BUS_USB
+    case "SATA"                         : return DISK_BUS_SATA
+    case "PCI-EXPRESS", "PCI", "NVME"   : return DISK_BUS_NVME
+    case "SECURE DIGITAL", "SD"         : return DISK_BUS_SD
+    case "SCSI", "SAS", "FIBRE CHANNEL" : return DISK_BUS_SCSI
+    case "VIRTUAL INTERFACE"            : return DISK_BUS_VIRTUAL
+    end select
+    return DISK_BUS_UNKNOWN
+end function
+
+'' The DiskInfo of a physical whole medium and its block storage device.
+private function hDiskInfo( byval media as ulong, byval dev as ulong ) as DiskInfo
+    dim as DiskInfo di
+    di.Id = hPropText( media, "BSD Name" )
+    di.DevicePath = "/dev/" & di.Id
+    di.SizeBytes = hPropInt( media, "Size" )
+    if( di.SizeBytes < 0 ) then di.SizeBytes = 0
+    di.LogicalSectorBytes = hPropInt( media, "Preferred Block Size" )
+    if( di.LogicalSectorBytes < 0 ) then di.LogicalSectorBytes = 0
+    di.Removable = hPropBool( media, "Removable" )
+    di.SolidState = -1
+    dim as any ptr chars = hProp( dev, "Device Characteristics" )
+    di.Model = hwModel( hDictText( chars, "Vendor Name" ), hDictText( chars, "Product Name" ) )
+    di.SerialNumber = hDictText( chars, "Serial Number" )
+    di.Revision = hDictText( chars, "Product Revision Level" )
+    dim as int64 phys = hDictInt( chars, "Physical Block Size" )
+    dim as ustring medium = ucase( hDictText( chars, "Medium Type" ) )
+    if( medium = "SOLID STATE" ) then di.SolidState = 1
+    if( medium = "ROTATIONAL" ) then di.SolidState = 0
+    if( chars ) then tkhw_CFRelease( chars )
+    dim as any ptr proto = hProp( dev, "Protocol Characteristics" )
+    di.Bus = hBus( hDictText( proto, "Physical Interconnect" ) )
+    if( proto ) then tkhw_CFRelease( proto )
+    di.PhysicalSectorBytes = iif( phys > 0, phys, di.LogicalSectorBytes )
+    if( di.Bus = DISK_BUS_VIRTUAL ) then di.SolidState = -1
+    return di
+end function
+
+public function GetDisks( ) as Result( of Array( of DiskInfo ), HwError )
+    dim as ulong it = 0
+    if( tkhw_IOServiceGetMatchingServices( HW_MAIN_PORT, tkhw_IOServiceMatching( "IOMedia" ), @it ) <> 0 ) then
+        return HwFail( of Array( of DiskInfo ) )( HW_SYSTEM, 0, "GetDisks", "IOMedia" )
+    end if
+    dim as Array( of DiskInfo ) list
+    do
+        dim as ulong m = tkhw_IOIteratorNext( it )
+        if( m = 0 ) then exit do
+        if( hPropBool( m, "Whole" ) ) then
+            dim as ulong whole = 0, dev = 0
+            hPhysical( m, whole, dev )
+            '' physical when the last whole medium above the device is this one: an IOKit object
+            '' is a port name, so the same object compares equal
+            if( dev <> 0 andalso whole = m ) then
+                dim as DiskInfo di = hDiskInfo( m, dev )
+                if( di.Bus <> DISK_BUS_VIRTUAL ) then
+                    '' in BSD name order
+                    dim as int32 at = list.Count( )
+                    for i as int32 = 0 to list.Count( ) - 1
+                        if( len( di.Id ) < len( list[i].Id ) orelse ( len( di.Id ) = len( list[i].Id ) andalso di.Id < list[i].Id ) ) then
+                            at = i
+                            exit for
+                        end if
+                    next
+                    list.Insert( at, di )
+                end if
+            end if
+            if( whole ) then tkhw_IOObjectRelease( whole )
+            if( dev ) then tkhw_IOObjectRelease( dev )
+        end if
+        tkhw_IOObjectRelease( m )
+    loop
+    tkhw_IOObjectRelease( it )
+    return Ok( of Array( of DiskInfo ), HwError )( list )
+end function
+
+public function DiskOf( byref path as const ustring ) as Result( of DiskInfo, HwError )
+    var id = fs.GetFileId( path )
+    if( id.IsOk( ) = FALSE ) then
+        dim as HwErrorCode c = iif( id.Failure( ).Code( ) = fs.FS_NOT_FOUND, HW_NOT_FOUND, HW_SYSTEM )
+        return HwFail( of DiskInfo )( c, id.Failure( ).OsCode( ), "DiskOf", path )
+    end if
+    '' Darwin's dev_t: major in bits 24-31, minor in bits 0-23
+    dim as ulongint dv = id.Value( ).Device
+    dim as int64 major_ = ( dv shr 24 ) and &hFF, minor_ = dv and &hFFFFFF
+    dim as ulong it = 0
+    if( tkhw_IOServiceGetMatchingServices( HW_MAIN_PORT, tkhw_IOServiceMatching( "IOMedia" ), @it ) <> 0 ) then
+        return HwFail( of DiskInfo )( HW_SYSTEM, 0, "DiskOf", path )
+    end if
+    dim as ulong vol = 0
+    do
+        dim as ulong m = tkhw_IOIteratorNext( it )
+        if( m = 0 ) then exit do
+        if( vol = 0 andalso hPropInt( m, "BSD Major" ) = major_ andalso hPropInt( m, "BSD Minor" ) = minor_ ) then
+            vol = m
+        else
+            tkhw_IOObjectRelease( m )
+        end if
+    loop
+    tkhw_IOObjectRelease( it )
+    if( vol = 0 ) then return HwFail( of DiskInfo )( HW_NOT_FOUND, 0, "DiskOf", path )   '' devfs, a network share
+    dim as ulong whole = 0, dev = 0
+    hPhysical( vol, whole, dev )
+    tkhw_IOObjectRelease( vol )
+    if( whole = 0 orelse dev = 0 ) then
+        if( whole ) then tkhw_IOObjectRelease( whole )
+        if( dev ) then tkhw_IOObjectRelease( dev )
+        return HwFail( of DiskInfo )( HW_NOT_FOUND, 0, "DiskOf", path )
+    end if
+    dim as DiskInfo di = hDiskInfo( whole, dev )
+    tkhw_IOObjectRelease( whole )
+    tkhw_IOObjectRelease( dev )
+    return Ok( of DiskInfo, HwError )( di )
+end function
+
+#endif

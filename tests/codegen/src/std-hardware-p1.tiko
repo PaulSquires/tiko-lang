@@ -131,6 +131,11 @@ var rf = GetFirmware( )
 var rt = GetSmbios( )
 #if defined( TIKO_OS_WINDOWS )
 Check( rs.IsOk( ) andalso rf.IsOk( ) andalso rt.IsOk( ), "windows: all three succeed" )
+#elseif defined( TIKO_OS_MACOS )
+'' no SMBIOS on Apple Silicon: the registry answers, and the raw table is unsupported
+Check( rs.IsOk( ) andalso rf.IsOk( ), "macos: system and firmware succeed" )
+Check( rt.IsOk( ) = FALSE andalso rt.Failure( ).Code( ) = HW_UNSUPPORTED, "macos: no SMBIOS" )
+if( rs.IsOk( ) ) then Check( len( rs.Value( ).Manufacturer ) > 0 andalso rs.Value( ).Restricted = FALSE, "macos: maker, nothing withheld" )
 #endif
 if( rs.IsOk( ) ) then
     dim as ustring u = rs.Value( ).Uuid

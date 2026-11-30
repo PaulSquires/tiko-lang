@@ -3,12 +3,11 @@
 #import "std/outcome"
 using containers
 using outcome
-'' std/hardware: hwother -- every target without a backend yet.  macOS has no SMBIOS (Apple
-'' Silicon describes itself through sysctl and the IOKit registry: phase P3 of RFC-0003);
-'' Android is not covered by RFC-0003.  Both fail HW_UNSUPPORTED; SystemFromSmbios and
-'' FirmwareFromSmbios still decode a table the caller has.
+'' std/hardware: hwother -- every target without a backend: Android, which RFC-0003 does not
+'' cover.  Every call fails HW_UNSUPPORTED; SystemFromSmbios and FirmwareFromSmbios still
+'' decode a table the caller has.
 
-#if not defined( TIKO_OS_WINDOWS ) and not defined( TIKO_OS_LINUX )
+#if not defined( TIKO_OS_WINDOWS ) and not defined( TIKO_OS_LINUX ) and not defined( TIKO_OS_MACOS )
 
 public function GetSystem( ) as Result( of SystemInfo, HwError )
     return HwFail( of SystemInfo )( HW_UNSUPPORTED, 0, "GetSystem", "" )
