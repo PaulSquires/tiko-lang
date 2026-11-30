@@ -75,15 +75,15 @@ end function
 end main()
 ```
 
-On one desktop it prints:
+On one desktop it prints (its serial numbers replaced here):
 
 ```text
 //./PhysicalDrive0: P3-2TB, bus type 11
      2048 GB,512 bytes a sector, fixed
-    serial 0014169000745
+    serial 1234567890123
 //./PhysicalDrive1: WD_BLACK SN850X 2000GB, bus type 17
      2000 GB,512 bytes a sector, fixed
-    serial E823_8FA6_BF53_0001_001B_448B_4CB8_B147.
+    serial ABCD_0000_1234_0001_001B_448B_0000_0001.
 ```
 
 Bus type 11 is SATA and 17 NVMe (`BusTypeSata`, `BusTypeNvme`); 7 is USB. The serial number is

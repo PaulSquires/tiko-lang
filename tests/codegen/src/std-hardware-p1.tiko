@@ -61,8 +61,8 @@ sub AddEnd( byref t as Array( of ubyte ) )
     t.Push( 127 ) : t.Push( 4 ) : t.Push( 0 ) : t.Push( 0 ) : t.Push( 0 ) : t.Push( 0 )
 end sub
 
-dim as ubyte uuidBytes(0 to 15) = { &h50, &h7E, &h96, &h4A, &h5E, &h2B, &h31, &hA3, _
-                                    &hE6, &h54, &hC8, &h7F, &h54, &h71, &h26, &h07 }
+dim as ubyte uuidBytes(0 to 15) = { &h12, &h34, &h56, &h78, &h9A, &hBC, &hDE, &hF0, _
+                                    &h01, &h23, &h45, &h67, &h89, &hAB, &hCD, &hEF }
 
 '' ---- a 3.x table, system before firmware: the UUID's first three fields reversed
 dim as SmbiosData sd
@@ -76,7 +76,7 @@ Check( si.Manufacturer = "Maker Co.", "maker trimmed" )
 Check( si.Model = "Model 7", "model" )
 Check( si.SerialNumber = "SN-0001", "serial" )
 Check( si.Family = "Family X", "family" )
-Check( si.Uuid = "4A967E50-2B5E-A331-E654-C87F54712607", "uuid 3.3 reversed" )
+Check( si.Uuid = "78563412-BC9A-F0DE-0123-456789ABCDEF", "uuid 3.3 reversed" )
 Check( si.BoardManufacturer = "Board Maker" andalso si.BoardModel = "Board 9", "board" )
 Check( si.Restricted = FALSE, "not restricted" )
 dim as FirmwareInfo fi = FirmwareFromSmbios( sd )
@@ -85,9 +85,9 @@ Check( fi.ReleaseDate = "2024-01-02", "iso date" )
 
 '' ---- SMBIOS 2.5 keeps the bytes in order; 2.6 reverses them
 sd.MajorVersion = 2 : sd.MinorVersion = 5
-Check( SystemFromSmbios( sd ).Uuid = "507E964A-5E2B-31A3-E654-C87F54712607", "uuid 2.5 as stored" )
+Check( SystemFromSmbios( sd ).Uuid = "12345678-9ABC-DEF0-0123-456789ABCDEF", "uuid 2.5 as stored" )
 sd.MinorVersion = 6
-Check( SystemFromSmbios( sd ).Uuid = "4A967E50-2B5E-A331-E654-C87F54712607", "uuid 2.6 reversed" )
+Check( SystemFromSmbios( sd ).Uuid = "78563412-BC9A-F0DE-0123-456789ABCDEF", "uuid 2.6 reversed" )
 
 '' ---- dates, UUIDs not set, a missing type
 dim as ubyte ones(0 to 15)

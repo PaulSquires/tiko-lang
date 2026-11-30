@@ -45,7 +45,7 @@ if nExtBits and &h10 then print "this is a virtual machine"
 print "system UUID "; SMBIOS_GetSystemUUID()
 ```
 
-On one desktop it prints:
+On one desktop it prints (its UUID replaced here):
 
 ```text
 American Megatrends Inc. 2214, released 01/02/2024
@@ -53,7 +53,7 @@ ROM: 32 MB
 the BIOS can be upgraded
 it can boot from a CD
 UEFI is supported
-system UUID 507E964A-5E2B-31A3-E654-C87F54712607
+system UUID 12345678-9ABC-DEF0-0123-456789ABCDEF
 ```
 
 ## Functions
@@ -155,11 +155,11 @@ function SMBIOS_GetSystemUUID() as string
 ```
 
 Returns the 16-byte UUID of the system structure (type 1, offset `&h08`) as 32 hexadecimal
-digits in five groups, `507E964A-5E2B-31A3-E654-C87F54712607`.
+digits in five groups, `12345678-9ABC-DEF0-0123-456789ABCDEF`.
 
 The bytes are written in the order they are stored. Since SMBIOS 2.6 the first three groups are
 stored lowest byte first, and Windows (`Win32_ComputerSystemProduct.UUID`, `wmic csproduct`)
-reverses them for display: the same machine shows `4A967E50-2B5E-A331-E654-C87F54712607` there.
+reverses them for display: the same machine shows `78563412-BC9A-F0DE-0123-456789ABCDEF` there.
 Compare with the value from this function, or reverse the bytes of the first three groups.
 
 **Returns** the UUID, or "" if there is no system structure.

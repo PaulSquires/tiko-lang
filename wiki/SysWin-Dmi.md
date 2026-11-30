@@ -68,15 +68,15 @@ end function
 end main()
 ```
 
-On one desktop it prints:
+On one desktop it prints (its serial number and UUID replaced here):
 
 ```text
 BIOS:   American Megatrends Inc. 2214, 01/02/2024
 System: ASUS System Product Name
 Board:  ASUSTeK COMPUTER INC. ROG STRIX B650-A GAMING WIFI
 CPU:    AMD Ryzen 9 7950X3D 16-Core Processor
-UUID:   507E964A-5E2B-31A3-E654-C87F54712607
-Disk 0: 2048 GB, serial 0014169000745
+UUID:   12345678-9ABC-DEF0-0123-456789ABCDEF
+Disk 0: 2048 GB, serial 1234567890123
 C: is on PhysicalDrive 1
 ```
 
@@ -93,6 +93,8 @@ a board maker left in. A virtual machine reports the hypervisor's values.
 
 ## See also
 
+- [Hardware](Category-Hardware): `std/hardware`, the machine, its firmware, CPU and disks on
+  Windows, Linux and macOS alike
 - [Windows version and system](SysWin-Windows-Version): the Windows version, edition and
   bitness, and a network adapter's address
 - [SMBIOS specification](https://www.dmtf.org/standards/smbios) (DMTF): every structure type
