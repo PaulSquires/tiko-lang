@@ -1,7 +1,5 @@
 func void _ZN5TABLE4GROWEv(ptr $0) {
   local ptr this
-  local i64 $tmp1
-  local i64 $tmp2
   entry0:
     %1 = alloca ptr this
     store @this, $0
@@ -10,61 +8,57 @@ func void _ZN5TABLE4GROWEv(ptr $0) {
     %4 = const i64 0
     %5 = load @this
     %6 = field.addr %5, 0
-    %7 = alloca ptr $tmp1
-    %8 = load %6
-    %24 = alloca ptr $tmp2
-    condbr %8, bound.dim1, bound.miss3
-  bound.dim1:
-    %9 = field.addr %6, 32
-    %10 = load %9
-    %11 = const i64 0
-    %12 = icmp.ult %11, %10
-    condbr %12, bound.hit2, bound.miss3
-  bound.hit2:
-    %13 = field.addr %6, 64
-    %14 = load %13
-    store @$tmp1, %14
-    br bound.join4
-  bound.miss3:
-    %15 = const i64 -1
-    store @$tmp1, %15
-    br bound.join4
-  bound.join4:
-    %16 = load @$tmp1
-    %17 = const i64 1
-    %18 = add %16, %17
-    %19 = call.rtl i32 fb_ArrayRedimPresvEx(%3, 6, -1, 0, 1, %4, %18)
-    %20 = load @this
-    %21 = field.addr %20, 0
-    %22 = load @this
-    %23 = field.addr %22, 0
-    %25 = load %23
-    condbr %25, bound.dim5, bound.miss7
-  bound.dim5:
-    %26 = field.addr %23, 32
-    %27 = load %26
-    %28 = const i64 0
-    %29 = icmp.ult %28, %27
-    condbr %29, bound.hit6, bound.miss7
-  bound.hit6:
-    %30 = field.addr %23, 64
-    %31 = load %30
-    store @$tmp2, %31
-    br bound.join8
-  bound.miss7:
-    %32 = const i64 -1
-    store @$tmp2, %32
-    br bound.join8
-  bound.join8:
-    %33 = load @$tmp2
-    %34 = const i64 6
-    %35 = mul %33, %34
-    %36 = load %21
-    %37 = ptr.add %36, %35
-    %38 = field.addr %37, 4
-    %39 = const i64 1001
-    %40 = trunc %39
-    store %38, %40
+    %7 = load %6
+    %8 = const ptr 0
+    %9 = icmp.ne %7, %8
+    %10 = field.addr %6, 32
+    %11 = load %10
+    %12 = const i64 0
+    %13 = icmp.ult %12, %11
+    %14 = and %9, %13
+    %15 = zext %14
+    %16 = const i64 0
+    %17 = sub %16, %15
+    %18 = field.addr %6, 64
+    %19 = load %18
+    %20 = const i64 1
+    %21 = add %19, %20
+    %22 = and %21, %17
+    %23 = const i64 1
+    %24 = sub %22, %23
+    %25 = const i64 1
+    %26 = add %24, %25
+    %27 = call.rtl i32 fb_ArrayRedimPresvEx(%3, 6, -1, 0, 1, %4, %26)
+    %28 = load @this
+    %29 = field.addr %28, 0
+    %30 = load @this
+    %31 = field.addr %30, 0
+    %32 = load %31
+    %33 = const ptr 0
+    %34 = icmp.ne %32, %33
+    %35 = field.addr %31, 32
+    %36 = load %35
+    %37 = const i64 0
+    %38 = icmp.ult %37, %36
+    %39 = and %34, %38
+    %40 = zext %39
+    %41 = const i64 0
+    %42 = sub %41, %40
+    %43 = field.addr %31, 64
+    %44 = load %43
+    %45 = const i64 1
+    %46 = add %44, %45
+    %47 = and %46, %42
+    %48 = const i64 1
+    %49 = sub %47, %48
+    %50 = const i64 6
+    %51 = mul %49, %50
+    %52 = load %29
+    %53 = ptr.add %52, %51
+    %54 = field.addr %53, 4
+    %55 = const i64 1001
+    %56 = trunc %55
+    store %54, %56
     ret
 }
 declare i32 fb_ArrayRedimPresvEx(ptr $0, i64 $1, i32 $2, i32 $3, i64 $4, ...)
@@ -216,4 +210,4 @@ func void _ZN5TABLED1Ev(ptr $0) {
 }
 declare i32 fb_ArrayErase(ptr $0)
 verify: ok
-lowered: 6 functions, 14 blocks, 161 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 6 functions, 6 blocks, 173 insts, 0 statements not lowered, 0 scope imbalance

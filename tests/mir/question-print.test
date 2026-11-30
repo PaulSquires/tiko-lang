@@ -6,11 +6,12 @@
 '' two are the same statement, and every later pass that reads the op -- the lowerer,
 '' the statistics, a future diagnostic -- would otherwise each need to know about both.
 ''
-'' syntax/non-indexed-array.bas writes it.
+'' syntax/non-indexed-array.bas writes it. 'icmp.ult' is the inline bound's dimension test
+'' (lowerdesc.tiko BoundMasked_): LBOUND / UBOUND read the descriptor, not the runtime.
 '' TEST: cli
 '' ARGS: --dump-ir tests/mir/src/question-print.bas
 '' EXPECT-EXIT: 0
 '' EXPECT-OUT: verify: ok
 '' EXPECT-OUT: 0 statements not lowered
-'' EXPECT-OUT: bound.hit
+'' EXPECT-OUT: icmp.ult
 '' GOLDEN: expected/question-print.out

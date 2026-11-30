@@ -46,83 +46,73 @@ func i32 main(i32 $0, ptr $1) {
     %22 = load %21
     %23 = alloca ptr $tmp6
     store @$tmp6, %22
-    %24 = const i32 49
-    %25 = trunc %24
-    %26 = load @$tmp6
-    %27 = icmp.eq %26, %25
-    %35 = alloca ptr $tmp7
-    %41 = alloca ptr s
-    %49 = alloca ptr b
-    %52 = alloca ptr $tmp10
-    %56 = alloca ptr $tmp11
-    %59 = alloca ptr $tmp12
-    condbr %27, sel.body2, sel.next3
+    %24 = load @$tmp6
+    %32 = alloca ptr $tmp7
+    %35 = alloca ptr s
+    %43 = alloca ptr b
+    %46 = alloca ptr $tmp10
+    %50 = alloca ptr $tmp11
+    %53 = alloca ptr $tmp12
+    switch %24, sel.join1, 49: sel.body2
   sel.join1:
-    %29 = load @pw
-    %30 = const i64 0
-    %31 = const i64 2
-    %32 = mul %30, %31
-    %33 = ptr.add %29, %32
-    %34 = load %33
-    store @$tmp7, %34
-    %36 = const i32 49
-    %37 = trunc %36
-    %38 = load @$tmp7
-    %39 = icmp.eq %38, %37
-    condbr %39, sel.body5, sel.next6
+    %26 = load @pw
+    %27 = const i64 0
+    %28 = const i64 2
+    %29 = mul %27, %28
+    %30 = ptr.add %26, %29
+    %31 = load %30
+    store @$tmp7, %31
+    %33 = load @$tmp7
+    switch %33, sel.join3, 49: sel.body4
   sel.body2:
-    %28 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str2, 4)
-    call.rtl void fb_PrintString(0, %28, 1)
+    %25 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str2, 4)
+    call.rtl void fb_PrintString(0, %25, 1)
     br sel.join1
-  sel.next3:
-    br sel.join1
-  sel.join4:
-    %42 = field.addr @s, 0
-    store %42, 0
-    %43 = field.addr @s, 8
-    store %43, 0
-    %44 = field.addr @s, 16
-    store %44, 0
-    %45 = call.rtl ptr fb_StrAssign(@s, -1, @@$str4, 4, 0)
-    %46 = const i64 28
-    %47 = call.rtl ptr fb_SPACE(%46)
-    %48 = call.rtl ptr fb_StrConcatAssign(@s, -1, %47, -1, 0)
-    %50 = load @s
-    %51 = call.rtl ptr fb_StrToWstr(%50)
-    store @$tmp10, %51
-    %53 = load @$tmp10
-    %54 = const i64 28
-    %55 = call.rtl ptr fb_WstrSpace(%54)
-    store @$tmp11, %55
-    %57 = load @$tmp11
-    %58 = call.rtl ptr fb_WstrConcat(@@$wstr0, %57)
-    store @$tmp12, %58
+  sel.join3:
+    %36 = field.addr @s, 0
+    store %36, 0
+    %37 = field.addr @s, 8
+    store %37, 0
+    %38 = field.addr @s, 16
+    store %38, 0
+    %39 = call.rtl ptr fb_StrAssign(@s, -1, @@$str4, 4, 0)
+    %40 = const i64 28
+    %41 = call.rtl ptr fb_SPACE(%40)
+    %42 = call.rtl ptr fb_StrConcatAssign(@s, -1, %41, -1, 0)
+    %44 = load @s
+    %45 = call.rtl ptr fb_StrToWstr(%44)
+    store @$tmp10, %45
+    %47 = load @$tmp10
+    %48 = const i64 28
+    %49 = call.rtl ptr fb_WstrSpace(%48)
+    store @$tmp11, %49
+    %51 = load @$tmp11
+    %52 = call.rtl ptr fb_WstrConcat(@@$wstr0, %51)
+    store @$tmp12, %52
+    %54 = load @$tmp12
+    %55 = call.rtl i32 fb_WstrCompare(%47, %54)
+    %56 = icmp.eq %55, 0
+    %57 = neg %56
+    %58 = const i8 0
+    %59 = icmp.ne %57, %58
+    store @b, %59
     %60 = load @$tmp12
-    %61 = call.rtl i32 fb_WstrCompare(%53, %60)
-    %62 = icmp.eq %61, 0
-    %63 = neg %62
-    %64 = const i8 0
-    %65 = icmp.ne %63, %64
-    store @b, %65
-    %66 = load @$tmp12
-    call.rtl void fb_WstrDelete(%66)
-    %67 = load @$tmp11
-    call.rtl void fb_WstrDelete(%67)
-    %68 = load @$tmp10
-    call.rtl void fb_WstrDelete(%68)
-    %69 = load @b
-    call.rtl void fb_PrintBool(0, %69, 1)
+    call.rtl void fb_WstrDelete(%60)
+    %61 = load @$tmp11
+    call.rtl void fb_WstrDelete(%61)
+    %62 = load @$tmp10
+    call.rtl void fb_WstrDelete(%62)
+    %63 = load @b
+    call.rtl void fb_PrintBool(0, %63, 1)
     call.rtl void fb_StrDelete(@s)
-    %70 = const i32 0
-    call.rtl void fb_End(%70)
-    %71 = load @$tmp0
-    ret %71
-  sel.body5:
-    %40 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str3, 4)
-    call.rtl void fb_PrintString(0, %40, 1)
-    br sel.join4
-  sel.next6:
-    br sel.join4
+    %64 = const i32 0
+    call.rtl void fb_End(%64)
+    %65 = load @$tmp0
+    ret %65
+  sel.body4:
+    %34 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str3, 4)
+    call.rtl void fb_PrintString(0, %34, 1)
+    br sel.join3
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare ptr fb_WstrAssign(ptr $0, i64 $1, ptr $2)
@@ -143,4 +133,4 @@ declare void fb_PrintBool(i32 $0, i8 $1, i32 $2)
 declare void fb_StrDelete(ptr $0)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 1 functions, 7 blocks, 92 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 1 functions, 5 blocks, 86 insts, 0 statements not lowered, 0 scope imbalance

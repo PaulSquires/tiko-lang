@@ -1,0 +1,15 @@
+'' THE SHAPE narrow-int-run.test runs: the narrowing pass (src/codegen/narrow.tiko) leaves the
+'' arithmetic at i32 where only the low 32 bits are kept, and keeps i64 where they are not --
+'' a shift past 31, a divisor that is not a positive-or-negative constant other than -1 --
+'' and a compare read only by its branch is branched on as i1 (src/codegen/llvmfuse.tiko): every
+'' condition here is a compare, so no 'icmp ne i8 ..., 0' is left.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --emit-ir tests/codegen/src/narrow-int.bas
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: = sdiv i32
+'' EXPECT-OUT: = srem i32
+'' EXPECT-OUT: = shl i32
+'' EXPECT-OUT: = shl i64
+'' EXPECT-OUT: = mul i64
+'' EXPECT-NOT: = trunc i64 3 to
+'' EXPECT-NOT: = icmp ne i8

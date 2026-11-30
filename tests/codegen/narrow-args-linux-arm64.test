@@ -5,6 +5,8 @@
 '' generic rules, not Apple's natural-size packing. The running proof is build/aapcslane.sh's
 '' linux-arm64 lane (prefixes p8bs, p8mix, p8int, nreg, and the narrow results). See ExtWord_
 '' in src/codegen/abi.tiko; macOS's is darwin-narrow-args-macos-arm64.test.
+'' The '-1' argument is 'sub i16 0, 1' since the narrowing pass (src/codegen/narrow.tiko), so it
+'' is %t7 where the i64 negation's trunc was %t8.
 '' TEST: cli
 '' ARGS: -target linux-arm64 --emit-ir tests/codegen/src/darwin-narrow-args.bas
 '' EXPECT-EXIT: 0
@@ -15,5 +17,5 @@
 '' EXPECT-OUT: define i8 @"T_RET"(i64 %p0)
 '' EXPECT-OUT: define void @"T_TAKE"(i8 %p0, i16 %p1, i8 %p2)
 '' EXPECT-OUT: = call i8 @"T_RET"(i64 509)
-'' EXPECT-OUT: i8 %t13, i16 %t10, i8 %t9, i16 %t8, i8 %t5)
+'' EXPECT-OUT: i8 %t13, i16 %t10, i8 %t9, i16 %t7, i8 %t5)
 '' EXPECT-OUT: call void %t12(i8 %t11, i16 %t8, i8 %t7)

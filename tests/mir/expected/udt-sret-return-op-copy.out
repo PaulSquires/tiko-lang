@@ -725,7 +725,6 @@ func i32 main(i32 $0, ptr $1) {
   local agg da size 72
   local agg db size 72
   local agg dr size 72
-  local i64 $tmp18
   entry0:
     %1 = alloca ptr $tmp0
     %2 = const i32 0
@@ -1007,34 +1006,32 @@ func i32 main(i32 $0, ptr $1) {
     %169 = load %168
     call.rtl void fb_PrintInt(0, %169, 0)
     %170 = field.addr @dr, 0
-    %171 = alloca ptr $tmp18
-    %172 = load %170
-    condbr %172, bound.dim1, bound.miss3
-  bound.dim1:
-    %173 = field.addr %170, 32
-    %174 = load %173
-    %175 = const i64 0
-    %176 = icmp.ult %175, %174
-    condbr %176, bound.hit2, bound.miss3
-  bound.hit2:
-    %177 = field.addr %170, 64
-    %178 = load %177
-    store @$tmp18, %178
-    br bound.join4
-  bound.miss3:
-    %179 = const i64 -1
-    store @$tmp18, %179
-    br bound.join4
-  bound.join4:
-    %180 = load @$tmp18
-    call.rtl void fb_PrintLongint(0, %180, 1)
+    %171 = load %170
+    %172 = const ptr 0
+    %173 = icmp.ne %171, %172
+    %174 = field.addr %170, 32
+    %175 = load %174
+    %176 = const i64 0
+    %177 = icmp.ult %176, %175
+    %178 = and %173, %177
+    %179 = zext %178
+    %180 = const i64 0
+    %181 = sub %180, %179
+    %182 = field.addr %170, 64
+    %183 = load %182
+    %184 = const i64 1
+    %185 = add %183, %184
+    %186 = and %185, %181
+    %187 = const i64 1
+    %188 = sub %186, %187
+    call.rtl void fb_PrintLongint(0, %188, 1)
     call void _ZN1DD1Ev(@dr)
     call void _ZN1DD1Ev(@db)
     call void _ZN1DD1Ev(@da)
-    %181 = const i32 0
-    call.rtl void fb_End(%181)
-    %182 = load @$tmp0
-    ret %182
+    %189 = const i32 0
+    call.rtl void fb_End(%189)
+    %190 = load @$tmp0
+    ret %190
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare ptr fb_StrAllocTempDescZEx(ptr $0, i64 $1)
@@ -1081,4 +1078,4 @@ func void _ZN1DD1Ev(ptr $0) {
 }
 declare i32 fb_ArrayErase(ptr $0)
 verify: ok
-lowered: 28 functions, 39 blocks, 814 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 28 functions, 35 blocks, 820 insts, 0 statements not lowered, 0 scope imbalance

@@ -23,6 +23,7 @@
 #include once "mir/dump.ti"
 #include once "mir/verify.ti"
 #include once "codegen/abi.ti"
+#include once "codegen/narrow.ti"
 #include once "codegen/toolchain.ti"
 #include once "codegen/objinfo.ti"
 #include once "codegen/llvmemit.ti"
@@ -608,6 +609,14 @@ function CompileUnit _
         '' void slot IS the declined declaration, and the message the user
         '' needs is the one above it.
         if FrontendFailed_( ctx ) then doCodegen = false
+        '' INTEGER WORK AT THE WIDTH IT IS KEPT AT, for a build only -- codegen/narrow.ti. Before
+        '' the verifier, which checks what it made; '--dump-ir' still shows lowering's MIR.
+        if doCodegen then
+            tPh = timer
+            dim as Tko.Codegen.NarrowStats nst
+            Tko.Codegen.NarrowModule( mm, nst )
+            ctx.timing.Add( Tko.PH_ABI, tPh )
+        end if
         '' THE VERIFIER RUNS BEFORE THE EMITTER, and a module it rejects, or one with a
         '' statement lowering declined, is NOT BUILT. Both used to be reported after the
         '' object and the link already existed -- a verify failure on stderr, a decline as
@@ -673,7 +682,8 @@ function CompileUnit _
             dim as Tko.Codegen.EmitResult er = _
                 Tko.Codegen.EmitLlvm( mm, ctx.names, td, @ctx.sources, _
                                       ctx.options.debugInfo, ctx.sources.AbsPathOf( id ), @dfe, _
-                                      ctx.options.sanitizeAddress, ctx.options.optSize )
+                                      ctx.options.sanitizeAddress, ctx.options.optSize, _
+                                      ctx.options.optLevel > 0 )
             ctx.timing.Add( Tko.PH_EMIT, tPh )
             if er.ok then
                 '' '--emit-ir' AND '--emit-asm' WRITE THEIR FILE AND STOP --

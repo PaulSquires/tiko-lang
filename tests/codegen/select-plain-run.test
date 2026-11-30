@@ -1,0 +1,30 @@
+'' A PLAIN SELECT CASE AS A SWITCH (src/mir/lowerswitch.tiko): where every case value is a
+'' constant the subject's type holds, one LLVM switch, else the chain -- a range past the
+'' plain-select table cap, a value the subject cannot hold (300 and -1 over a ubyte), 'case
+'' is'. A repeated value keeps its FIRST case on both paths. Every line is fbc 1.10.1's output.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/select-plain.bas -o tests/codegen/selectplain.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/selectplain.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: p 0:one|
+'' EXPECT-RUN-OUT: p 1:two-three|
+'' EXPECT-RUN-OUT: p 2:two-three|
+'' EXPECT-RUN-OUT: p 3:else|
+'' EXPECT-RUN-OUT: p 4:ten-twelve|
+'' EXPECT-RUN-OUT: p 5:ten-twelve|
+'' EXPECT-RUN-OUT: p 6:else|
+'' EXPECT-RUN-OUT: p 7:wide|
+'' EXPECT-RUN-OUT: p 8:wide|
+'' EXPECT-RUN-OUT: p 9:wide|
+'' EXPECT-RUN-OUT: p 10:else|
+'' EXPECT-RUN-OUT: p 11:minus-five|
+'' EXPECT-RUN-OUT: u 0:max|
+'' EXPECT-RUN-OUT: u 1:else|
+'' EXPECT-RUN-OUT: u 2:low|
+'' EXPECT-RUN-OUT: u 3:low|
+'' EXPECT-RUN-OUT: u 4:else|
+'' EXPECT-RUN-OUT: i:seven big else|
+'' EXPECT-RUN-OUT: d:aaccnone|
+'' EXPECT-RUN-OUT: n: 160|

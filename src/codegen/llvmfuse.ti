@@ -1,0 +1,51 @@
+'' llvmfuse.ti -- branch shapes clang's -O0 handles cheaply. A comparison that only feeds its
+'' block's branch is branched on as i1; a short switch is compares at -O0 (SwitchAsCompares).
+''
+'' MIR's comparison yields an integer, so the emitter writes three lines where clang writes
+'' one for C's 'if (a < b)':
+''
+''     %t36.c = icmp sle i32 %t34, %t35        the comparison
+''     %t36   = zext i1 %t36.c to i8           MIR's integer result
+''     %b9.c  = icmp ne i8 %t36, 0             MTERM_CONDBR narrowing it back to i1
+''     br i1 %b9.c, ...
+''
+'' When the result's ONLY use is the CONDBR of the block it is computed in, the middle two
+'' are the identity -- a 0/1 zero-extended and tested against zero -- and the branch takes
+'' '%t36.c' itself. 3,600 of medium-400's 137,233 lines were such triples (workspace
+'' docs/tiko-speed/LANGS.md). Only that shape: a result read anywhere else keeps its zext,
+'' and a CONDBR on any other value keeps its test. The i1 is defined in the same MIR block,
+'' so it dominates the branch however EmitBlock splits the block.
+
+#ifndef __TKO_LLVMFUSE_BI__
+#define __TKO_LLVMFUSE_BI__
+
+#include once "tko.ti"
+#include once "mir/mir.ti"
+
+namespace Tko.Codegen
+
+    '' fused[t] = 1: temp t is a comparison whose one use is its own block's CONDBR. Sized
+    '' to 0 .. f.nextTemp.
+    declare sub MarkFusedCompares _
+        ( byref m as Tko.Mir.MirModule, byref f as Tko.Mir.MirFunction, _
+          byref fused as containers.Array( of uint8 ) )
+    declare function IsFusedCompare _
+        ( byref fused as containers.Array( of uint8 ), byval t as uint32 ) as boolean
+
+    '' AN UNOPTIMISED BUILD'S SHORT SWITCH, as compares. clang's -O0 instruction selector
+    '' (FastISel) has no 'switch': the block it ends in goes through SelectionDAG instead, about
+    '' 0.1 ms each -- 400 of them made medium-400's 'clang -c' 0.22 s -> 0.25 s (workspace
+    '' docs/tiko-speed/LANGS.md). So at -O0 a switch of at most SWITCH_CHAIN_MAX arms is printed
+    '' as 'icmp eq' + 'br' per value, on the subject read once; first match wins, as the switch's
+    '' values are distinct. Optimised, it stays one switch, which is what lets LLVM make a table.
+    '' Returns the lines, each ending in 'dbgSuffix' (its '-g' location) and a newline; block
+    '' bi's continuations are 'L<bi>.sw<k>'.
+    const SWITCH_CHAIN_MAX = 32
+    declare function SwitchAsCompares _
+        ( byval bi as int32, byref sty as string, byref subj as string, _
+          byref vals as containers.Array( of int64 ), byref targets as containers.Array( of uint32 ), _
+          byval dflt as int32, byref dbgSuffix as string ) as string
+
+end namespace
+
+#endif

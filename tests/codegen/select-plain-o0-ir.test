@@ -1,0 +1,10 @@
+'' AT -O0 A SHORT SWITCH IS COMPARES (src/codegen/llvmfuse.ti, SwitchAsCompares): clang's -O0
+'' instruction selector has no 'switch' and sends the block through SelectionDAG, which cost
+'' medium-400 0.03 s over 400 of them. The same MIR, so the same answers -- select-plain-run.test
+'' runs this build; select-plain-ir.test shows the switch an optimised build keeps.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --emit-ir tests/codegen/src/select-plain.bas
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: = icmp eq i16
+'' EXPECT-OUT: .sw1:
+'' EXPECT-NOT:   switch i

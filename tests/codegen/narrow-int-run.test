@@ -1,0 +1,38 @@
+'' INTEGER WORK KEPT AT ITS OWN WIDTH (src/codegen/narrow.tiko). FB promotes a long to INTEGER, so
+'' 'a + 1' over int32s is lowered as sext, add i64, trunc; the narrowing pass rewrites that to
+'' an i32 add, and this checks every edge it must get right is still fbc's answer: wraparound
+'' of + - * neg not, INT_MIN \ -1 and mod -1 (left wide: they trap at 32 bits), division by a
+'' constant, shifts below and past 32, short / ushort wrap, signed and unsigned compares, and
+'' a product that only fits 64 bits. Every line is fbc 1.10.1's output; '|' ends each.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/narrow-int.bas -o tests/codegen/narrowint.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/narrowint.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: n1:-2147483648|
+'' EXPECT-RUN-OUT: n2:-2|
+'' EXPECT-RUN-OUT: n3: 2147483647|
+'' EXPECT-RUN-OUT: n4:-2147483648|
+'' EXPECT-RUN-OUT: n5:-2147483648|
+'' EXPECT-RUN-OUT: n6: 32764|
+'' EXPECT-RUN-OUT: n7:-2147483648|
+'' EXPECT-RUN-OUT: n8: 0|
+'' EXPECT-RUN-OUT: n9:-2147483648|
+'' EXPECT-RUN-OUT: n10: 0|
+'' EXPECT-RUN-OUT: n11:-3|
+'' EXPECT-RUN-OUT: n12:-1|
+'' EXPECT-RUN-OUT: n13:-715827882|
+'' EXPECT-RUN-OUT: n14:-2|
+'' EXPECT-RUN-OUT: n15:-8|
+'' EXPECT-RUN-OUT: n16:-2147483648|
+'' EXPECT-RUN-OUT: n17: 0|
+'' EXPECT-RUN-OUT: n18:-32768|
+'' EXPECT-RUN-OUT: n19:-1 0|
+'' EXPECT-RUN-OUT: n20:-1 0|
+'' EXPECT-RUN-OUT: n21:-1-1|
+'' EXPECT-RUN-OUT: n22:0|
+'' EXPECT-RUN-OUT: n23: 504|
+'' EXPECT-RUN-OUT: n24: 268435455 0|
+'' EXPECT-RUN-OUT: n25: 10000000000|
+'' EXPECT-RUN-OUT: n26: 1410065408|

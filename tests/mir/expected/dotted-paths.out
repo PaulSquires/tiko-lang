@@ -2,11 +2,10 @@ global var agg arr size 240
 func void S1() {
   local agg q size 4
   local agg $tmp1 size 4
-  local i64 $tmp2
   local agg p1 size 8
   local ptr pany
   local i64 r
-  local ptr $tmp6
+  local ptr $tmp5
   local agg x size 8
   entry0:
     %1 = alloca ptr q
@@ -37,134 +36,132 @@ func void S1() {
     %22 = ptr.add %21, %20
     %23 = const i64 9
     store %22, %23
-    %24 = alloca ptr $tmp2
-    %25 = load @@arr
-    %40 = alloca ptr p1
-    %44 = alloca ptr pany
-    %45 = alloca ptr r
-    %48 = alloca ptr $tmp6
-    %56 = alloca ptr x
-    condbr %25, bound.dim1, bound.miss3
-  bound.dim1:
-    %26 = field.addr @@arr, 32
-    %27 = load %26
-    %28 = const i64 0
-    %29 = icmp.ult %28, %27
-    condbr %29, bound.hit2, bound.miss3
-  bound.hit2:
-    %30 = field.addr @@arr, 64
-    %31 = load %30
-    store @$tmp2, %31
-    br bound.join4
-  bound.miss3:
-    %32 = const i64 -1
-    store @$tmp2, %32
-    br bound.join4
-  bound.join4:
-    %33 = load @$tmp2
-    call.rtl void fb_PrintLongint(0, %33, 2)
-    %34 = const i64 1
-    %35 = const i64 8
-    %36 = mul %34, %35
-    %37 = load @@arr
-    %38 = ptr.add %37, %36
-    %39 = load %38
-    call.rtl void fb_PrintLongint(0, %39, 1)
-    %41 = call.rtl ptr memset(@p1, 0, 8)
-    %42 = field.addr @p1, 0
-    %43 = const i64 42
-    store %42, %43
+    %24 = load @@arr
+    %25 = const ptr 0
+    %26 = icmp.ne %24, %25
+    %27 = field.addr @@arr, 32
+    %28 = load %27
+    %29 = const i64 0
+    %30 = icmp.ult %29, %28
+    %31 = and %26, %30
+    %32 = zext %31
+    %33 = const i64 0
+    %34 = sub %33, %32
+    %35 = field.addr @@arr, 64
+    %36 = load %35
+    %37 = const i64 1
+    %38 = add %36, %37
+    %39 = and %38, %34
+    %40 = const i64 1
+    %41 = sub %39, %40
+    call.rtl void fb_PrintLongint(0, %41, 2)
+    %42 = const i64 1
+    %43 = const i64 8
+    %44 = mul %42, %43
+    %45 = load @@arr
+    %46 = ptr.add %45, %44
+    %47 = load %46
+    call.rtl void fb_PrintLongint(0, %47, 1)
+    %48 = alloca ptr p1
+    %49 = call.rtl ptr memset(@p1, 0, 8)
+    %50 = field.addr @p1, 0
+    %51 = const i64 42
+    store %50, %51
+    %52 = alloca ptr pany
     store @pany, @p1
-    %46 = call.rtl ptr memset(@r, 0, 8)
-    %47 = load @pany
-    store @$tmp6, %47
-    %49 = load @$tmp6
-    %50 = field.addr %49, 0
-    %51 = load %50
-    store @r, %51
-    %52 = load @r
-    call.rtl void fb_PrintLongint(0, %52, 2)
-    %53 = load @pany
-    %54 = field.addr %53, 0
-    %55 = load %54
-    call.rtl void fb_PrintLongint(0, %55, 1)
-    %57 = call.rtl ptr memset(@x, 0, 8)
-    %58 = field.addr @x, 0
-    %59 = const i64 1
-    %60 = load %58
-    %61 = const i64 -2
-    %62 = and %60, %61
-    %63 = const i64 1
-    %64 = and %59, %63
-    %65 = or %62, %64
-    store %58, %65
+    %53 = alloca ptr r
+    %54 = call.rtl ptr memset(@r, 0, 8)
+    %55 = load @pany
+    %56 = alloca ptr $tmp5
+    store @$tmp5, %55
+    %57 = load @$tmp5
+    %58 = field.addr %57, 0
+    %59 = load %58
+    store @r, %59
+    %60 = load @r
+    call.rtl void fb_PrintLongint(0, %60, 2)
+    %61 = load @pany
+    %62 = field.addr %61, 0
+    %63 = load %62
+    call.rtl void fb_PrintLongint(0, %63, 1)
+    %64 = alloca ptr x
+    %65 = call.rtl ptr memset(@x, 0, 8)
     %66 = field.addr @x, 0
-    %67 = const i64 0
+    %67 = const i64 1
     %68 = load %66
-    %69 = const i64 -3
+    %69 = const i64 -2
     %70 = and %68, %69
     %71 = const i64 1
     %72 = and %67, %71
-    %73 = const i64 1
-    %74 = shl %72, %73
-    %75 = or %70, %74
-    store %66, %75
-    %76 = field.addr @x, 0
-    %77 = const i64 3
-    %78 = load %76
-    %79 = const i64 -253
-    %80 = and %78, %79
-    %81 = const i64 63
-    %82 = and %77, %81
-    %83 = const i64 2
-    %84 = shl %82, %83
-    %85 = or %80, %84
-    store %76, %85
-    %86 = field.addr @x, 0
-    %87 = load %86
-    %88 = const i64 1
-    %89 = and %87, %88
-    %90 = field.addr @x, 0
-    %91 = load %90
-    %92 = const i64 1
-    %93 = ashr %91, %92
-    %94 = const i64 1
-    %95 = and %93, %94
-    %96 = load %86
-    %97 = const i64 -2
-    %98 = and %96, %97
-    %99 = const i64 1
-    %100 = and %95, %99
-    %101 = or %98, %100
-    store %86, %101
-    %102 = load %90
-    %103 = const i64 -3
-    %104 = and %102, %103
-    %105 = const i64 1
-    %106 = and %89, %105
+    %73 = or %70, %72
+    store %66, %73
+    %74 = field.addr @x, 0
+    %75 = const i64 0
+    %76 = load %74
+    %77 = const i64 -3
+    %78 = and %76, %77
+    %79 = const i64 1
+    %80 = and %75, %79
+    %81 = const i64 1
+    %82 = shl %80, %81
+    %83 = or %78, %82
+    store %74, %83
+    %84 = field.addr @x, 0
+    %85 = const i64 3
+    %86 = load %84
+    %87 = const i64 -253
+    %88 = and %86, %87
+    %89 = const i64 63
+    %90 = and %85, %89
+    %91 = const i64 2
+    %92 = shl %90, %91
+    %93 = or %88, %92
+    store %84, %93
+    %94 = field.addr @x, 0
+    %95 = load %94
+    %96 = const i64 1
+    %97 = and %95, %96
+    %98 = field.addr @x, 0
+    %99 = load %98
+    %100 = const i64 1
+    %101 = ashr %99, %100
+    %102 = const i64 1
+    %103 = and %101, %102
+    %104 = load %94
+    %105 = const i64 -2
+    %106 = and %104, %105
     %107 = const i64 1
-    %108 = shl %106, %107
-    %109 = or %104, %108
-    store %90, %109
-    %110 = field.addr @x, 0
-    %111 = load %110
-    %112 = const i64 1
-    %113 = and %111, %112
-    call.rtl void fb_PrintULongint(0, %113, 2)
-    %114 = field.addr @x, 0
-    %115 = load %114
-    %116 = const i64 1
-    %117 = ashr %115, %116
-    %118 = const i64 1
-    %119 = and %117, %118
-    call.rtl void fb_PrintULongint(0, %119, 2)
-    %120 = field.addr @x, 0
-    %121 = load %120
-    %122 = const i64 2
-    %123 = ashr %121, %122
-    %124 = const i64 63
-    %125 = and %123, %124
-    call.rtl void fb_PrintULongint(0, %125, 1)
+    %108 = and %103, %107
+    %109 = or %106, %108
+    store %94, %109
+    %110 = load %98
+    %111 = const i64 -3
+    %112 = and %110, %111
+    %113 = const i64 1
+    %114 = and %97, %113
+    %115 = const i64 1
+    %116 = shl %114, %115
+    %117 = or %112, %116
+    store %98, %117
+    %118 = field.addr @x, 0
+    %119 = load %118
+    %120 = const i64 1
+    %121 = and %119, %120
+    call.rtl void fb_PrintULongint(0, %121, 2)
+    %122 = field.addr @x, 0
+    %123 = load %122
+    %124 = const i64 1
+    %125 = ashr %123, %124
+    %126 = const i64 1
+    %127 = and %125, %126
+    call.rtl void fb_PrintULongint(0, %127, 2)
+    %128 = field.addr @x, 0
+    %129 = load %128
+    %130 = const i64 2
+    %131 = ashr %129, %130
+    %132 = const i64 63
+    %133 = and %131, %132
+    call.rtl void fb_PrintULongint(0, %133, 1)
     ret
 }
 declare ptr memset(ptr $0, i32 $1, i64 $2)
@@ -189,4 +186,4 @@ func i32 main(i32 $0, ptr $1) {
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 2 functions, 6 blocks, 157 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 2 functions, 2 blocks, 163 insts, 0 statements not lowered, 0 scope imbalance

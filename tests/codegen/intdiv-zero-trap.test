@@ -3,6 +3,8 @@
 '' printed garbage and exited 0 where both fbc backends trap. On x86-64 a zero branches to a
 '' real 'div' by zero -- the #DE fbc's idiv raises, which '-e' turns into error 11
 '' (init-signals.test); the constant '\ 3' is not guarded.
+'' A long's '\ 3' is done at 32 bits (src/codegen/narrow.tiko): exact for every divisor but
+'' 0 and -1, which is why only a CONSTANT divisor is narrowed -- the guarded ones stay i64.
 '' TEST: cli
 '' ARGS: -target windows-x86_64 --emit-ir tests/codegen/src/intdiv-zero-trap.bas
 '' EXPECT-EXIT: 0
@@ -11,5 +13,5 @@
 '' EXPECT-OUT-SEQ: .d = select i1
 '' EXPECT-OUT-SEQ: = sdiv i64
 '' EXPECT-OUT-SEQ: = srem i64
-'' EXPECT-OUT: = sdiv i64 %t6, 3
+'' EXPECT-OUT: = sdiv i32 %t4, 3
 '' EXPECT-NOT: @llvm.trap
