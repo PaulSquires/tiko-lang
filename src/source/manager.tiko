@@ -207,17 +207,21 @@ end sub
 private function ReadWhole_( byref p as ustring, byref raw as ByteBuf ) as boolean
     dim as fs.File fh
     if fh.OpenRead( p ).IsOk( ) = false then return false
-    dim as fs.FsResultI64 sz = fh.Size( )
-    dim as boolean good = sz.IsOk( )
+    '' Each Value( ) sits under its own IsOk( ): a check through a boolean copy is one the
+    '' flow analysis (TKO1150) cannot follow, and tiko 0.1.9 warns there.
+    dim as boolean good = false
     dim as int64 n = 0
-    if good then n = sz.Value( )
-    if good then good = (n >= 0) andalso (n < &h7FFFFFFF)
+    dim as fs.FsResultI64 sz = fh.Size( )
+    if sz.IsOk( ) then
+        n = sz.Value( )
+        good = (n >= 0) andalso (n < &h7FFFFFFF)
+    end if
     if good andalso (n > 0) then
         raw.Reserve( cast( int32, n ) )
         raw.SetCount( cast( int32, n ) )
         dim as fs.FsResultI64 got = fh.ReadAt( 0, @raw[0], n )
-        good = got.IsOk( )
-        if good then good = (got.Value( ) = n)
+        good = false
+        if got.IsOk( ) then good = (got.Value( ) = n)
     end if
     fh.Close( )
     if good = false then raw.Clear( )
