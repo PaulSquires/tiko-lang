@@ -1,4 +1,4 @@
-'' std/hardware phase P2 (C:\dev\docs\tiko-stdlib\RFC-0003): GetCpu, GetDisks and DiskOf on
+'' std/hardware phases P2 and P3 (C:\dev\docs\tiko-stdlib\RFC-0003): GetCpu, GetDisks and DiskOf on
 '' this machine -- relations and shapes only, never the values, and no serial number is
 '' printed.  Prints "ok".
 #import "std/hardware"
@@ -21,7 +21,7 @@ end function
 
 Check( DiskBusName( DISK_BUS_NVME ) = "NVMe" andalso DiskBusName( DISK_BUS_UNKNOWN ) = "unknown", "bus names" )
 
-#if defined( TIKO_OS_WINDOWS ) or defined( TIKO_OS_LINUX )
+#if defined( TIKO_OS_WINDOWS ) or defined( TIKO_OS_LINUX ) or defined( TIKO_OS_MACOS )
 
 '' ---- the CPU
 var rc = GetCpu( )
@@ -53,7 +53,7 @@ for i as int32 = 0 to disks.Count( ) - 1
     if( i > 0 ) then Check( d.Id <> disks[i - 1].Id, "ids distinct" )
 next
 
-'' ---- the disk this program is on: one of the list, or (Linux) a file system on no disk
+'' ---- the disk this program is on: one of the list, or (Linux, macOS) a file system on no disk
 var ro = DiskOf( command( 0 ) )
 if( ro.IsOk( ) ) then
     dim as boolean listed = FALSE
@@ -70,6 +70,10 @@ else
 end if
 #ifdef TIKO_OS_LINUX
 Check( DiskOf( "/proc/cpuinfo" ).IsOk( ) = FALSE, "proc is on no disk" )
+#endif
+#ifdef TIKO_OS_MACOS
+Check( DiskOf( "/dev/null" ).IsOk( ) = FALSE andalso DiskOf( "/dev/null" ).Failure( ).Code( ) = HW_NOT_FOUND, "devfs is on no disk" )
+Check( disks.Count( ) > 0 andalso DiskOf( "/" ).IsOk( ), "the startup volume's disk" )
 #endif
 
 #else

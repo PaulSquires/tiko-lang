@@ -5,7 +5,7 @@ using containers
 using outcome
 '' std/hardware -- what machine this is: its maker, model, serial number and UUID, and its
 '' firmware, its CPU and its disks (C:\dev\docs\tiko-stdlib\RFC-0003).  Phases P1 and P2:
-'' all of it on Windows and Linux; macOS is phase P3.
+'' all of it on Windows, Linux and macOS (P3); GetSmbios has no macOS source.
 ''
 ''     #import "std/hardware"
 ''     var r = hardware.GetSystem( )
@@ -31,7 +31,8 @@ using outcome
 '' WHERE IT COMES FROM.  Windows: the SMBIOS table, GetSystemFirmwareTable( 'RSMB' ), decoded
 '' here (after José Roca's sys/win/dmi).  Linux: the kernel's decoded copy in
 '' /sys/class/dmi/id, and the raw table in /sys/firmware/dmi/tables.  WSL2 and other machines
-'' without DMI fail HW_UNSUPPORTED, as macOS (phase P3) and Android do.
+'' without DMI fail HW_UNSUPPORTED.  macOS has no SMBIOS (Apple Silicon): sysctl and the IOKit
+'' registry answer instead, and GetSmbios fails HW_UNSUPPORTED.  Android: HW_UNSUPPORTED.
 ''
 '' THESE ARE IDENTIFIERS.  A serial number and a UUID name the machine and so its owner:
 '' do not log or send them without saying so.
