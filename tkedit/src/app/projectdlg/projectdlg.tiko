@@ -65,8 +65,6 @@ public const PAGE_COUNT = 7
 public const PICK_SOURCE = 1
 public const PICK_FOLDER = 2
 
-const as long PD_CLIENT_W = 880
-const as long PD_CLIENT_H = 600
 const as long PD_MARGIN = 16
 const as long PD_LIST_W = 160
 const as long PD_FOOTER_H = 52
@@ -279,7 +277,7 @@ sub ProjectDialog.Open( byval owner as TK_FORM ptr, byref fileText as const ustr
     Now = model
     Result = Outcome.Cancelled
     dim as ustring t = title
-    Win = tkApp_NewForm( t, PD_CLIENT_W, PD_CLIENT_H, owner, tkForm_Host( owner )->fScaleForced )
+    Win = dlgparts.NewDialog( t, owner )
     if Win = 0 then exit sub
     Win->Tag = @this
     tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
@@ -287,15 +285,11 @@ sub ProjectDialog.Open( byval owner as TK_FORM ptr, byref fileText as const ustr
         return true
     end function )
     dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
-    PageList = tkListTree_Create( root_, 2 )
-    tkListTree_ShowHeader( PageList, false )
-    tkListTree_ShowTwisty( PageList, false )
-    tkListTree_AddColumn( PageList, "", tkForm_Scale( Win, PD_LIST_W ) )
-    tkListTree_SetFillColumn( PageList, 0 )
-    tkListTree_SetBorderWidth( PageList, 1 )
+    dim as Array( of ustring ) pageNames
     for p as long = 0 to PAGE_COUNT - 1
-        tkListTree_AddString( PageList, this.PageName( p ), p )
+        pageNames.Push( this.PageName( p ) )
     next
+    PageList = dlgparts.PageList( root_, Win, PD_LIST_W, pageNames )
     tkListTree_SetSelChangeCallback( PageList, @OnPdPage )
     Pages.Create( root_, Win, PAGE_COUNT, Pick, @OnPdButton )
     dim as Array( of ustring ) none_
@@ -325,12 +319,12 @@ sub ProjectDialog.Open( byval owner as TK_FORM ptr, byref fileText as const ustr
 
     ' ---- Sources and libraries
     Pages.Cur = Page.Sources
-    SoPick = Pages.AddCombo( i18n.Tr( "proj.program", "Program" ), none_ )
-    SoSources = Pages.AddList( i18n.Tr( "proj.sources", "More source files" ), false, 116, true )
-    SoResources = Pages.AddList( i18n.Tr( "proj.resources", "Resource scripts (.rc)" ), false, 116, true )
-    SoLibs = Pages.AddList( i18n.Tr( "proj.libs", "Libraries (-l)" ), false, 116, true )
-    SoLibPaths = Pages.AddList( i18n.Tr( "proj.libpaths", "Library folders (-p)" ), false, 116, true )
-    SoOptions = Pages.AddList( i18n.Tr( "proj.options", "More compiler options" ), false, 100, false )
+    SoPick = Pages.AddCombo( i18n.Tr( "proj.program", "Program" ), none_, false )
+    SoSources = Pages.AddList( i18n.Tr( "proj.sources", "More source files" ), false, 104, true )
+    SoResources = Pages.AddList( i18n.Tr( "proj.resources", "Resource scripts (.rc)" ), false, 104, true )
+    SoLibs = Pages.AddList( i18n.Tr( "proj.libs", "Libraries (-l)" ), false, 104, true )
+    SoLibPaths = Pages.AddList( i18n.Tr( "proj.libpaths", "Library folders (-p)" ), false, 104, true )
+    SoOptions = Pages.AddList( i18n.Tr( "proj.options", "More compiler options" ), false, 96, false )
 
     ' ---- Builds
     Pages.Cur = Page.Builds

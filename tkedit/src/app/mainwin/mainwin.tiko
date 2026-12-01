@@ -964,10 +964,12 @@ private function AskPerson( byval f as TK_FORM ptr, byref text as const ustring,
 end function
 
 ' A question over one of tkEdit's dialogs: Ask assumes its form's Tag is the Window (a dialog's is
-' the dialog), so the box is made here, in the dialog's own fonts. A test's scripted Ask still answers.
+' the dialog), so the box is made here, in the dialog's own fonts -- but with the main window's
+' question icon (AskIcon, ASK_ICON_PT): the dialog's large glyphs draw it a third of that size.
+' A test's scripted Ask still answers.
 function Window.AskOver( byval f as TK_FORM ptr, byref text as const ustring, byval buttons as long ) as long
     if (f = 0) orelse (Ask <> @AskPerson) then return Ask( iif( f <> 0, f, form ), text, buttons )
-    dim as TK_WIDGET ptr box = NewAskBox( tkForm_Widget( f ), text, buttons )
+    dim as TK_WIDGET ptr box = NewAskBox( tkForm_Widget( f ), text, buttons, AskIcon )
     if box = 0 then return 0
     modalDepth += 1                              ' timers still fire in the modal loop: CheckInbox waits
     dim as long r = tkMessageBox_DoModal( box )
@@ -2858,6 +2860,13 @@ private function SettingsPick_( byval f as TK_FORM ptr, byval kind as long, byre
     end select
 end function
 
+' The Settings dialog's yes / no (Remove a build), over the dialog.
+private function SettingsConfirm_( byval f as TK_FORM ptr, byref text as const ustring ) as boolean
+    dim as Window ptr w = gSettingsHost
+    if w = 0 then return false
+    return w->AskOver( f, text, MBX_BTN_YESNO ) = MBX_IDYES
+end function
+
 ' The themes the Appearance page offers: the ones tkEdit carries, then the config folder's own.
 function Window.ThemeNames( ) as Array( of ustring )
     dim as Array( of ustring ) a
@@ -2914,6 +2923,7 @@ sub Window.OpenSettings( )
     gSettingsHost = @this
     SettingsDlg = new settingsdlg.SettingsDialog
     SettingsDlg->Pick = @SettingsPick_
+    SettingsDlg->Confirm = @SettingsConfirm_
     SettingsDlg->ThemeNames = this.ThemeNames( )
     SettingsDlg->LangCodes = this.LangCodes( )
     SettingsDlg->CompilerFound = this.CompilerPath( )
@@ -2948,8 +2958,6 @@ sub Window.FinishSettings( byval how as settingsdlg.Outcome )
     this.ShowStatus( )
     select case how
     case settingsdlg.Outcome.EditAsText : this.OpenSettingsText( )
-    case settingsdlg.Outcome.KeysDialog : this.Execute( Cmd.KeyboardShortcuts )
-    case settingsdlg.Outcome.ThemeCenter : this.Execute( Cmd.ThemeFile )
     case else : this.FocusEditor( )
     end select
 end sub
