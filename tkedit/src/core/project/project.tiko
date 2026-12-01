@@ -294,8 +294,9 @@ public function Prune( byref configDir as const ustring ) as long
             end if
         elseif right( low, 5 ) = ".toml" then
             dim as OptionsResult o = LoadOptions( full )
-            dim as boolean gone = (o.IsOk( ) = false)
-            if gone = false then gone = (len( o.Value( ).Manifest ) = 0) orelse (fs.IsFile( o.Value( ).Manifest ) = false)
+            ' each Value( ) under its own IsOk( ): a check made through a boolean copy is TKO1150
+            dim as boolean gone = true
+            if o.IsOk( ) then gone = (len( o.Value( ).Manifest ) = 0) orelse (fs.IsFile( o.Value( ).Manifest ) = false)
             if gone then
                 if fs.RemoveFile( full ).IsOk( ) then removed += 1
                 dim as ustring ses = left( full, len( full ) - 5 ) & SESSION_SUFFIX

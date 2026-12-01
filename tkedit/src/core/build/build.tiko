@@ -30,6 +30,7 @@
 #import "std/outcome"
 #import "tkp/platform"
 #import "tkc/text"
+#import "tkc/tomlget"
 using containers
 using outcome
 
@@ -792,4 +793,38 @@ public function SiblingCompiler( byref editorRoot as const ustring, byval os_ as
         next
     next
     return ""
+end function
+
+' The switches settings.toml's [build] adds to a file built WITHOUT a project (docs/tkEdit
+' PROJECTS.md §5), for ComposeFlags' projectOptions: -i "dir" each include, -l each lib, -p "dir"
+' each libpath, -d NAME=value each define (the whole switch quoted when the value has a blank or
+' a quote) and -s console / -s gui. Spaced as ComposeFlags' own: " -s gui " is what RunProgram
+' looks for. "" when [build] adds nothing.
+public function SettingsFlags( byref includes as const Array( of ustring ), byref libs as const Array( of ustring ), _
+        byref libpaths as const Array( of ustring ), byref defines as const Array( of tomlget.StrPair ), _
+        byref subsystem as const ustring ) as ustring
+    dim as ustring f
+    for each x as ustring in includes
+        if len( trim( x ) ) then f &= " -i """ & x & """"
+    next
+    for each x as ustring in libs
+        if len( trim( x ) ) then f &= " -l " & x
+    next
+    for each x as ustring in libpaths
+        if len( trim( x ) ) then f &= " -p """ & x & """"
+    next
+    for each d as tomlget.StrPair in defines
+        if len( d.Name ) = 0 then continue for
+        dim as ustring one = d.Name & "=" & d.Value
+        if (instr( one, " " ) > 0) orelse (instr( one, chr( 9 ) ) > 0) orelse (instr( one, """" ) > 0) then
+            f &= " -d " & QuoteArg( one )
+        else
+            f &= " -d " & one
+        end if
+    next
+    select case subsystem
+    case "console" : f &= " -s console "
+    case "gui"     : f &= " -s gui "
+    end select
+    return f
 end function

@@ -10,7 +10,6 @@
 #import "std/fs"
 #import "std/config"
 #import "tkc/project"
-#import "tkc/runargs"
 #import "tkp/platform"
 #import "tkc/session"
 #import "../tally"
@@ -145,27 +144,6 @@ public sub Run( byref c as tally.Checker )
     c.SameNum( project.Prune( d ), 0, "nothing more the second time" )
     c.SameNum( project.Prune( fs.PathJoin( d, "no such config" ) ), 0, "no projects folder: nothing" )
 
-    ' run arguments of files built without a project
-    c.Begin( "runargs" )
-    dim as ustring runA = fs.PathJoin( d, "a.tiko" ), runB = fs.PathJoin( d, "b.tiko" )
-    fs.WriteAllText( runA, "" )
-    fs.WriteAllText( runB, "" )
-    dim as runargs.RunArgsStore st
-    dim as ustring rp = fs.PathJoin( d, runargs.RUNARGS_FILE )
-    st.Load( rp )
-    c.Check( (st.Files.Count( ) = 0) andalso (st.Get( runA ) = ""), "no file: nothing" )
-    st.Set( runA, "-v ""x y""" )
-    st.Set( runB, "it's" )
-    c.Check( st.Save( ) andalso fs.IsFile( rp ), "Save" )
-    dim as runargs.RunArgsStore st2
-    st2.Load( rp )
-    c.Check( (st2.Get( runA ) = "-v ""x y""") andalso (st2.Get( runB ) = "it's"), "read back" )
-    if platform.CurrentOs( ) = platform.Os.Windows then c.Same( st2.Get( ucase( runA ) ), "-v ""x y""", "case-blind on Windows" )
-    st2.Set( runA, "" )
-    c.Check( (st2.Get( runA ) = "") andalso (st2.Files.Count( ) = 1), "empty arguments remove the file" )
-    fs.RemoveFile( runB )
-    c.SameNum( st2.Prune( ), 1, "Prune drops a file that is gone" )
-    c.Check( st2.Save( ) andalso (fs.IsFile( rp ) = false), "none left: the file goes" )
     fs.RemoveDirAll( d )
 
     c.Begin( "splitargs" )

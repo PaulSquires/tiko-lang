@@ -49,6 +49,30 @@ public function GetStrings( byref t as config.TomlValue, byref k as const ustrin
     return out_
 end function
 
+' One NAME = "value" entry of a table of strings: settings.toml's [build] defines and env.
+public type StrPair
+    Name  as ustring
+    Value as ustring
+end type
+
+' The string entries of table k -- inline ({ A = "1" }) or a section -- in file order; an entry
+' that is not a string is skipped, and so is k when it is not a table.
+public function GetPairs( byref t as config.TomlValue, byref k as const ustring ) as Array( of StrPair )
+    dim as Array( of StrPair ) out_
+    dim as config.TomlValue ptr p = t.Find( k )
+    if p = 0 then return out_
+    if p->Kind( ) <> config.TOML_TABLE then return out_
+    for i as long = 0 to p->Count( ) - 1
+        dim as Optional( of ustring ) s = p->Item( i ).AsString( )
+        if s.HasValue( ) = false then continue for
+        dim as StrPair e
+        e.Name = p->KeyAt( i )
+        e.Value = s.Value( )
+        out_.Push( e )
+    next
+    return out_
+end function
+
 ' An array of integers; anything else in it is skipped.
 public function GetInts( byref t as config.TomlValue, byref k as const ustring ) as Array( of long )
     dim as Array( of long ) out_
@@ -129,4 +153,39 @@ public function Quoted( byref v as const ustring ) as ustring
         end select
     next
     return """" & o & """"
+end function
+
+' A key as TOML writes it: bare when it is letters, digits, '-' and '_' only, else quoted.
+public function KeyText( byref k as const ustring ) as ustring
+    dim as boolean bare = (len( k ) > 0)
+    for i as long = 0 to len( k ) - 1
+        dim as long a = k[i]
+        if ((a >= 48) andalso (a <= 57)) orelse ((a >= 65) andalso (a <= 90)) orelse _
+           ((a >= 97) andalso (a <= 122)) orelse (a = 45) orelse (a = 95) then continue for
+        bare = false
+        exit for
+    next
+    if bare then return k
+    return Quoted( k )
+end function
+
+' pairs as an inline table, "{ A = '1', B = '2' }"; "{}" when there are none.
+public function InlineTable( byref pairs as const Array( of StrPair ) ) as ustring
+    if pairs.Count( ) = 0 then return "{}"
+    dim as ustring s = ""
+    for each e as StrPair in pairs
+        if len( s ) then s &= ", "
+        s &= KeyText( e.Name ) & " = " & Quoted( e.Value )
+    next
+    return "{ " & s & " }"
+end function
+
+' strings as an array, "['a', 'b']".
+public function StringArray( byref v as const Array( of ustring ) ) as ustring
+    dim as ustring s = ""
+    for each x as ustring in v
+        if len( s ) then s &= ", "
+        s &= Quoted( x )
+    next
+    return "[" & s & "]"
 end function

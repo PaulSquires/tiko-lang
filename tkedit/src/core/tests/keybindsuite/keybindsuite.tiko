@@ -184,6 +184,7 @@ private sub TomlChecks( byref c as tally.Checker )
     dim as keybind.KeyMap m
     dim as keybind.TextResult t = m.ToToml( )
     c.Check( t.IsOk( ), "ToToml of the defaults" )
+    if t.IsOk( ) = false then exit sub          ' every Value( ) below is under this check (TKO1150)
     c.SameNum( LiveCount( t.Value( ) ), m.Count( ), "every command is a live line under [bindings]" )
     c.Check( instr( t.Value( ), "# FileSave" ) = 0, "none commented out" )
     c.Check( (instr( t.Value( ), "%APPDATA%\tkEdit\keybindings.toml" ) > 0) andalso _
@@ -212,6 +213,8 @@ private sub TomlChecks( byref c as tally.Checker )
     m.SetUserKeys( cmdids.Cmd.Undo, "Primary+Z" )                           ' = its default
     m.SetUserKeys( cmdids.Cmd.CycleFocus, "Primary+Shift+\" )
     t = m.ToToml( )
+    c.Check( t.IsOk( ), "ToToml of the changed map" )
+    if t.IsOk( ) = false then exit sub
     dim as ustring tv = t.Value( )
     c.Check( (instr( tv, "ProjectSaveAs = 'Primary+Alt+O'" ) > 0) andalso (instr( tv, "DuplicateLine = ''" ) > 0) andalso _
              (instr( tv, "CycleFocus = 'Primary+Shift+\'" ) > 0) andalso (instr( tv, "Compile = 'Primary+Shift+B'" ) > 0) andalso _
@@ -219,7 +222,7 @@ private sub TomlChecks( byref c as tally.Checker )
 
     dim as keybind.KeyMap back
     back.SetUserKeys( cmdids.Cmd.Find, "Primary+Q" )                        ' ApplyToml starts from defaults
-    dim as keybind.WarningsResult w = back.ApplyToml( t.Value( ) )
+    dim as keybind.WarningsResult w = back.ApplyToml( tv )
     c.Check( w.IsOk( ) andalso ( w.Value( ).Count( ) = 0 ), "the written file reads back without warnings" )
     dim as boolean same = true
     for i as long = 0 to m.Count( ) - 1

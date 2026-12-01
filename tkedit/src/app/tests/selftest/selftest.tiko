@@ -23,9 +23,9 @@
 #import "tkc/instance"
 #import "tkc/keybind"
 #import "tkc/project"
-#import "tkc/runargs"
 #import "tkc/session"
 #import "tkc/settings"
+#import "tkc/tomlget"
 #import "tka/documents"
 #import "tka/editor"
 #import "tka/explorer"
@@ -961,7 +961,7 @@ public sub BufferPass( byref t as Tally, byval sc as single )
     PopKey( mw, SDLK_RETURN, SDL_SCANCODE_RETURN )
     t.Check( mw.StatusText( mainwin.StatusPanel.Build ) = "Release", P( sc, "the build panel picked Release" ) )
     dim as ustring sfile = fs.PathJoin( mw.ConfigDir, settings.SETTINGS_FILE ), bnl = wchr( 10 )
-    dim as ustring relDefault = "name = 'Release'" & bnl & "options = '-O2'" & bnl & "default = true"
+    dim as ustring relDefault = "[build]" & bnl & "# a file built WITHOUT a project; with one, the project file says all of this" & bnl & "default = 'Release' "
     t.Check( (instr( fs.ReadAllText( sfile ).ValueOr( "" ), relDefault ) > 0) andalso (mw.Prefs.DefaultBuild( ) = "Release"), _
              P( sc, "and made it settings.toml's default" ) )
     mw.Execute( Cmd.Settings )
@@ -969,7 +969,7 @@ public sub BufferPass( byref t as Tally, byval sc as single )
     t.Check( mw.Chooser.SelectedTag( ) = 1, P( sc, "the build list opens on the current one, Release" ) )
     PopKey( mw, SDLK_UP, SDL_SCANCODE_UP )                             ' the row above: Debug
     PopKey( mw, SDLK_RETURN, SDL_SCANCODE_RETURN )
-    t.Check( (instr( mw.View( ).Text( ), "name = 'Debug'" & bnl & "options = '-g -exx'" & bnl & "default = true" ) > 0) andalso _
+    t.Check( (instr( mw.View( ).Text( ), bnl & "default = 'Debug' " ) > 0) andalso _
              (mw.View( ).IsModified( ) = false), P( sc, "Debug picked: the open settings.toml reloaded with it" ) )
     mw.Execute( Cmd.FileClose )
     mw.Execute( Cmd.BuildConfig )
@@ -1591,16 +1591,21 @@ end sub
 ' ================================================================ P4: projects and builds
 
 dim shared as Array( of ustring ) gLaunched
+dim shared as ustring gLaunchDir                 ' the last ScriptedLaunch's folder and environment
+dim shared as Array( of ustring ) gLaunchEnv
 dim shared as string gTerminalEnv           ' putenv keeps the pointer: it must outlive the call
 dim shared as string gPathEnv, gPathKeep
 
-private function ScriptedLaunch( byref argv as const Array( of ustring ), byref workDir as const ustring ) as boolean
+private function ScriptedLaunch( byref argv as const Array( of ustring ), byref workDir as const ustring, _
+                                 byref env as const Array( of ustring ) ) as boolean
     dim as ustring s
     for i as long = 0 to argv.Count( ) - 1
         if i then s &= "|"
         s &= argv[i]
     next
     gLaunched.Push( s )
+    gLaunchDir = workDir
+    gLaunchEnv = env
     return true
 end function
 
@@ -2393,20 +2398,43 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     next
     t.Check( hasOther, P( sc, "util.tiko, never opened, is one of the project's files" ) )
 
-    ' ---- Run Arguments without a project: the file's own, kept in runargs.toml
+    ' ---- Run Arguments without a project: settings.toml's [build] command_line (PROJECTS.md PJ4)
     t.Check( mw.CloseProject( ), P( sc, "closed again" ) )
     mw.OpenFile( mainF )
     Chord( h, SDLK_F5, SDL_SCANCODE_F5, KMOD_PRIMARY or SDL_KMOD_SHIFT )
-    t.Check( mw.Finder.isOpen andalso (mw.Finder.Phrase( ) = ""), P( sc, "no project: the row is empty for main.tiko" ) )
+    t.Check( mw.Finder.isOpen andalso (mw.Finder.Phrase( ) = ""), P( sc, "no project: the row is empty" ) )
     mw.Finder.SetPhrase( "-v 3" )
     StripKey( mw, SDLK_RETURN, SDL_SCANCODE_RETURN )
-    dim as ustring rf = fs.PathJoin( cfg, runargs.RUNARGS_FILE )
-    t.Check( (mw.RunStore.Get( mainF ) = "-v 3") andalso fs.IsFile( rf ), P( sc, "set for main.tiko, in runargs.toml" ) )
-    t.Check( mw.RunArgsNow( ) = "-v 3", P( sc, "and what Run passes" ) )
+    dim as settings.EditorSettings sa = settings.LoadSettings( mw.SettingsFile( ) ).ValueOr( settings.DefaultSettings( ) )
+    t.Check( (mw.RunArgsNow( ) = "-v 3") andalso (sa.CommandLine = "-v 3"), P( sc, "set, and kept as settings.toml's [build] command_line" ) )
+    ' Run, with [build] working_dir and env: the folder it runs in, and what its environment gains
+    gLaunched.Clear( )
+    mw.Prefs.WorkingDir = "rundir"
+    dim as tomlget.StrPair ev
+    ev.Name = "APP_MODE" : ev.Value = "a & b"
+    mw.Prefs.Env.Clear( )
+    mw.Prefs.Env.Push( ev )
+    mw.BuildMain = mainF
+    ' Windows: through the terminal's .cmd, checked below; elsewhere started directly, as a GUI
+    ' program is, so no terminal emulator need be installed
+    dim as ustring keepFlags = mw.BuildFlags
+    dim as boolean keepTerm = mw.Prefs.RunInTerminal
+    if platform.CurrentOs( ) <> platform.Os.Windows then mw.BuildFlags = " -s gui " : mw.Prefs.RunInTerminal = false
+    mw.RunProgram( mainF )                       ' any file that exists stands in for the program
+    mw.BuildFlags = keepFlags : mw.Prefs.RunInTerminal = keepTerm
+    t.Check( fs.PathEquals( gLaunchDir, fs.PathJoin( fs.PathParent( mainF ), "rundir" ) ) andalso _
+             (gLaunchEnv.Count( ) = 1) andalso (gLaunchEnv[0] = "APP_MODE=a & b"), _
+             P( sc, "Run starts it in [build] working_dir, from the source's folder, with [build] env: " & gLaunchDir ) )
+    if platform.CurrentOs( ) = platform.Os.Windows then
+        dim as ustring rs = fs.ReadAllText( fs.PathJoin( mw.ConfigDir, "run", "tkEdit-run.cmd" ) ).ValueOr( "" )
+        t.Check( instr( rs, "set " & chr( 34 ) & "APP_MODE=a & b" & chr( 34 ) ) > 0, P( sc, "and the terminal's script sets it" ) )
+    end if
+    mw.Prefs.WorkingDir = ""
+    mw.Prefs.Env.Clear( )
     Chord( h, SDLK_F5, SDL_SCANCODE_F5, KMOD_PRIMARY or SDL_KMOD_SHIFT )
     mw.Finder.SetPhrase( "" )
     StripKey( mw, SDLK_RETURN, SDL_SCANCODE_RETURN )
-    t.Check( (mw.RunStore.Get( mainF ) = "") andalso (fs.IsFile( rf ) = false), P( sc, "empty cleared it, and the file went" ) )
+    t.Check( settings.LoadSettings( mw.SettingsFile( ) ).ValueOr( sa ).CommandLine = "", P( sc, "empty cleared it" ) )
 
     mw.Destroy( )
 

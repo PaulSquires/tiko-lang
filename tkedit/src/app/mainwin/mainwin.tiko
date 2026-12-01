@@ -45,9 +45,9 @@
 #import "tkc/navhistory"
 #import "tkc/outline"
 #import "tkc/project"
-#import "tkc/runargs"
 #import "tkc/session"
 #import "tkc/settings"
+#import "tkc/tomlget"
 #import "tkc/symboldb"
 #import "tkc/text"
 #import "tkc/textsearch"
@@ -246,8 +246,10 @@ public const PICK_RESOURCES = 101        ' a Pick kind: images and fonts for the
 public const PICK_COMPILER = 102        ' a Pick kind: the tiko compiler (tiko.exe on Windows)
 public const PICK_FONT = 103            ' a Pick kind: a font file (the Glyph Picker's Add)
 public type DocRef as documents.Document ptr
-' Starting a program (Run): argv[0] is the program. The self-test records instead.
-public type LaunchProc as function( byref argv as const Array( of ustring ), byref workDir as const ustring ) as boolean
+' Starting a program (Run): argv[0] is the program; env, "NAME=value" each, is added to the
+' environment it inherits. The self-test records instead.
+public type LaunchProc as function( byref argv as const Array( of ustring ), byref workDir as const ustring, _
+                                    byref env as const Array( of ustring ) ) as boolean
 
 ' tkApp's fonts: the bundled ones (D16), inside the program -- tka/assets registered each with
 ' tkHost as "mem:<file>", so "mem:" is the folder tkApp appends their names to. The UI font size
@@ -380,13 +382,18 @@ public function NewAskBox( byval parent as TK_WIDGET ptr, byref text as const us
     return box
 end function
 
-private function LaunchProgram( byref argv as const Array( of ustring ), byref workDir as const ustring ) as boolean
+private function LaunchProgram( byref argv as const Array( of ustring ), byref workDir as const ustring, _
+                                byref env as const Array( of ustring ) ) as boolean
     if argv.Count( ) = 0 then return false
     dim as process.Command c = process.Command( argv[0] )
     for i as long = 1 to argv.Count( ) - 1
         c.Arg( argv[i] )
     next
     if len( workDir ) then c.Cwd( workDir )
+    for each e as ustring in env
+        dim as long eq = instr( e, "=" )
+        if eq > 1 then c.Env( left( e, eq - 1 ), mid( e, eq + 1 ) )
+    next
     dim as process.Child ptr ch = new process.Child         ' left to run; the OS reaps it
     return ch->Spawn( c ).IsOk( )
 end function
@@ -508,7 +515,6 @@ public type Window
     Proj as project.Manifest            ' the project's tiko.toml
     ProjOpts as project.ProjectOptions  ' its options file in the config folder
     ProjFiles as Array( of ustring )    ' the source files under its folder (ProjectFiles)
-    RunStore as runargs.RunArgsStore    ' the arguments of files built without a project
     ProjOpen as boolean
     Out as outputpane.Pane
     OutputShown as boolean
@@ -842,6 +848,8 @@ public type Window
     declare sub ApplyProjectOptions( )
     declare function RunArgsNow( ) as ustring
     declare sub SetRunArgs( byref a as const ustring )
+    declare function RunDirFor( byref exe as const ustring ) as ustring
+    declare function RunEnvNow( ) as Array( of ustring )
     declare function CompilerPath( ) as ustring
     declare function ActiveBuildConfig( ) as build.BuildConfig
     declare function IsBuilding( ) as boolean
@@ -1002,11 +1010,10 @@ function Window.Create( byval forcedScale as single ) as boolean
 
     Prefs = settings.DefaultSettings( )
     Theme = themes.DarkTheme( )
-    ' the editor's state of projects whose tiko.toml is gone, and the arguments of files that are
-    ' gone, are dropped at every start (author 2026-10-27)
+    ' the editor's state of projects whose tiko.toml is gone is dropped at every start (author
+    ' 2026-10-27). runargs.toml is no longer read: without a project, the command line is
+    ' settings.toml's [build] command_line (docs/tkEdit/PROJECTS.md PJ4)
     project.Prune( ConfigDir )
-    RunStore.Load( fs.PathJoin( ConfigDir, runargs.RUNARGS_FILE ) )
-    if RunStore.Prune( ) > 0 then RunStore.Save( )
 
     form = tkApp_NewForm( appinfo.WindowTitle( ), DEFAULT_CX, DEFAULT_CY, 0, forcedScale )
     if form = 0 then return false
@@ -4800,32 +4807,62 @@ function Window.ProjectFiles( byval refresh as boolean ) byref as Array( of ustr
     return ProjFiles
 end function
 
-' The program's arguments when it runs: the project's command_line, else those of the file built.
+' The program's arguments when it runs: the project's command_line, else settings.toml's [build]
+' command_line (PROJECTS.md PJ4: one, not one per file).
 function Window.RunArgsNow( ) as ustring
     if ProjOpen then return ProjOpts.CommandLine
-    dim as ustring f = BuildMain
-    if len( f ) = 0 then
-        dim as DocRef d = this.SourceDoc( )
-        if d then f = d->Path
-    end if
-    return RunStore.Get( f )
+    return Prefs.CommandLine
 end function
 
-' Run Arguments (Enter in its row): the project's command_line, else the source file's.
+' Run Arguments (Enter in its row): the project's command_line, else settings.toml's [build]
+' command_line -- in force now, and written there (an open copy reloads). A settings.toml that
+' does not parse is left alone: the arguments hold for this run only.
 sub Window.SetRunArgs( byref a as const ustring )
     if ProjOpen then
         ProjOpts.CommandLine = a
         this.WriteProjectOptions( )
         exit sub
     end if
-    dim as DocRef d = this.SourceDoc( )
-    if (d = 0) orelse (len( d->Path ) = 0) then
-        this.SetMessage( i18n.Tr( "message.args_save_first", "Run Arguments: save the file first" ) )
+    Prefs.CommandLine = a
+    dim as settings.EditorSettings st
+    dim as settings.SettingsResult r = settings.LoadSettings( this.SettingsFile( ) )
+    if r.IsOk( ) then
+        st = r.Value( )
+    elseif fs.IsFile( this.SettingsFile( ) ) then
+        this.SetMessage( strings.Format( i18n.Tr( "message.args_not_saved", "{} does not parse: the command line is used but not saved" ), settings.SETTINGS_FILE ) )
         exit sub
     end if
-    RunStore.Set( d->Path, a )
-    RunStore.Save( )
+    st.CommandLine = a
+    if settings.WriteFile( this.SettingsFile( ), st ) then
+        dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
+        if d then d->Reload( )
+    end if
 end sub
+
+' The folder a program runs in: its own, unless settings.toml's [build] working_dir names another
+' for a file built without a project -- a relative one from the source file's folder (PROJECTS.md §5).
+function Window.RunDirFor( byref exe as const ustring ) as ustring
+    dim as ustring own = fs.PathParent( exe )
+    if ProjOpen orelse (len( Prefs.WorkingDir ) = 0) then return own
+    dim as ustring wd = Prefs.WorkingDir
+    if fs.PathIsAbsolute( wd ) = false then
+        dim as ustring base_ = own
+        if len( BuildMain ) then base_ = fs.PathParent( BuildMain )
+        wd = fs.PathJoin( base_, wd )
+    end if
+    return fs.PathToNative( wd )
+end function
+
+' What a program's environment gains, "NAME=value" each: settings.toml's [build] env for a file
+' built without a project (PROJECTS.md §5).
+function Window.RunEnvNow( ) as Array( of ustring )
+    dim as Array( of ustring ) e
+    if ProjOpen then return e
+    for each p as tomlget.StrPair in Prefs.Env
+        if len( p.Name ) then e.Push( p.Name & "=" & p.Value )
+    next
+    return e
+end function
 
 ' Saves the project, then closes its buffers (asking for unsaved ones). FALSE = cancelled.
 function Window.CloseProject( ) as boolean
@@ -4991,7 +5028,11 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
         next
     end if
     dim as Array( of build.Subsystem ) directives
-    BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, "", strings.Join( Prefs.Includes, ";" ), directives )
+    ' without a project, settings.toml's [build] adds its switches; a project says its own
+    ' (docs/tkEdit/PROJECTS.md §5, PJ3)
+    dim as ustring extra
+    if useTarget = false then extra = build.SettingsFlags( Prefs.Includes, Prefs.Libs, Prefs.LibPaths, Prefs.Defines, Prefs.Subsystem )
+    BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, extra, "", directives )
     BuildDiagFile = fs.PathJoin( ConfigDir, "build.diagnostics" )
     fs.CreateDirAll( ConfigDir )
     fs.RemoveFile( BuildDiagFile )
@@ -5226,7 +5267,8 @@ sub Window.RunProgram( byref exe as const ustring )
     end if
     dim as ustring cmdline = this.RunArgsNow( )
     dim as Array( of ustring ) args = project.SplitArgs( cmdline )
-    dim as ustring dir_ = fs.PathParent( exe )
+    dim as ustring dir_ = this.RunDirFor( exe )
+    dim as Array( of ustring ) env = this.RunEnvNow( )
     dim as boolean gui = instr( " " & lcase( BuildFlags ) & " ", " -s gui " ) > 0
     dim as Array( of ustring ) argv
     if gui andalso (Prefs.RunInTerminal = false) then
@@ -5242,14 +5284,14 @@ sub Window.RunProgram( byref exe as const ustring )
             dim as ustring t = i18n.Tr( "build.gui_no_console", "{} is a GUI program (subsystem = 'gui'): its print output does not show in this window. Set subsystem = 'console' in tiko.toml to see it." )
             note = strings.Format( t, fs.PathFileName( exe ) )
         end if
-        argv = platform.TerminalArgv( exe, args, dir_, fs.PathJoin( ConfigDir, "run" ), note )
+        argv = platform.TerminalArgv( exe, args, dir_, fs.PathJoin( ConfigDir, "run" ), note, env )
         if argv.Count( ) = 0 then
             this.SetBuildMessage( i18n.Tr( "build.no_terminal", "no terminal program was found to run it in: set $TERMINAL" ) )
             exit sub
         end if
     end if
     ' started: the build's result stays in the status line (author 2026-10-27)
-    if Launch( argv, dir_ ) = false then this.SetBuildMessage( strings.Format( i18n.Tr( "build.not_run", "could not start {}" ), fs.PathFileName( exe ) ) )
+    if Launch( argv, dir_, env ) = false then this.SetBuildMessage( strings.Format( i18n.Tr( "build.not_run", "could not start {}" ), fs.PathFileName( exe ) ) )
 end sub
 
 ' ================================================================ the debugger
@@ -5318,7 +5360,8 @@ sub Window.StartDebugSession( byref exe as const ustring )
     dim as boolean useTerm = (gui = false) orelse Prefs.RunInTerminal
     dim as string runDir = fs.PathJoin( ConfigDir, "run" )
     gDbgE.libDir = this.PkgDir( )
-    if Engine_Start( exe8, args, useTerm, runDir ) <> DBGP_OK then
+    dim as string workDir8 = this.RunDirFor( exe )
+    if Engine_Start( exe8, args, useTerm, runDir, workDir8, this.RunEnvNow( ) ) <> DBGP_OK then
         this.SetBuildMessage( strings.Format( i18n.Tr( "debug.not_started", "the debugger could not start: {}" ), gDbgE.lastError ) )
         exit sub
     end if

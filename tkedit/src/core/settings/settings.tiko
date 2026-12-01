@@ -18,9 +18,14 @@
 '     [statusbar] show_project, show_settings, show_keys
 '     [files]    new_eol (native | crlf | lf), new_encoding (utf8 | utf8bom | utf16 | ansi),
 '                save_before_build, trim_trailing
-'     [compiler] tiko, includes = [...], run_in_terminal
+'     [compiler] tiko, run_in_terminal: the machine's, with a project too
+'     [build]    default, includes, libs, libpaths, defines = { }, subsystem, command_line,
+'                working_dir, env = { }: a file built WITHOUT a project (docs/tkEdit/PROJECTS.md §5)
 '     [debug]    adapter
-'     [[builds]] name, options, default
+'     [[builds]] name, options
+'
+' Read too, from files written before PROJECTS.md P2: [compiler] includes (now [build] includes)
+' and a [[builds]] entry's default = true (now [build] default). Written back in the new places.
 #module "settings"
 
 #import "std/fs"
@@ -96,13 +101,21 @@ public type EditorSettings
     TrimTrailing as boolean
     ' [compiler]
     Tiko         as ustring              ' "" = tiko on PATH, else beside tkEdit (build.SiblingCompiler)
-    Includes     as Array( of ustring )
     RunInTerminal as boolean = true
+    ' [build]: a file built without a project (the default build is the IsDefault of Builds)
+    Includes     as Array( of ustring )  ' -i
+    Libs         as Array( of ustring )  ' -l
+    LibPaths     as Array( of ustring )  ' -p
+    Defines      as Array( of tomlget.StrPair )   ' -d NAME=value
+    Subsystem    as ustring              ' "" = tiko's default, "console" or "gui"
+    CommandLine  as ustring              ' the program's arguments (Run, Start Debugging)
+    WorkingDir   as ustring              ' "" = the program's folder; relative = to the source file's
+    Env          as Array( of tomlget.StrPair )   ' added to the program's environment
     ' [debug]
     DebugAdapter as ustring              ' "" = lldb-dap found by platform.FindLldbDap
     ' [[builds]]
     Builds       as Array( of BuildConfig )
-    declare function DefaultBuild( ) as ustring   ' the default build's name, else the first's
+    declare const function DefaultBuild( ) as ustring   ' the default build's name, else the first's
 end type
 
 public type SettingsResult as Result( of EditorSettings, config.ConfigError )
@@ -128,7 +141,7 @@ public function DefaultSettings( ) as EditorSettings
     return s
 end function
 
-function EditorSettings.DefaultBuild( ) as ustring
+const function EditorSettings.DefaultBuild( ) as ustring
     for each b as BuildConfig in this.Builds
         if b.IsDefault then return b.Name
     next
@@ -208,8 +221,18 @@ public function FromToml( byref root as config.TomlValue ) as EditorSettings
     s.TrimTrailing = tomlget.GetBool( f, "trim_trailing", s.TrimTrailing )
     dim as config.TomlValue c = tomlget.Table( root, "compiler" )
     s.Tiko = tomlget.GetStr( c, "tiko", s.Tiko )
-    s.Includes = tomlget.GetStrings( c, "includes" )
     s.RunInTerminal = tomlget.GetBool( c, "run_in_terminal", s.RunInTerminal )
+    dim as config.TomlValue bt = tomlget.Table( root, "build" )
+    ' includes: [build]'s, else where a file from before P2 kept them, [compiler]
+    if bt.Has( "includes" ) then s.Includes = tomlget.GetStrings( bt, "includes" ) else s.Includes = tomlget.GetStrings( c, "includes" )
+    s.Libs = tomlget.GetStrings( bt, "libs" )
+    s.LibPaths = tomlget.GetStrings( bt, "libpaths" )
+    s.Defines = tomlget.GetPairs( bt, "defines" )
+    s.Subsystem = lcase( trim( tomlget.GetStr( bt, "subsystem" ) ) )
+    if (s.Subsystem <> "console") andalso (s.Subsystem <> "gui") then s.Subsystem = ""
+    s.CommandLine = tomlget.GetStr( bt, "command_line" )
+    s.WorkingDir = tomlget.GetStr( bt, "working_dir" )
+    s.Env = tomlget.GetPairs( bt, "env" )
     s.DebugAdapter = tomlget.GetStr( tomlget.Table( root, "debug" ), "adapter", s.DebugAdapter )
     dim as Array( of config.TomlValue ) bs = tomlget.Tables( root, "builds" )
     if bs.Count( ) > 0 then
@@ -223,6 +246,18 @@ public function FromToml( byref root as config.TomlValue ) as EditorSettings
             s.Builds.Push( k )
         next
         if s.Builds.Count( ) = 0 then s.Builds = DefaultBuilds( )
+    end if
+    ' [build] default names the default build; when it names none of them, a [[builds]] entry's
+    ' own default = true (a file from before P2), else the first, holds
+    dim as ustring dflt = trim( tomlget.GetStr( bt, "default" ) )
+    dim as boolean named = false
+    for each b as BuildConfig in s.Builds
+        if b.Name = dflt then named = true
+    next
+    if named then
+        for i as long = 0 to s.Builds.Count( ) - 1
+            s.Builds[i].IsDefault = (s.Builds[i].Name = dflt)
+        next
     end if
     return s
 end function
@@ -281,11 +316,6 @@ end function
 ' The file for s: every key, uncommented, at s's value (CONFIG.md).
 public function ToToml( byref s as const EditorSettings ) as ustring
     dim as ustring nl = wchr( 10 )
-    dim as ustring incl = ""
-    for each p as ustring in s.Includes
-        if len( incl ) then incl &= ", "
-        incl &= tomlget.Quoted( p )
-    next
     dim as ustring t = _
         "# tkEdit settings. Saving this file in tkEdit applies it at once." & nl & _
         platform.ConfigPlaces( SETTINGS_FILE ) & _
@@ -336,16 +366,26 @@ public function ToToml( byref s as const EditorSettings ) as ustring
         nl & _
         "[compiler]" & nl & _
         KeyLine( "tiko", tomlget.Quoted( s.Tiko ), "'' = tiko on PATH, else a toolchain beside tkEdit" ) & _
-        KeyLine( "includes", "[" & incl & "]" ) & _
-        KeyLine( "run_in_terminal", BoolText( s.RunInTerminal ) ) & _
+        KeyLine( "run_in_terminal", BoolText( s.RunInTerminal ), "console programs run in a terminal that waits for a key" ) & _
+        nl & _
+        "[build]" & nl & _
+        "# a file built WITHOUT a project; with one, the project file says all of this" & nl & _
+        KeyLine( "default", tomlget.Quoted( s.DefaultBuild( ) ), "the build in force: a [[builds]] name below" ) & _
+        KeyLine( "includes", tomlget.StringArray( s.Includes ), "-i" ) & _
+        KeyLine( "libs", tomlget.StringArray( s.Libs ), "-l" ) & _
+        KeyLine( "libpaths", tomlget.StringArray( s.LibPaths ), "-p" ) & _
+        KeyLine( "defines", tomlget.InlineTable( s.Defines ), "-d NAME=value, e.g. { LOG_LEVEL = '2' }" ) & _
+        KeyLine( "subsystem", tomlget.Quoted( s.Subsystem ), "'' = tiko's default | console | gui (Windows)" ) & _
+        KeyLine( "command_line", tomlget.Quoted( s.CommandLine ), "the program's arguments (Run, Start Debugging)" ) & _
+        KeyLine( "working_dir", tomlget.Quoted( s.WorkingDir ), "'' = the program's folder; relative = to the source file's" ) & _
+        KeyLine( "env", tomlget.InlineTable( s.Env ), "added to the program's environment, e.g. { APP_MODE = 'test' }" ) & _
         nl & _
         "[debug]" & nl & _
         KeyLine( "adapter", tomlget.Quoted( s.DebugAdapter ), "'' = lldb-dap from LLVM (PATH, then its usual places)" )
     for each b as BuildConfig in s.Builds
         t &= nl & "[[builds]]" & nl & _
              KeyLine( "name", tomlget.Quoted( b.Name ) ) & _
-             KeyLine( "options", tomlget.Quoted( b.Options ) ) & _
-             KeyLine( "default", BoolText( b.IsDefault ) )
+             KeyLine( "options", tomlget.Quoted( b.Options ) )
     next
     return t
 end function

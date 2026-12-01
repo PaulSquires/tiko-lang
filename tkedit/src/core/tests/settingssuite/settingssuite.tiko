@@ -13,6 +13,7 @@
 #import "tkp/platform"
 #import "tkc/docencoding"
 #import "tkc/settings"
+#import "tkc/build"
 #import "tkc/themes"
 #import "../tally"
 using containers
@@ -122,6 +123,51 @@ private sub SettingsChecks( byref c as tally.Checker )
     dim as settings.SettingsResult el = settings.ParseSettings( "[ui]" & nl & "language = ''" & nl )
     c.Check( el.IsOk( ) andalso (el.Value( ).Language = "en"), "an empty language is English" )
     if bad.IsOk( ) = false then c.SameNum( bad.Failure( ).Line( ), 1, "and says the line" )
+
+    ' [build]: a file built without a project (docs/tkEdit/PROJECTS.md §5, P2)
+    c.Check( (instr( dt, nl & "[build]" & nl ) > 0) andalso (instr( dt, nl & "default = 'Debug' " ) > 0) andalso _
+             (instr( dt, nl & "env = {} " ) > 0) andalso (instr( dt, "[[builds]]" & nl & "name = 'Debug'" & nl & "options = '-g -exx'" & nl & nl ) > 0), _
+             "the defaults' file has [build], default named there, not in [[builds]]" )
+    dim as ustring bt = "[compiler]" & nl & "includes = ['old']" & nl & _
+        "[build]" & nl & "default = 'Release'" & nl & "includes = ['inc dir']" & nl & "libs = ['user32']" & nl & _
+        "libpaths = ['lib']" & nl & "defines = { LOG = '2', ""TWO WORDS"" = 'a b' }" & nl & "subsystem = ' GUI '" & nl & _
+        "command_line = '-v ""x y""'" & nl & "working_dir = 'out'" & nl & "env = { APP_MODE = 'test', N = 3 }" & nl & _
+        "[[builds]]" & nl & "name = 'Debug'" & nl & "options = '-g'" & nl & "default = true" & nl & _
+        "[[builds]]" & nl & "name = 'Release'" & nl & "options = '-O2'" & nl
+    dim as settings.SettingsResult br = settings.ParseSettings( bt )
+    c.Check( br.IsOk( ), "a [build] table parses" )
+    if br.IsOk( ) then
+        dim as settings.EditorSettings b = br.Value( )
+        c.Same( b.DefaultBuild( ), "Release", "[build] default wins over a [[builds]] default = true" )
+        c.Check( (b.Includes.Count( ) = 1) andalso (b.Includes[0] = "inc dir"), "[build] includes win over [compiler]'s" )
+        c.Check( (b.Libs.Count( ) = 1) andalso (b.LibPaths.Count( ) = 1) andalso (b.LibPaths[0] = "lib"), "libs, libpaths read" )
+        c.Check( (b.Defines.Count( ) = 2) andalso (b.Defines[1].Name = "TWO WORDS") andalso (b.Defines[1].Value = "a b"), "defines read, in order" )
+        c.Same( b.Subsystem, "gui", "subsystem read, trimmed, lower-cased" )
+        c.Same( b.CommandLine, "-v ""x y""", "command_line read" )
+        c.Same( b.WorkingDir, "out", "working_dir read" )
+        c.Check( (b.Env.Count( ) = 1) andalso (b.Env[0].Name = "APP_MODE"), "env read; a value that is not a string skipped" )
+        c.Same( build.SettingsFlags( b.Includes, b.Libs, b.LibPaths, b.Defines, b.Subsystem ), _
+                " -i ""inc dir"" -l user32 -p ""lib"" -d LOG=2 -d ""TWO WORDS=a b"" -s gui ", "and the switches it adds to a build" )
+        dim as settings.SettingsResult bw = settings.ParseSettings( settings.ToToml( b ) )
+        c.Check( bw.IsOk( ) andalso (settings.ToToml( bw.Value( ) ) = settings.ToToml( b )), "written and read back the same" )
+        if bw.IsOk( ) then
+            dim as settings.EditorSettings w = bw.Value( )
+            c.Check( (w.DefaultBuild( ) = "Release") andalso (w.Defines.Count( ) = 2) andalso (w.Env[0].Value = "test") andalso _
+                     (w.CommandLine = "-v ""x y""") andalso (w.Includes[0] = "inc dir"), "with every [build] value" )
+        end if
+    end if
+    ' a file from before P2: [compiler] includes and a [[builds]] default = true still read, and are
+    ' written back in [build]
+    dim as settings.SettingsResult old = settings.ParseSettings( "[compiler]" & nl & "includes = ['a']" & nl & _
+        "[[builds]]" & nl & "name = 'X'" & nl & "[[builds]]" & nl & "name = 'Y'" & nl & "default = true" & nl )
+    if old.IsOk( ) then
+        dim as ustring ot = settings.ToToml( old.Value( ) )
+        c.Check( (old.Value( ).DefaultBuild( ) = "Y") andalso (old.Value( ).Includes.Count( ) = 1) andalso _
+                 (instr( ot, nl & "default = 'Y' " ) > 0) andalso (instr( ot, "[compiler]" & nl & "tiko = " ) > 0) andalso _
+                 (instr( ot, nl & "includes = ['a'] " ) > 0), "an old file's includes and default read, and written in [build]" )
+    else
+        c.Check( false, "an old file parses" )
+    end if
 
     dim as fs.FsResultUStr tmp = fs.CreateTempDir( "setsuite" )
     c.Check( tmp.IsOk( ), "a temp folder" )

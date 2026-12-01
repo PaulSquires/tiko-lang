@@ -210,7 +210,9 @@ end function
 
 ' The command that runs exe with args in a console window of its own and waits for a key after
 ' it ends (the old "press any key"): argv[0] is the program to start. The script it needs is
-' written into scriptDir. An empty array: no terminal could be found (Linux).
+' written into scriptDir; it sets env ("NAME=value" each) before it starts the program, because a
+' terminal emulator does not always pass its own environment on (gnome-terminal's server). An
+' empty array: no terminal could be found (Linux).
 '   Windows  a .cmd (it runs through cmd.exe; a GUI process's console child gets a new window)
 '   Linux    a .sh, under $TERMINAL / x-terminal-emulator / gnome-terminal / konsole / ... / xterm
 '   macOS    a .command, opened by Terminal.app (open -a Terminal)
@@ -249,12 +251,18 @@ end function
 
 public function TerminalArgv(byref exe as const ustring, byref args as const Array( of ustring ), _
                               byref workDir as const ustring, byref scriptDir as const ustring, _
-                              byref note as const ustring = "" ) as Array( of ustring )
+                              byref note as const ustring, _
+                              byref env as const Array( of ustring ) ) as Array( of ustring )
     dim as Array( of ustring ) argv
     dim as ustring q = chr( 34 )
     fs.CreateDirAll( scriptDir )
     if CurrentOs( ) = Os.Windows then
         dim as ustring nl = chr( 13, 10 )
+        ' set "NAME=value": the quotes keep & | < > in the value literal (% is still cmd's)
+        dim as ustring envLines
+        for each e as ustring in env
+            if instr( e, "=" ) > 1 then envLines &= "set " & q & e & q & nl
+        next
         dim as ustring line_ = q & exe & q
         for each a as ustring in args
             line_ &= " " & q & a & q
@@ -264,7 +272,7 @@ public function TerminalArgv(byref exe as const ustring, byref args as const Arr
         ' (the script is UTF-8: the console reads the rest of it so once chcp 65001 has run)
         if len( note ) then noteLines = "chcp 65001 >nul" & nl & "echo " & CmdEchoText_( note ) & nl & "echo." & nl
         dim as ustring script = fs.PathJoin( scriptDir, "tkEdit-run.cmd" )
-        fs.WriteAllText( script, "@echo off" & nl & "cd /d " & q & workDir & q & nl & noteLines & line_ & nl & _
+        fs.WriteAllText( script, "@echo off" & nl & "cd /d " & q & workDir & q & nl & envLines & noteLines & line_ & nl & _
                                  "echo." & nl & "pause" & nl )
         argv.Push( script )
         return argv
@@ -274,7 +282,18 @@ public function TerminalArgv(byref exe as const ustring, byref args as const Arr
     for each a as ustring in args
         line_ &= " '" & a & "'"
     next
-    dim as ustring body = "#!/bin/sh" & nl & "cd '" & workDir & "'" & nl & line_ & nl & _
+    ' export NAME='value': the value single-quoted, a quote in it closed, escaped and reopened
+    dim as ustring envLines
+    for each e as ustring in env
+        dim as long eq = instr( e, "=" )
+        if eq <= 1 then continue for
+        dim as ustring v = mid( e, eq + 1 ), qv = "'"
+        for i as long = 1 to len( v )
+            if mid( v, i, 1 ) = "'" then qv &= "'\''" else qv &= mid( v, i, 1 )
+        next
+        envLines &= "export " & left( e, eq - 1 ) & "=" & qv & "'" & nl
+    next
+    dim as ustring body = "#!/bin/sh" & nl & "cd '" & workDir & "'" & nl & envLines & line_ & nl & _
                           "printf '\n[exit %s] press Enter ' $?" & nl & "read _" & nl
     if CurrentOs( ) = Os.MacOS then
         dim as ustring script = fs.PathJoin( scriptDir, "tkEdit-run.command" )

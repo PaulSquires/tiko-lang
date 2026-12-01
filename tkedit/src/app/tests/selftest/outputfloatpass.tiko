@@ -123,7 +123,7 @@ public sub OutputFloatPass( byref t as Tally, byval sc as single )
     mw.Execute( Cmd.OutputFloat )
     Settle( h )
     t.Check( mw.OutputShown andalso (mw.OutFloat <> 0) andalso (o->frame->pHost = tkForm_Host( mw.OutFloat )), P( sc, "output float: Float Output floats and shows it" ) )
-    if mw.OutFloat then
+    if (mw.OutFloat <> 0) andalso sr.IsOk( ) then
         dim as long ww, wh
         SDL_GetWindowSize( tkForm_Host( mw.OutFloat )->win, @ww, @wh )
         t.Check( (ww = sr.Value( ).OutW) andalso (wh = sr.Value( ).OutH), P( sc, "output float: at the size it had" ) )

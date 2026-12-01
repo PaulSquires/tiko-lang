@@ -76,9 +76,12 @@ extern "C"
     declare function tkd_GetExitCodeProcess stdcall alias "GetExitCodeProcess" ( byval h as any ptr, byval code as ulong ptr ) as long
     declare function tkd_CloseHandle stdcall alias "CloseHandle" ( byval h as any ptr ) as long
     declare function tkd_GetLastError stdcall alias "GetLastError" ( ) as ulong
+    declare function tkd_GetEnvironmentStringsW stdcall alias "GetEnvironmentStringsW" ( ) as wstring ptr
+    declare function tkd_FreeEnvironmentStringsW stdcall alias "FreeEnvironmentStringsW" ( byval p as wstring ptr ) as long
 end extern
 const TKD_CREATE_SUSPENDED = &h4
 const TKD_CREATE_NEW_CONSOLE = &h10
+const TKD_CREATE_UNICODE_ENVIRONMENT = &h400
 const TKD_WAIT_OBJECT_0 = 0
 #endif
 
@@ -161,6 +164,8 @@ public type DBGENGINE
     args       as Array( of ustring )
     useTerminal as boolean     ' Linux / macOS: a console program gets a terminal of its own
     scriptDir  as string       ' where the holder script and its tty file go
+    workDir    as string       ' the folder the program runs in; "" = its own
+    env        as Array( of ustring )   ' "NAME=value" each, added to the environment it inherits
     lastError  as string
     loaded     as boolean
     active     as boolean
@@ -792,6 +797,49 @@ private sub Configure_( )
 end sub
 
 #if defined( TIKO_OS_WINDOWS )
+' The process's environment with overrides ("NAME=value" each) put over it -- a name matched in any
+' case, as Windows does -- as a CreateProcessW block: UTF-16 strings, each NUL-ended, and a NUL
+' after the last. deallocate it.
+private function EnvBlock_( byref overrides as const Array( of ustring ) ) as ushort ptr
+    dim as Array( of ustring ) all_
+    dim as wstring ptr cur = tkd_GetEnvironmentStringsW( )
+    if cur then
+        dim as wstring ptr q = cur
+        while q[0] <> 0
+            dim as ustring one = *q
+            all_.Push( one )
+            q += len( *q ) + 1
+        wend
+        tkd_FreeEnvironmentStringsW( cur )
+    end if
+    for each o as ustring in overrides
+        dim as long eq = instr( o, "=" )
+        if eq <= 1 then continue for
+        dim as ustring key_ = lcase( left( o, eq ) )
+        dim as boolean put_ = false
+        for i as long = 0 to all_.Count( ) - 1
+            if lcase( left( all_[i], len( key_ ) ) ) = key_ then all_[i] = o : put_ = true : exit for
+        next
+        if put_ = false then all_.Push( o )
+    next
+    dim as long units = 1
+    for each e as ustring in all_
+        dim as wstring ptr w = strptr( e )
+        units += len( *w ) + 1
+    next
+    dim as ushort ptr b = callocate( units * 2 )
+    dim as long at = 0
+    for each e as ustring in all_
+        dim as wstring ptr w = strptr( e )
+        dim as long n = len( *w )
+        for k as long = 0 to n - 1
+            b[at + k] = w[k]
+        next
+        at += n + 1
+    next
+    return b
+end function
+
 ' WINDOWS: the program created suspended in a console of its own, lldb-dap attached, resumed.
 private function Launch_( ) as boolean
     dim as string dirOf = left( gDbgE.exe, instrrev( gDbgE.exe, any "\/" ) )
@@ -805,10 +853,20 @@ private function Launch_( ) as boolean
     si.cb = sizeof( TKD_STARTUPINFOW )
     dim as ustring wExe = gDbgE.exe
     dim as ustring wDir = dirOf
+    if len( gDbgE.workDir ) then wDir = gDbgE.workDir
     dim as wstring ptr pDir = 0
-    if len( dirOf ) then pDir = strptr( wDir )
+    if len( wDir ) then pDir = strptr( wDir )
+    ' THE ENVIRONMENT: tkEdit's own with the session's env over it, as one UTF-16 block
+    ' (NAME=value NUL ... NUL); none given = inherited as it is
+    dim as ulong flags = TKD_CREATE_SUSPENDED or TKD_CREATE_NEW_CONSOLE
+    dim as ushort ptr envBlock = 0
+    if gDbgE.env.Count( ) > 0 then
+        envBlock = EnvBlock_( gDbgE.env )
+        flags or= TKD_CREATE_UNICODE_ENVIRONMENT
+    end if
     dim as long ok = tkd_CreateProcessW( strptr( wExe ), strptr( wCmd ), 0, 0, 0, _
-                                         TKD_CREATE_SUSPENDED or TKD_CREATE_NEW_CONSOLE, 0, pDir, @si, @gDbgE.pi )
+                                         flags, envBlock, pDir, @si, @gDbgE.pi )
+    if envBlock then deallocate( envBlock )
     dim as ulong launchErr = tkd_GetLastError( )
     if ok = 0 then
         Dap_Close( )
@@ -912,8 +970,15 @@ private function Launch_( ) as boolean
         dim as string a8 = a
         argJ &= iif( len( argJ ), ",", "" ) & Q_( a8 )
     next
+    if len( gDbgE.workDir ) then dirOf = gDbgE.workDir
+    ' env: lldb-dap's "NAME=value" strings, added to what the program inherits
+    dim as string envJ = ""
+    for each e as ustring in gDbgE.env
+        dim as string e8 = e
+        envJ &= iif( len( envJ ), ",", "" ) & Q_( e8 )
+    next
     dim as string req = "{""program"":" & Q_( gDbgE.exe ) & ",""cwd"":" & Q_( dirOf ) & ",""args"":[" & argJ & "]" & _
-                        ",""initCommands"":" & InitCommands_( )
+                        ",""env"":[" & envJ & "]" & ",""initCommands"":" & InitCommands_( )
     if len( tty ) then req &= ",""stdio"":[" & Q_( tty ) & "," & Q_( tty ) & "," & Q_( tty ) & "]"
     dim as long launchSeq = Dap_Send( "launch", req & "}" )
     dim as string whyNot
@@ -987,7 +1052,8 @@ end sub
 ' Start a session on 'exe' (built with -g). 'useTerminal': Linux / macOS give a console program a
 ' terminal of its own, its holder script written into 'scriptDir'. Notes follow (Engine_NextNote).
 public function Engine_Start( byref exe as const string, byref args as const Array( of ustring ), _
-                              byval useTerminal as boolean, byref scriptDir as const string ) as long
+                              byval useTerminal as boolean, byref scriptDir as const string, _
+                              byref workDir as const string, byref env as const Array( of ustring ) ) as long
     if gDbgE.active then return DBGP_ERR_BUSY
     if gDbgE.worker then threadwait( gDbgE.worker ) : gDbgE.worker = 0
     if gDbgE.notesReady = false then
@@ -1001,6 +1067,8 @@ public function Engine_Start( byref exe as const string, byref args as const Arr
     gDbgE.args = args
     gDbgE.useTerminal = useTerminal
     gDbgE.scriptDir = scriptDir
+    gDbgE.workDir = workDir
+    gDbgE.env = env
     gDbgE.doneFile = ""
     gDbgE.lastError = ""
     gDbgE.active = true
