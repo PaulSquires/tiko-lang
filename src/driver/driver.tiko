@@ -1099,9 +1099,9 @@ function Run _
         '' .res directly, so there is no object in between; fbc asks GoRC for a COFF
         '' object instead and arrives at the same .rsrc section.
         ''
-        '' WINDOWS ONLY, and said rather than ignored: there is nothing to link a
-        '' resource into on ELF, and a '.rc' handed to a Linux build is a mistake.
-        for i as int32 = 0 to rcInputs.Count - 1
+        '' WINDOWS ONLY, said rather than ignored (nothing to link it into on ELF). NOT IN A SCAN,
+        '' which links nothing: tkEdit scanning a .rc ran llvm-rc, a console flashing (2026-12-01).
+        for i as int32 = 0 to iif( scanning, -1, rcInputs.Count - 1 )
             if Tko.TargetIsWindows( ctx.options.target ) = false then
                 ctx.diags.ReportGlobal( Tko.TKO0108, rcInputs[i] )
                 continue for
