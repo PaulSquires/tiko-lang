@@ -72,15 +72,30 @@ cannot, it asks for it once, when it starts.
 | `Shift+F5` | Run the last build |
 | `Ctrl+Alt+F5` | Rebuild everything |
 | `Ctrl+Shift+F5` | Set the arguments the program is run with |
-| `F7` | Choose a build configuration: *Debug* (`-g -exx`, the default), *Release* (`-O2`) or *MinSizeRel* (`-Os`); a click on its name in the status line does the same |
+| `F7` | Choose a build configuration: *Debug* (`-g -exx`, the default), *Release* (`-O2`) or *MinSizeRel* (`-Os`); a click on its name in the status line, beside `Ln, Col`, does the same |
 | `Alt+PgDn` / `Alt+PgUp` | Go to the next or previous error |
 
-What `F5` builds depends on what you have open. With a project — a folder with a `tiko.toml`,
-opened by opening that file — it builds the project's target, as `tiko build` would: *Debug*
-as `tiko build`, into `out/debug`, and *Release* and *MinSizeRel* as
-`tiko build --profile release`, into `out/release` (Chapter 31). Without one, it builds the file
-you are editing. Modified source files are saved first. The configurations are the `[[builds]]`
-tables of `settings.toml`, and the one you choose is the one marked `default = true` there.
+What `F5` builds depends on what you have open. Without a project, it builds the file you are
+editing. With a project — a folder with a `project.toml` (or a `tiko.toml`), opened by opening
+that file — it builds the project's program, its first `[target]`, with the configuration you
+chose: `tiko build --profile none --options "-O2"` for *Release*, into `out/none` unless the
+project names its own output file (Chapter 31). The `none` profile adds nothing of its own, so the
+configuration says exactly how the program is built, and the project's own compiler switches go
+after it. Modified source files are saved first.
+
+The configurations are the same with a project or without one. **Build Configurations...**, at
+the top of the `F7` list, opens **Settings** on its **Builds** page: *Add* or *Modify* opens a
+small form with the configuration's name, its optimisation, Console or GUI, runtime checks, debug
+information and the other common switches, and **Paths and Defines...** for its `-i`, `-l`, `-p`
+and `-d`. The one you choose is remembered: without a project as `settings.toml`'s default, with
+one for that project.
+
+A click on **Project** in the status line opens **Project Options** (with no project open, it
+asks for a new one first). It has one page: the program's **Output file name** and **Command
+line**; **Compiler switches**, added to those of the configuration; the folders to **Copy output
+to** after each build; and **Create resource file and manifest**, which writes a `resource.rc`
+and a `manifest.xml` beside the project file and adds them to the build. **OK** changes only the
+lines of `project.toml` you changed, so your comments stay.
 
 When the build fails, the compiler's errors open in the output pane at the bottom of the window,
 each with its `TKOnnnn` identifier, and are underlined in the source; `Alt+PgDn` takes you from
@@ -184,13 +199,14 @@ turns all of this off.
 
 ### Settings
 
-tkEdit is configured with three text files, and saving one applies it:
+Each of tkEdit's settings has a dialog, and a text file behind it that you can edit too; saving
+the file applies it:
 
-| Key | File |
+| Key | Opens |
 |---|---|
-| `Ctrl+Comma` | `settings.toml` — fonts, tabs, the build, the language of the menus |
-| `Ctrl+K` | `keybindings.toml` — every key in this section can be moved |
-| `Ctrl+Shift+T` | the theme, light or dark |
+| `Ctrl+Comma` | **Settings** (the Settings panel in the status line too): the editor, appearance, files, build configurations, the program's command line, the compiler and the debugger, kept in `settings.toml`; **Edit as Text** opens the file |
+| `Ctrl+K` | **Keyboard Shortcuts**: every key in this section can be moved, kept in `keybindings.toml` |
+| `Ctrl+Shift+T` | the **Theme Center**: the theme, light or dark |
 
 ## The language server
 
@@ -338,10 +354,12 @@ believe it — `F5` in tkEdit, `Ctrl+F5` in VS Code — and read the errors that
 
 - tkEdit and tiko-lsp read your code as you type, without compiling it. They catch mistakes in
   its shape; the compiler catches the rest, when you build.
-- tkEdit comes with tiko (`tiko-lang/tkedit`). `F5` builds and runs — a `tiko.toml` project, or
-  else the current file — and `Alt+PgDn` walks the compiler's errors.
+- tkEdit comes with tiko (`tiko-lang/tkedit`). `F5` builds and runs — a project's program, or
+  else the current file — with the build configuration chosen with `F7`, and `Alt+PgDn` walks the
+  compiler's errors.
 - `F12` goes to a declaration, `Ctrl+P` finds any name, codetips show parameters as you type, and
-  three TOML files hold every setting.
+  the Settings, Keyboard Shortcuts and Project Options dialogs set everything (TOML files behind
+  them).
 - tiko-lsp gives any editor that speaks the Language Server Protocol completion, hover, signature
   help, go to definition, references, rename, formatting and errors as you type.
 - In VS Code, install the **Tiko** extension: it carries the server, runs your program with

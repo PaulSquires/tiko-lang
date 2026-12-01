@@ -157,14 +157,14 @@ An unknown profile is `TKO0163`. Each profile writes to its own `out/<profile>/`
 
 ### `[run]`
 
-`[run]` belongs to the editor: how it runs the program it built. tiko skips it, and any `[run.<name>]` table, without reading a line of it, so an editor may keep there whatever it needs and `tiko build` never refuses the file for it. tkEdit keeps the program's command line, working folder and environment there:
+`[run]` belongs to the editor: how it runs the program it built. tiko skips it, and any `[run.<name>]` table, without reading a line of it, so an editor may keep there whatever it needs and `tiko build` never refuses the file for it. tkEdit keeps the program's command line there (Project Options, Run Arguments):
 
 ```toml
 [run]
 command_line = '-v "two words"'
-working_dir  = 'out'
-env          = { APP_MODE = "test" }
 ```
+
+**tkEdit** builds a project's first `[target]` with the build configuration picked in its status line -- a `[[builds]]` entry of its `settings.toml` -- as `tiko build <target> --manifest <folder> --profile none --options "<the configuration's options>"`. The target's own `options`, `output`, `copy_to` and `resources` are tiko's to apply; tkEdit's Project Options dialog edits them, and leaves every other table and key of the file as it is.
 
 ## What is not done twice
 

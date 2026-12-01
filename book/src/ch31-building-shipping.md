@@ -334,8 +334,10 @@ The `debug` in `out/debug` is the **profile**: a named set of compiler options. 
 uses `debug`, which is `-g -exx -O0`, a checked build, and so does `tiko run`. `--profile release`
 builds with `-O2` instead, into `out/release`, and the program above then prints
 `release build`. Both are built in, and so is `asan`, `-g -exx -O1 -fsanitize=address`, for
-finding memory errors (Chapter 19). A `[profile.name]` table changes one or
-declares another:
+finding memory errors (Chapter 19). A fourth, `none`, adds nothing at all: `tiko build --profile
+none --options "-O2"` builds with exactly the options given, into `out/none` — the way tkEdit
+builds a project with the build configuration you chose (Chapter 2). A `[profile.name]` table
+changes one or declares another:
 
 ```toml
 [profile.fast]

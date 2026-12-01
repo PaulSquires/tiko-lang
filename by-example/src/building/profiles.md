@@ -42,8 +42,10 @@ thread-safe runtime: true
 |---|---|
 | `debug` | `-g -exx -O0`: a [checked build](checked.md), with debug information |
 | `release` | `-O2` |
+| `asan` | `-g -exx -O1 -fsanitize=address`: [AddressSanitizer](../testing/asan.md) |
+| `none` | nothing: `--options` alone says how it is built (`tiko build --profile none --options "-O2"`), as tkEdit builds a project |
 
-Both are built in. A `[profile.name]` table changes one or declares another:
+All four are built in. A `[profile.name]` table changes one or declares another:
 
 | Key | Sets |
 |---|---|
