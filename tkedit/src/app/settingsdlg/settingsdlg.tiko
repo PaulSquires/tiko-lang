@@ -1,0 +1,877 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' settingsdlg -- the Settings dialog (docs/tkEdit/PROJECTS.md §9.2, PJ8-PJ12): every key of
+' settings.toml on a page of its own table, so building, running and the editor are set without
+' editing TOML. The Settings panel and Ctrl+Comma open it; File > Open settings.toml still opens
+' the file.
+'
+' A page list on the left, the page on the right, under it the table the page writes
+' ("settings.toml: [editor]"), and Edit as Text, OK and Cancel. It edits a COPY (Work): the
+' controls are loaded from it at Open and read back into it (Collect) when the person ends the
+' dialog with anything but Cancel. The host writes Work as settings.toml (settings.ToToml, as the
+' file has always been written) and applies it. Edit as Text, Keyboard Shortcuts... and Theme
+' Center... end the dialog the same way OK does -- what was changed is kept -- and the host then
+' opens the file, the Keyboard Shortcuts dialog or the Theme Center.
+'
+' A window of its own first and modal second (Open, then RunModal), as the Keyboard Shortcuts
+' dialog: the self-test drives it open.
+#module "settingsdlg"
+
+#import "std/containers"
+#import "std/strings"
+#import "tkc/i18n"
+#import "tkc/settings"
+#import "tkc/tomlget"
+#import "tkc/docencoding"
+#import "tka/dlgparts"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkListTree"
+#import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkLabel"
+#import "vendor/tkControls/tkTextBox"
+#import "vendor/tkControls/tkCheckBox"
+#import "vendor/tkControls/tkComboBox"
+#import "vendor/tkControls/tkNumericUpDown"
+#import "vendor/tkControls/tkPaint"
+using containers
+using tkApp
+using tkHost
+using tkListTree
+using tkButton
+using tkLabel
+using tkTextBox
+using tkCheckBox
+using tkComboBox
+using tkNumericUpDown
+using tkPaint
+
+' How the dialog ended: what the host does next.
+public enum Outcome explicit
+    Cancelled = 0
+    Ok
+    EditAsText                    ' kept, then settings.toml opens as text
+    KeysDialog                    ' kept, then Keyboard Shortcuts opens
+    ThemeCenter                   ' kept, then the Theme Center opens
+end enum
+
+public enum Page explicit
+    Editor = 0
+    Appearance
+    StatusBar
+    Files
+    Build
+    Run
+    Builds
+    Compiler
+    Debugger
+end enum
+public const PAGE_COUNT = 9
+
+' the PathRow kinds the host's picker is asked for
+public const PICK_FONT_FILE = 1
+public const PICK_FOLDER = 2
+public const PICK_PROGRAM = 3
+
+' design units
+const as long SD_CLIENT_W = 860
+const as long SD_CLIENT_H = 580
+const as long SD_MARGIN = 16
+const as long SD_LIST_W = 170
+const as long SD_LABEL_W = 170
+const as long SD_ROW_H = 28
+const as long SD_CHECK_H = 26
+const as long SD_GAP = 8
+const as long SD_FOOTER_H = 52
+const as long SD_HINT_H = 22
+const as long SD_BTN_W = 104
+const as long SD_BTN_H = 32
+
+' One row of a page: a caption and a control, a check box the width of its column, a part (a
+' PathRow or ListEditor of the dialog's), or a button. Half rows go two to a line.
+type SdRow_
+    Page as long
+    Lbl as TK_WIDGET ptr
+    Ctl as TK_WIDGET ptr
+    PathIdx as long = -1
+    ListIdx as long = -1
+    H as long                     ' design units
+    Half as boolean
+    IsButton as boolean
+end type
+
+const MAX_PATHS = 4
+const MAX_LISTS = 7
+
+public type SettingsDialog
+    Win as TK_FORM ptr
+    Work as settings.EditorSettings
+    Result as Outcome
+    IsModal as boolean
+    Pick as dlgparts.PathPickProc
+    ThemeNames as Array( of ustring )
+    LangCodes as Array( of ustring )
+    CompilerFound as ustring              ' the "in force" lines: what the host found
+    AdapterFound as ustring
+    CurPage as long
+
+    PageList as TK_WIDGET ptr
+    PageFrame( 0 to PAGE_COUNT - 1 ) as TK_WIDGET ptr
+    Hint as TK_WIDGET ptr                 ' the table the page writes; why OK refused, when it did
+    BtnText as TK_WIDGET ptr
+    BtnOk as TK_WIDGET ptr
+    BtnCancel as TK_WIDGET ptr
+    Rows as Array( of SdRow_ )
+    Paths( 0 to MAX_PATHS - 1 ) as dlgparts.PathRow
+    Lists( 0 to MAX_LISTS - 1 ) as dlgparts.ListEditor
+    NPaths as long
+    NLists as long
+
+    ' [editor]
+    EdFont as long                        ' a Paths index
+    EdFontSize as TK_WIDGET ptr
+    EdSpacing as TK_WIDGET ptr
+    EdTab as TK_WIDGET ptr
+    EdUseTabs as TK_WIDGET ptr
+    EdLineNumbers as TK_WIDGET ptr
+    EdWhitespace as TK_WIDGET ptr
+    EdWrap as TK_WIDGET ptr
+    EdCaretLine as TK_WIDGET ptr
+    EdIndentGuides as TK_WIDGET ptr
+    EdFoldMargin as TK_WIDGET ptr
+    EdAutoIndent as TK_WIDGET ptr
+    EdAutoEnd as TK_WIDGET ptr
+    EdCodeTips as TK_WIDGET ptr
+    EdDoubleComment as TK_WIDGET ptr
+    EdMarginClick as TK_WIDGET ptr
+    BtnKeys as TK_WIDGET ptr
+    ' [ui]
+    UiTheme as TK_WIDGET ptr
+    UiThemeMode as TK_WIDGET ptr
+    UiFontSize as TK_WIDGET ptr
+    UiLanguage as TK_WIDGET ptr
+    UiShowMenu as TK_WIDGET ptr
+    UiTabStrip as TK_WIDGET ptr
+    UiSingle as TK_WIDGET ptr
+    UiExplorer as TK_WIDGET ptr
+    UiExplorerSide as TK_WIDGET ptr
+    UiHideGenerated as TK_WIDGET ptr
+    BtnTheme as TK_WIDGET ptr
+    ' [statusbar]
+    SbProject as TK_WIDGET ptr
+    SbSettings as TK_WIDGET ptr
+    SbKeys as TK_WIDGET ptr
+    ' [files]
+    FiEol as TK_WIDGET ptr
+    FiEncoding as TK_WIDGET ptr
+    FiSaveBefore as TK_WIDGET ptr
+    FiTrim as TK_WIDGET ptr
+    ' [build]
+    BuDefault as TK_WIDGET ptr
+    BuSubsystem as TK_WIDGET ptr
+    BuIncludes as long                    ' Lists indexes
+    BuLibs as long
+    BuLibPaths as long
+    BuDefines as long
+    ' [build]: running
+    RuCommandLine as TK_WIDGET ptr
+    RuWorkingDir as long                  ' a Paths index
+    RuEnv as long
+    ' [[builds]]
+    BsBuilds as long                      ' a Lists index (pairs: name, options)
+    ' [compiler], [debug]
+    CoTiko as long
+    CoFound as TK_WIDGET ptr
+    CoTerminal as TK_WIDGET ptr
+    DbAdapter as long
+    DbFound as TK_WIDGET ptr
+
+    declare sub Open( byval owner as TK_FORM ptr, byref s as const settings.EditorSettings )
+    declare function RunModal( ) as Outcome
+    declare sub Close( )
+    declare sub Finish( byval how as Outcome )
+    declare sub Layout( )
+    declare sub ShowPage( byval p as long )
+    declare function Collect( byref why as ustring ) as boolean
+    declare sub LoadViews( )
+    declare sub FillDefaultBuilds( )
+    declare function PageName( byval p as long ) as ustring
+    declare function PageTable( byval p as long ) as ustring
+    ' row makers (the page the next rows go on is CurPage while building)
+    declare function AddCheck( byref text as const ustring, byval half as boolean = true ) as TK_WIDGET ptr
+    declare function AddNumber( byref caption as const ustring, byval lo as long, byval hi as long ) as TK_WIDGET ptr
+    declare function AddCombo( byref caption as const ustring, byref items as const Array( of ustring ) ) as TK_WIDGET ptr
+    declare function AddText( byref caption as const ustring ) as TK_WIDGET ptr
+    declare function AddLabel( byref caption as const ustring ) as TK_WIDGET ptr
+    declare function AddPath( byref caption as const ustring, byval kind as long, byref cue as const ustring ) as long
+    declare function AddList( byref caption as const ustring, byval pairs as boolean, byval h as long, byval half as boolean, _
+                              byref nameCap as const ustring = "", byref valueCap as const ustring = "" ) as long
+    declare function AddButton( byref text as const ustring ) as TK_WIDGET ptr
+end type
+
+' ---------------------------------------------------------------------- small helpers
+
+private function Dlg_( byval w as TK_WIDGET ptr ) as SettingsDialog ptr
+    dim as TK_FORM ptr f = tkForm_FromWidget( w )
+    if f = 0 then return 0
+    return f->Tag
+end function
+
+private sub RaiseOwner_( byval f as TK_FORM ptr )
+    if (f <> 0) andalso (f->pOwner <> 0) then SDL_RaiseWindow( f->pOwner->host->win )
+end sub
+
+private function Container_( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as boolean
+    return false
+end function
+
+private function Items_( byref a as const ustring ) as Array( of ustring )
+    ' "a|b|c" as three items
+    dim as Array( of ustring ) out_
+    dim as long st = 1
+    while st <= len( a ) + 1
+        dim as long e = instr( st, a, "|" )
+        if e = 0 then e = len( a ) + 1
+        out_.Push( mid( a, st, e - st ) )
+        st = e + 1
+    wend
+    return out_
+end function
+
+private function ComboIndexOf_( byval c as TK_WIDGET ptr, byref text as const ustring ) as long
+    for i as long = 0 to tkComboBox_GetCount( c ) - 1
+        if lcase( tkComboBox_GetItemText( c, i ) ) = lcase( text ) then return i
+    next
+    return -1
+end function
+
+' The selected item's text; "" with none.
+private function ComboText_( byval c as TK_WIDGET ptr ) as ustring
+    dim as long i = tkComboBox_GetCurSel( c )
+    if i < 0 then return ""
+    return tkComboBox_GetItemText( c, i )
+end function
+
+private function Number_( byval w as TK_WIDGET ptr ) as long
+    return clng( tkNumericUpDown_GetValue( w ) )
+end function
+
+private function Trimmed_( byref a as const Array( of ustring ) ) as Array( of ustring )
+    dim as Array( of ustring ) o
+    for each s as ustring in a
+        if len( trim( s ) ) then o.Push( trim( s ) )
+    next
+    return o
+end function
+
+private sub OnSdButton( byval h as TK_WIDGET ptr, byval id as long )
+    dim as SettingsDialog ptr d = Dlg_( h )
+    if d = 0 then exit sub
+    select case h
+    case d->BtnOk : d->Finish( Outcome.Ok )
+    case d->BtnCancel : d->Finish( Outcome.Cancelled )
+    case d->BtnText : d->Finish( Outcome.EditAsText )
+    case d->BtnKeys : d->Finish( Outcome.KeysDialog )
+    case d->BtnTheme : d->Finish( Outcome.ThemeCenter )
+    end select
+end sub
+
+private sub OnPageSel( byval h as TK_WIDGET ptr, byval row as integer )
+    dim as SettingsDialog ptr d = Dlg_( h )
+    if (d = 0) orelse (row < 0) then exit sub
+    d->ShowPage( row )
+end sub
+
+' ---------------------------------------------------------------------- rows
+
+function SettingsDialog.AddCheck( byref text as const ustring, byval half as boolean ) as TK_WIDGET ptr
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Ctl = tkCheckBox_Create( PageFrame( CurPage ), 1 )
+    tkCheckBox_SetText( r.Ctl, text )
+    r.H = SD_CHECK_H
+    r.Half = half
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+private function Caption_( byval parent as TK_WIDGET ptr, byref text as const ustring ) as TK_WIDGET ptr
+    dim as TK_WIDGET ptr l = tkLabel_Create( parent, 1 )
+    tkLabel_SetText( l, text )
+    tkLabel_SetVAlign( l, TK_DT_VCENTER )
+    tkLabel_SetEllipsis( l, true )
+    return l
+end function
+
+function SettingsDialog.AddNumber( byref caption as const ustring, byval lo as long, byval hi as long ) as TK_WIDGET ptr
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Lbl = Caption_( PageFrame( CurPage ), caption )
+    r.Ctl = tkNumericUpDown_Create( PageFrame( CurPage ), 1 )
+    tkNumericUpDown_SetRange( r.Ctl, lo, hi )
+    tkNumericUpDown_SetIncrement( r.Ctl, 1 )
+    tkNumericUpDown_SetDecimalPlaces( r.Ctl, 0 )
+    r.H = SD_ROW_H
+    r.Half = true
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function SettingsDialog.AddCombo( byref caption as const ustring, byref items as const Array( of ustring ) ) as TK_WIDGET ptr
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Lbl = Caption_( PageFrame( CurPage ), caption )
+    r.Ctl = tkComboBox_Create( PageFrame( CurPage ), 1 )
+    dim as long n = 0
+    for each it as ustring in items
+        tkComboBox_AddItem( r.Ctl, it, n )
+        n += 1
+    next
+    r.H = SD_ROW_H
+    r.Half = true
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function SettingsDialog.AddText( byref caption as const ustring ) as TK_WIDGET ptr
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Lbl = Caption_( PageFrame( CurPage ), caption )
+    r.Ctl = tkTextBox_Create( PageFrame( CurPage ), 1, false )
+    r.H = SD_ROW_H
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function SettingsDialog.AddLabel( byref caption as const ustring ) as TK_WIDGET ptr
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Lbl = Caption_( PageFrame( CurPage ), caption )
+    r.Ctl = Caption_( PageFrame( CurPage ), "" )
+    r.H = SD_ROW_H
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function SettingsDialog.AddPath( byref caption as const ustring, byval kind as long, byref cue as const ustring ) as long
+    dim as long k = NPaths
+    NPaths += 1
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Lbl = Caption_( PageFrame( CurPage ), caption )
+    Paths( k ).Create( PageFrame( CurPage ), Win, Pick, kind, cue )
+    r.PathIdx = k
+    r.H = SD_ROW_H
+    Rows.Push( r )
+    return k
+end function
+
+function SettingsDialog.AddList( byref caption as const ustring, byval pairs as boolean, byval h as long, byval half as boolean, _
+                                 byref nameCap as const ustring, byref valueCap as const ustring ) as long
+    dim as long k = NLists
+    NLists += 1
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Lbl = Caption_( PageFrame( CurPage ), caption )
+    Lists( k ).Create( PageFrame( CurPage ), Win, pairs, nameCap, valueCap )
+    r.ListIdx = k
+    r.H = h
+    r.Half = half
+    Rows.Push( r )
+    return k
+end function
+
+function SettingsDialog.AddButton( byref text as const ustring ) as TK_WIDGET ptr
+    dim as SdRow_ r
+    r.Page = CurPage
+    r.Ctl = tkButton_Create( PageFrame( CurPage ), 1 )
+    dim as ustring t = text
+    tkButton_SetText( r.Ctl, t )
+    tkButton_SetClickCallback( r.Ctl, @OnSdButton )
+    r.H = SD_BTN_H
+    r.Half = true
+    r.IsButton = true
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+' ---------------------------------------------------------------------- the pages
+
+function SettingsDialog.PageName( byval p as long ) as ustring
+    select case p
+    case Page.Editor : return i18n.Tr( "prefs.page_editor", "Editor" )
+    case Page.Appearance : return i18n.Tr( "prefs.page_appearance", "Appearance" )
+    case Page.StatusBar : return i18n.Tr( "prefs.page_statusbar", "Status bar" )
+    case Page.Files : return i18n.Tr( "prefs.page_files", "Files" )
+    case Page.Build : return i18n.Tr( "prefs.page_build", "Build" )
+    case Page.Run : return i18n.Tr( "prefs.page_run", "Run" )
+    case Page.Builds : return i18n.Tr( "prefs.page_builds", "Builds" )
+    case Page.Compiler : return i18n.Tr( "prefs.page_compiler", "Compiler" )
+    case Page.Debugger : return i18n.Tr( "prefs.page_debugger", "Debugger" )
+    end select
+    return ""
+end function
+
+' What the page writes, as the line under it says it.
+function SettingsDialog.PageTable( byval p as long ) as ustring
+    select case p
+    case Page.Editor : return "settings.toml: [editor]"
+    case Page.Appearance : return "settings.toml: [ui]"
+    case Page.StatusBar : return "settings.toml: [statusbar]"
+    case Page.Files : return "settings.toml: [files]"
+    case Page.Build : return "settings.toml: [build] -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
+    case Page.Run : return "settings.toml: [build] command_line, working_dir, env -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
+    case Page.Builds : return "settings.toml: [[builds]] -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
+    case Page.Compiler : return "settings.toml: [compiler]"
+    case Page.Debugger : return "settings.toml: [debug]"
+    end select
+    return ""
+end function
+
+sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.EditorSettings )
+    Work = s
+    Result = Outcome.Cancelled
+    Win = tkApp_NewForm( i18n.Tr( "prefs.title", "Settings" ), SD_CLIENT_W, SD_CLIENT_H, owner, tkForm_Host( owner )->fScaleForced )
+    if Win = 0 then exit sub
+    Win->Tag = @this
+    tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
+        RaiseOwner_( f )
+        return true
+    end function )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    PageList = tkListTree_Create( root_, 2 )
+    tkListTree_ShowHeader( PageList, false )
+    tkListTree_ShowTwisty( PageList, false )
+    tkListTree_AddColumn( PageList, "", tkForm_Scale( Win, SD_LIST_W ) )
+    tkListTree_SetFillColumn( PageList, 0 )
+    tkListTree_SetBorderWidth( PageList, 1 )
+    for p as long = 0 to PAGE_COUNT - 1
+        tkListTree_AddString( PageList, this.PageName( p ), p )
+        PageFrame( p ) = tkWidget_CreateChild( root_, 10 + p, @Container_, @this )
+    next
+    tkListTree_SetSelChangeCallback( PageList, @OnPageSel )
+
+    ' ---- Editor
+    CurPage = Page.Editor
+    EdFont = this.AddPath( i18n.Tr( "prefs.font", "Font" ), PICK_FONT_FILE, i18n.Tr( "prefs.font_cue", "the bundled JetBrains Mono" ) )
+    EdFontSize = this.AddNumber( i18n.Tr( "prefs.font_size", "Font size" ), 6, 72 )
+    EdSpacing = this.AddNumber( i18n.Tr( "prefs.line_spacing", "Line spacing" ), 0, 20 )
+    EdTab = this.AddNumber( i18n.Tr( "prefs.tab_size", "Tab size" ), 1, 16 )
+    dim as Array( of ustring ) mc = Items_( i18n.Tr( "prefs.margin_items", "Bookmark|Breakpoint" ) )
+    EdMarginClick = this.AddCombo( i18n.Tr( "prefs.margin_click", "Margin click" ), mc )
+    EdUseTabs = this.AddCheck( i18n.Tr( "prefs.use_tabs", "Use tabs" ) )
+    EdLineNumbers = this.AddCheck( i18n.Tr( "prefs.line_numbers", "Line numbers" ) )
+    EdWhitespace = this.AddCheck( i18n.Tr( "prefs.whitespace", "Show whitespace" ) )
+    EdWrap = this.AddCheck( i18n.Tr( "prefs.wrap", "Wrap long lines" ) )
+    EdCaretLine = this.AddCheck( i18n.Tr( "prefs.caret_line", "Highlight the caret line" ) )
+    EdIndentGuides = this.AddCheck( i18n.Tr( "prefs.indent_guides", "Indent guides" ) )
+    EdFoldMargin = this.AddCheck( i18n.Tr( "prefs.fold_margin", "Fold margin" ) )
+    EdAutoIndent = this.AddCheck( i18n.Tr( "prefs.auto_indent", "Auto indent" ) )
+    EdAutoEnd = this.AddCheck( i18n.Tr( "prefs.auto_end", "Close blocks (end sub)" ) )
+    EdCodeTips = this.AddCheck( i18n.Tr( "prefs.codetips", "Completion and call tips" ) )
+    EdDoubleComment = this.AddCheck( i18n.Tr( "prefs.double_comment", "Comment with two marks" ) )
+    BtnKeys = this.AddButton( i18n.Tr( "prefs.keys_button", "Keyboard Shortcuts..." ) )
+
+    ' ---- Appearance
+    CurPage = Page.Appearance
+    UiTheme = this.AddCombo( i18n.Tr( "prefs.theme", "Theme" ), ThemeNames )
+    dim as Array( of ustring ) tm = Items_( i18n.Tr( "prefs.theme_mode_items", "Follow the system|Dark|Light" ) )
+    UiThemeMode = this.AddCombo( i18n.Tr( "prefs.theme_mode", "Variant" ), tm )
+    UiFontSize = this.AddNumber( i18n.Tr( "prefs.ui_font_size", "Interface font size" ), 6, 32 )
+    UiLanguage = this.AddCombo( i18n.Tr( "prefs.language", "Language" ), LangCodes )
+    dim as Array( of ustring ) sides = Items_( i18n.Tr( "prefs.side_items", "Left|Right" ) )
+    UiExplorerSide = this.AddCombo( i18n.Tr( "prefs.explorer_side", "Explorer side" ), sides )
+    UiShowMenu = this.AddCheck( i18n.Tr( "prefs.show_menu", "Menu bar" ) )
+    UiTabStrip = this.AddCheck( i18n.Tr( "prefs.tab_strip", "Tab strip" ) )
+    UiSingle = this.AddCheck( i18n.Tr( "prefs.single_instance", "One tkEdit at a time" ) )
+    UiExplorer = this.AddCheck( i18n.Tr( "prefs.explorer", "Explorer" ) )
+    UiHideGenerated = this.AddCheck( i18n.Tr( "prefs.hide_generated", "Hide generated files" ) )
+    BtnTheme = this.AddButton( i18n.Tr( "prefs.theme_button", "Theme Center..." ) )
+
+    ' ---- Status bar
+    CurPage = Page.StatusBar
+    SbProject = this.AddCheck( i18n.Tr( "prefs.panel_project", "Project panel" ), false )
+    SbSettings = this.AddCheck( i18n.Tr( "prefs.panel_settings", "Settings panel" ), false )
+    SbKeys = this.AddCheck( i18n.Tr( "prefs.panel_keys", "Keys panel" ), false )
+
+    ' ---- Files
+    CurPage = Page.Files
+    dim as Array( of ustring ) eols = Items_( i18n.Tr( "prefs.eol_items", "The system's|CRLF|LF" ) )
+    FiEol = this.AddCombo( i18n.Tr( "prefs.new_eol", "New files' line ending" ), eols )
+    dim as Array( of ustring ) encs = Items_( "UTF-8|UTF-8 BOM|UTF-16|ANSI" )
+    FiEncoding = this.AddCombo( i18n.Tr( "prefs.new_encoding", "New files' encoding" ), encs )
+    FiSaveBefore = this.AddCheck( i18n.Tr( "prefs.save_before_build", "Save before building" ) )
+    FiTrim = this.AddCheck( i18n.Tr( "prefs.trim_trailing", "Trim trailing blanks" ) )
+
+    ' ---- Build (no project)
+    CurPage = Page.Build
+    dim as Array( of ustring ) none_
+    BuDefault = this.AddCombo( i18n.Tr( "prefs.default_build", "Build" ), none_ )
+    dim as Array( of ustring ) subs = Items_( i18n.Tr( "prefs.subsystem_items", "tiko's default|Console|GUI" ) )
+    BuSubsystem = this.AddCombo( i18n.Tr( "prefs.subsystem", "Subsystem" ), subs )
+    BuIncludes = this.AddList( i18n.Tr( "prefs.includes", "Include folders (-i)" ), false, 150, true )
+    BuLibs = this.AddList( i18n.Tr( "prefs.libs", "Libraries (-l)" ), false, 150, true )
+    BuLibPaths = this.AddList( i18n.Tr( "prefs.libpaths", "Library folders (-p)" ), false, 150, true )
+    BuDefines = this.AddList( i18n.Tr( "prefs.defines", "Defines (-d)" ), true, 150, true )
+
+    ' ---- Run (no project)
+    CurPage = Page.Run
+    RuCommandLine = this.AddText( i18n.Tr( "prefs.command_line", "Command line" ) )
+    RuWorkingDir = this.AddPath( i18n.Tr( "prefs.working_dir", "Working folder" ), PICK_FOLDER, i18n.Tr( "prefs.working_dir_cue", "the program's folder" ) )
+    RuEnv = this.AddList( i18n.Tr( "prefs.env", "Environment" ), true, 260, false )
+
+    ' ---- Builds
+    CurPage = Page.Builds
+    BsBuilds = this.AddList( i18n.Tr( "prefs.builds", "Builds" ), true, 360, false, _
+                             i18n.Tr( "prefs.build_name", "Name" ), i18n.Tr( "prefs.build_options", "Compiler options" ) )
+
+    ' ---- Compiler
+    CurPage = Page.Compiler
+    CoTiko = this.AddPath( i18n.Tr( "prefs.tiko", "tiko" ), PICK_PROGRAM, i18n.Tr( "prefs.tiko_cue", "tiko on the PATH, else beside tkEdit" ) )
+    CoFound = this.AddLabel( i18n.Tr( "prefs.in_force", "In force" ) )
+    CoTerminal = this.AddCheck( i18n.Tr( "prefs.run_in_terminal", "Run programs in a terminal that waits for a key" ), false )
+
+    ' ---- Debugger
+    CurPage = Page.Debugger
+    DbAdapter = this.AddPath( i18n.Tr( "prefs.adapter", "lldb-dap" ), PICK_PROGRAM, i18n.Tr( "prefs.adapter_cue", "found on the PATH or in LLVM's folders" ) )
+    DbFound = this.AddLabel( i18n.Tr( "prefs.in_force", "In force" ) )
+
+    Hint = Caption_( root_, "" )
+    BtnText = tkButton_Create( root_, 3 )
+    tkButton_SetText( BtnText, i18n.Tr( "prefs.edit_text", "Edit as Text" ) )
+    tkButton_SetClickCallback( BtnText, @OnSdButton )
+    BtnOk = tkButton_Create( root_, 4 )
+    tkButton_SetText( BtnOk, i18n.Tr( "button.ok", "OK" ) )
+    tkButton_SetClickCallback( BtnOk, @OnSdButton )
+    BtnCancel = tkButton_Create( root_, 5 )
+    tkButton_SetText( BtnCancel, i18n.Tr( "button.cancel", "Cancel" ) )
+    tkButton_SetClickCallback( BtnCancel, @OnSdButton )
+
+    this.LoadViews( )
+    tkForm_OnSize( Win, sub( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
+        if f->Tag then cast( SettingsDialog ptr, f->Tag )->Layout( )
+    end sub )
+    tkForm_Show( Win )
+    this.ShowPage( Page.Editor )
+end sub
+
+' Work into the controls.
+sub SettingsDialog.LoadViews( )
+    dim as settings.EditorSettings ptr s = @Work
+    Paths( EdFont ).SetPath( s->Font )
+    tkNumericUpDown_SetValue( EdFontSize, s->FontSize )
+    tkNumericUpDown_SetValue( EdSpacing, s->ExtraLineSpacing )
+    tkNumericUpDown_SetValue( EdTab, s->TabSize )
+    tkComboBox_SetCurSel( EdMarginClick, iif( s->MarginClick = settings.MarginAction.Breakpoint, 1, 0 ) )
+    tkCheckBox_SetChecked( EdUseTabs, s->UseTabs )
+    tkCheckBox_SetChecked( EdLineNumbers, s->LineNumbers )
+    tkCheckBox_SetChecked( EdWhitespace, s->Whitespace )
+    tkCheckBox_SetChecked( EdWrap, s->Wrap )
+    tkCheckBox_SetChecked( EdCaretLine, s->CaretLine )
+    tkCheckBox_SetChecked( EdIndentGuides, s->IndentGuides )
+    tkCheckBox_SetChecked( EdFoldMargin, s->FoldMargin )
+    tkCheckBox_SetChecked( EdAutoIndent, s->AutoIndent )
+    tkCheckBox_SetChecked( EdAutoEnd, s->AutoEnd )
+    tkCheckBox_SetChecked( EdCodeTips, s->CodeTips )
+    tkCheckBox_SetChecked( EdDoubleComment, s->DoubleComment )
+
+    dim as long ti = ComboIndexOf_( UiTheme, s->Theme )
+    if ti < 0 then ti = tkComboBox_AddItem( UiTheme, s->Theme, tkComboBox_GetCount( UiTheme ) )   ' a theme not found keeps its name
+    tkComboBox_SetCurSel( UiTheme, ti )
+    select case s->ThemeMode
+    case "dark" : tkComboBox_SetCurSel( UiThemeMode, 1 )
+    case "light" : tkComboBox_SetCurSel( UiThemeMode, 2 )
+    case else : tkComboBox_SetCurSel( UiThemeMode, 0 )
+    end select
+    tkNumericUpDown_SetValue( UiFontSize, s->UiFontSize )
+    dim as long li = ComboIndexOf_( UiLanguage, s->Language )
+    if li < 0 then li = tkComboBox_AddItem( UiLanguage, s->Language, tkComboBox_GetCount( UiLanguage ) )
+    tkComboBox_SetCurSel( UiLanguage, li )
+    tkComboBox_SetCurSel( UiExplorerSide, iif( s->ExplorerRight, 1, 0 ) )
+    tkCheckBox_SetChecked( UiShowMenu, s->ShowMenu )
+    tkCheckBox_SetChecked( UiTabStrip, s->TabStrip )
+    tkCheckBox_SetChecked( UiSingle, s->SingleInstance )
+    tkCheckBox_SetChecked( UiExplorer, s->ShowExplorer )
+    tkCheckBox_SetChecked( UiHideGenerated, s->ExplorerHideGenerated )
+
+    tkCheckBox_SetChecked( SbProject, s->ShowProjectPanel )
+    tkCheckBox_SetChecked( SbSettings, s->ShowSettingsPanel )
+    tkCheckBox_SetChecked( SbKeys, s->ShowKeysPanel )
+
+    tkComboBox_SetCurSel( FiEol, clng( s->NewLineEnd ) )
+    select case s->NewEncoding
+    case docencoding.FileEncoding.Utf8Bom : tkComboBox_SetCurSel( FiEncoding, 1 )
+    case docencoding.FileEncoding.Utf16Bom : tkComboBox_SetCurSel( FiEncoding, 2 )
+    case docencoding.FileEncoding.Ansi : tkComboBox_SetCurSel( FiEncoding, 3 )
+    case else : tkComboBox_SetCurSel( FiEncoding, 0 )
+    end select
+    tkCheckBox_SetChecked( FiSaveBefore, s->SaveBeforeBuild )
+    tkCheckBox_SetChecked( FiTrim, s->TrimTrailing )
+
+    select case s->Subsystem
+    case "console" : tkComboBox_SetCurSel( BuSubsystem, 1 )
+    case "gui" : tkComboBox_SetCurSel( BuSubsystem, 2 )
+    case else : tkComboBox_SetCurSel( BuSubsystem, 0 )
+    end select
+    Lists( BuIncludes ).SetItems( s->Includes )
+    Lists( BuLibs ).SetItems( s->Libs )
+    Lists( BuLibPaths ).SetItems( s->LibPaths )
+    Lists( BuDefines ).SetPairs( s->Defines )
+
+    tkTextBox_SetText( RuCommandLine, s->CommandLine )
+    Paths( RuWorkingDir ).SetPath( s->WorkingDir )
+    Lists( RuEnv ).SetPairs( s->Env )
+
+    dim as Array( of tomlget.StrPair ) bs
+    for each b as settings.BuildConfig in s->Builds
+        dim as tomlget.StrPair p
+        p.Name = b.Name
+        p.Value = b.Options
+        bs.Push( p )
+    next
+    Lists( BsBuilds ).SetPairs( bs )
+    this.FillDefaultBuilds( )
+    dim as long di = ComboIndexOf_( BuDefault, s->DefaultBuild( ) )
+    tkComboBox_SetCurSel( BuDefault, iif( di < 0, 0, di ) )
+
+    Paths( CoTiko ).SetPath( s->Tiko )
+    tkLabel_SetText( CoFound, CompilerFound )
+    tkCheckBox_SetChecked( CoTerminal, s->RunInTerminal )
+    Paths( DbAdapter ).SetPath( s->DebugAdapter )
+    tkLabel_SetText( DbFound, AdapterFound )
+end sub
+
+' The Build page's list of builds: the Builds page's names as they are now, the pick kept by name.
+sub SettingsDialog.FillDefaultBuilds( )
+    dim as ustring keep = ComboText_( BuDefault )
+    tkComboBox_Clear( BuDefault )
+    for each nm as ustring in Lists( BsBuilds ).Items
+        if len( trim( nm ) ) then tkComboBox_AddItem( BuDefault, trim( nm ), tkComboBox_GetCount( BuDefault ) )
+    next
+    dim as long k = ComboIndexOf_( BuDefault, keep )
+    if (k < 0) andalso (tkComboBox_GetCount( BuDefault ) > 0) then k = 0
+    if k >= 0 then tkComboBox_SetCurSel( BuDefault, k )
+end sub
+
+' The controls into Work. FALSE, with why, when a value cannot be kept: a build without a name,
+' two with one name, none at all.
+function SettingsDialog.Collect( byref why as ustring ) as boolean
+    why = ""
+    ' the builds first: the rest is not read while they are wrong
+    dim as Array( of settings.BuildConfig ) bs
+    for i as long = 0 to Lists( BsBuilds ).Items.Count( ) - 1
+        dim as ustring nm = trim( Lists( BsBuilds ).Items[i] )
+        if len( nm ) = 0 then
+            why = i18n.Tr( "prefs.build_unnamed", "a build needs a name" )
+            return false
+        end if
+        for each b as settings.BuildConfig in bs
+            if lcase( b.Name ) = lcase( nm ) then
+                why = strings.Format( i18n.Tr( "prefs.build_twice", "two builds are named {}" ), nm )
+                return false
+            end if
+        next
+        dim as settings.BuildConfig b
+        b.Name = nm
+        b.Options = trim( Lists( BsBuilds ).Values[i] )
+        bs.Push( b )
+    next
+    if bs.Count( ) = 0 then
+        why = i18n.Tr( "prefs.build_none", "there must be one build at least" )
+        return false
+    end if
+    this.FillDefaultBuilds( )
+    dim as ustring dflt = ComboText_( BuDefault )
+    dim as boolean named = false
+    for i as long = 0 to bs.Count( ) - 1
+        bs[i].IsDefault = (bs[i].Name = dflt)
+        if bs[i].IsDefault then named = true
+    next
+    if named = false then bs[0].IsDefault = true
+
+    dim as settings.EditorSettings ptr s = @Work
+    s->Builds = bs
+    s->Font = trim( Paths( EdFont ).Path( ) )
+    s->FontSize = Number_( EdFontSize )
+    s->ExtraLineSpacing = Number_( EdSpacing )
+    s->TabSize = Number_( EdTab )
+    s->MarginClick = iif( tkComboBox_GetCurSel( EdMarginClick ) = 1, settings.MarginAction.Breakpoint, settings.MarginAction.Bookmark )
+    s->UseTabs = tkCheckBox_GetChecked( EdUseTabs )
+    s->LineNumbers = tkCheckBox_GetChecked( EdLineNumbers )
+    s->Whitespace = tkCheckBox_GetChecked( EdWhitespace )
+    s->Wrap = tkCheckBox_GetChecked( EdWrap )
+    s->CaretLine = tkCheckBox_GetChecked( EdCaretLine )
+    s->IndentGuides = tkCheckBox_GetChecked( EdIndentGuides )
+    s->FoldMargin = tkCheckBox_GetChecked( EdFoldMargin )
+    s->AutoIndent = tkCheckBox_GetChecked( EdAutoIndent )
+    s->AutoEnd = tkCheckBox_GetChecked( EdAutoEnd )
+    s->CodeTips = tkCheckBox_GetChecked( EdCodeTips )
+    s->DoubleComment = tkCheckBox_GetChecked( EdDoubleComment )
+
+    if len( ComboText_( UiTheme ) ) then s->Theme = ComboText_( UiTheme )
+    select case tkComboBox_GetCurSel( UiThemeMode )
+    case 1 : s->ThemeMode = "dark"
+    case 2 : s->ThemeMode = "light"
+    case else : s->ThemeMode = "system"
+    end select
+    s->UiFontSize = Number_( UiFontSize )
+    if len( ComboText_( UiLanguage ) ) then s->Language = lcase( ComboText_( UiLanguage ) )
+    s->ExplorerRight = (tkComboBox_GetCurSel( UiExplorerSide ) = 1)
+    s->ShowMenu = tkCheckBox_GetChecked( UiShowMenu )
+    s->TabStrip = tkCheckBox_GetChecked( UiTabStrip )
+    s->SingleInstance = tkCheckBox_GetChecked( UiSingle )
+    s->ShowExplorer = tkCheckBox_GetChecked( UiExplorer )
+    s->ExplorerHideGenerated = tkCheckBox_GetChecked( UiHideGenerated )
+
+    s->ShowProjectPanel = tkCheckBox_GetChecked( SbProject )
+    s->ShowSettingsPanel = tkCheckBox_GetChecked( SbSettings )
+    s->ShowKeysPanel = tkCheckBox_GetChecked( SbKeys )
+
+    select case tkComboBox_GetCurSel( FiEol )
+    case 1 : s->NewLineEnd = settings.NewEol.CrLf
+    case 2 : s->NewLineEnd = settings.NewEol.Lf
+    case else : s->NewLineEnd = settings.NewEol.Native
+    end select
+    select case tkComboBox_GetCurSel( FiEncoding )
+    case 1 : s->NewEncoding = docencoding.FileEncoding.Utf8Bom
+    case 2 : s->NewEncoding = docencoding.FileEncoding.Utf16Bom
+    case 3 : s->NewEncoding = docencoding.FileEncoding.Ansi
+    case else : s->NewEncoding = docencoding.FileEncoding.Utf8
+    end select
+    s->SaveBeforeBuild = tkCheckBox_GetChecked( FiSaveBefore )
+    s->TrimTrailing = tkCheckBox_GetChecked( FiTrim )
+
+    select case tkComboBox_GetCurSel( BuSubsystem )
+    case 1 : s->Subsystem = "console"
+    case 2 : s->Subsystem = "gui"
+    case else : s->Subsystem = ""
+    end select
+    s->Includes = Trimmed_( Lists( BuIncludes ).Items )
+    s->Libs = Trimmed_( Lists( BuLibs ).Items )
+    s->LibPaths = Trimmed_( Lists( BuLibPaths ).Items )
+    s->Defines = Lists( BuDefines ).Pairs( )
+
+    s->CommandLine = tkTextBox_GetText( RuCommandLine )
+    s->WorkingDir = trim( Paths( RuWorkingDir ).Path( ) )
+    s->Env = Lists( RuEnv ).Pairs( )
+
+    s->Tiko = trim( Paths( CoTiko ).Path( ) )
+    s->RunInTerminal = tkCheckBox_GetChecked( CoTerminal )
+    s->DebugAdapter = trim( Paths( DbAdapter ).Path( ) )
+    return true
+end function
+
+sub SettingsDialog.ShowPage( byval p as long )
+    if (p < 0) orelse (p >= PAGE_COUNT) then exit sub
+    CurPage = p
+    for k as long = 0 to PAGE_COUNT - 1
+        tkWidget_Show( PageFrame( k ), k = p )
+    next
+    if p = Page.Build then this.FillDefaultBuilds( )      ' the Builds page may have changed them
+    tkListTree_SetCurSel( PageList, p )
+    tkLabel_SetText( Hint, this.PageTable( p ) )
+    this.Layout( )
+end sub
+
+' The page's rows top to bottom; half rows two to a line (the second in the right column).
+sub SettingsDialog.Layout( )
+    if Win = 0 then exit sub
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    dim as long cw = root_->cw, ch = root_->ch
+    dim as long mx = tkForm_Scale( Win, SD_MARGIN ), gap = tkForm_Scale( Win, SD_GAP )
+    dim as long lw = tkForm_Scale( Win, SD_LIST_W ), footH = tkForm_Scale( Win, SD_FOOTER_H )
+    dim as long hintH = tkForm_Scale( Win, SD_HINT_H ), capW = tkForm_Scale( Win, SD_LABEL_W )
+    dim as long bw = tkForm_Scale( Win, SD_BTN_W ), bh = tkForm_Scale( Win, SD_BTN_H )
+    dim as long top = mx, bodyH = ch - footH - hintH - top
+    if bodyH < 0 then bodyH = 0
+    tkWidget_SetPos( PageList, mx, top, lw, bodyH + hintH )
+    dim as long px = mx + lw + mx, pw = cw - px - mx
+    if pw < 0 then pw = 0
+    for k as long = 0 to PAGE_COUNT - 1
+        tkWidget_SetPos( PageFrame( k ), px, top, pw, bodyH )
+    next
+    tkWidget_SetPos( Hint, px, top + bodyH, pw, hintH )
+    ' the rows of the page shown
+    dim as long colW = (pw - gap) \ 2
+    dim as long y = 0, col = 0, lineH = 0
+    for i as long = 0 to Rows.Count( ) - 1
+        dim as SdRow_ r = Rows[i]
+        if r.Page <> CurPage then continue for
+        dim as long h = tkForm_Scale( Win, r.H )
+        dim as long x = 0, w = pw
+        if r.Half then
+            if col = 1 then x = colW + gap
+            w = colW
+        elseif col = 1 then
+            y += lineH + gap : col = 0 : lineH = 0             ' a full row after a lone half one
+        end if
+        dim as long cap = iif( r.ListIdx >= 0, 0, iif( r.Lbl <> 0, capW, 0 ) )
+        if r.Half andalso (cap > w \ 2) then cap = w \ 2
+        dim as long rowH = h
+        if r.ListIdx >= 0 then
+            ' a list: its caption above it
+            dim as long capH = tkForm_Scale( Win, SD_CHECK_H - 4 )
+            tkWidget_SetPos( r.Lbl, x, y, w, capH )
+            Lists( r.ListIdx ).Layout( x, y + capH, w, h - capH )
+        else
+            if r.Lbl then tkWidget_SetPos( r.Lbl, x, y, cap, h )
+            if r.PathIdx >= 0 then
+                Paths( r.PathIdx ).Layout( x + cap, y, w - cap, h )
+            elseif r.IsButton then
+                dim as long bwid = bw * 2
+                if bwid > w then bwid = w
+                tkWidget_SetPos( r.Ctl, x, y, bwid, h )
+            elseif r.Ctl then
+                tkWidget_SetPos( r.Ctl, x + cap, y, w - cap, h )
+            end if
+        end if
+        if r.Half then
+            if rowH > lineH then lineH = rowH
+            if col = 0 then
+                col = 1
+            else
+                y += lineH + gap : col = 0 : lineH = 0
+            end if
+        else
+            y += rowH + gap
+        end if
+    next
+    dim as long by = ch - footH + (footH - bh) \ 2
+    tkWidget_SetPos( BtnText, mx, by, bw + bw \ 2, bh )
+    tkWidget_SetPos( BtnCancel, cw - mx - bw, by, bw, bh )
+    tkWidget_SetPos( BtnOk, cw - mx - 2 * bw - gap, by, bw, bh )
+end sub
+
+function SettingsDialog.RunModal( ) as Outcome
+    IsModal = true
+    tkForm_ShowModalKeep( Win )
+    IsModal = false
+    return Result
+end function
+
+' Ending it: anything but Cancel reads the controls back first, and a value that cannot be kept
+' says why on the page it is on and keeps the dialog open.
+sub SettingsDialog.Finish( byval how as Outcome )
+    if how <> Outcome.Cancelled then
+        dim as ustring why
+        if this.Collect( why ) = false then
+            this.ShowPage( Page.Builds )
+            tkLabel_SetText( Hint, why )
+            exit sub
+        end if
+    end if
+    Result = how
+    if IsModal then
+        RaiseOwner_( Win )
+        tkForm_EndModal( Win, clng( how ) )
+    end if
+end sub
+
+sub SettingsDialog.Close( )
+    if Win then tkForm_Destroy( Win )
+    Win = 0
+end sub

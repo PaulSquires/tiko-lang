@@ -35,6 +35,7 @@
 #import "tks/parser"
 #import "tka/mainwin"
 #import "tka/keysdlg"
+#import "tka/settingsdlg"
 #import "tka/chrome"
 #import "tka/completion"
 #import "tka/startpanel"
@@ -381,6 +382,17 @@ end sub
 ' Posted before a step that opens the Keyboard Shortcuts dialog modally: once its loop runs, Cancel --
 ' so the step comes back by itself, with no one at the keyboard.
 dim shared as long gKeysCancelTries
+dim shared as long gSettingsCancelTries
+' The Settings dialog, the same way: Cancel once it runs modally.
+private sub CancelSettingsWhenModal( byval payload as any ptr )
+    dim as mainwin.Window ptr w = payload
+    gSettingsCancelTries += 1
+    if (w->SettingsDlg <> 0) andalso w->SettingsDlg->IsModal then
+        w->SettingsDlg->Finish( settingsdlg.Outcome.Cancelled )
+    elseif gSettingsCancelTries < 100000 then
+        tkApp_RunOnUI( @CancelSettingsWhenModal, payload )
+    end if
+end sub
 private sub CancelKeysWhenModal( byval payload as any ptr )
     dim as mainwin.Window ptr w = payload
     gKeysCancelTries += 1
@@ -473,9 +485,9 @@ public sub ConfigPass( byref t as Tally, byval sc as single )
     mw.Prefs.DoubleComment = true
     mw.View( ).SetText( "" )                                     ' unmodified: closing it asks nothing
 
-    ' ---- settings.toml: Ctrl+Comma opens it; saving applies it
-    Chord( h, SDLK_COMMA, SDL_SCANCODE_COMMA, KMOD_PRIMARY )
-    t.Check( lcase( mw.ActivePath( ) ) = lcase( sf ), P( sc, "Ctrl+Comma opened settings.toml: " & mw.ActivePath( ) ) )
+    ' ---- settings.toml: Open settings.toml opens it (Ctrl+Comma is the Settings dialog, PROJECTS.md P6); saving applies it
+    mw.Execute( Cmd.SettingsFile )
+    t.Check( lcase( mw.ActivePath( ) ) = lcase( sf ), P( sc, "Open settings.toml opened it: " & mw.ActivePath( ) ) )
     t.Check( mw.View( ).IsHighlighted( ) = false, P( sc, "not coloured: not a source file" ) )
     t.Check( left( mw.View( ).Text( ), 17 ) = "# tkEdit settings", P( sc, "its text is in the view" ) )
     t.Check( mw.StatusText( mainwin.StatusPanel.Buffer ) = settings.SETTINGS_FILE, P( sc, "the buffer panel names it" ) )
@@ -516,7 +528,7 @@ public sub ConfigPass( byref t as Tally, byval sc as single )
     Chord( h, SDLK_S, SDL_SCANCODE_S, KMOD_PRIMARY )
     ' closed and opened again, it lists every key at the value in force
     mw.Execute( Cmd.FileClose )
-    Chord( h, SDLK_COMMA, SDL_SCANCODE_COMMA, KMOD_PRIMARY )
+    mw.Execute( Cmd.SettingsFile )
     dim as ustring st2 = mw.View( ).Text( )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( sf )) andalso (instr( st2, "theme = 'light'" ) > 0) andalso _
              (instr( st2, nl & "tab_size = 4" & nl ) > 0) andalso (instr( st2, nl & "[[builds]]" & nl ) > 0) andalso _
@@ -550,7 +562,7 @@ public sub ConfigPass( byref t as Tally, byval sc as single )
              P( sc, "reopened, keybindings.toml lists every command at its chord" ) )
 
     ' ---- [statusbar] switches hide the Project, Settings and Keys panels
-    Chord( h, SDLK_COMMA, SDL_SCANCODE_COMMA, KMOD_PRIMARY )
+    mw.Execute( Cmd.SettingsFile )
     mw.View( ).SetText( "version = 1" & nl & "[ui]" & nl & "theme = 'light'" & nl & "[statusbar]" & nl & "show_project = false" & nl & "show_keys = false" & nl )
     Chord( h, SDLK_S, SDL_SCANCODE_S, KMOD_PRIMARY )
     scope
@@ -591,7 +603,7 @@ public sub ConfigPass( byref t as Tally, byval sc as single )
     t.Check( mw.StatusText( mainwin.StatusPanel.Project ) = "Vorhaben", P( sc, "saving the catalog applies it: " & mw.StatusText( mainwin.StatusPanel.Project ) ) )
     t.Check( left( mw.StatusText( mainwin.StatusPanel.Position ), 3 ) = "Ln ", P( sc, "a key taken out of it is English again" ) )
     mw.Execute( Cmd.FileClose )
-    Chord( h, SDLK_COMMA, SDL_SCANCODE_COMMA, KMOD_PRIMARY )
+    mw.Execute( Cmd.SettingsFile )
     t.Check( lcase( mw.ActivePath( ) ) = lcase( sf ), P( sc, "back on settings.toml" ) )
     ' a shipped catalog (no copy in the config folder): lang/fr.toml, carried inside the program
     mw.View( ).SetText( "version = 1" & nl & "[ui]" & nl & "theme = 'light'" & nl & "language = 'fr'" & nl )
@@ -703,11 +715,17 @@ public sub ConfigPass( byref t as Tally, byval sc as single )
              P( sc, "and the tab and the tool back in English" ) )
     mw.OpenFile( kf )                                                   ' back to keybindings.toml, as before
 
-    ' ---- the Settings and Keys panels open their files
+    ' ---- the Settings panel runs the Settings dialog (PROJECTS.md P6): it comes and goes (Cancel),
+    ' the buffers untouched; File > Open settings.toml opens the file
     mw.View( ).SetText( "format = 1" & nl & "[bindings]" & nl )
     Chord( h, SDLK_S, SDL_SCANCODE_S, KMOD_PRIMARY )
+    gSettingsCancelTries = 0
+    tkApp_RunOnUI( @CancelSettingsWhenModal, @mw )
     ClickPanel( mw, mainwin.StatusPanel.Settings )
-    t.Check( lcase( mw.ActivePath( ) ) = lcase( sf ), P( sc, "the Settings panel opened settings.toml: " & mw.ActivePath( ) ) )
+    t.Check( (gSettingsCancelTries > 0) andalso (mw.SettingsDlg = 0) andalso (lcase( mw.ActivePath( ) ) = lcase( kf )), _
+             P( sc, "the Settings panel's dialog left the buffers alone: " & mw.ActivePath( ) ) )
+    mw.Execute( Cmd.SettingsFile )
+    t.Check( lcase( mw.ActivePath( ) ) = lcase( sf ), P( sc, "Open settings.toml opened it: " & mw.ActivePath( ) ) )
     ' the Keys panel runs Ctrl+K: the dialog comes and goes (Cancel), the buffers untouched
     gKeysCancelTries = 0
     tkApp_RunOnUI( @CancelKeysWhenModal, @mw )
@@ -964,7 +982,7 @@ public sub BufferPass( byref t as Tally, byval sc as single )
     dim as ustring relDefault = "[build]" & bnl & "# a file built WITHOUT a project; with one, the project file says all of this" & bnl & "default = 'Release' "
     t.Check( (instr( fs.ReadAllText( sfile ).ValueOr( "" ), relDefault ) > 0) andalso (mw.Prefs.DefaultBuild( ) = "Release"), _
              P( sc, "and made it settings.toml's default" ) )
-    mw.Execute( Cmd.Settings )
+    mw.Execute( Cmd.SettingsFile )
     mw.Execute( Cmd.BuildConfig )
     t.Check( mw.Chooser.SelectedTag( ) = 1, P( sc, "the build list opens on the current one, Release" ) )
     PopKey( mw, SDLK_UP, SDL_SCANCODE_UP )                             ' the row above: Debug
@@ -2210,7 +2228,7 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     ' ---- no project, settings.toml in front and edited: Ctrl+F5 builds main.tiko, and leaves
     ' settings.toml alone (not built, not saved)
     mw.OpenFile( mainF )
-    mw.Execute( Cmd.Settings )
+    mw.Execute( Cmd.SettingsFile )
     dim as DocRef sdoc = mw.Active( )
     dim as ustring sText = sdoc->Main.Text( )
     sdoc->Main.ReplaceAllText( sText & nl & nl )                         ' an edit: modified, not saved
@@ -3875,10 +3893,15 @@ public sub StartPass( byref t as Tally, byval sc as single )
     Chord( h, SDLK_DOWN, SDL_SCANCODE_DOWN, 0 )
     Chord( h, SDLK_DOWN, SDL_SCANCODE_DOWN, 0 )
     Chord( h, SDLK_DOWN, SDL_SCANCODE_DOWN, 0 )
+    ' Enter on Settings: the Settings dialog (PROJECTS.md P6), Cancelled -- the panel still there
+    gSettingsCancelTries = 0
+    tkApp_RunOnUI( @CancelSettingsWhenModal, @mw )
     Chord( h, SDLK_RETURN, SDL_SCANCODE_RETURN, 0 )
+    t.Check( (gSettingsCancelTries > 0) andalso (mw.SettingsDlg = 0) andalso mw.ShowsStart( ), P( sc, "start: Enter on Settings ran the Settings dialog" ) )
+    mw.Execute( Cmd.SettingsFile )
     t.Check( (mw.ShowsStart( ) = false) andalso (mw.Docs.Count( ) = 1) andalso (lcase( mw.ActivePath( ) ) = lcase( mw.SettingsFile( ) )) andalso _
              (tkWidget_IsVisible( sp ) = false) andalso (mw.TabsHeight( ) > 0), _
-             P( sc, "start: Enter on Settings opened settings.toml in the blank's place, tabs back" ) )
+             P( sc, "start: Open settings.toml put it in the blank's place, tabs back" ) )
     Chord( h, SDLK_F, SDL_SCANCODE_F, KMOD_PRIMARY )
     t.Check( mw.Finder.isOpen, P( sc, "start: Ctrl+F in settings.toml opened the find strip" ) )
     Chord( h, SDLK_W, SDL_SCANCODE_W, KMOD_PRIMARY )

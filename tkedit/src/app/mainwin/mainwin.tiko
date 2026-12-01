@@ -81,6 +81,7 @@
 #import "tka/explorer"
 #import "tka/findstrip"
 #import "tka/keysdlg"
+#import "tka/settingsdlg"
 #import "tka/outputpane"
 #import "tka/popuplist"
 #import "tka/startpanel"
@@ -663,8 +664,14 @@ public type Window
     declare function NewFormProject( byref folder as const ustring ) as boolean
     ItemsDlg as itemsdlg.ItemsEditor ptr
     KeysDlg as keysdlg.KeysDialog ptr
+    SettingsDlg as settingsdlg.SettingsDialog ptr   ' the Settings dialog while it is open (PROJECTS.md §9.2)
     declare sub OpenKeys( )                                      ' the Keyboard Shortcuts dialog, not yet modal
     declare sub FinishKeys( byval apply_ as boolean )
+    declare sub OpenSettings( )
+    declare sub FinishSettings( byval how as settingsdlg.Outcome )
+    declare sub OpenSettingsText( )
+    declare function ThemeNames( ) as Array( of ustring )
+    declare function LangCodes( ) as Array( of ustring )
     ThemeDlg as themecenter.ThemeDialog ptr
     ' ---- the Help menu (helpwire)
     AboutDlg as aboutdlg.AboutDialog ptr
@@ -1452,6 +1459,7 @@ sub Window.Destroy( )
     this.CloseTestForm( )
     this.CloseTestReport( )
     if KeysDlg then this.FinishKeys( false )
+    if SettingsDlg then this.FinishSettings( settingsdlg.Outcome.Cancelled )
     this.CloseAbout( )
     Palettes.Destroy( )
     RPalettes.Destroy( )
@@ -1934,7 +1942,7 @@ end function
 function Window.IsImplemented( byval id as Cmd ) as boolean
     select case id
     case Cmd.FileNew, Cmd.FileOpen, Cmd.FileRecent, Cmd.FileClose, Cmd.FileCloseAll, Cmd.FileSave, _
-         Cmd.FileSaveAs, Cmd.FileSaveAll, Cmd.FileRename, Cmd.FileDuplicate, Cmd.Settings, Cmd.KeyboardShortcuts, _
+         Cmd.FileSaveAs, Cmd.FileSaveAll, Cmd.FileRename, Cmd.FileDuplicate, Cmd.Settings, Cmd.SettingsFile, Cmd.KeyboardShortcuts, _
          Cmd.ThemeFile, Cmd.AppExit
         return true
     case Cmd.FormAlignLefts, Cmd.FormAlignCenters, Cmd.FormAlignRights, Cmd.FormAlignTops, Cmd.FormAlignMiddles, _
@@ -2000,7 +2008,7 @@ function Window.CanRun( byval id as Cmd ) as boolean
     if this.ShowsStart( ) = false then return true
     ' no file open: only what would still do something
     select case id
-    case Cmd.FileNew, Cmd.FileOpen, Cmd.Settings, Cmd.KeyboardShortcuts, Cmd.ThemeFile, Cmd.AppExit, _
+    case Cmd.FileNew, Cmd.FileOpen, Cmd.Settings, Cmd.SettingsFile, Cmd.KeyboardShortcuts, Cmd.ThemeFile, Cmd.AppExit, _
          Cmd.ShowMenu, Cmd.ShowExplorer, Cmd.OutputPane, Cmd.OutputFloat, Cmd.FormNewForm, Cmd.FormNewReport, Cmd.BuildConfig, _
          Cmd.HelpKeyword, Cmd.HelpWebsite, Cmd.HelpWiki, Cmd.HelpAbout
         return true
@@ -2176,8 +2184,9 @@ function Window.Execute( byval id as Cmd ) as boolean
     case Cmd.FileRename : this.RenameActive( )
     case Cmd.FileDuplicate : this.DuplicateActive( )
     case Cmd.Settings
-        if this.FindOpen( this.SettingsFile( ) ) = 0 then this.SyncSettingsFile( )   ' never under an open buffer
-        this.OpenFile( this.SettingsFile( ) )
+        this.OpenSettings( )
+        if SettingsDlg then this.FinishSettings( SettingsDlg->RunModal( ) )
+    case Cmd.SettingsFile : this.OpenSettingsText( )
     case Cmd.KeyboardShortcuts
         this.OpenKeys( )
         if KeysDlg then this.FinishKeys( KeysDlg->RunModal( ) )
@@ -2334,7 +2343,7 @@ public function MenuSub( byval id as Cmd ) as long
     case Cmd.FormVSpaceEqual, Cmd.FormVSpaceIncrease, Cmd.FormVSpaceDecrease, Cmd.FormVSpaceRemove : return 5
     case Cmd.FormCenterHorz, Cmd.FormCenterVert : return 6
     ' File
-    case Cmd.Settings, Cmd.KeyboardShortcuts, Cmd.ThemeFile : return 8
+    case Cmd.Settings, Cmd.SettingsFile, Cmd.KeyboardShortcuts, Cmd.ThemeFile : return 8
     ' Edit
     case Cmd.SelectLine, Cmd.DeleteLine, Cmd.DuplicateLine, Cmd.MoveLineUp, Cmd.MoveLineDown, _
          Cmd.NewLineBelowCurrent : return 9
@@ -2824,6 +2833,123 @@ sub Window.SyncKeysFile( )
 end sub
 
 ' Ctrl+K: the Keyboard Shortcuts dialog on a copy of the key map. It's the caller's to run or drive.
+' THE SETTINGS DIALOG's file picker: the window that opened it asks its own picker -- a font file,
+' a program (tiko, lldb-dap), or a folder.
+dim shared as Window ptr gSettingsHost
+
+private function SettingsPick_( byval f as TK_FORM ptr, byval kind as long, byref current as const ustring ) as ustring
+    dim as Window ptr w = gSettingsHost
+    if (w = 0) orelse (w->Pick = 0) then return ""
+    select case kind
+    case settingsdlg.PICK_FONT_FILE : return w->Pick( f, PICK_FONT, current )
+    case settingsdlg.PICK_PROGRAM : return w->Pick( f, PICK_COMPILER, current )
+    case else : return w->Pick( f, TKFD_SAVE, current )
+    end select
+end function
+
+' The themes the Appearance page offers: the ones tkEdit carries, then the config folder's own.
+function Window.ThemeNames( ) as Array( of ustring )
+    dim as Array( of ustring ) a
+    for each p as ustring in bundled.Names( themes.THEME_DIR )
+        dim as ustring nm = fs.PathStem( p )
+        dim as boolean seen = false
+        for each x as ustring in a
+            if lcase( x ) = lcase( nm ) then seen = true
+        next
+        if seen = false then a.Push( nm )
+    next
+    dim as ustring ud = fs.PathJoin( ConfigDir, themes.THEME_DIR )
+    if fs.IsDir( ud ) then
+        for each r in fs.ReadDir( ud )
+            if r.IsOk( ) = false then continue for
+            dim as fs.DirEntry e = r.Value( )
+            if (e.IsFile( ) = false) orelse (lcase( right( e.Name( ), len( themes.THEME_EXT ) ) ) <> themes.THEME_EXT) then continue for
+            dim as ustring nm = fs.PathStem( e.Name( ) )
+            dim as boolean seen = false
+            for each x as ustring in a
+                if lcase( x ) = lcase( nm ) then seen = true
+            next
+            if seen = false then a.Push( nm )
+        next
+    end if
+    return a
+end function
+
+' The interface languages: English, then every catalog tkEdit carries or the config folder has.
+function Window.LangCodes( ) as Array( of ustring )
+    dim as Array( of ustring ) a
+    a.Push( "en" )
+    for each p as ustring in bundled.Names( i18n.LANG_DIR )
+        dim as ustring nm = lcase( fs.PathStem( p ) )
+        dim as boolean seen = false
+        for each x as ustring in a
+            if x = nm then seen = true
+        next
+        if seen = false then a.Push( nm )
+    next
+    return a
+end function
+
+' Settings (the panel, Ctrl+Comma): the dialog over settings.toml as it reads now. One that does
+' not parse is the person's to fix: it opens as text, the reason in the status line.
+sub Window.OpenSettings( )
+    if SettingsDlg then exit sub
+    dim as settings.SettingsResult r = settings.LoadSettings( this.SettingsFile( ) )
+    if r.IsOk( ) = false then
+        this.OpenSettingsText( )
+        this.SetMessage( strings.Format( "{}:{}: {}", settings.SETTINGS_FILE, r.Failure( ).Line( ), r.Failure( ).Detail( ) ) )
+        exit sub
+    end if
+    gSettingsHost = @this
+    SettingsDlg = new settingsdlg.SettingsDialog
+    SettingsDlg->Pick = @SettingsPick_
+    SettingsDlg->ThemeNames = this.ThemeNames( )
+    SettingsDlg->LangCodes = this.LangCodes( )
+    SettingsDlg->CompilerFound = this.CompilerPath( )
+    SettingsDlg->AdapterFound = platform.FindLldbDap( Prefs.DebugAdapter )
+    SettingsDlg->Open( form, r.Value( ) )
+    if SettingsDlg->Win = 0 then
+        delete SettingsDlg
+        SettingsDlg = 0
+    end if
+end sub
+
+' The dialog ended. Anything but Cancel: its values written as settings.toml (every key, as the
+' file is always written) and applied at once, an open copy reloaded, the build it names in force
+' when no project is open; then, for Edit as Text, Keyboard Shortcuts... or Theme Center..., that.
+sub Window.FinishSettings( byval how as settingsdlg.Outcome )
+    if SettingsDlg = 0 then exit sub
+    dim as settingsdlg.SettingsDialog ptr dlg = SettingsDlg
+    SettingsDlg = 0
+    dim as settings.EditorSettings st = dlg->Work
+    dlg->Close( )
+    delete dlg
+    if how = settingsdlg.Outcome.Cancelled then
+        this.FocusEditor( )
+        exit sub
+    end if
+    if settings.WriteFile( this.SettingsFile( ), st ) then
+        dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
+        if d then d->Reload( )
+    end if
+    this.ReloadSettings( )
+    if ProjOpen = false then CurrentBuild = Prefs.DefaultBuild( )
+    this.ShowStatus( )
+    select case how
+    case settingsdlg.Outcome.EditAsText : this.OpenSettingsText( )
+    case settingsdlg.Outcome.KeysDialog : this.Execute( Cmd.KeyboardShortcuts )
+    case settingsdlg.Outcome.ThemeCenter : this.Execute( Cmd.ThemeFile )
+    case else : this.FocusEditor( )
+    end select
+end sub
+
+' settings.toml as text (File > Open settings.toml, the dialog's Edit as Text): every key listed
+' first, unless a buffer has it open already.
+sub Window.OpenSettingsText( )
+    if this.FindOpen( this.SettingsFile( ) ) = 0 then this.SyncSettingsFile( )   ' never under an open buffer
+    this.OpenFile( this.SettingsFile( ) )
+end sub
+
 sub Window.OpenKeys( )
     if KeysDlg then exit sub
     KeysDlg = new keysdlg.KeysDialog
