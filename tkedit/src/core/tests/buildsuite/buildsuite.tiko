@@ -386,10 +386,24 @@ private sub SiblingTests( byref c as tally.Checker )
     fs.RemoveDirAll( root )
 end sub
 
+' A build's options taken apart for the Build form and put back.
+private sub OptionsTests( byref c as tally.Checker )
+    ' the default builds' strings come back as they were
+    c.Same( build.BuildOptionsText( build.ParseBuildOptions( "-g -exx" ) ), "-g -exx", "options: -g -exx round trip" )
+    c.Same( build.BuildOptionsText( build.ParseBuildOptions( "-Os" ) ), "-Os", "options: -Os round trip" )
+    dim as build.BuildOptionSet o = build.ParseBuildOptions( "-s GUI -O3 -g -i ""C:\my inc"" -l m -p lib -d LOG=2 -d ""MSG=a b"" -w all -ex -fsanitize address -earray -w pedantic" )
+    c.Check( (o.Opt = "3") andalso (o.Subsystem = "gui") andalso (o.Includes.Count( ) = 1) andalso (o.Includes[0] = "C:\my inc") andalso _
+             (o.Libs.Count( ) = 1) andalso (o.LibPaths.Count( ) = 1) andalso (o.Defines.Count( ) = 2) andalso _
+             (o.Defines[1].Name = "MSG") andalso (o.Defines[1].Value = "a b") andalso o.Debug andalso o.WarnAll andalso o.Pedantic andalso _
+             (o.Errors = "ex") andalso o.Asan andalso (o.Rest = "-earray"), "options: each switch to its field" )
+    c.Same( build.BuildOptionsText( o ), "-O3 -g -ex -fsanitize address -w all -w pedantic -earray -s gui -i ""C:\my inc"" -l m -p lib -d LOG=2 -d ""MSG=a b""", "options: put back in order" )
+end sub
+
 public sub Run( byref c as tally.Checker )
     c.Begin( "build" )
     DiagFileTests( c )
     CommandTests( c )
     SummaryTests( c )
     SiblingTests( c )
+    OptionsTests( c )
 end sub

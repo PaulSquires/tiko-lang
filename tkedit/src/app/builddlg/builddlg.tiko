@@ -1,0 +1,407 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' builddlg -- the Settings dialog's Build form and its Paths and Defines form (docs/tkEdit
+' PROJECTS.md §9.2). Add or Modify on the Builds page opens the Build form over the Settings dialog,
+' modally: one [[builds]] entry -- its name, -O level, subsystem, runtime checks, -g, AddressSanitizer,
+' -mt, -w all, -w pedantic, -Werror and the rest of its options. Its Paths and Defines... button opens the second
+' form, modal over the first: -i, -l, -p and -d. Everything is kept in the build's options string
+' (build.ParseBuildOptions / BuildOptionsText), so settings.toml's format is unchanged.
+'
+' Each form is a window of its own first and modal second (Open, then RunModal), as the Settings
+' dialog: the self-test drives them open. Closing one raises the form under it.
+#module "builddlg"
+
+#import "std/containers"
+#import "std/strings"
+#import "tkc/i18n"
+#import "tkc/tomlget"
+#import "tkc/build"
+#import "tka/dlgparts"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkLabel"
+#import "vendor/tkControls/tkTextBox"
+#import "vendor/tkControls/tkCheckBox"
+#import "vendor/tkControls/tkComboBox"
+using containers
+using tkApp
+using tkHost
+using tkButton
+using tkLabel
+using tkTextBox
+using tkCheckBox
+using tkComboBox
+
+' design units
+const as long BD_CLIENT_W = 720
+const as long BD_CLIENT_H = 400
+const as long PD_CLIENT_W = 720
+const as long PD_CLIENT_H = 430
+const as long FM_MARGIN = 16
+const as long FM_GAP = 8
+const as long FM_FOOTER_H = 52
+const as long FM_HINT_H = 22
+const as long FM_BTN_W = 104
+const as long FM_BTN_H = 32
+
+' the combos' values, in their order: None writes no -O (tiko's -O0), Console no -s (tiko's default)
+const OPT_VALUES = "|1|2|3|s"
+const SUBSYS_VALUES = "|gui"
+const ERR_VALUES = "|e|ex|exx"
+
+' -i, -l, -p and -d of a build, a form of their own.
+public type PathsDialog
+    Win as TK_FORM ptr
+    Accepted as boolean
+    IsModal as boolean
+    Pages as dlgparts.PageSet             ' one page
+    LstIncludes as long                   ' Lists indexes
+    LstLibs as long
+    LstLibPaths as long
+    LstDefines as long
+    BtnOk as TK_WIDGET ptr
+    BtnCancel as TK_WIDGET ptr
+
+    declare sub Open( byval owner as TK_FORM ptr, byref o as const build.BuildOptionSet )
+    declare sub Collect( byref o as build.BuildOptionSet )
+    declare function RunModal( ) as boolean
+    declare sub Finish( byval ok as boolean )
+    declare sub Close( )
+    declare sub Layout( )
+end type
+
+' One [[builds]] entry: Add or Modify on the Builds page opens it.
+public type BuildDialog
+    Win as TK_FORM ptr
+    Index as long                         ' the Builds row it edits; -1 = a new one
+    Others as Array( of ustring )         ' the other builds' names: a name taken is refused
+    Accepted as boolean
+    IsModal as boolean
+    Name_ as ustring                      ' what OK kept
+    Options as ustring
+    Cur as build.BuildOptionSet           ' the options as the form has them (-i -l -p -d live here)
+    Pages as dlgparts.PageSet             ' one page
+    TxtName as TK_WIDGET ptr
+    CboOpt as TK_WIDGET ptr
+    CboSubsystem as TK_WIDGET ptr
+    CboErrors as TK_WIDGET ptr
+    ChkDebug as TK_WIDGET ptr
+    ChkAsan as TK_WIDGET ptr
+    ChkMt as TK_WIDGET ptr
+    ChkWarnAll as TK_WIDGET ptr
+    ChkPedantic as TK_WIDGET ptr
+    ChkWerror as TK_WIDGET ptr
+    TxtRest as TK_WIDGET ptr
+    BtnPaths as TK_WIDGET ptr
+    Hint as TK_WIDGET ptr                 ' why OK refused, when it did
+    BtnOk as TK_WIDGET ptr
+    BtnCancel as TK_WIDGET ptr
+    PathsDlg as PathsDialog ptr           ' Paths and Defines while it is open
+
+    declare sub Open( byval owner as TK_FORM ptr, byval idx as long, byref nm as const ustring, _
+                      byref opts as const ustring, byref taken as const Array( of ustring ) )
+    declare function RunModal( ) as boolean
+    declare sub Finish( byval ok as boolean )
+    declare sub Close( )
+    declare sub Layout( )
+    declare sub EditPaths( )
+    declare sub OpenPaths( )
+    declare sub FinishPaths( byval ok as boolean )
+end type
+
+' ---------------------------------------------------------------------- small helpers
+
+private sub RaiseOwner_( byval f as TK_FORM ptr )
+    if (f <> 0) andalso (f->pOwner <> 0) then SDL_RaiseWindow( f->pOwner->host->win )
+end sub
+
+private function IndexOf_( byref values as const ustring, byref v as const ustring ) as long
+    dim as Array( of ustring ) a = dlgparts.SplitItems( values )
+    for i as long = 0 to a.Count( ) - 1
+        if a[i] = v then return i
+    next
+    return 0
+end function
+
+private function ValueOf_( byref values as const ustring, byval i as long ) as ustring
+    dim as Array( of ustring ) a = dlgparts.SplitItems( values )
+    if (i < 0) orelse (i >= a.Count( )) then return a[0]
+    return a[i]
+end function
+
+' A translated list of choices less its first ("the build's own", "tiko's default"): the form's
+' combos always say what the build does.
+private function AfterFirst_( byref items as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) a = dlgparts.SplitItems( items ), o
+    for i as long = 1 to a.Count( ) - 1
+        o.Push( a[i] )
+    next
+    return o
+end function
+
+' A form's one page over its hint line (when it has one), OK and Cancel bottom right.
+private sub LayoutForm_( byval f as TK_FORM ptr, byref ps as dlgparts.PageSet, byval hint as TK_WIDGET ptr, _
+                         byval ok as TK_WIDGET ptr, byval cancel as TK_WIDGET ptr )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( f )
+    dim as long cw = root_->cw, ch = root_->ch
+    dim as long mx = tkForm_Scale( f, FM_MARGIN ), gap = tkForm_Scale( f, FM_GAP )
+    dim as long footH = tkForm_Scale( f, FM_FOOTER_H ), hintH = iif( hint <> 0, tkForm_Scale( f, FM_HINT_H ), 0 )
+    dim as long bw = tkForm_Scale( f, FM_BTN_W ), bh = tkForm_Scale( f, FM_BTN_H )
+    dim as long bodyH = ch - footH - hintH - mx, pw = cw - 2 * mx
+    if bodyH < 0 then bodyH = 0
+    if pw < 0 then pw = 0
+    ps.Layout( mx, mx, pw, bodyH )
+    if hint then tkWidget_SetPos( hint, mx, mx + bodyH, pw, hintH )
+    dim as long by = ch - footH + (footH - bh) \ 2
+    tkWidget_SetPos( cancel, cw - mx - bw, by, bw, bh )
+    tkWidget_SetPos( ok, cw - mx - 2 * bw - gap, by, bw, bh )
+end sub
+
+private function MakeButton_( byval parent as TK_WIDGET ptr, byval id as long, byref text as const ustring, _
+                              byval cb as BTN_ClickCallbackSub ) as TK_WIDGET ptr
+    dim as TK_WIDGET ptr b = tkButton_Create( parent, id )
+    dim as ustring t = text
+    tkButton_SetText( b, t )
+    tkButton_SetClickCallback( b, cb )
+    return b
+end function
+
+' ---------------------------------------------------------------------- Paths and Defines
+
+private sub OnPdButton( byval h as TK_WIDGET ptr, byval id as long )
+    dim as TK_FORM ptr f = tkForm_FromWidget( h )
+    if f = 0 then exit sub
+    dim as PathsDialog ptr p = f->Tag
+    if p = 0 then exit sub
+    select case h
+    case p->BtnOk : p->Finish( true )
+    case p->BtnCancel : p->Finish( false )
+    end select
+end sub
+
+sub PathsDialog.Open( byval owner as TK_FORM ptr, byref o as const build.BuildOptionSet )
+    Win = dlgparts.NewDialog( i18n.Tr( "prefs.paths_title", "Paths and Defines" ), owner, PD_CLIENT_W, PD_CLIENT_H )
+    if Win = 0 then exit sub
+    Win->Tag = @this
+    tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
+        RaiseOwner_( f )
+        return true
+    end function )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    Pages.Create( root_, Win, 1, 0, 0 )
+    Pages.Cur = 0
+    LstIncludes = Pages.AddList( i18n.Tr( "prefs.includes", "Include folders (-i)" ), false, 150, true )
+    LstLibs = Pages.AddList( i18n.Tr( "prefs.libs", "Libraries (-l)" ), false, 150, true )
+    LstLibPaths = Pages.AddList( i18n.Tr( "prefs.libpaths", "Library folders (-p)" ), false, 150, true )
+    LstDefines = Pages.AddList( i18n.Tr( "prefs.defines", "Defines (-d)" ), true, 150, true )
+    BtnOk = MakeButton_( root_, 4, i18n.Tr( "button.ok", "OK" ), @OnPdButton )
+    BtnCancel = MakeButton_( root_, 5, i18n.Tr( "button.cancel", "Cancel" ), @OnPdButton )
+    Pages.Lists( LstIncludes ).SetItems( o.Includes )
+    Pages.Lists( LstLibs ).SetItems( o.Libs )
+    Pages.Lists( LstLibPaths ).SetItems( o.LibPaths )
+    Pages.Lists( LstDefines ).SetPairs( o.Defines )
+    tkForm_OnSize( Win, sub( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
+        if f->Tag then cast( PathsDialog ptr, f->Tag )->Layout( )
+    end sub )
+    tkForm_Show( Win )
+    Pages.Show( 0 )
+    this.Layout( )
+    tkHost_SetFocus( tkForm_Host( Win ), Pages.Lists( LstIncludes ).List )
+end sub
+
+' The lists into o (the rest of o as it was).
+sub PathsDialog.Collect( byref o as build.BuildOptionSet )
+    o.Includes = dlgparts.Trimmed( Pages.Lists( LstIncludes ).Items )
+    o.Libs = dlgparts.Trimmed( Pages.Lists( LstLibs ).Items )
+    o.LibPaths = dlgparts.Trimmed( Pages.Lists( LstLibPaths ).Items )
+    o.Defines = Pages.Lists( LstDefines ).Pairs( )
+end sub
+
+sub PathsDialog.Layout( )
+    if Win then LayoutForm_( Win, Pages, 0, BtnOk, BtnCancel )
+end sub
+
+function PathsDialog.RunModal( ) as boolean
+    IsModal = true
+    tkForm_ShowModalKeep( Win )
+    IsModal = false
+    return Accepted
+end function
+
+sub PathsDialog.Finish( byval ok as boolean )
+    Accepted = ok
+    if IsModal then
+        RaiseOwner_( Win )
+        tkForm_EndModal( Win, iif( ok, 1, 0 ) )
+    end if
+end sub
+
+sub PathsDialog.Close( )
+    if Win then tkForm_Destroy( Win )
+    Win = 0
+end sub
+
+' ---------------------------------------------------------------------- the Build form
+
+private sub OnBdButton( byval h as TK_WIDGET ptr, byval id as long )
+    dim as TK_FORM ptr f = tkForm_FromWidget( h )
+    if f = 0 then exit sub
+    dim as BuildDialog ptr b = f->Tag
+    if b = 0 then exit sub
+    select case h
+    case b->BtnOk : b->Finish( true )
+    case b->BtnCancel : b->Finish( false )
+    case b->BtnPaths : b->EditPaths( )
+    end select
+end sub
+
+sub BuildDialog.Open( byval owner as TK_FORM ptr, byval idx as long, byref nm as const ustring, _
+                      byref opts as const ustring, byref taken as const Array( of ustring ) )
+    Index = idx
+    Others = taken
+    Win = dlgparts.NewDialog( i18n.Tr( "prefs.page_build", "Build" ), owner, BD_CLIENT_W, BD_CLIENT_H )
+    if Win = 0 then exit sub
+    Win->Tag = @this
+    tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
+        RaiseOwner_( f )
+        return true
+    end function )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    Pages.Create( root_, Win, 1, 0, @OnBdButton )
+    Pages.Cur = 0
+    TxtName = Pages.AddText( i18n.Tr( "prefs.build_name", "Name" ), true )
+    CboOpt = Pages.AddCombo( i18n.Tr( "proj.opt", "Optimisation" ), AfterFirst_( i18n.Tr( "proj.opt_items", "The build's own|None|1|2|3|Size" ) ) )
+    CboSubsystem = Pages.AddCombo( i18n.Tr( "prefs.subsystem", "Subsystem" ), AfterFirst_( i18n.Tr( "prefs.subsystem_items", "tiko's default|Console|GUI" ) ) )
+    dim as Array( of ustring ) errs = AfterFirst_( i18n.Tr( "proj.errors_items", "The build's own|None|Basic|More|All" ) )
+    if errs.Count( ) = 4 then
+        errs[1] &= " (-e)" : errs[2] &= " (-ex)" : errs[3] &= " (-exx)"
+    end if
+    CboErrors = Pages.AddCombo( i18n.Tr( "proj.errors", "Runtime checks" ), errs )
+    Pages.AddSpace( 4 )
+    ChkDebug = Pages.AddCheck( i18n.Tr( "proj.debug", "Debug information" ) & " (-g)" )
+    ChkAsan = Pages.AddCheck( "AddressSanitizer (-fsanitize address)" )
+    ChkMt = Pages.AddCheck( i18n.Tr( "prefs.mt", "Thread-safe runtime (-mt)" ) )
+    ChkWarnAll = Pages.AddCheck( i18n.Tr( "prefs.warn_all", "All warnings (-w all)" ) )
+    ChkPedantic = Pages.AddCheck( i18n.Tr( "prefs.pedantic", "Pedantic warnings (-w pedantic)" ) )
+    ChkWerror = Pages.AddCheck( i18n.Tr( "prefs.werror", "Warnings as errors (-Werror)" ) )
+    Pages.AddBreak( )
+    TxtRest = Pages.AddText( i18n.Tr( "proj.options", "More compiler options" ) )
+    BtnPaths = Pages.AddButton( i18n.Tr( "prefs.paths_button", "Paths and Defines..." ) )
+
+    Hint = dlgparts.Caption( root_, "" )
+    BtnOk = MakeButton_( root_, 4, i18n.Tr( "button.ok", "OK" ), @OnBdButton )
+    BtnCancel = MakeButton_( root_, 5, i18n.Tr( "button.cancel", "Cancel" ), @OnBdButton )
+
+    ' the build's options, field by field
+    Cur = build.ParseBuildOptions( opts )
+    tkTextBox_SetText( TxtName, nm )
+    tkComboBox_SetCurSel( CboOpt, IndexOf_( OPT_VALUES, Cur.Opt ) )
+    tkComboBox_SetCurSel( CboSubsystem, IndexOf_( SUBSYS_VALUES, Cur.Subsystem ) )
+    tkComboBox_SetCurSel( CboErrors, IndexOf_( ERR_VALUES, Cur.Errors ) )
+    tkCheckBox_SetChecked( ChkDebug, Cur.Debug )
+    tkCheckBox_SetChecked( ChkAsan, Cur.Asan )
+    tkCheckBox_SetChecked( ChkMt, Cur.Mt )
+    tkCheckBox_SetChecked( ChkWarnAll, Cur.WarnAll )
+    tkCheckBox_SetChecked( ChkPedantic, Cur.Pedantic )
+    tkCheckBox_SetChecked( ChkWerror, Cur.Werror )
+    tkTextBox_SetText( TxtRest, Cur.Rest )
+
+    tkForm_OnSize( Win, sub( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
+        if f->Tag then cast( BuildDialog ptr, f->Tag )->Layout( )
+    end sub )
+    tkForm_Show( Win )
+    Pages.Show( 0 )
+    this.Layout( )
+    tkHost_SetFocus( tkForm_Host( Win ), TxtName )
+end sub
+
+sub BuildDialog.Layout( )
+    if Win then LayoutForm_( Win, Pages, Hint, BtnOk, BtnCancel )
+end sub
+
+function BuildDialog.RunModal( ) as boolean
+    IsModal = true
+    tkForm_ShowModalKeep( Win )
+    IsModal = false
+    return Accepted
+end function
+
+' OK reads the form into Name_ and Options; a name missing or another build's says why and keeps
+' the form open.
+sub BuildDialog.Finish( byval ok as boolean )
+    if ok then
+        dim as ustring nm = trim( tkTextBox_GetText( TxtName ) )
+        if len( nm ) = 0 then
+            tkLabel_SetText( Hint, i18n.Tr( "prefs.build_unnamed", "a build needs a name" ) )
+            exit sub
+        end if
+        for each x as ustring in Others
+            if lcase( x ) = lcase( nm ) then
+                tkLabel_SetText( Hint, strings.Format( i18n.Tr( "prefs.build_twice", "two builds are named {}" ), nm ) )
+                exit sub
+            end if
+        next
+        Cur.Opt = ValueOf_( OPT_VALUES, tkComboBox_GetCurSel( CboOpt ) )
+        Cur.Subsystem = ValueOf_( SUBSYS_VALUES, tkComboBox_GetCurSel( CboSubsystem ) )
+        Cur.Errors = ValueOf_( ERR_VALUES, tkComboBox_GetCurSel( CboErrors ) )
+        Cur.Debug = tkCheckBox_GetChecked( ChkDebug )
+        Cur.Asan = tkCheckBox_GetChecked( ChkAsan )
+        Cur.Mt = tkCheckBox_GetChecked( ChkMt )
+        Cur.WarnAll = tkCheckBox_GetChecked( ChkWarnAll )
+        Cur.Pedantic = tkCheckBox_GetChecked( ChkPedantic )
+        Cur.Werror = tkCheckBox_GetChecked( ChkWerror )
+        Cur.Rest = trim( tkTextBox_GetText( TxtRest ) )
+        Name_ = nm
+        Options = build.BuildOptionsText( Cur )
+    end if
+    Accepted = ok
+    if IsModal then
+        RaiseOwner_( Win )
+        tkForm_EndModal( Win, iif( ok, 1, 0 ) )
+    end if
+end sub
+
+sub BuildDialog.Close( )
+    if PathsDlg then
+        PathsDlg->Close( )
+        delete PathsDlg
+        PathsDlg = 0
+    end if
+    if Win then tkForm_Destroy( Win )
+    Win = 0
+end sub
+
+' Paths and Defines..., modally; OK keeps its lists in Cur.
+sub BuildDialog.EditPaths( )
+    this.OpenPaths( )
+    if PathsDlg then this.FinishPaths( PathsDlg->RunModal( ) )
+end sub
+
+sub BuildDialog.OpenPaths( )
+    if (Win = 0) orelse (PathsDlg <> 0) then exit sub
+    PathsDlg = new PathsDialog
+    PathsDlg->Open( Win, Cur )
+    if PathsDlg->Win = 0 then
+        delete PathsDlg
+        PathsDlg = 0
+    end if
+end sub
+
+' Either way the keyboard comes back to the Build form, on the button that opened it.
+sub BuildDialog.FinishPaths( byval ok as boolean )
+    if PathsDlg = 0 then exit sub
+    dim as PathsDialog ptr p = PathsDlg
+    PathsDlg = 0
+    if ok then p->Collect( Cur )
+    p->Close( )
+    delete p
+    if Win then
+        SDL_RaiseWindow( tkForm_Host( Win )->win )
+        tkHost_SetFocus( tkForm_Host( Win ), BtnPaths )
+    end if
+end sub

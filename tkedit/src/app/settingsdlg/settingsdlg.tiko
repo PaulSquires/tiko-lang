@@ -14,9 +14,12 @@
 ' ("settings.toml: [editor]"), and Edit as Text, OK and Cancel. It edits a COPY (Work): the
 ' controls are loaded from it at Open and read back into it (Collect) when the person ends the
 ' dialog with anything but Cancel. The host writes Work as settings.toml (settings.ToToml, as the
-' file has always been written) and applies it. Edit as Text, Keyboard Shortcuts... and Theme
-' Center... end the dialog the same way OK does -- what was changed is kept -- and the host then
-' opens the file, the Keyboard Shortcuts dialog or the Theme Center.
+' file has always been written) and applies it. Edit as Text ends the dialog the same way OK does --
+' what was changed is kept -- and the host then opens the file.
+'
+' The Builds page picks [build] default and lists [[builds]]; Add and Modify open the Build form
+' (tka/builddlg), modal over the dialog, and Remove asks first (the host's Confirm). [build]'s own
+' lists and subsystem have no page: Edit as Text.
 '
 ' A window of its own first and modal second (Open, then RunModal), as the Keyboard Shortcuts
 ' dialog: the self-test drives it open.
@@ -29,6 +32,7 @@
 #import "tkc/tomlget"
 #import "tkc/docencoding"
 #import "tka/dlgparts"
+#import "tka/builddlg"
 #import "vendor/tkControls/tkApp"
 #import "vendor/tkControls/tkListTree"
 #import "vendor/tkControls/tkButton"
@@ -55,22 +59,18 @@ public enum Outcome explicit
     Cancelled = 0
     Ok
     EditAsText                    ' kept, then settings.toml opens as text
-    KeysDialog                    ' kept, then Keyboard Shortcuts opens
-    ThemeCenter                   ' kept, then the Theme Center opens
 end enum
 
 public enum Page explicit
     Editor = 0
     Appearance
-    StatusBar
     Files
-    Build
-    Run
     Builds
+    Run
     Compiler
     Debugger
 end enum
-public const PAGE_COUNT = 9
+public const PAGE_COUNT = 7
 
 ' the PathRow kinds the host's picker is asked for
 public const PICK_FONT_FILE = 1
@@ -78,8 +78,6 @@ public const PICK_FOLDER = 2
 public const PICK_PROGRAM = 3
 
 ' design units
-const as long SD_CLIENT_W = 860
-const as long SD_CLIENT_H = 580
 const as long SD_MARGIN = 16
 const as long SD_LIST_W = 170
 const as long SD_GAP = 8
@@ -88,17 +86,22 @@ const as long SD_HINT_H = 22
 const as long SD_BTN_W = 104
 const as long SD_BTN_H = 32
 
+' The host's yes / no over a dialog: TRUE = yes.
+public type ConfirmProc as function( byval f as TK_FORM ptr, byref text as const ustring ) as boolean
+
 public type SettingsDialog
     Win as TK_FORM ptr
     Work as settings.EditorSettings
     Result as Outcome
     IsModal as boolean
     Pick as dlgparts.PathPickProc
+    Confirm as ConfirmProc                ' Remove on the Builds page asks it; 0 = no question
     ThemeNames as Array( of ustring )
     LangCodes as Array( of ustring )
     CompilerFound as ustring              ' the "in force" lines: what the host found
     AdapterFound as ustring
     CurPage as long
+    StartPage as long                     ' the page shown first (set before Open); Page.Editor = 0
 
     PageList as TK_WIDGET ptr
     Pages as dlgparts.PageSet             ' the pages, their rows, lists and paths
@@ -124,7 +127,6 @@ public type SettingsDialog
     EdCodeTips as TK_WIDGET ptr
     EdDoubleComment as TK_WIDGET ptr
     EdMarginClick as TK_WIDGET ptr
-    BtnKeys as TK_WIDGET ptr
     ' [ui]
     UiTheme as TK_WIDGET ptr
     UiThemeMode as TK_WIDGET ptr
@@ -136,7 +138,6 @@ public type SettingsDialog
     UiExplorer as TK_WIDGET ptr
     UiExplorerSide as TK_WIDGET ptr
     UiHideGenerated as TK_WIDGET ptr
-    BtnTheme as TK_WIDGET ptr
     ' [statusbar]
     SbProject as TK_WIDGET ptr
     SbSettings as TK_WIDGET ptr
@@ -146,19 +147,15 @@ public type SettingsDialog
     FiEncoding as TK_WIDGET ptr
     FiSaveBefore as TK_WIDGET ptr
     FiTrim as TK_WIDGET ptr
-    ' [build]
+    ' [build] default (on the Builds page)
     BuDefault as TK_WIDGET ptr
-    BuSubsystem as TK_WIDGET ptr
-    BuIncludes as long                    ' Lists indexes
-    BuLibs as long
-    BuLibPaths as long
-    BuDefines as long
     ' [build]: running
     RuCommandLine as TK_WIDGET ptr
     RuWorkingDir as long                  ' a Paths index
     RuEnv as long
     ' [[builds]]
-    BsBuilds as long                      ' a Lists index (pairs: name, options)
+    BsBuilds as long                      ' a Lists index (pairs: name, options; edited in the Build form)
+    BuildDlg as builddlg.BuildDialog ptr         ' the Build form while it is open
     ' [compiler], [debug]
     CoTiko as long
     CoFound as TK_WIDGET ptr
@@ -175,6 +172,9 @@ public type SettingsDialog
     declare function Collect( byref why as ustring ) as boolean
     declare sub LoadViews( )
     declare sub FillDefaultBuilds( )
+    declare sub EditBuild( byval index as long )
+    declare sub OpenBuild( byval index as long )
+    declare sub FinishBuild( byval ok as boolean )
     declare function PageName( byval p as long ) as ustring
     declare function PageTable( byval p as long ) as ustring
 end type
@@ -198,9 +198,28 @@ private sub OnSdButton( byval h as TK_WIDGET ptr, byval id as long )
     case d->BtnOk : d->Finish( Outcome.Ok )
     case d->BtnCancel : d->Finish( Outcome.Cancelled )
     case d->BtnText : d->Finish( Outcome.EditAsText )
-    case d->BtnKeys : d->Finish( Outcome.KeysDialog )
-    case d->BtnTheme : d->Finish( Outcome.ThemeCenter )
     end select
+end sub
+
+' Add (index -1) or Modify on the Builds page: the Build form, modally.
+private sub OnBuildEdit( byval owner as any ptr, byval tag as long, byval index as long )
+    dim as SettingsDialog ptr d = owner
+    if d then d->EditBuild( index )
+end sub
+
+' Remove on the Builds page: the host's yes / no first.
+private function OnBuildRemove( byval owner as any ptr, byval tag as long, byval index as long ) as boolean
+    dim as SettingsDialog ptr d = owner
+    if (d = 0) orelse (d->Confirm = 0) then return true
+    dim as dlgparts.ListEditor ptr e = @d->Pages.Lists( d->BsBuilds )
+    if (index < 0) orelse (index >= e->Items.Count( )) then return false
+    return d->Confirm( d->Win, strings.Format( i18n.Tr( "prefs.remove_build_ask", "Remove the build {}?" ), e->Items[index] ) )
+end function
+
+' The builds changed (added, kept from the form, removed, moved): the default's list follows.
+private sub OnBuildsChanged( byval owner as any ptr, byval tag as long )
+    dim as SettingsDialog ptr d = owner
+    if d then d->FillDefaultBuilds( )
 end sub
 
 private sub OnPageSel( byval h as TK_WIDGET ptr, byval row as integer )
@@ -215,9 +234,7 @@ function SettingsDialog.PageName( byval p as long ) as ustring
     select case p
     case Page.Editor : return i18n.Tr( "prefs.page_editor", "Editor" )
     case Page.Appearance : return i18n.Tr( "prefs.page_appearance", "Appearance" )
-    case Page.StatusBar : return i18n.Tr( "prefs.page_statusbar", "Status bar" )
     case Page.Files : return i18n.Tr( "prefs.page_files", "Files" )
-    case Page.Build : return i18n.Tr( "prefs.page_build", "Build" )
     case Page.Run : return i18n.Tr( "prefs.page_run", "Run" )
     case Page.Builds : return i18n.Tr( "prefs.page_builds", "Builds" )
     case Page.Compiler : return i18n.Tr( "prefs.page_compiler", "Compiler" )
@@ -230,12 +247,10 @@ end function
 function SettingsDialog.PageTable( byval p as long ) as ustring
     select case p
     case Page.Editor : return "settings.toml: [editor]"
-    case Page.Appearance : return "settings.toml: [ui]"
-    case Page.StatusBar : return "settings.toml: [statusbar]"
+    case Page.Appearance : return "settings.toml: [ui], [statusbar]"
     case Page.Files : return "settings.toml: [files]"
-    case Page.Build : return "settings.toml: [build] -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
     case Page.Run : return "settings.toml: [build] command_line, working_dir, env -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
-    case Page.Builds : return "settings.toml: [[builds]] -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
+    case Page.Builds : return "settings.toml: [[builds]], [build] default -- " & i18n.Tr( "prefs.no_project", "used when no project is open" )
     case Page.Compiler : return "settings.toml: [compiler]"
     case Page.Debugger : return "settings.toml: [debug]"
     end select
@@ -245,7 +260,7 @@ end function
 sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.EditorSettings )
     Work = s
     Result = Outcome.Cancelled
-    Win = tkApp_NewForm( i18n.Tr( "prefs.title", "Settings" ), SD_CLIENT_W, SD_CLIENT_H, owner, tkForm_Host( owner )->fScaleForced )
+    Win = dlgparts.NewDialog( i18n.Tr( "prefs.title", "Settings" ), owner )
     if Win = 0 then exit sub
     Win->Tag = @this
     tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
@@ -253,15 +268,11 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
         return true
     end function )
     dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
-    PageList = tkListTree_Create( root_, 2 )
-    tkListTree_ShowHeader( PageList, false )
-    tkListTree_ShowTwisty( PageList, false )
-    tkListTree_AddColumn( PageList, "", tkForm_Scale( Win, SD_LIST_W ) )
-    tkListTree_SetFillColumn( PageList, 0 )
-    tkListTree_SetBorderWidth( PageList, 1 )
+    dim as Array( of ustring ) pageNames
     for p as long = 0 to PAGE_COUNT - 1
-        tkListTree_AddString( PageList, this.PageName( p ), p )
+        pageNames.Push( this.PageName( p ) )
     next
+    PageList = dlgparts.PageList( root_, Win, SD_LIST_W, pageNames )
     Pages.Create( root_, Win, PAGE_COUNT, Pick, @OnSdButton )
     tkListTree_SetSelChangeCallback( PageList, @OnPageSel )
 
@@ -273,6 +284,7 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
     EdTab = Pages.AddNumber( i18n.Tr( "prefs.tab_size", "Tab size" ), 1, 16 )
     dim as Array( of ustring ) mc = dlgparts.SplitItems( i18n.Tr( "prefs.margin_items", "Bookmark|Breakpoint" ) )
     EdMarginClick = Pages.AddCombo( i18n.Tr( "prefs.margin_click", "Margin click" ), mc )
+    Pages.AddSpace( 8 )                   ' room between the numbers and the check boxes
     EdUseTabs = Pages.AddCheck( i18n.Tr( "prefs.use_tabs", "Use tabs" ) )
     EdLineNumbers = Pages.AddCheck( i18n.Tr( "prefs.line_numbers", "Line numbers" ) )
     EdWhitespace = Pages.AddCheck( i18n.Tr( "prefs.whitespace", "Show whitespace" ) )
@@ -284,7 +296,6 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
     EdAutoEnd = Pages.AddCheck( i18n.Tr( "prefs.auto_end", "Close blocks (end sub)" ) )
     EdCodeTips = Pages.AddCheck( i18n.Tr( "prefs.codetips", "Completion and call tips" ) )
     EdDoubleComment = Pages.AddCheck( i18n.Tr( "prefs.double_comment", "Comment with two marks" ) )
-    BtnKeys = Pages.AddButton( i18n.Tr( "prefs.keys_button", "Keyboard Shortcuts..." ) )
 
     ' ---- Appearance
     Pages.Cur = Page.Appearance
@@ -295,49 +306,45 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
     UiLanguage = Pages.AddCombo( i18n.Tr( "prefs.language", "Language" ), LangCodes )
     dim as Array( of ustring ) sides = dlgparts.SplitItems( i18n.Tr( "prefs.side_items", "Left|Right" ) )
     UiExplorerSide = Pages.AddCombo( i18n.Tr( "prefs.explorer_side", "Explorer side" ), sides )
+    Pages.AddSpace( 8 )                   ' room between the combos and the check boxes
+    ' the [ui] switches down the left, the status bar's panels ([statusbar]) beside the first three
     UiShowMenu = Pages.AddCheck( i18n.Tr( "prefs.show_menu", "Menu bar" ) )
+    SbProject = Pages.AddCheck( i18n.Tr( "prefs.panel_project", "Project panel" ) )
     UiTabStrip = Pages.AddCheck( i18n.Tr( "prefs.tab_strip", "Tab strip" ) )
-    UiSingle = Pages.AddCheck( i18n.Tr( "prefs.single_instance", "One tkEdit at a time" ) )
+    SbSettings = Pages.AddCheck( i18n.Tr( "prefs.panel_settings", "Settings panel" ) )
     UiExplorer = Pages.AddCheck( i18n.Tr( "prefs.explorer", "Explorer" ) )
-    UiHideGenerated = Pages.AddCheck( i18n.Tr( "prefs.hide_generated", "Hide generated files" ) )
-    BtnTheme = Pages.AddButton( i18n.Tr( "prefs.theme_button", "Theme Center..." ) )
-
-    ' ---- Status bar
-    Pages.Cur = Page.StatusBar
-    SbProject = Pages.AddCheck( i18n.Tr( "prefs.panel_project", "Project panel" ), false )
-    SbSettings = Pages.AddCheck( i18n.Tr( "prefs.panel_settings", "Settings panel" ), false )
-    SbKeys = Pages.AddCheck( i18n.Tr( "prefs.panel_keys", "Keys panel" ), false )
+    SbKeys = Pages.AddCheck( i18n.Tr( "prefs.panel_keys", "Keys panel" ) )
+    UiSingle = Pages.AddCheck( i18n.Tr( "prefs.single_instance", "One tkEdit at a time" ), false )
+    UiHideGenerated = Pages.AddCheck( i18n.Tr( "prefs.hide_generated", "Hide generated files" ), false )
 
     ' ---- Files
     Pages.Cur = Page.Files
     dim as Array( of ustring ) eols = dlgparts.SplitItems( i18n.Tr( "prefs.eol_items", "The system's|CRLF|LF" ) )
     FiEol = Pages.AddCombo( i18n.Tr( "prefs.new_eol", "New files' line ending" ), eols )
+    Pages.AddBreak( )
     dim as Array( of ustring ) encs = dlgparts.SplitItems( "UTF-8|UTF-8 BOM|UTF-16|ANSI" )
     FiEncoding = Pages.AddCombo( i18n.Tr( "prefs.new_encoding", "New files' encoding" ), encs )
-    FiSaveBefore = Pages.AddCheck( i18n.Tr( "prefs.save_before_build", "Save before building" ) )
-    FiTrim = Pages.AddCheck( i18n.Tr( "prefs.trim_trailing", "Trim trailing blanks" ) )
+    Pages.AddSpace( 8 )                   ' room between the combos and the check boxes
+    FiSaveBefore = Pages.AddCheck( i18n.Tr( "prefs.save_before_build", "Save before building" ), false )
+    FiTrim = Pages.AddCheck( i18n.Tr( "prefs.trim_trailing", "Trim trailing blanks" ), false )
 
-    ' ---- Build (no project)
-    Pages.Cur = Page.Build
+    ' ---- Builds: [build] default, then the [[builds]] (Add / Modify open the Build form)
+    Pages.Cur = Page.Builds
     dim as Array( of ustring ) none_
-    BuDefault = Pages.AddCombo( i18n.Tr( "prefs.default_build", "Build" ), none_ )
-    dim as Array( of ustring ) subs = dlgparts.SplitItems( i18n.Tr( "prefs.subsystem_items", "tiko's default|Console|GUI" ) )
-    BuSubsystem = Pages.AddCombo( i18n.Tr( "prefs.subsystem", "Subsystem" ), subs )
-    BuIncludes = Pages.AddList( i18n.Tr( "prefs.includes", "Include folders (-i)" ), false, 150, true )
-    BuLibs = Pages.AddList( i18n.Tr( "prefs.libs", "Libraries (-l)" ), false, 150, true )
-    BuLibPaths = Pages.AddList( i18n.Tr( "prefs.libpaths", "Library folders (-p)" ), false, 150, true )
-    BuDefines = Pages.AddList( i18n.Tr( "prefs.defines", "Defines (-d)" ), true, 150, true )
+    BuDefault = Pages.AddCombo( i18n.Tr( "prefs.default_build", "Build default" ), none_ )
+    Pages.AddBreak( )
+    BsBuilds = Pages.AddList( i18n.Tr( "prefs.builds", "Builds" ), true, 330, false, _
+                             i18n.Tr( "prefs.build_name", "Name" ), i18n.Tr( "prefs.build_options", "Compiler options" ), true )
+    Pages.Lists( BsBuilds ).Owner = @this
+    Pages.Lists( BsBuilds ).OnEdit = @OnBuildEdit
+    Pages.Lists( BsBuilds ).OnChange = @OnBuildsChanged
+    Pages.Lists( BsBuilds ).OnConfirmRemove = @OnBuildRemove
 
     ' ---- Run (no project)
     Pages.Cur = Page.Run
     RuCommandLine = Pages.AddText( i18n.Tr( "prefs.command_line", "Command line" ) )
     RuWorkingDir = Pages.AddPath( i18n.Tr( "prefs.working_dir", "Working folder" ), PICK_FOLDER, i18n.Tr( "prefs.working_dir_cue", "the program's folder" ) )
     RuEnv = Pages.AddList( i18n.Tr( "prefs.env", "Environment" ), true, 260, false )
-
-    ' ---- Builds
-    Pages.Cur = Page.Builds
-    BsBuilds = Pages.AddList( i18n.Tr( "prefs.builds", "Builds" ), true, 360, false, _
-                             i18n.Tr( "prefs.build_name", "Name" ), i18n.Tr( "prefs.build_options", "Compiler options" ) )
 
     ' ---- Compiler
     Pages.Cur = Page.Compiler
@@ -366,7 +373,7 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
         if f->Tag then cast( SettingsDialog ptr, f->Tag )->Layout( )
     end sub )
     tkForm_Show( Win )
-    this.ShowPage( Page.Editor )
+    this.ShowPage( iif( (StartPage >= 0) andalso (StartPage < PAGE_COUNT), StartPage, Page.Editor ) )
 end sub
 
 ' Work into the controls.
@@ -422,16 +429,6 @@ sub SettingsDialog.LoadViews( )
     tkCheckBox_SetChecked( FiSaveBefore, s->SaveBeforeBuild )
     tkCheckBox_SetChecked( FiTrim, s->TrimTrailing )
 
-    select case s->Subsystem
-    case "console" : tkComboBox_SetCurSel( BuSubsystem, 1 )
-    case "gui" : tkComboBox_SetCurSel( BuSubsystem, 2 )
-    case else : tkComboBox_SetCurSel( BuSubsystem, 0 )
-    end select
-    Pages.Lists( BuIncludes ).SetItems( s->Includes )
-    Pages.Lists( BuLibs ).SetItems( s->Libs )
-    Pages.Lists( BuLibPaths ).SetItems( s->LibPaths )
-    Pages.Lists( BuDefines ).SetPairs( s->Defines )
-
     tkTextBox_SetText( RuCommandLine, s->CommandLine )
     Pages.Paths( RuWorkingDir ).SetPath( s->WorkingDir )
     Pages.Lists( RuEnv ).SetPairs( s->Env )
@@ -455,7 +452,7 @@ sub SettingsDialog.LoadViews( )
     tkLabel_SetText( DbFound, AdapterFound )
 end sub
 
-' The Build page's list of builds: the Builds page's names as they are now, the pick kept by name.
+' The default build's combo: the Builds list's names as they are now, the pick kept by name.
 sub SettingsDialog.FillDefaultBuilds( )
     dim as ustring keep = dlgparts.ComboText( BuDefault )
     tkComboBox_Clear( BuDefault )
@@ -555,16 +552,6 @@ function SettingsDialog.Collect( byref why as ustring ) as boolean
     s->SaveBeforeBuild = tkCheckBox_GetChecked( FiSaveBefore )
     s->TrimTrailing = tkCheckBox_GetChecked( FiTrim )
 
-    select case tkComboBox_GetCurSel( BuSubsystem )
-    case 1 : s->Subsystem = "console"
-    case 2 : s->Subsystem = "gui"
-    case else : s->Subsystem = ""
-    end select
-    s->Includes = dlgparts.Trimmed( Pages.Lists( BuIncludes ).Items )
-    s->Libs = dlgparts.Trimmed( Pages.Lists( BuLibs ).Items )
-    s->LibPaths = dlgparts.Trimmed( Pages.Lists( BuLibPaths ).Items )
-    s->Defines = Pages.Lists( BuDefines ).Pairs( )
-
     s->CommandLine = tkTextBox_GetText( RuCommandLine )
     s->WorkingDir = trim( Pages.Paths( RuWorkingDir ).Path( ) )
     s->Env = Pages.Lists( RuEnv ).Pairs( )
@@ -579,7 +566,6 @@ sub SettingsDialog.ShowPage( byval p as long )
     if (p < 0) orelse (p >= PAGE_COUNT) then exit sub
     CurPage = p
     Pages.Show( p )
-    if p = Page.Build then this.FillDefaultBuilds( )      ' the Builds page may have changed them
     tkListTree_SetCurSel( PageList, p )
     tkLabel_SetText( Hint, this.PageTable( p ) )
     this.Layout( )
@@ -633,6 +619,54 @@ sub SettingsDialog.Finish( byval how as Outcome )
 end sub
 
 sub SettingsDialog.Close( )
+    if BuildDlg then
+        BuildDlg->Close( )
+        delete BuildDlg
+        BuildDlg = 0
+    end if
     if Win then tkForm_Destroy( Win )
     Win = 0
+end sub
+
+' ---------------------------------------------------------------------- Builds: the Build form
+
+' The Build form on row index (-1 = a new build), modally; what it kept goes into the list.
+sub SettingsDialog.EditBuild( byval index as long )
+    this.OpenBuild( index )
+    if BuildDlg then this.FinishBuild( BuildDlg->RunModal( ) )
+end sub
+
+sub SettingsDialog.OpenBuild( byval index as long )
+    if (Win = 0) orelse (BuildDlg <> 0) then exit sub
+    dim as dlgparts.ListEditor ptr e = @Pages.Lists( BsBuilds )
+    if index >= e->Items.Count( ) then exit sub
+    dim as Array( of ustring ) others
+    for i as long = 0 to e->Items.Count( ) - 1
+        if (i <> index) andalso len( trim( e->Items[i] ) ) then others.Push( trim( e->Items[i] ) )
+    next
+    dim as ustring nm, opts
+    if index >= 0 then
+        nm = e->Items[index]
+        opts = e->Values[index]
+    end if
+    BuildDlg = new builddlg.BuildDialog
+    BuildDlg->Open( Win, index, nm, opts, others )
+    if BuildDlg->Win = 0 then
+        delete BuildDlg
+        BuildDlg = 0
+    end if
+end sub
+
+' OK: the form's name and options into the list. Either way the keyboard comes back to the list.
+sub SettingsDialog.FinishBuild( byval ok as boolean )
+    if BuildDlg = 0 then exit sub
+    dim as builddlg.BuildDialog ptr b = BuildDlg
+    BuildDlg = 0
+    if ok then Pages.Lists( BsBuilds ).PutRow( b->Index, b->Name_, b->Options )
+    b->Close( )
+    delete b
+    if Win then
+        SDL_RaiseWindow( tkForm_Host( Win )->win )
+        tkHost_SetFocus( tkForm_Host( Win ), Pages.Lists( BsBuilds ).List )
+    end if
 end sub

@@ -1,0 +1,13 @@
+'' THE BUILT-IN 'none' PROFILE (2026-12-01, for tkEdit): no flags of its own -- no -g, no -exx, no
+'' -O -- so --options alone decides; written to out/none/.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bpn/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bpn
+'' COPY: tests/driver/src/build-none => build/.bpn/pkg
+'' ARGS: build -target windows-x86_64 --manifest build/.bpn/pkg --profile none --options "-O1" -v
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: -O1
+'' EXPECT-NOT: -exx
+'' RUN: build/.bpn/pkg/out/none/app.exe
+'' EXPECT-RUN-OUT: none  1  0

@@ -31,6 +31,7 @@
 #import "tkp/platform"
 #import "tkc/text"
 #import "tkc/tomlget"
+#import "tkc/project"
 using containers
 using outcome
 
@@ -815,4 +816,111 @@ public function SettingsFlags( byref includes as const Array( of ustring ), byre
     case "gui"     : f &= " -s gui "
     end select
     return f
+end function
+
+' ================================================================ a build's options, field by field
+
+' A [[builds]] options string taken apart for the Settings dialog's Build form: the -O level, the
+' subsystem, the debugging and checking switches, -i / -l / -p / -d, and the rest as written.
+' BuildOptionsText puts it back together; settings.toml keeps the string, so the file's format is
+' unchanged.
+public type BuildOptionSet
+    Opt as ustring                       ' "" (none: tiko's -O0) | "0" | "1" | "2" | "3" | "s"
+    Subsystem as ustring                 ' "" (none: console) | "console" | "gui"
+    Debug as boolean                     ' -g
+    Errors as ustring                    ' "" | "e" | "ex" | "exx"
+    Asan as boolean                      ' -fsanitize address
+    Mt as boolean                        ' -mt
+    WarnAll as boolean                   ' -w all
+    Pedantic as boolean                  ' -w pedantic
+    Werror as boolean                    ' -Werror
+    Includes as Array( of ustring )      ' -i
+    Libs as Array( of ustring )          ' -l
+    LibPaths as Array( of ustring )      ' -p
+    Defines as Array( of tomlget.StrPair ) ' -d NAME=value
+    Rest as ustring                      ' every other switch, in its order, quoted as tiko splits it
+end type
+
+' Split as tiko splits --options (project.SplitArgs); a switch whose value is missing stays in Rest.
+' The last -O, -s and -e level win, as they do for tiko.
+public function ParseBuildOptions( byref opts as const ustring ) as BuildOptionSet
+    dim as BuildOptionSet o
+    dim as Array( of ustring ) a = project.SplitArgs( opts )
+    dim as long i = 0
+    while i < a.Count( )
+        dim as ustring w = a[i]
+        dim as boolean hasNext = (i + 1 < a.Count( ))
+        if (len( w ) = 3) andalso (left( w, 2 ) = "-O") andalso (instr( "0123s", mid( w, 3, 1 ) ) > 0) then
+            o.Opt = mid( w, 3, 1 )
+        elseif (w = "-s") andalso hasNext andalso ((lcase( a[i + 1] ) = "console") orelse (lcase( a[i + 1] ) = "gui")) then
+            o.Subsystem = lcase( a[i + 1] ) : i += 1
+        elseif w = "-g" then
+            o.Debug = true
+        elseif (w = "-e") orelse (w = "-ex") orelse (w = "-exx") then
+            o.Errors = mid( w, 2 )
+        elseif (w = "-fsanitize") andalso hasNext andalso (a[i + 1] = "address") then
+            o.Asan = true : i += 1
+        elseif w = "-mt" then
+            o.Mt = true
+        elseif (w = "-w") andalso hasNext andalso (lcase( a[i + 1] ) = "all") then
+            o.WarnAll = true : i += 1
+        elseif (w = "-w") andalso hasNext andalso (lcase( a[i + 1] ) = "pedantic") then
+            o.Pedantic = true : i += 1
+        elseif w = "-Werror" then
+            o.Werror = true
+        elseif (w = "-i") andalso hasNext then
+            o.Includes.Push( a[i + 1] ) : i += 1
+        elseif (w = "-l") andalso hasNext then
+            o.Libs.Push( a[i + 1] ) : i += 1
+        elseif (w = "-p") andalso hasNext then
+            o.LibPaths.Push( a[i + 1] ) : i += 1
+        elseif (w = "-d") andalso hasNext then
+            dim as tomlget.StrPair p
+            dim as long eq = instr( a[i + 1], "=" )
+            if eq then
+                p.Name = left( a[i + 1], eq - 1 ) : p.Value = mid( a[i + 1], eq + 1 )
+            else
+                p.Name = a[i + 1]
+            end if
+            o.Defines.Push( p )
+            i += 1
+        else
+            o.Rest &= iif( len( o.Rest ), " ", "" ) & QuoteArg( w )
+        end if
+        i += 1
+    wend
+    return o
+end function
+
+' The options string: -O, -g, -e*, -fsanitize address, -mt, -w all, -w pedantic, -Werror, the rest, -s, then
+' -i, -l, -p and -d in their order; blank entries left out. Rest goes in as written (a person types
+' it in the form).
+public function BuildOptionsText( byref o as const BuildOptionSet ) as ustring
+    dim as ustring f
+    if len( o.Opt ) then f = "-O" & o.Opt
+    if o.Debug then f &= " -g"
+    if len( o.Errors ) then f &= " -" & o.Errors
+    if o.Asan then f &= " -fsanitize address"
+    if o.Mt then f &= " -mt"
+    if o.WarnAll then f &= " -w all"
+    if o.Pedantic then f &= " -w pedantic"
+    if o.Werror then f &= " -Werror"
+    if len( trim( o.Rest ) ) then f &= " " & trim( o.Rest )
+    if len( o.Subsystem ) then f &= " -s " & o.Subsystem
+    for each x as ustring in o.Includes
+        if len( trim( x ) ) then f &= " -i " & QuoteArg( trim( x ) )
+    next
+    for each x as ustring in o.Libs
+        if len( trim( x ) ) then f &= " -l " & QuoteArg( trim( x ) )
+    next
+    for each x as ustring in o.LibPaths
+        if len( trim( x ) ) then f &= " -p " & QuoteArg( trim( x ) )
+    next
+    for each d as tomlget.StrPair in o.Defines
+        if len( trim( d.Name ) ) = 0 then continue for
+        dim as ustring one = trim( d.Name )
+        if len( d.Value ) then one &= "=" & d.Value
+        f &= " -d " & QuoteArg( one )
+    next
+    return trim( f )
 end function

@@ -5,11 +5,11 @@
 '    License, v. 2.0. If a copy of the MPL was not distributed with this
 '    file, You can obtain one at https://mozilla.org/MPL/2.0/.
 '
-' projectpass -- the Project dialog and New Project (tka/projectdlg, docs/tkEdit PROJECTS.md P7)
-' over a hand-written, commented project file: every page shown with its rows inside it, OK with
-' nothing changed writing no byte, a change on every page written with the comments and the
-' Windows-only table kept, tiko taking the file, a program named twice refused, Edit as Text, and
-' New Project creating (GUI) and opening.
+' projectpass -- Project Options and New Project (tka/projectdlg, docs/tkEdit PROJECTS.md §15) over
+' a hand-written, commented project file with a second program and a profile tkEdit no longer
+' reads: its rows inside it, OK with nothing changed writing no byte, every field's change written
+' with the comments and the other tables kept, the resource file and manifest created, tiko taking
+' the file, and New Project creating (GUI) and opening.
 #module "selftest"
 
 #import "std/containers"
@@ -17,43 +17,28 @@
 #import "std/strings"
 #import "std/process"
 #import "tkc/cmdids"
-#import "tkc/tomlget"
 #import "tkc/project"
+#import "tkc/projfile"
 #import "tka/mainwin"
 #import "tka/projectdlg"
 #import "tka/dlgparts"
 #import "vendor/tkControls/tkApp"
 #import "vendor/tkControls/tkTest"
-#import "vendor/tkControls/tkListTree"
 #import "vendor/tkControls/tkLabel"
 #import "vendor/tkControls/tkTextBox"
 #import "vendor/tkControls/tkComboBox"
 #import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkToggle"
 using containers
 using cmdids
 using tkApp
 using tkHost
 using tkTest
-using tkListTree
 using tkLabel
 using tkTextBox
 using tkComboBox
 using tkButton
-
-' Is every control of the shown page inside it?
-private function SetFits_( byval ps as dlgparts.PageSet ptr, byval pg as long, byref why as ustring ) as boolean
-    dim as TK_WIDGET ptr fr = ps->Frame( pg )
-    dim as TK_WIDGET ptr c = fr->pFirst
-    while c
-        if c->isVisible andalso ((c->cw <= 0) orelse (c->ch <= 0) orelse (c->x < 0) orelse (c->y < 0) orelse _
-                                 (c->x + c->cw > fr->cw) orelse (c->y + c->ch > fr->ch)) then
-            why = strings.Format( "a control at {0},{1} {2}x{3} in a page of {4}x{5}", c->x, c->y, c->cw, c->ch, fr->cw, fr->ch )
-            return false
-        end if
-        c = c->pNext
-    wend
-    return true
-end function
+using tkToggle
 
 ' Does the tiko the test builds with take the project in dir_ ('tiko metadata')? The output when not.
 private function TikoTakes_( byref dir_ as const ustring, byref out_ as ustring ) as boolean
@@ -78,6 +63,26 @@ private sub WriteFile_( byref path as const ustring, byref text as const ustring
     fs.WriteAllText( path, text )
 end sub
 
+' Is every visible control of the dialog inside its window, none of them empty or overlapping
+' the OK / Cancel row?
+private function OptionsFit_( byval d as projectdlg.ProjectDialog ptr, byref why as ustring ) as boolean
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( d->Win )
+    dim as TK_WIDGET ptr c = root_->pFirst
+    while c
+        if c->isVisible andalso ((c->cw <= 0) orelse (c->ch <= 0) orelse (c->x < 0) orelse (c->y < 0) orelse _
+                                 (c->x + c->cw > root_->cw) orelse (c->y + c->ch > root_->ch)) then
+            why = strings.Format( "a control at {0},{1} {2}x{3} in {4}x{5}", c->x, c->y, c->cw, c->ch, root_->cw, root_->ch )
+            return false
+        end if
+        c = c->pNext
+    wend
+    if d->TogManifest->y + d->TogManifest->ch > d->BtnOk->y then
+        why = "the manifest row runs into OK / Cancel"
+        return false
+    end if
+    return true
+end function
+
 public sub ProjectPass( byref t as Tally, byval sc as single )
     dim as ustring nl = wchr( 10 )
     dim as ustring root_ = fs.PathJoin( Files( ), "projdlg" & cint( sc * 100 ) )
@@ -86,17 +91,14 @@ public sub ProjectPass( byref t as Tally, byval sc as single )
     dim as ustring hand = "# my project -- hand written" & nl & _
         "[package]" & nl & "name = 'app'   # the package" & nl & "version = '1.0'" & nl & nl & _
         "[dependencies]" & nl & "ui = { path = '../ui' }" & nl & nl & _
-        "[defines]" & nl & "LOG = '1'" & nl & nl & _
-        "# the program" & nl & "[target.app]" & nl & "main = 'main.tiko'" & nl & nl & _
-        "[target.app.windows]" & nl & "libs = ['user32']" & nl & nl & _
-        "[profile.release]" & nl & "opt = 3" & nl & nl & _
-        "[run]" & nl & "command_line = '-x'" & nl
+        "# the program" & nl & "[target.app]" & nl & "main = 'main.tiko'" & nl & "options = ['-w', 'all']   # warnings" & nl & nl & _
+        "[target.tool]" & nl & "main = 'tool.tiko'" & nl & nl & _
+        "[profile.fast]" & nl & "inherits = 'release'" & nl & nl & _
+        "[run]" & nl & "command_line = '-x'" & nl & "working_dir = 'out'" & nl
     WriteFile_( pf, hand )
     WriteFile_( fs.PathJoin( dir_, "main.tiko" ), "print ""app""" & nl )
     WriteFile_( fs.PathJoin( dir_, "tool.tiko" ), "print ""tool""" & nl )
-    WriteFile_( fs.PathJoin( dir_, "util.tiko" ), "' util" & nl )
     WriteFile_( fs.PathJoin( root_, "ui", "project.toml" ), "[package]" & nl & "name = 'ui'" & nl )
-    WriteFile_( fs.PathJoin( root_, "net", "project.toml" ), "[package]" & nl & "name = 'net'" & nl )
 
     dim as mainwin.Window mw
     mw.ConfigDir = FreshConfig( )
@@ -107,120 +109,55 @@ public sub ProjectPass( byref t as Tally, byval sc as single )
     mw.Show( )
     tkTest_PumpFor( tkForm_Host( mw.form ), 100 )
     t.Check( mw.OpenProject( pf ), P( sc, "project: the hand-written project opened" ) )
+    t.Check( mw.ProjectTarget( ) = "app", P( sc, "project: the program built is the first: " & mw.ProjectTarget( ) ) )
 
-    ' ---- the dialog: seven pages, each alone with its rows inside it
+    ' ---- Project Options: the first program's values, every row inside the window
     mw.OpenProjectDialog( )
     dim as projectdlg.ProjectDialog ptr d = mw.ProjectDlg
-    t.Check( (d <> 0) andalso (d->Win <> 0) andalso (tkListTree_GetCount( d->PageList ) = projectdlg.PAGE_COUNT), _
-             P( sc, "project: the dialog, seven pages" ) )
+    t.Check( (d <> 0) andalso (d->Win <> 0) andalso (d->Was.Target = "app") andalso _
+             (tkTextBox_GetText( d->TxtSwitches ) = "-w all") andalso (tkTextBox_GetText( d->TxtCommand ) = "-x") andalso _
+             (tkToggle_GetChecked( d->TogManifest ) = false), P( sc, "project: Project Options on the first program's values" ) )
     if (d = 0) orelse (d->Win = 0) then
         mw.Destroy( )
         exit sub
     end if
     dim as TK_HOST ptr h = tkForm_Host( d->Win )
     tkTest_PumpFor( h, 60 )
-    dim as ustring bad
-    for pg as long = 0 to projectdlg.PAGE_COUNT - 1
-        d->ShowPage( pg )
-        tkTest_PumpFor( h, 15 )
-        dim as ustring why
-        if SetFits_( @d->Pages, pg, why ) = false then bad &= d->PageName( pg ) & ": " & why & "; "
-        for k as long = 0 to projectdlg.PAGE_COUNT - 1
-            if d->Pages.Frame( k )->isVisible <> (k = pg) then bad &= d->PageName( pg ) & ": another page shows; "
-        next
-    next
-    t.Check( len( bad ) = 0, P( sc, "project: each page alone, its rows inside it: " & bad ) )
-    t.Check( instr( tkLabel_GetText( d->PrOthers ), "windows" ) > 0, P( sc, "project: the program's Windows-only table is named, left alone: " & tkLabel_GetText( d->PrOthers ) ) )
+    dim as ustring why
+    dim as TK_WIDGET ptr dr = tkForm_Widget( d->Win )
+    t.Check( OptionsFit_( d, why ) andalso (dr->cw <= tkForm_Scale( d->Win, dlgparts.DLG_W )) andalso (dr->ch <= tkForm_Scale( d->Win, dlgparts.DLG_H )), _
+             P( sc, "project: every row inside the window, no bigger than the Theme dialog: " & why ) )
 
     ' ---- OK with nothing changed: not a byte written
     d->Finish( projectdlg.Outcome.Ok )
     mw.FinishProjectDialog( d->Result )
-    t.Check( fs.ReadAllText( pf ).ValueOr( "" ) = hand, P( sc, "project: OK with nothing changed wrote nothing" ) )
+    t.Check( (mw.ProjectDlg = 0) andalso (fs.ReadAllText( pf ).ValueOr( "" ) = hand), P( sc, "project: OK with nothing changed wrote no byte" ) )
 
-    ' ---- a change on every page
-    mw.OpenProjectDialog( )
-    d = mw.ProjectDlg
-    if d = 0 then
-        mw.Destroy( )
-        exit sub
-    end if
-    h = tkForm_Host( d->Win )
-    d->ShowPage( projectdlg.Page.General )
-    tkTest_PumpFor( h, 15 )
-    KeysPress( h, d->GeVersion )
-    dim as ustring typed = ".1"
-    tkTest_PushText( h, typed )
-    tkTest_PumpFor( h, 30 )
-    d->ShowPage( projectdlg.Page.Programs )
-    tkTextBox_SetText( d->PrName, "app2" )                           ' renamed: its .windows table too
-    tkComboBox_SetCurSel( d->PrSubsystem, 2 )                         ' GUI
-    KeysPress( h, d->PrAdd )                                          ' a second program, shown
-    t.Check( (d->Now.Programs.Count( ) = 2) andalso (d->ProgSel = 1) andalso (dlgparts.ComboText( d->PrPick ) = "program2"), _
-             P( sc, "project: Add Program makes program2 and shows it" ) )
-    d->Pages.Paths( d->PrMain ).SetPath( "tool.tiko" )
-    d->ShowPage( projectdlg.Page.Sources )
-    d->SelectProgram( 0 )                                             ' back to app2: its sources
-    dim as Array( of ustring ) srcs
-    srcs.Push( "util.tiko" )
-    d->Pages.Lists( d->SoSources ).SetItems( srcs )
-    d->ShowPage( projectdlg.Page.Builds )
-    d->SelectBuild( d->Now.BuildIndex( "release" ) )
-    tkComboBox_SetCurSel( d->BuOpt, 3 )                               ' 2
-    KeysPress( h, d->BuAdd )
-    t.Check( (d->Now.Builds.Count( ) = 4) andalso (d->Now.Builds[3].Name = "build1"), P( sc, "project: Add Build makes build1" ) )
-    dim as Array( of tomlget.StrPair ) pp
-    dim as tomlget.StrPair one
-    one.Name = "net" : one.Value = "../net"
-    pp.Push( one )
-    d->Pages.Lists( d->DeDeps ).SetPairs( pp )
-    pp.Clear( )
-    one.Name = "LOG" : one.Value = "1"
-    pp.Push( one )
-    one.Name = "EXTRA" : one.Value = "2"
-    pp.Push( one )
-    d->Pages.Lists( d->DfDefines ).SetPairs( pp )
-    tkTextBox_SetText( d->RuCommandLine, "-v" )
-    d->Pages.Paths( d->RuWorkingDir ).SetPath( "out" )
-    pp.Clear( )
-    one.Name = "APP_MODE" : one.Value = "test"
-    pp.Push( one )
-    d->Pages.Lists( d->RuEnv ).SetPairs( pp )
-    tkComboBox_SetCurSel( d->RuTerminal, 2 )                          ' No
-    d->ShowPage( projectdlg.Page.General )
-
-    ' a program named twice is refused, on its page, with the reason
-    d->SelectProgram( 1 )
-    tkTextBox_SetText( d->PrName, "app2" )
-    d->Finish( projectdlg.Outcome.Ok )
-    t.Check( (mw.ProjectDlg <> 0) andalso (d->Result = projectdlg.Outcome.Cancelled) andalso (d->CurPage = projectdlg.Page.Programs) andalso _
-             (instr( tkLabel_GetText( d->Hint ), "app2" ) > 0), P( sc, "project: two programs named app2 refused: " & tkLabel_GetText( d->Hint ) ) )
-    tkTextBox_SetText( d->PrName, "tool" )
-    d->Finish( projectdlg.Outcome.Ok )
-    t.Check( d->Result = projectdlg.Outcome.Ok, P( sc, "project: OK accepted" ) )
-    mw.FinishProjectDialog( d->Result )
-    dim as ustring got = fs.ReadAllText( pf ).ValueOr( "" )
-    t.Check( (instr( got, "# my project -- hand written" & nl ) = 1) andalso (instr( got, "name = 'app'   # the package" ) > 0) andalso _
-             (instr( got, "version = '1.0.1'" ) > 0) andalso (instr( got, "# the program" & nl & "[target.app2]" & nl & "main = 'main.tiko'" & nl ) > 0) andalso _
-             (instr( got, "[target.app2.windows]" & nl & "libs = ['user32']" ) > 0) andalso (instr( got, "subsystem = 'gui'" ) > 0) andalso _
-             (instr( got, "sources = ['util.tiko']" ) > 0) andalso (instr( got, "[target.tool]" & nl & "main = 'tool.tiko'" ) > 0) andalso _
-             (instr( got, "[profile.release]" & nl & "opt = 2" ) > 0) andalso (instr( got, "[profile.build1]" & nl & "inherits = 'release'" ) > 0) andalso _
-             (instr( got, "net = { path = '../net' }" ) > 0) andalso (instr( got, "ui = " ) = 0) andalso (instr( got, "EXTRA = '2'" ) > 0) andalso _
-             (instr( got, "[run]" & nl & "command_line = '-v'" & nl ) > 0) andalso (instr( got, "working_dir = 'out'" ) > 0) andalso _
-             (instr( got, "env = { APP_MODE = 'test' }" ) > 0) andalso (instr( got, "run_in_terminal = false" ) > 0), _
-             P( sc, "project: every page's change written, the comments and the Windows-only table kept" ) )
-    t.Check( (mw.Proj.Targets.Count( ) = 2) andalso (mw.Proj.Run.CommandLine = "-v") andalso (mw.Proj.Run.Terminal = 0) andalso _
-             mw.Proj.HasBuild( "build1" ), P( sc, "project: the project read again at once" ) )
-    dim as ustring tout
-    t.Check( TikoTakes_( dir_, tout ), P( sc, "project: tiko takes the file the dialog wrote: " & tout ) )
-
-    ' ---- Edit as Text: the file in front
+    ' ---- every field changed, the manifest switched on
     mw.OpenProjectDialog( )
     d = mw.ProjectDlg
     if d then
-        d->Finish( projectdlg.Outcome.EditAsText )
+        d->OutputRow.SetPath( "bin/app.exe" )
+        tkTextBox_SetText( d->TxtCommand, "-v" )
+        tkTextBox_SetText( d->TxtSwitches, "-mt" )
+        tkTextBox_SetText( d->TxtCopy, "dist; ." )
+        tkToggle_SetChecked( d->TogManifest, true )
+        d->Finish( projectdlg.Outcome.Ok )
         mw.FinishProjectDialog( d->Result )
     end if
-    t.Check( lcase( mw.ActivePath( ) ) = lcase( pf ), P( sc, "project: Edit as Text opened the file: " & mw.ActivePath( ) ) )
+    dim as ustring got = fs.ReadAllText( pf ).ValueOr( "" )
+    t.Check( (instr( got, "# my project -- hand written" & nl ) = 1) andalso (instr( got, "name = 'app'   # the package" ) > 0) andalso _
+             (instr( got, "options = ['-mt']   # warnings" ) > 0) andalso (instr( got, "output = 'bin/app.exe'" ) > 0) andalso _
+             (instr( got, "copy_to = ['dist', '.']" ) > 0) andalso (instr( got, "command_line = '-v'" ) > 0) andalso _
+             (instr( got, "working_dir = 'out'" ) > 0) andalso (instr( got, "[profile.fast]" & nl & "inherits = 'release'" ) > 0) andalso _
+             (instr( got, "[target.tool]" & nl & "main = 'tool.tiko'" ) > 0) andalso (instr( got, "ui = { path = '../ui' }" ) > 0) andalso _
+             (instr( got, "[target.app.windows]" & nl & "resources = [""resource.rc""]" ) > 0), _
+             P( sc, "project: every field written, the comments and the other tables kept" ) )
+    t.Check( (instr( fs.ReadAllText( fs.PathJoin( dir_, projfile.RESOURCE_FILE ) ).ValueOr( "" ), "1 24 ""manifest.xml""" ) > 0) andalso _
+             fs.IsFile( fs.PathJoin( dir_, projfile.MANIFEST_XML ) ) andalso (mw.Proj.Run.CommandLine = "-v"), _
+             P( sc, "project: resource.rc and manifest.xml written; the project read again at once" ) )
+    dim as ustring tout
+    t.Check( TikoTakes_( dir_, tout ), P( sc, "project: tiko takes the file the dialog wrote: " & tout ) )
 
     ' ---- New Project: a GUI program in a new folder, created and opened; a folder with one: Open
     dim as ustring nd = fs.PathJoin( root_, "fresh" )

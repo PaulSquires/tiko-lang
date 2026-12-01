@@ -5,16 +5,15 @@
 '    License, v. 2.0. If a copy of the MPL was not distributed with this
 '    file, You can obtain one at https://mozilla.org/MPL/2.0/.
 '
-' projfile -- the project file as the Project dialog edits it (docs/tkEdit/PROJECTS.md §9.3):
-' FromText turns project.toml / tiko.toml text into a ProjectDef -- [package], each program
-' ([target.<name>] with its [.defines]), each build ([profile.<name>], tiko's debug, release and asan
-' always there), [dependencies], [defines], [run]. Apply writes back ONLY what differs between two
-' ProjectDefs, key by key, through tkc/tomledit, so comments, order, blank lines and every key or
-' table the dialog does not edit ([target.<x>.windows], [target.<x>.app], [vendor.*], a key it
-' does not know) stay as written (PJ11). Opening the dialog and pressing OK changes no byte.
-'
-' A value is "unset" when it is empty (a string, a list) or -1 (a three-way flag): Apply removes
-' its key then, so the file says only what the person set.
+' projfile -- the project file as the Project Options dialog edits it (docs/tkEdit/PROJECTS.md §15,
+' after tiko-editor-tiko's frmProjectOptions): the one program tkEdit builds (the first
+' [target.<t>]) and its output, options (Compiler switches) and copy_to, [run] command_line, and
+' whether resource.rc -- the resource file holding the manifest -- is in [target.<t>.windows]
+' resources. FromText reads them; Apply writes back ONLY the keys that changed, through
+' tkc/tomledit, so comments, order and every other table and key stay as written: opening the
+' dialog and pressing OK changes no byte. The resources entry is the host's to splice (tkd/appicon
+' TomlWithResource), with the two files written beside the project file (ResourceText,
+' ManifestText).
 #module "projfile"
 
 #import "std/containers"
@@ -22,188 +21,80 @@
 #import "std/outcome"
 #import "tkc/tomlget"
 #import "tkc/tomledit"
+#import "tkc/project"
+#import "tkc/build"
 using containers
 using outcome
 
-public type ProgramDef
-    Name as ustring
-    Orig as ustring                       ' the name it was read with; "" = a new one
-    Main as ustring
-    Kind as ustring                       ' "" (exe) | exe | dll | lib | app
-    Subsystem as ustring                  ' "" | console | gui
-    Output as ustring
-    Sources as Array( of ustring )
-    Resources as Array( of ustring )
-    Libs as Array( of ustring )
-    LibPaths as Array( of ustring )
-    Options as Array( of ustring )
-    CopyTo as Array( of ustring )
-    Defines as Array( of tomlget.StrPair )
-    Others as ustring                     ' its tables the dialog leaves alone: "windows, app"
+public const RESOURCE_FILE = "resource.rc"
+public const MANIFEST_XML = "manifest.xml"
+
+public type ProjectOptions
+    Target as ustring                     ' the first [target.<t>]: the program built
+    Output as ustring                     ' output = '...' ("" = tiko's out/none/<t>)
+    Switches as ustring                   ' options = [...], as one line tiko splits back
+    CopyTo as ustring                     ' copy_to = [...], joined by ';'
+    CommandLine as ustring                ' [run] command_line
+    Manifest as boolean                   ' resource.rc in [target.<t>.windows] resources
 end type
 
-public type BuildDef
-    Name as ustring
-    Orig as ustring                       ' "" = a new one (tiko's three always have their name)
-    Builtin as boolean                    ' debug, release, asan
-    Inherits as ustring
-    Opt as ustring                        ' "" unset | 0 | 1 | 2 | 3 | s
-    ErrorsSet as boolean                  ' errors is written (its value may be '', none)
-    Errors as ustring                     ' '' | e | ex | exx
-    Debug as long = -1                    ' -1 unset, 0 false, 1 true
-    Options as Array( of ustring )
-end type
+public type OptionsResult as Result( of ProjectOptions, ustring )
 
-public type ProjectDef
-    ' [package]
-    Name as ustring
-    Version as ustring
-    Description as ustring
-    License as ustring
-    Authors as Array( of ustring )
-    Repository as ustring
-    Programs as Array( of ProgramDef )
-    Builds as Array( of BuildDef )
-    Deps as Array( of tomlget.StrPair )   ' name, folder
-    DepTables as ustring                  ' " x y ": deps written as [dependencies.x] tables
-    Defines as Array( of tomlget.StrPair )
-    ' [run]
-    CommandLine as ustring
-    WorkingDir as ustring
-    Env as Array( of tomlget.StrPair )
-    Terminal as long = -1
-    DefaultBuild as ustring
-    declare function ProgramIndex( byref name_ as const ustring ) as long
-    declare function BuildIndex( byref name_ as const ustring ) as long
-end type
-
-public type ProjectResult as Result( of ProjectDef, ustring )
-
-function ProjectDef.ProgramIndex( byref name_ as const ustring ) as long
-    for i as long = 0 to Programs.Count( ) - 1
-        if lcase( Programs[i].Name ) = lcase( name_ ) then return i
+' The strings as one line: each quoted so tiko's split gives it back (build.QuoteArg).
+private function JoinArgs_( byref a as const Array( of ustring ) ) as ustring
+    dim as ustring s
+    for each x as ustring in a
+        if len( s ) then s &= " "
+        s &= build.QuoteArg( x )
     next
-    return -1
+    return s
 end function
 
-function ProjectDef.BuildIndex( byref name_ as const ustring ) as long
-    for i as long = 0 to Builds.Count( ) - 1
-        if lcase( Builds[i].Name ) = lcase( name_ ) then return i
+' "a; b ;;c" as a, b, c.
+public function SplitList( byref s as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) o
+    dim as long st = 1
+    while st <= len( s )
+        dim as long e = instr( st, s, ";" )
+        if e = 0 then e = len( s ) + 1
+        dim as ustring one = trim( mid( s, st, e - st ) )
+        if len( one ) then o.Push( one )
+        st = e + 1
+    wend
+    return o
+end function
+
+private function JoinList_( byref a as const Array( of ustring ) ) as ustring
+    dim as ustring s
+    for each x as ustring in a
+        if len( s ) then s &= ";"
+        s &= x
     next
-    return -1
+    return s
 end function
 
-' ---------------------------------------------------------------------- reading
-
-private function OsName_( byref k as const ustring ) as boolean
-    select case lcase( k )
-    case "windows", "linux", "macos", "android", "app" : return true
-    end select
-    return false
-end function
-
-private function ReadBuild_( byref t as config.TomlValue, byref nm as const ustring, byval builtin as boolean ) as BuildDef
-    dim as BuildDef b
-    b.Name = nm
-    b.Orig = nm
-    b.Builtin = builtin
-    b.Inherits = tomlget.GetStr( t, "inherits" )
-    dim as config.TomlValue ptr o = t.Find( "opt" )
-    if o then
-        dim as Optional( of longint ) oi = o->AsInt( )
-        if oi.HasValue( ) then b.Opt = str( oi.Value( ) ) else b.Opt = lcase( o->AsString( ).ValueOr( "" ) )
-    end if
-    if t.Has( "errors" ) then
-        b.ErrorsSet = true
-        b.Errors = tomlget.GetStr( t, "errors" )
-    end if
-    if t.Has( "debug" ) then b.Debug = iif( tomlget.GetBool( t, "debug", false ), 1, 0 )
-    b.Options = tomlget.GetStrings( t, "options" )
-    return b
-end function
-
-public function FromText( byref text as const ustring ) as ProjectResult
+' A project file with no [target.*] is refused: there is no program to build.
+public function FromText( byref text as const ustring ) as OptionsResult
     dim as config.ConfigResultToml r = config.ParseToml( text )
-    if r.IsOk( ) = false then return Fail( of ProjectDef, ustring )( r.Failure( ).Message( ) )
+    if r.IsOk( ) = false then return Fail( of ProjectOptions, ustring )( r.Failure( ).Message( ) )
     dim as config.TomlValue root = r.Value( )
-    dim as ProjectDef d
-    dim as config.TomlValue pk = tomlget.Table( root, "package" )
-    d.Name = tomlget.GetStr( pk, "name" )
-    d.Version = tomlget.GetStr( pk, "version" )
-    d.Description = tomlget.GetStr( pk, "description" )
-    d.License = tomlget.GetStr( pk, "license" )
-    d.Authors = tomlget.GetStrings( pk, "authors" )
-    d.Repository = tomlget.GetStr( pk, "repository" )
     dim as config.TomlValue ts = tomlget.Table( root, "target" )
-    for i as long = 0 to ts.Count( ) - 1
-        dim as config.TomlValue t = ts.Item( i )
-        dim as ProgramDef p
-        p.Name = ts.KeyAt( i )
-        p.Orig = p.Name
-        p.Main = tomlget.GetStr( t, "main" )
-        p.Kind = tomlget.GetStr( t, "kind" )
-        p.Subsystem = tomlget.GetStr( t, "subsystem" )
-        p.Output = tomlget.GetStr( t, "output" )
-        p.Sources = tomlget.GetStrings( t, "sources" )
-        p.Resources = tomlget.GetStrings( t, "resources" )
-        p.Libs = tomlget.GetStrings( t, "libs" )
-        p.LibPaths = tomlget.GetStrings( t, "libpaths" )
-        p.Options = tomlget.GetStrings( t, "options" )
-        p.CopyTo = tomlget.GetStrings( t, "copy_to" )
-        p.Defines = tomlget.GetPairs( t, "defines" )
-        for k as long = 0 to t.Count( ) - 1
-            if (t.Item( k ).Kind( ) = config.TOML_TABLE) andalso OsName_( t.KeyAt( k ) ) then
-                if len( p.Others ) then p.Others &= ", "
-                p.Others &= lcase( t.KeyAt( k ) )
-            end if
-        next
-        d.Programs.Push( p )
+    if ts.Count( ) = 0 then return Fail( of ProjectOptions, ustring )( "no [target.<name>]: no program to build" )
+    dim as ProjectOptions o
+    o.Target = ts.KeyAt( 0 )
+    dim as config.TomlValue t = ts.Item( 0 )
+    o.Output = tomlget.GetStr( t, "output" )
+    o.Switches = JoinArgs_( tomlget.GetStrings( t, "options" ) )
+    o.CopyTo = JoinList_( tomlget.GetStrings( t, "copy_to" ) )
+    o.CommandLine = tomlget.GetStr( tomlget.Table( root, "run" ), "command_line" )
+    dim as Array( of ustring ) res = tomlget.GetStrings( tomlget.Table( t, "windows" ), "resources" )
+    for each x as ustring in res
+        if lcase( x ) = RESOURCE_FILE then o.Manifest = true
     next
-    ' tiko's three builds first, as they are or empty; then the file's own
-    dim as config.TomlValue ps = tomlget.Table( root, "profile" )
-    dim as ustring builtins( 0 to 2 ) = { "debug", "release", "asan" }
-    for each bn as ustring in builtins
-        dim as config.TomlValue bt = tomlget.Table( ps, bn )
-        d.Builds.Push( ReadBuild_( bt, bn, true ) )
-    next
-    for i as long = 0 to ps.Count( ) - 1
-        dim as ustring nm = ps.KeyAt( i )
-        if d.BuildIndex( nm ) >= 0 then continue for
-        dim as config.TomlValue bt = ps.Item( i )
-        d.Builds.Push( ReadBuild_( bt, nm, false ) )
-    next
-    ' dependencies: x = { path = "..." }, or a [dependencies.x] table
-    dim as config.TomlValue ds = tomlget.Table( root, "dependencies" )
-    for i as long = 0 to ds.Count( ) - 1
-        dim as config.TomlValue dv = ds.Item( i )
-        if dv.Kind( ) <> config.TOML_TABLE then continue for
-        dim as tomlget.StrPair p
-        p.Name = ds.KeyAt( i )
-        p.Value = tomlget.GetStr( dv, "path" )
-        d.Deps.Push( p )
-    next
-    d.DepTables = " "
-    ' which of them are tables of their own: the text says ([dependencies.x])
-    for i as long = 0 to d.Deps.Count( ) - 1
-        if tomledit.HasTable( text, "dependencies." & d.Deps[i].Name ) then d.DepTables &= lcase( d.Deps[i].Name ) & " "
-    next
-    d.Defines = tomlget.GetPairs( root, "defines" )
-    dim as config.TomlValue rt = tomlget.Table( root, "run" )
-    d.CommandLine = tomlget.GetStr( rt, "command_line" )
-    d.WorkingDir = tomlget.GetStr( rt, "working_dir" )
-    d.Env = tomlget.GetPairs( rt, "env" )
-    if rt.Has( "run_in_terminal" ) then d.Terminal = iif( tomlget.GetBool( rt, "run_in_terminal", true ), 1, 0 )
-    d.DefaultBuild = tomlget.GetStr( rt, "default_build" )
-    return Ok( of ProjectDef, ustring )( d )
+    return Ok( of ProjectOptions, ustring )( o )
 end function
 
-' ---------------------------------------------------------------------- writing what changed
-
-private function Arr_( byref a as const Array( of ustring ) ) as ustring
-    return tomlget.StringArray( a )
-end function
-
-' A string key: set when it differs and is not empty, removed when it became empty.
+' A string key: set when it changed and is not empty, removed when it became empty.
 private function Str_( byref text as const ustring, byref tbl as const ustring, byref key_ as const ustring, _
                        byref was as const ustring, byref now_ as const ustring ) as ustring
     if was = now_ then return text
@@ -211,188 +102,69 @@ private function Str_( byref text as const ustring, byref tbl as const ustring, 
     return tomledit.SetKey( text, tbl, key_, tomlget.Quoted( now_ ) )
 end function
 
+' A list key, from its line: set when the items changed, removed when there are none.
 private function List_( byref text as const ustring, byref tbl as const ustring, byref key_ as const ustring, _
                         byref was as const Array( of ustring ), byref now_ as const Array( of ustring ) ) as ustring
-    if Arr_( was ) = Arr_( now_ ) then return text
+    if tomlget.StringArray( was ) = tomlget.StringArray( now_ ) then return text
     if now_.Count( ) = 0 then return tomledit.RemoveKey( text, tbl, key_ )
-    return tomledit.SetKey( text, tbl, key_, Arr_( now_ ) )
+    return tomledit.SetKey( text, tbl, key_, tomlget.StringArray( now_ ) )
 end function
 
-private function Flag_( byref text as const ustring, byref tbl as const ustring, byref key_ as const ustring, _
-                        byval was as long, byval now_ as long ) as ustring
-    if was = now_ then return text
-    if now_ < 0 then return tomledit.RemoveKey( text, tbl, key_ )
-    return tomledit.SetKey( text, tbl, key_, iif( now_ = 1, "true", "false" ) )
-end function
-
-' A table of NAME = "value" keys ([defines], [target.x.defines]): each key set, changed or removed.
-private function Pairs_( byref text as const ustring, byref tbl as const ustring, _
-                         byref was as const Array( of tomlget.StrPair ), byref now_ as const Array( of tomlget.StrPair ) ) as ustring
-    dim as ustring t = text
-    for each w as tomlget.StrPair in was
-        dim as boolean kept = false
-        for each n as tomlget.StrPair in now_
-            if n.Name = w.Name then kept = true
-        next
-        if kept = false then t = tomledit.RemoveKey( t, tbl, w.Name )
-    next
-    for each n as tomlget.StrPair in now_
-        dim as boolean same = false
-        for each w as tomlget.StrPair in was
-            if (w.Name = n.Name) andalso (w.Value = n.Value) then same = true
-        next
-        if same = false then t = tomledit.SetKey( t, tbl, n.Name, tomlget.Quoted( n.Value ) )
-    next
+' The keys that differ between was and now_, written into text (Manifest is the host's).
+public function Apply( byref text as const ustring, byref was as const ProjectOptions, _
+                       byref now_ as const ProjectOptions ) as ustring
+    dim as ustring t = text, tbl = "target." & was.Target
+    t = Str_( t, tbl, "output", trim( was.Output ), trim( now_.Output ) )
+    t = List_( t, tbl, "options", project.SplitArgs( was.Switches ), project.SplitArgs( now_.Switches ) )
+    t = List_( t, tbl, "copy_to", SplitList( was.CopyTo ), SplitList( now_.CopyTo ) )
+    t = Str_( t, "run", "command_line", was.CommandLine, now_.CommandLine )
     return t
 end function
 
-private function PairsText_( byref a as const Array( of tomlget.StrPair ) ) as ustring
-    return tomlget.InlineTable( a )
+' resource.rc: the manifest as RT_MANIFEST (24), id 1. Block comments only: tiko's resource
+' compiler rejects //.
+public function ResourceText( ) as ustring
+    dim as ustring nl = chr( 13, 10 )
+    return "/* The project's resource file, written by tkEdit (Project Options: Create resource file and manifest). */" & nl _
+         & nl _
+         & "/* The application manifest */" & nl _
+         & "1 24 """ & MANIFEST_XML & """" & nl
 end function
 
-private function BuildEmpty_( byref b as const BuildDef ) as boolean
-    return (len( b.Inherits ) = 0) andalso (len( b.Opt ) = 0) andalso (b.ErrorsSet = false) andalso (b.Debug < 0) andalso (b.Options.Count( ) = 0)
-end function
-
-' text with every difference between was and now_ written, through tkc/tomledit; text itself when
-' there is none.
-public function Apply( byref text as const ustring, byref was as const ProjectDef, byref now_ as const ProjectDef ) as ustring
-    dim as ustring t = text
-    ' [package]
-    t = Str_( t, "package", "name", was.Name, now_.Name )
-    t = Str_( t, "package", "version", was.Version, now_.Version )
-    t = Str_( t, "package", "description", was.Description, now_.Description )
-    t = Str_( t, "package", "license", was.License, now_.License )
-    t = List_( t, "package", "authors", was.Authors, now_.Authors )
-    t = Str_( t, "package", "repository", was.Repository, now_.Repository )
-
-    ' programs: gone ones out (with their sub-tables), renamed ones renamed, then each one's keys
-    for each w as ProgramDef in was.Programs
-        dim as boolean kept = false
-        for each n as ProgramDef in now_.Programs
-            if lcase( n.Orig ) = lcase( w.Name ) then kept = true
-        next
-        if kept = false then
-            dim as ustring subs( 0 to 6 ) = { "", ".defines", ".windows", ".linux", ".macos", ".android", ".app" }
-            for each sfx as ustring in subs
-                t = tomledit.RemoveTable( t, "target." & w.Name & sfx )
-            next
-        end if
-    next
-    dim as ProgramDef none_
-    for each n as ProgramDef in now_.Programs
-        dim as ProgramDef ptr w = @none_
-        dim as ProgramDef wcopy
-        if len( n.Orig ) then
-            for i as long = 0 to was.Programs.Count( ) - 1
-                if lcase( was.Programs[i].Name ) = lcase( n.Orig ) then
-                    wcopy = was.Programs[i]
-                    w = @wcopy
-                end if
-            next
-            if n.Name <> n.Orig then t = tomledit.RenameTable( t, "target." & n.Orig, "target." & n.Name )
-        end if
-        dim as ustring tb = "target." & n.Name
-        t = Str_( t, tb, "main", w->Main, n.Main )
-        t = Str_( t, tb, "kind", w->Kind, n.Kind )
-        t = Str_( t, tb, "subsystem", w->Subsystem, n.Subsystem )
-        t = Str_( t, tb, "output", w->Output, n.Output )
-        t = List_( t, tb, "sources", w->Sources, n.Sources )
-        t = List_( t, tb, "resources", w->Resources, n.Resources )
-        t = List_( t, tb, "libs", w->Libs, n.Libs )
-        t = List_( t, tb, "libpaths", w->LibPaths, n.LibPaths )
-        t = List_( t, tb, "options", w->Options, n.Options )
-        t = List_( t, tb, "copy_to", w->CopyTo, n.CopyTo )
-        if PairsText_( w->Defines ) <> PairsText_( n.Defines ) then
-            t = Pairs_( t, tb & ".defines", w->Defines, n.Defines )
-            if n.Defines.Count( ) = 0 then
-                ' none left: the table goes too, unless something else is written in it
-                dim as config.ConfigResultToml chk = config.ParseToml( t )
-                if chk.IsOk( ) then
-                    dim as config.TomlValue tg = tomlget.Table( tomlget.Table( chk.Value( ), "target" ), n.Name )
-                    if tomlget.Table( tg, "defines" ).Count( ) = 0 then t = tomledit.RemoveTable( t, tb & ".defines" )
-                end if
-            end if
-        end if
-    next
-
-    ' builds: tiko's three are tables only once something is set in them
-    for each w as BuildDef in was.Builds
-        if w.Builtin then continue for
-        dim as boolean kept = false
-        for each n as BuildDef in now_.Builds
-            if lcase( n.Orig ) = lcase( w.Name ) then kept = true
-        next
-        if kept = false then t = tomledit.RemoveTable( t, "profile." & w.Name )
-    next
-    dim as BuildDef noBuild
-    for each n as BuildDef in now_.Builds
-        dim as BuildDef wb = noBuild
-        dim as boolean had = false
-        if len( n.Orig ) then
-            for i as long = 0 to was.Builds.Count( ) - 1
-                if lcase( was.Builds[i].Name ) = lcase( n.Orig ) then wb = was.Builds[i] : had = true
-            next
-            if (n.Builtin = false) andalso (n.Name <> n.Orig) then t = tomledit.RenameTable( t, "profile." & n.Orig, "profile." & n.Name )
-        end if
-        dim as ustring tb = "profile." & n.Name
-        ' a new build with nothing set is still a table: tiko knows it by its header
-        if (had = false) andalso (n.Builtin = false) then t = tomledit.AddTable( t, tb )
-        if n.Builtin andalso BuildEmpty_( n ) andalso BuildEmpty_( wb ) then continue for
-        t = Str_( t, tb, "inherits", wb.Inherits, n.Inherits )
-        if wb.Opt <> n.Opt then
-            if len( n.Opt ) = 0 then
-                t = tomledit.RemoveKey( t, tb, "opt" )
-            elseif n.Opt = "s" then
-                t = tomledit.SetKey( t, tb, "opt", "'s'" )
-            else
-                t = tomledit.SetKey( t, tb, "opt", n.Opt )
-            end if
-        end if
-        if (wb.ErrorsSet <> n.ErrorsSet) orelse (wb.Errors <> n.Errors) then
-            if n.ErrorsSet then t = tomledit.SetKey( t, tb, "errors", tomlget.Quoted( n.Errors ) ) else t = tomledit.RemoveKey( t, tb, "errors" )
-        end if
-        t = Flag_( t, tb, "debug", wb.Debug, n.Debug )
-        t = List_( t, tb, "options", wb.Options, n.Options )
-    next
-
-    ' dependencies: name = { path = '...' } in [dependencies]; one written as a table of its own
-    ' stays one
-    for each w as tomlget.StrPair in was.Deps
-        dim as boolean kept = false
-        for each n as tomlget.StrPair in now_.Deps
-            if lcase( n.Name ) = lcase( w.Name ) then kept = true
-        next
-        if kept = false then
-            if instr( was.DepTables, " " & lcase( w.Name ) & " " ) then
-                t = tomledit.RemoveTable( t, "dependencies." & w.Name )
-            else
-                t = tomledit.RemoveKey( t, "dependencies", w.Name )
-            end if
-        end if
-    next
-    for each n as tomlget.StrPair in now_.Deps
-        dim as boolean same = false
-        for each w as tomlget.StrPair in was.Deps
-            if (w.Name = n.Name) andalso (w.Value = n.Value) then same = true
-        next
-        if same then continue for
-        if instr( was.DepTables, " " & lcase( n.Name ) & " " ) then
-            t = tomledit.SetKey( t, "dependencies." & n.Name, "path", tomlget.Quoted( n.Value ) )
-        else
-            t = tomledit.SetKey( t, "dependencies", n.Name, "{ path = " & tomlget.Quoted( n.Value ) & " }" )
-        end if
-    next
-
-    if PairsText_( was.Defines ) <> PairsText_( now_.Defines ) then t = Pairs_( t, "defines", was.Defines, now_.Defines )
-
-    ' [run]
-    t = Str_( t, "run", "command_line", was.CommandLine, now_.CommandLine )
-    t = Str_( t, "run", "working_dir", was.WorkingDir, now_.WorkingDir )
-    if PairsText_( was.Env ) <> PairsText_( now_.Env ) then
-        if now_.Env.Count( ) = 0 then t = tomledit.RemoveKey( t, "run", "env" ) else t = tomledit.SetKey( t, "run", "env", PairsText_( now_.Env ) )
-    end if
-    t = Flag_( t, "run", "run_in_terminal", was.Terminal, now_.Terminal )
-    t = Str_( t, "run", "default_build", was.DefaultBuild, now_.DefaultBuild )
+' manifest.xml: tiko-editor's generic manifest (asInvoker, the supported Windows versions, common
+' controls 6) for the program named name_. No DPI awareness: an SDL program sets it at run time.
+public function ManifestText( byref name_ as const ustring ) as ustring
+    dim as ustring nl = chr( 13, 10 )
+    dim as ustring t
+    t &= "<?xml version=""1.0"" encoding=""UTF-8"" standalone=""yes""?>" & nl
+    t &= "<assembly xmlns=""urn:schemas-microsoft-com:asm.v1"" manifestVersion=""1.0"">" & nl
+    t &= "   <assemblyIdentity version=""1.0.0.0"" processorArchitecture=""*"" name=""" & name_ & """ type=""win32""/>" & nl
+    t &= "   <description>" & name_ & "</description>" & nl
+    t &= "   <compatibility xmlns=""urn:schemas-microsoft-com:compatibility.v1"">" & nl
+    t &= "      <application>" & nl
+    t &= "         <!-- Windows 7 -->" & nl
+    t &= "         <supportedOS Id=""{35138b9a-5d96-4fbd-8e2d-a2440225f93a}""/>" & nl
+    t &= "         <!-- Windows 8 -->" & nl
+    t &= "         <supportedOS Id=""{4a2f28e3-53b9-4441-ba9c-d69d4a4a6e38}""/>" & nl
+    t &= "         <!-- Windows 8.1 -->" & nl
+    t &= "         <supportedOS Id=""{1f676c76-80e1-4239-95bb-83d0f6d0da78}""/>" & nl
+    t &= "         <!-- Windows 10 and 11 -->" & nl
+    t &= "         <supportedOS Id=""{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}""/>" & nl
+    t &= "      </application>" & nl
+    t &= "   </compatibility>" & nl
+    t &= "   <trustInfo xmlns=""urn:schemas-microsoft-com:asm.v2"">" & nl
+    t &= "      <security>" & nl
+    t &= "         <requestedPrivileges>" & nl
+    t &= "            <requestedExecutionLevel level=""asInvoker"" uiAccess=""false""/>" & nl
+    t &= "         </requestedPrivileges>" & nl
+    t &= "      </security>" & nl
+    t &= "   </trustInfo>" & nl
+    t &= "   <dependency>" & nl
+    t &= "      <dependentAssembly>" & nl
+    t &= "         <assemblyIdentity type=""win32"" name=""Microsoft.Windows.Common-Controls"" version=""6.0.0.0""" & nl
+    t &= "                           processorArchitecture=""*"" publicKeyToken=""6595b64144ccf1df"" language=""*""/>" & nl
+    t &= "      </dependentAssembly>" & nl
+    t &= "   </dependency>" & nl
+    t &= "</assembly>" & nl
     return t
 end function

@@ -59,6 +59,13 @@ const as long DP_BROWSE_W = 36
 ' A part's owner is told of an edit the person made (not of a programmatic one).
 public type PartChangedSub as sub( byval part as any ptr, byval tag as long )
 
+' A popup ListEditor asks its owner to edit a row in a form of the owner's: index -1 = a new one
+' (Add), else that row (Modify, a double click, Enter). The owner puts the result back (PutRow).
+public type PartEditSub as sub( byval owner as any ptr, byval tag as long, byval index as long )
+
+' Asked before Remove takes row index out: FALSE keeps it (the owner's "are you sure?").
+public type PartConfirmFunc as function( byval owner as any ptr, byval tag as long, byval index as long ) as boolean
+
 ' The host's file or folder picker for a PathRow: the path chosen, "" = cancelled.
 public type PathPickProc as function( byval f as TK_FORM ptr, byval kind as long, byref current as const ustring ) as ustring
 
@@ -84,21 +91,26 @@ public type ListEditor
     BoxName as TK_WIDGET ptr
     BoxValue as TK_WIDGET ptr                ' pairs only
     BtnAdd as TK_WIDGET ptr
+    BtnModify as TK_WIDGET ptr               ' popup only
     BtnRemove as TK_WIDGET ptr
     BtnUp as TK_WIDGET ptr
     BtnDown as TK_WIDGET ptr
     Form as TK_FORM ptr
     IsPairs as boolean
+    UsePopup as boolean                      ' rows edited in the owner's form (OnEdit), not an edit row
     Items as Array( of ustring )             ' the strings, or the pairs' names
     Values as Array( of ustring )            ' the pairs' values (IsPairs)
     Selected as long = -1
     Syncing as boolean
     OnChange as PartChangedSub
+    OnEdit as PartEditSub                    ' popup only
+    OnConfirmRemove as PartConfirmFunc       ' 0 = Remove asks nobody
     Owner as any ptr
     Tag as long
 
     declare sub Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval asPairs as boolean, _
-                        byref nameCaption as const ustring = "", byref valueCaption as const ustring = "" )
+                        byref nameCaption as const ustring = "", byref valueCaption as const ustring = "", _
+                        byval popup as boolean = false )
     declare sub Layout( byval x as long, byval y as long, byval w as long, byval h as long )
     declare sub SetItems( byref a as const Array( of ustring ) )
     declare sub SetPairs( byref a as const Array( of tomlget.StrPair ) )
@@ -108,6 +120,8 @@ public type ListEditor
     declare sub Remove( )
     declare sub Move( byval delta as long )
     declare sub EditSelected( byref nm as const ustring, byref v as const ustring )
+    declare sub PutRow( byval index as long, byref nm as const ustring, byref v as const ustring )
+    declare sub EditRow( byval index as long )
     declare sub Rebuild( )
     declare sub LoadBoxes( )
     declare sub SyncButtons( )
@@ -123,8 +137,20 @@ private sub OnListButton( byval h as TK_WIDGET ptr, byval id as long )
     dim as ListEditor ptr e = ListOf_( h )
     if e = 0 then exit sub
     select case h
-    case e->BtnAdd : e->Add( )
-    case e->BtnRemove : e->Remove( )
+    case e->BtnAdd
+        if e->UsePopup then
+            e->EditRow( -1 )
+            exit sub                                      ' PutRow tells the owner, if the form kept it
+        end if
+        e->Add( )
+    case e->BtnModify
+        e->EditRow( e->Selected )
+        exit sub
+    case e->BtnRemove
+        if e->OnConfirmRemove andalso (e->Selected >= 0) then
+            if e->OnConfirmRemove( e->Owner, e->Tag, e->Selected ) = false then exit sub
+        end if
+        e->Remove( )
     case e->BtnUp : e->Move( -1 )
     case e->BtnDown : e->Move( 1 )
     end select
@@ -139,6 +165,14 @@ private sub OnListSel( byval h as TK_WIDGET ptr, byval row as integer )
     e->SyncButtons( )
 end sub
 
+' A double click or Enter on a row of a popup list: Modify.
+private sub OnListActivate( byval h as TK_WIDGET ptr, byval row as integer )
+    dim as ListEditor ptr e = ListOf_( h )
+    if (e = 0) orelse (e->UsePopup = false) orelse (row < 0) then exit sub
+    e->Selected = row
+    e->EditRow( row )
+end sub
+
 private sub OnListBox( byval h as TK_WIDGET ptr )
     dim as ListEditor ptr e = ListOf_( h )
     if (e = 0) orelse e->Syncing then exit sub
@@ -149,11 +183,14 @@ private sub OnListBox( byval h as TK_WIDGET ptr )
 end sub
 
 sub ListEditor.Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval asPairs as boolean, _
-                       byref nameCaption as const ustring, byref valueCaption as const ustring )
+                       byref nameCaption as const ustring, byref valueCaption as const ustring, _
+                       byval popup as boolean )
     Form = f
     IsPairs = asPairs
+    UsePopup = popup
     Frame = tkWidget_CreateChild( parent, 1, @Container_, @this )
     List = tkListTree_Create( Frame, 2 )
+    tkListTree_SetPaintCallback( List, @tkListTree_PaintRowDefault )   ' a tkListTree draws no row by itself
     tkListTree_ShowTwisty( List, false )
     tkListTree_SetBorderWidth( List, 1 )
     if asPairs then
@@ -167,6 +204,16 @@ sub ListEditor.Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, by
         tkListTree_SetFillColumn( List, 0 )
     end if
     tkListTree_SetSelChangeCallback( List, @OnListSel )
+    if popup then
+        tkListTree_SetActivateCallback( List, @OnListActivate )
+        BtnAdd = MakeButton_( Frame, i18n.Tr( "dialog.add", "Add" ), @OnListButton )
+        BtnModify = MakeButton_( Frame, i18n.Tr( "keys.modify", "Modify" ), @OnListButton )
+        BtnRemove = MakeButton_( Frame, i18n.Tr( "dialog.remove", "Remove" ), @OnListButton )
+        BtnUp = MakeButton_( Frame, i18n.Tr( "dialog.up", "Up" ), @OnListButton )
+        BtnDown = MakeButton_( Frame, i18n.Tr( "dialog.down", "Down" ), @OnListButton )
+        this.Rebuild( )
+        exit sub
+    end if
     BoxName = tkTextBox_Create( Frame, 3, false )
     tkTextBox_SetChangeCallback( BoxName, @OnListBox )
     if asPairs then
@@ -182,16 +229,27 @@ sub ListEditor.Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, by
     this.Rebuild( )
 end sub
 
-' The list fills the rectangle less a column of buttons on the right and the edit row under it.
+' The list fills the rectangle less a column of buttons on the right and the edit row under it (a
+' popup list has no edit row, and Modify comes second in the column).
 sub ListEditor.Layout( byval x as long, byval y as long, byval w as long, byval h as long )
     if Frame = 0 then exit sub
     tkWidget_SetPos( Frame, x, y, w, h )
     dim as long gap = tkForm_Scale( Form, DP_GAP ), bw = tkForm_Scale( Form, DP_BTN_W )
     dim as long bh = tkForm_Scale( Form, DP_BTN_H ), boxH = tkForm_Scale( Form, DP_BOX_H )
     dim as long lw = w - bw - gap, lh = h - boxH - gap
+    if UsePopup then lh = h
     if lw < 0 then lw = 0
     if lh < 0 then lh = 0
     tkWidget_SetPos( List, 0, 0, lw, lh )
+    if UsePopup then
+        dim as long bx = lw + gap
+        tkWidget_SetPos( BtnAdd, bx, 0, bw, bh )
+        tkWidget_SetPos( BtnModify, bx, bh + gap, bw, bh )
+        tkWidget_SetPos( BtnRemove, bx, 2 * (bh + gap), bw, bh )
+        tkWidget_SetPos( BtnUp, bx, 3 * (bh + gap), bw, bh )
+        tkWidget_SetPos( BtnDown, bx, 4 * (bh + gap), bw, bh )
+        exit sub
+    end if
     if BoxValue then
         dim as long half = (lw - gap) \ 2
         tkWidget_SetPos( BoxName, 0, lh + gap, half, boxH )
@@ -289,6 +347,26 @@ sub ListEditor.EditSelected( byref nm as const ustring, byref v as const ustring
     end if
 end sub
 
+' The owner's form kept a row: index -1 = a new one after the selected row (at the end with none).
+' Selected, and the owner told (OnChange): it is the person's edit.
+sub ListEditor.PutRow( byval index as long, byref nm as const ustring, byref v as const ustring )
+    if (index < 0) orelse (index >= Items.Count( )) then
+        index = iif( (Selected >= 0) andalso (Selected < Items.Count( )), Selected + 1, Items.Count( ) )
+        Items.Insert( index, "" ) : Values.Insert( index, "" )
+    end if
+    Items[index] = nm
+    Values[index] = v
+    Selected = index
+    this.Rebuild( )
+    this.Changed( )
+end sub
+
+' Row index (-1 = a new row) edited in the owner's form.
+sub ListEditor.EditRow( byval index as long )
+    if (index < -1) orelse (index >= Items.Count( )) then exit sub
+    if OnEdit then OnEdit( Owner, Tag, index )
+end sub
+
 sub ListEditor.Rebuild( )
     if List = 0 then exit sub
     Syncing = true
@@ -320,6 +398,7 @@ end sub
 sub ListEditor.SyncButtons( )
     dim as boolean have = (Selected >= 0) andalso (Selected < Items.Count( ))
     tkWidget_Enable( BtnRemove, have )
+    if BtnModify then tkWidget_Enable( BtnModify, have )
     tkWidget_Enable( BtnUp, have andalso (Selected > 0) )
     tkWidget_Enable( BtnDown, have andalso (Selected < Items.Count( ) - 1) )
 end sub
@@ -410,6 +489,49 @@ end sub
 
 ' ================================================================ small helpers for the dialogs
 
+' The Settings and Project dialogs' client size: the Theme dialog's (themecenter WIN_CX x WIN_CY).
+public const as long DLG_W = 860
+public const as long DLG_H = 480
+
+' A dialog form cx x cy (DLG_W x DLG_H by default), no bigger than the work area of the owner's
+' display less room for the frame and title bar (as the Theme dialog).
+public function NewDialog( byref title as const ustring, byval owner as TK_FORM ptr, _
+                           byval cx as long = DLG_W, byval cy as long = DLG_H ) as TK_FORM ptr
+    dim as single sc = 0
+    if owner then
+        dim as TK_HOST ptr oh = tkForm_Host( owner )
+        sc = oh->fScaleForced
+        dim as SDL_Rect rd
+        if (oh->fScale > 0) andalso SDL_GetDisplayUsableBounds( SDL_GetDisplayForWindow( oh->win ), @rd ) then
+            dim as long maxCX = cint( rd.w * oh->fDensity / oh->fScale ) - 16
+            dim as long maxCY = cint( rd.h * oh->fDensity / oh->fScale ) - 48
+            if (maxCX > 0) andalso (cx > maxCX) then cx = maxCX
+            if (maxCY > 0) andalso (cy > maxCY) then cy = maxCY
+        end if
+    end if
+    dim as ustring t = title
+    return tkApp_NewForm( t, cx, cy, owner, sc )
+end function
+
+' A dialog's list of pages, one row per name; a tkListTree draws no row by itself, so it is given
+' the default painter.
+public function PageList( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval w as long, _
+                          byref names as const Array( of ustring ) ) as TK_WIDGET ptr
+    dim as TK_WIDGET ptr l = tkListTree_Create( parent, 2 )
+    tkListTree_SetPaintCallback( l, @tkListTree_PaintRowDefault )
+    tkListTree_ShowHeader( l, false )
+    tkListTree_ShowTwisty( l, false )
+    tkListTree_AddColumn( l, "", tkForm_Scale( f, w ) )
+    tkListTree_SetFillColumn( l, 0 )
+    tkListTree_SetBorderWidth( l, 1 )
+    dim as long n = 0
+    for each s as ustring in names
+        tkListTree_AddString( l, s, n )
+        n += 1
+    next
+    return l
+end function
+
 ' A caption: one line, centred up and down, cut with an ellipsis when it does not fit.
 public function Caption( byval parent as TK_WIDGET ptr, byref text as const ustring ) as TK_WIDGET ptr
     dim as TK_WIDGET ptr l = tkLabel_Create( parent, 1 )
@@ -483,6 +605,7 @@ public type PageRow
     H as long                     ' design units
     Half as boolean
     IsButton as boolean
+    IsBreak as boolean            ' no control: a lone half row before it keeps its line to itself
 end type
 
 public type PageSet
@@ -507,8 +630,11 @@ public type PageSet
     declare function AddLabel( byref caption_ as const ustring ) as TK_WIDGET ptr
     declare function AddPath( byref caption_ as const ustring, byval kind as long, byref cue as const ustring ) as long
     declare function AddList( byref caption_ as const ustring, byval asPairs as boolean, byval h as long, byval half as boolean, _
-                              byref nameCap as const ustring = "", byref valueCap as const ustring = "" ) as long
+                              byref nameCap as const ustring = "", byref valueCap as const ustring = "", _
+                              byval popup as boolean = false ) as long
     declare function AddButton( byref text as const ustring ) as TK_WIDGET ptr
+    declare sub AddSpace( byval h as long )
+    declare sub AddBreak( )
     declare sub Show( byval p as long )
     declare sub Layout( byval x as long, byval y as long, byval w as long, byval h as long )
 end type
@@ -601,13 +727,14 @@ function PageSet.AddPath( byref caption_ as const ustring, byval kind as long, b
 end function
 
 function PageSet.AddList( byref caption_ as const ustring, byval asPairs as boolean, byval h as long, byval half as boolean, _
-                          byref nameCap as const ustring, byref valueCap as const ustring ) as long
+                          byref nameCap as const ustring, byref valueCap as const ustring, _
+                          byval popup as boolean ) as long
     dim as long k = NLists
     NLists += 1
     dim as PageRow r
     r.Page = Cur
     r.Lbl = Caption( Frame( Cur ), caption_ )
-    Lists( k ).Create( Frame( Cur ), Form, asPairs, nameCap, valueCap )
+    Lists( k ).Create( Frame( Cur ), Form, asPairs, nameCap, valueCap, popup )
     r.ListIdx = k
     r.H = h
     r.Half = half
@@ -629,6 +756,22 @@ function PageSet.AddButton( byref text as const ustring ) as TK_WIDGET ptr
     return r.Ctl
 end function
 
+' Empty room across the page, h design units tall (plus the gap every row has under it).
+sub PageSet.AddSpace( byval h as long )
+    dim as PageRow r
+    r.Page = Cur
+    r.H = h
+    Rows.Push( r )
+end sub
+
+' The line ends here: a half row before it stays alone in the left column.
+sub PageSet.AddBreak( )
+    dim as PageRow r
+    r.Page = Cur
+    r.IsBreak = true
+    Rows.Push( r )
+end sub
+
 ' That page alone visible; the rows laid out at the next Layout.
 sub PageSet.Show( byval p as long )
     if (p < 0) orelse (p >= Count) then exit sub
@@ -648,10 +791,15 @@ sub PageSet.Layout( byval x0 as long, byval y0 as long, byval pw as long, byval 
     dim as long gap = tkForm_Scale( Form, PS_GAP ), capW = tkForm_Scale( Form, PS_LABEL_W )
     dim as long bw = tkForm_Scale( Form, PS_BTN_W )
     dim as long colW = (pw - gap) \ 2
+    if capW > colW \ 2 then capW = colW \ 2               ' one caption width: full rows' controls line up with half rows'
     dim as long y = 0, col = 0, lineH = 0
     for i as long = 0 to Rows.Count( ) - 1
         dim as PageRow r = Rows[i]
         if r.Page <> Cur then continue for
+        if r.IsBreak then
+            if col = 1 then y += lineH + gap : col = 0 : lineH = 0
+            continue for
+        end if
         dim as long h = tkForm_Scale( Form, r.H )
         dim as long x = 0, w = pw
         if r.Half then
@@ -662,7 +810,6 @@ sub PageSet.Layout( byval x0 as long, byval y0 as long, byval pw as long, byval 
         end if
         dim as long cap = 0
         if (r.ListIdx < 0) andalso (r.Lbl <> 0) then cap = capW
-        if r.Half andalso (cap > w \ 2) then cap = w \ 2
         if r.ListIdx >= 0 then
             dim as long capH = tkForm_Scale( Form, PS_CHECK_H - 4 )
             tkWidget_SetPos( r.Lbl, x, y, w, capH )

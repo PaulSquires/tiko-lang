@@ -100,8 +100,10 @@ end sub
 '' THE BUILT-IN PROFILES: debug (-g -exx -O0), release (-O2), and asan (-g -exx -O1 with
 '' -fsanitize=address): the debug build's checks plus AddressSanitizer's, at -O1 so it runs at a
 '' usable speed. A manifest's [profile.<name>] of the same name adds to it, as for the other two.
+'' And none (2026-12-01, for tkEdit): no flags at all, so --options alone says how the build is
+'' made. It is accepted, not listed: ProfileNames and 'tiko metadata' leave it out.
 private function Builtin_( byref n as string ) as boolean
-    return (n = "debug") orelse (n = "release") orelse (n = "asan")
+    return (n = "debug") orelse (n = "release") orelse (n = "asan") orelse (n = "none")
 end function
 
 function ProfileExists( byref m as Tko.Modules.Manifest, byref name_ as string ) as boolean
@@ -117,7 +119,7 @@ sub ProfileNames( byref m as Tko.Modules.Manifest, byref outv as Tko.StrVec )
     outv.Push( "release" )
     outv.Push( "asan" )
     for each x as string in m.profileNames
-        if Builtin_( x ) = false then outv.Push( x )
+        if (Builtin_( x ) = false) andalso (x <> "none") then outv.Push( x )
     next
 end sub
 
