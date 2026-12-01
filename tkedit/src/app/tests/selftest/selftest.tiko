@@ -277,6 +277,10 @@ public sub Pass( byref t as Tally, byval sc as single )
     tkStatusBar_GetPanelRect( mw.status, mainwin.StatusPanel.Position, rp )
     tkStatusBar_GetPanelRect( mw.status, mainwin.StatusPanel.Settings, rs )
     t.Check( rs.left >= rp.right, P( sc, "after Ln/Col" ) )
+    dim as TKRECT rbu, rpr
+    tkStatusBar_GetPanelRect( mw.status, mainwin.StatusPanel.Build, rbu )
+    tkStatusBar_GetPanelRect( mw.status, mainwin.StatusPanel.Project, rpr )
+    t.Check( (rbu.left >= rp.right) andalso (rbu.right <= rpr.left), P( sc, strings.Format( "the build panel right after Ln, Col, before Project ({0}..{1}, {2}..{3}, {4})", rp.left, rp.right, rbu.left, rbu.right, rpr.left ) ) )
     ' the status line's background is the right-click menu's
     tkHost_RenderTo( h, false )
     dim as ulong sbC = tkTest_PixelAt( h, rs.left + 2, mw.status->y + 2 ) and &hFFFFFFul
@@ -2299,6 +2303,18 @@ public sub BuildPass( byref t as Tally, byval sc as single )
              (mw.Chooser.Rows[0].Cells[1] = "Build Configurations...") andalso mw.Chooser.Rows[0].LineBelow andalso _
              (mw.Chooser.Rows[1].Cells[0] = popuplist.CHECK) andalso (mw.Chooser.Rows[2].Cells[0] = " "), _
              P( sc, strings.Format( "the picker: Build Configurations..., a line, the builds, Debug checked ({})", mw.Chooser.Rows.Count( ) ) ) )
+    ' the check mark is in the icon font, and the checked row's name is drawn (not in the icon font)
+    t.Check( TTF_FontHasGlyph( tkForm_Font( mw.form, TKFONT_GLYPH ), TK_ICON_CHECKMARK ), P( sc, "the icon font has the check mark" ) )
+    if mw.Chooser.IsOpen( ) then
+        tkTest_PumpFor( mw.Chooser.Pop, 30 )
+        tkHost_RenderTo( mw.Chooser.Pop, false )
+        dim as TKRECT rcL
+        tkWidget_AbsRect( mw.Chooser.List, rcL )
+        dim as long rowPx = tkHost_Scale( mw.Chooser.Pop, popuplist.ROW_CY ), colPx = tkHost_Scale( mw.Chooser.Pop, 18 )
+        dim as ulong bgPick
+        t.Check( tkTest_TonesIn( mw.Chooser.Pop, rcL.left + colPx + 4, rcL.top + rowPx + 2, tkHost_Scale( mw.Chooser.Pop, 80 ), rowPx - 4, bgPick ) > 2, _
+                 P( sc, "the checked row's name is drawn" ) )
+    end if
     PopKey( mw, SDLK_DOWN, SDL_SCANCODE_DOWN )
     PopKey( mw, SDLK_RETURN, SDL_SCANCODE_RETURN )
     t.Check( (mw.StatusText( mainwin.StatusPanel.Build ) = "Release") andalso (mw.ProjectBuild( ) = "Release") andalso _

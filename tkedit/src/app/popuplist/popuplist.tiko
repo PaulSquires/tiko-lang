@@ -143,15 +143,28 @@ private sub PaintPickRow( byval pi as TKLISTTREE_PAINTINFO ptr )
     b->SetForeColor( fore )
     dim as Picker ptr pk = PickerOf( pi->hList->pHost )
     dim as long pad = tkHost_Scale( pi->hList->pHost, 6 )
+    ' the font the row is drawn in, put back after the check mark's (SetFont( 0 ) keeps the last)
+    dim as TTF_Font ptr textFont = b->pFont
     for c as integer = 0 to pi->columnCount - 1
         dim as TKRECT rt = pi->cells[c].rc
-        if (c = 0) andalso (pk <> 0) andalso (pk->GlyphFont <> 0) andalso (pi->cells[0].wszText = CHECK) then
-            dim as ustring g = wchr( TK_ICON_CHECKMARK )
-            b->SetFont( pk->GlyphFont )
-            b->PaintText( g, @rt, TK_DT_CENTER )
-            b->SetFont( tkListTree_GetFont( pi->hList ) )
+        if (c = 0) andalso (pi->cells[0].wszText = CHECK) then
+            if (pk <> 0) andalso (pk->GlyphFont <> 0) andalso TTF_FontHasGlyph( pk->GlyphFont, TK_ICON_CHECKMARK ) then
+                dim as ustring g = wchr( TK_ICON_CHECKMARK )
+                b->SetFont( pk->GlyphFont )
+                b->PaintText( g, @rt, TK_DT_CENTER )
+                b->SetFont( textFont )
+            else
+                b->PaintText( pi->cells[0].wszText, @rt, TK_DT_CENTER )
+            end if
             continue for
         end if
+        if len( pi->cells[c].wszText ) = 0 then continue for
+        ' the last cell with text has the rest of the row (Build Configurations... has no second)
+        dim as boolean last_ = true
+        for k as integer = c + 1 to pi->columnCount - 1
+            if len( trim( pi->cells[k].wszText ) ) then last_ = false : exit for
+        next
+        if last_ then rt.right = pi->rc.right
         rt.left += pad : rt.right -= pad
         b->PaintText( pi->cells[c].wszText, @rt, TK_DT_LEFT or TK_DT_ELLIPSIS )
     next
@@ -159,8 +172,10 @@ private sub PaintPickRow( byval pi as TKLISTTREE_PAINTINFO ptr )
     if (pk <> 0) andalso (pi->itemID >= 0) andalso (pi->itemID < pk->Shown.Count( )) then
         if pk->Rows[pk->Shown[pi->itemID]].LineBelow then
             dim as TKRECT rl = pi->rc
+            dim as long inset = tkHost_Scale( pi->hList->pHost, 6 )
+            rl.left += inset : rl.right -= inset
             rl.top = rl.bottom - tkHost_Scale( pi->hList->pHost, 1 )
-            b->SetBackColor( mc.BorderColor )
+            b->SetBackColor( Toward( mc.BackColor, mc.ForeColor, 0.35 ) )
             b->PaintRect( @rl )
         end if
     end if
