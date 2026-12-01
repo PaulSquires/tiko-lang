@@ -465,7 +465,8 @@ rm -rf "$OUT/pkg/vendor/libssh2/build/bin" "$OUT/pkg/vendor/libcurl/build/bin"  
 rm -rf "$OUT/pkg/vendor/tkControls/fonts" "$OUT/pkg/vendor/tkControls/tkCodeEdit/scintk/bin" \
        "$OUT/pkg/vendor/tkControls/tkCodeEdit/scintk/out" "$OUT/pkg/vendor/SDL3/static/bin" \
        "$OUT/pkg/vendor/raylib6/shared/bin" "$OUT/pkg/vendor/libpq/build/bin" \
-       "$OUT/pkg/vendor/mariadb/build/bin"
+       "$OUT/pkg/vendor/mariadb/build/bin" "$OUT/pkg/vendor/compression/src/bin" \
+       "$OUT/pkg/vendor/miniaudio/src/bin"
 sh "$ROOT/build/vendorfetch.sh" --out "$OUT/pkg" || die "vendorfetch.sh failed: the vendor packages have no binaries"
 for t in $TARGETS; do
     is_android "$t" || continue
