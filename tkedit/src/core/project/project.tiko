@@ -192,9 +192,10 @@ end function
 
 ' The options file: every key at its value, like settings.toml.
 public function OptionsText( byref o as const ProjectOptions ) as ustring
-    return "# tkEdit project options. Saving this file in tkEdit applies it at once." & wchr( 10 ) & _
-           "# Only these four keys; build settings (subsystem, defines, profiles) go in tiko.toml." & wchr( 10 ) & _
-           KeyLine( "manifest", tomlget.Quoted( o.Manifest ), "the project (do not edit)" ) & _
+    return "# tkEdit's own options for the project below. Saving this file in tkEdit applies it at once." & wchr( 10 ) & _
+           "# Only these four keys. Build settings (subsystem, defines, profiles) go in the project's" & wchr( 10 ) & _
+           "# tiko.toml -- edit that file; the Project panel opens it." & wchr( 10 ) & _
+           KeyLine( "manifest", tomlget.Quoted( o.Manifest ), "the project's tiko.toml (set by tkEdit)" ) & _
            KeyLine( "target", tomlget.Quoted( o.Target ), "a [target.*] of tiko.toml; '' = the first" ) & _
            KeyLine( "build", tomlget.Quoted( o.Build ), "a [[builds]] name of settings.toml" ) & _
            KeyLine( "command_line", tomlget.Quoted( o.CommandLine ), "the program's arguments (F5, Shift+F5)" )

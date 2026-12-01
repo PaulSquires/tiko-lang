@@ -2219,16 +2219,21 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     mw.ShowDoc( mw.FindOpen( mainF ) )
 
     ' ---- the Project panel with no project: a tiko.toml written in main.tiko's folder (target
-    ' "main", main = main.tiko), the project opens, its options file opens; saving it applies it
+    ' "main", main = main.tiko), the project opens and its tiko.toml is in front; clicked again, its
+    ' options file opens; saving that applies it
     t.Check( mw.StatusText( mainwin.StatusPanel.Project ) = "Project", P( sc, "a Project panel" ) )
     ClickPanel( mw, mainwin.StatusPanel.Project )
     dim as ustring pf = fs.PathJoin( dir_, project.MANIFEST_FILE )
     dim as ustring optF = project.OptionsPath( cfg, pf )
     t.Check( mw.ProjOpen andalso fs.IsFile( pf ) andalso (mw.Proj.Targets.Count( ) = 1) andalso _
              (lcase( mw.Proj.MainOf( "main" ) ) = lcase( mainF )), P( sc, "tiko.toml written: target main, main.tiko its main" ) )
+    t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso (instr( mw.View( ).Text( ), "[target.main]" ) > 0), _
+             P( sc, "and the project's tiko.toml in front: " & mw.ActivePath( ) ) )
+    t.Check( instr( mw.StatusTip( mainwin.StatusPanel.Project ), mw.Proj.Path & ": " ) = 1, _
+             P( sc, "the panel's tooltip starts with the tiko.toml: " & mw.StatusTip( mainwin.StatusPanel.Project ) ) )
+    ClickPanel( mw, mainwin.StatusPanel.Project )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( optF )) andalso (instr( mw.View( ).Text( ), "command_line = " ) > 0) andalso _
-             (instr( mw.View( ).Text( ), "manifest = " ) > 0), P( sc, "and the project's options file open: " & mw.ActivePath( ) ) )
-    t.Check( mw.StatusTip( mainwin.StatusPanel.Project ) = mw.Proj.Path, P( sc, "the panel's tooltip is the tiko.toml" ) )
+             (instr( mw.View( ).Text( ), "manifest = " ) > 0), P( sc, "clicked with tiko.toml in front: the options file: " & mw.ActivePath( ) ) )
     scope
         dim as ustring pt = mw.View( ).Text( )
         dim as long k = instr( pt, "command_line =" )
@@ -2239,10 +2244,13 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     Chord( h, SDLK_S, SDL_SCANCODE_S, KMOD_PRIMARY )
     t.Check( mw.ProjOpen andalso (mw.ProjOpts.CommandLine = "x y") andalso (lcase( mw.ProjOpts.Manifest ) = lcase( pf )), _
              P( sc, "saving the hand edit applied it: command line '" & mw.ProjOpts.CommandLine & "'" ) )
+    ClickPanel( mw, mainwin.StatusPanel.Project )
+    t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso mw.ProjOpen, P( sc, "clicked with the options in front: tiko.toml again" ) )
     mw.ShowDoc( mw.FindOpen( mainF ) )
     ClickPanel( mw, mainwin.StatusPanel.Project )
-    t.Check( (lcase( mw.ActivePath( ) ) = lcase( optF )) andalso mw.ProjOpen andalso (mw.Docs.Count( ) = 2), _
-             P( sc, strings.Format( "with the project open the panel shows its options again ({} buffers)", mw.Docs.Count( ) ) ) )
+    t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso mw.ProjOpen andalso (mw.Docs.Count( ) = 3), _
+             P( sc, strings.Format( "with a source in front the panel shows tiko.toml, no new buffer ({} buffers)", mw.Docs.Count( ) ) ) )
+    mw.CloseDoc( mw.FindOpen( pf ) )
     mw.ShowDoc( mw.FindOpen( mainF ) )
     dim as ustring title = *SDL_GetWindowTitle( h->win )
     t.Check( instr( title, "[" & fs.PathJoin( "hello", project.MANIFEST_FILE ) & "]" ) > 0, P( sc, "the title names the project: " & title ) )

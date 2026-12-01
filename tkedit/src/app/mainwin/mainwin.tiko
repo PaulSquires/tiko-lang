@@ -1839,7 +1839,7 @@ end function
 ' panel's: the project file; Settings' and Keys': the key that does the same (author 2026-10-27).
 function Window.StatusTip( byval p as StatusPanel, byval second as boolean ) as ustring
     if p = StatusPanel.Project then
-        if ProjOpen then return Proj.Path
+        if ProjOpen then return strings.Format( i18n.Tr( "status.project_tip", "{}: a click opens it; a click with it in front, tkEdit's options (target, build, command_line)" ), Proj.Path )
         return i18n.Tr( "status.no_project", "no project: a click makes one" )
     end if
     if p = StatusPanel.Settings then return this.ShortcutText( Cmd.Settings )
@@ -4857,14 +4857,21 @@ function Window.SourceDoc( ) as DocRef
     return 0
 end function
 
-' The Project panel: with no project, a new one (NewProject). Then the project's options file
-' opens -- target, build, command line -- to edit by hand; saving it applies it (AfterSave).
+' The Project panel: with no project, a new one (NewProject). Then the project's tiko.toml opens --
+' where its build settings are. Clicked with tiko.toml in front, the project's options file opens
+' instead -- target, build, command line -- to edit by hand; saving it applies it (AfterSave). With
+' the options file in front, tiko.toml again (author 2026-11-30: the panel opened only the options
+' file, and its "do not edit" read as "don't edit tiko.toml").
 sub Window.EditProjectFile( )
     if ProjOpen = false then
         if this.NewProject( ) = false then exit sub
     end if
-    this.WriteProjectOptions( )
-    this.OpenText( project.OptionsPath( ConfigDir, Proj.Path ) )
+    if fs.PathEquals( this.ActivePath( ), Proj.Path ) then
+        this.WriteProjectOptions( )
+        this.OpenText( project.OptionsPath( ConfigDir, Proj.Path ) )
+    else
+        this.OpenText( Proj.Path )
+    end if
 end sub
 
 
