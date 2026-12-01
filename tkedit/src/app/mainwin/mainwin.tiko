@@ -82,6 +82,8 @@
 #import "tka/findstrip"
 #import "tka/keysdlg"
 #import "tka/settingsdlg"
+#import "tka/projectdlg"
+#import "tkc/projfile"
 #import "tka/outputpane"
 #import "tka/popuplist"
 #import "tka/startpanel"
@@ -665,11 +667,17 @@ public type Window
     ItemsDlg as itemsdlg.ItemsEditor ptr
     KeysDlg as keysdlg.KeysDialog ptr
     SettingsDlg as settingsdlg.SettingsDialog ptr   ' the Settings dialog while it is open (PROJECTS.md §9.2)
+    ProjectDlg as projectdlg.ProjectDialog ptr      ' the Project dialog while it is open (§9.3)
+    NewProjDlg as projectdlg.NewProjectDialog ptr   ' New Project while it is open (§9.4)
     declare sub OpenKeys( )                                      ' the Keyboard Shortcuts dialog, not yet modal
     declare sub FinishKeys( byval apply_ as boolean )
     declare sub OpenSettings( )
     declare sub FinishSettings( byval how as settingsdlg.Outcome )
     declare sub OpenSettingsText( )
+    declare sub OpenProjectDialog( )
+    declare sub FinishProjectDialog( byval how as projectdlg.Outcome )
+    declare sub OpenNewProjectDialog( )
+    declare function FinishNewProject( byval ok as boolean ) as boolean
     declare function ThemeNames( ) as Array( of ustring )
     declare function LangCodes( ) as Array( of ustring )
     ThemeDlg as themecenter.ThemeDialog ptr
@@ -1460,6 +1468,8 @@ sub Window.Destroy( )
     this.CloseTestReport( )
     if KeysDlg then this.FinishKeys( false )
     if SettingsDlg then this.FinishSettings( settingsdlg.Outcome.Cancelled )
+    if ProjectDlg then this.FinishProjectDialog( projectdlg.Outcome.Cancelled )
+    if NewProjDlg then this.FinishNewProject( false )
     this.CloseAbout( )
     Palettes.Destroy( )
     RPalettes.Destroy( )
@@ -1860,7 +1870,7 @@ end function
 ' panel's: the project file; Settings' and Keys': the key that does the same (author 2026-10-27).
 function Window.StatusTip( byval p as StatusPanel, byval second as boolean ) as ustring
     if p = StatusPanel.Project then
-        if ProjOpen then return strings.Format( i18n.Tr( "status.project_tip", "{}: a click opens it -- the project's programs, builds and [run]" ), Proj.Path )
+        if ProjOpen then return strings.Format( i18n.Tr( "status.project_tip", "{}: a click opens the Project dialog -- its programs, builds and [run]" ), Proj.Path )
         return i18n.Tr( "status.no_project", "no project: a click makes one" )
     end if
     if p = StatusPanel.Settings then return this.ShortcutText( Cmd.Settings )
@@ -1968,7 +1978,7 @@ function Window.IsImplemented( byval id as Cmd ) as boolean
          Cmd.GoToPrevFunction, Cmd.SearchSymbol, Cmd.FunctionList
         return true
     case Cmd.OutputPane, Cmd.BuildExecute, Cmd.Compile, Cmd.RebuildAll, _
-         Cmd.RunExe, Cmd.NextDiagnostic, Cmd.PrevDiagnostic, Cmd.ProjectSaveAs, _
+         Cmd.RunExe, Cmd.NextDiagnostic, Cmd.PrevDiagnostic, Cmd.ProjectSaveAs, Cmd.ProjectFile, _
          Cmd.RunArguments
         return true
     case Cmd.StartDebugging, Cmd.DebugBreak, Cmd.StopDebugging, Cmd.StepInto, Cmd.StepOver, Cmd.StepOut, _
@@ -2002,7 +2012,7 @@ function Window.CanRun( byval id as Cmd ) as boolean
         ' the open project's tiko.toml is what the project is
         if (id = Cmd.FileRename) andalso ProjOpen andalso fs.PathEquals( d->Path, Proj.Path ) then return false
         return true
-    case Cmd.FormTheme, Cmd.FormResources, Cmd.FormLanguages : return ProjOpen
+    case Cmd.FormTheme, Cmd.FormResources, Cmd.FormLanguages, Cmd.ProjectFile : return ProjOpen
     case Cmd.FileCloseAll : if ProjOpen then return true   ' it closes the project too, files open or not
     end select
     if this.ShowsStart( ) = false then return true
@@ -2012,7 +2022,7 @@ function Window.CanRun( byval id as Cmd ) as boolean
          Cmd.ShowMenu, Cmd.ShowExplorer, Cmd.OutputPane, Cmd.OutputFloat, Cmd.FormNewForm, Cmd.FormNewReport, Cmd.BuildConfig, _
          Cmd.HelpKeyword, Cmd.HelpWebsite, Cmd.HelpWiki, Cmd.HelpAbout
         return true
-    case Cmd.FormTheme, Cmd.FormResources, Cmd.FormLanguages : return ProjOpen
+    case Cmd.FormTheme, Cmd.FormResources, Cmd.FormLanguages, Cmd.ProjectFile : return ProjOpen
     case Cmd.ProjectSaveAs, Cmd.SearchSymbol, Cmd.FindInProject, Cmd.Compile, Cmd.BuildExecute, Cmd.RebuildAll, Cmd.RunArguments
         return ProjOpen
     case Cmd.StartDebugging : return ProjOpen orelse DbgOn
@@ -2245,6 +2255,7 @@ function Window.Execute( byval id as Cmd ) as boolean
     case Cmd.NextDiagnostic : this.StepDiagnostic( true )
     case Cmd.PrevDiagnostic : this.StepDiagnostic( false )
     case Cmd.ProjectSaveAs : this.SaveAsProject( )
+    case Cmd.ProjectFile : if ProjOpen then this.OpenText( Proj.Path )
     case Cmd.RunArguments : this.OpenStrip( findstrip.StripMode.Args )
     case Cmd.StartDebugging, Cmd.DebugBreak, Cmd.StopDebugging, Cmd.StepInto, Cmd.StepOver, Cmd.StepOut, Cmd.RunToCursor
         this.DebugCommand( id )
@@ -5090,15 +5101,160 @@ function Window.SourceDoc( ) as DocRef
     return 0
 end function
 
-' The Project panel: with no project, a new one (NewProject). Then the project file opens -- where
-' everything about its build is (PROJECTS.md §6); saving it applies it (AfterSave). Until P3 a
-' click with it in front opened tkEdit's options file, which is gone.
+' The Project panel (PROJECTS.md §9.3, §9.5): the Project dialog; with no project, New Project
+' first -- and, when it made one, the Project dialog on it. A form in front gets a project around
+' it as Save As Project makes one. File > Open Project File opens the file itself.
 sub Window.EditProjectFile( )
     if ProjOpen = false then
-        if this.NewProject( ) = false then exit sub
+        if len( this.FormInFront( ) ) then
+            this.NewProject( )
+            exit sub
+        end if
+        this.OpenNewProjectDialog( )
+        if NewProjDlg = 0 then exit sub
+        if this.FinishNewProject( NewProjDlg->RunModal( ) ) = false then exit sub
     end if
-    this.OpenText( Proj.Path )
+    this.OpenProjectDialog( )
+    if ProjectDlg then this.FinishProjectDialog( ProjectDlg->RunModal( ) )
 end sub
+
+' THE PROJECT DIALOGS' file picker: a source file (its path made relative to the project's
+' folder when it is under it), or a folder.
+dim shared as Window ptr gProjectHost
+
+private function ProjectPick_( byval f as TK_FORM ptr, byval kind as long, byref current as const ustring ) as ustring
+    dim as Window ptr w = gProjectHost
+    if (w = 0) orelse (w->Pick = 0) then return ""
+    if kind = projectdlg.PICK_FOLDER then return w->Pick( f, TKFD_SAVE, current )
+    dim as ustring p = w->Pick( f, TKFD_OPEN, current )
+    if (len( p ) > 0) andalso w->ProjOpen then
+        ' under the project's folder: relative to it, as the file's other paths are
+        dim as ustring base_ = fs.PathParent( w->Proj.Path )
+        dim as ustring sep = mid( p, len( base_ ) + 1, 1 )
+        if (lcase( left( p, len( base_ ) ) ) = lcase( base_ )) andalso ((sep = "\") orelse (sep = "/")) then p = mid( p, len( base_ ) + 2 )
+    end if
+    return p
+end function
+
+' The Project dialog over the project file as it reads now. One open with unsaved changes is the
+' person's to save first; one that does not parse opens as text with the reason.
+sub Window.OpenProjectDialog( )
+    if (ProjOpen = false) orelse (ProjectDlg <> 0) then exit sub
+    dim as DocRef pd = this.FindOpen( Proj.Path )
+    if (pd <> 0) andalso pd->IsModified( ) then
+        this.ShowDoc( pd )
+        this.SetMessage( strings.Format( i18n.Tr( "message.project_unsaved", "{} has unsaved changes: save it first" ), fs.PathFileName( Proj.Path ) ) )
+        exit sub
+    end if
+    dim as ustring text = fs.ReadAllText( Proj.Path ).ValueOr( "" )
+    dim as projfile.ProjectResult r = projfile.FromText( text )
+    if r.IsOk( ) = false then
+        this.OpenText( Proj.Path )
+        this.SetMessage( fs.PathFileName( Proj.Path ) & ": " & r.Failure( ) )
+        exit sub
+    end if
+    gProjectHost = @this
+    ProjectDlg = new projectdlg.ProjectDialog
+    ProjectDlg->Pick = @ProjectPick_
+    ProjectDlg->Open( form, text, r.Value( ), strings.Format( i18n.Tr( "proj.title", "Project {}" ), Proj.Name( ) ) )
+    if ProjectDlg->Win = 0 then
+        delete ProjectDlg
+        ProjectDlg = 0
+    end if
+end sub
+
+' The dialog ended. OK / Edit as Text: only what changed written into the project file (its
+' comments and the tables the dialog does not edit kept), the project read again, an open copy
+' reloaded; then, for Edit as Text, the file in front. A file changed on disk while the dialog was
+' open is not overwritten.
+sub Window.FinishProjectDialog( byval how as projectdlg.Outcome )
+    if ProjectDlg = 0 then exit sub
+    dim as projectdlg.ProjectDialog ptr dlg = ProjectDlg
+    ProjectDlg = 0
+    dim as ustring text = dlg->Text
+    dim as projfile.ProjectDef was = dlg->Was, now_ = dlg->Now
+    dlg->Close( )
+    delete dlg
+    if how = projectdlg.Outcome.Cancelled then
+        this.FocusEditor( )
+        exit sub
+    end if
+    dim as ustring nt = projfile.Apply( text, was, now_ )
+    if nt <> text then
+        if fs.ReadAllText( Proj.Path ).ValueOr( "" ) <> text then
+            this.SetMessage( strings.Format( i18n.Tr( "message.project_changed", "{} changed on disk while the dialog was open: nothing written" ), fs.PathFileName( Proj.Path ) ) )
+            exit sub
+        end if
+        if fs.WriteAtomic( Proj.Path, nt ).IsOk( ) = false then
+            this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), Proj.Path ) )
+            exit sub
+        end if
+        dim as DocRef pd = this.FindOpen( Proj.Path )
+        if pd then pd->Reload( )
+        this.ReloadManifest( )
+    end if
+    if how = projectdlg.Outcome.EditAsText then this.OpenText( Proj.Path ) else this.FocusEditor( )
+end sub
+
+' New Project, from the source file in front: its folder, the folder's name, its name as main.
+sub Window.OpenNewProjectDialog( )
+    if NewProjDlg then exit sub
+    dim as ustring folder_, name_, main_ = "main.tiko"
+    dim as DocRef d = this.SourceDoc( )
+    if (d <> 0) andalso (len( d->Path ) > 0) then
+        folder_ = fs.PathParent( d->Path )
+        name_ = fs.PathFileName( folder_ )
+        main_ = fs.PathFileName( d->Path )
+    end if
+    gProjectHost = @this
+    NewProjDlg = new projectdlg.NewProjectDialog
+    NewProjDlg->Pick = @ProjectPick_
+    NewProjDlg->Open( form, folder_, name_, main_ )
+    if NewProjDlg->Win = 0 then
+        delete NewProjDlg
+        NewProjDlg = 0
+    end if
+end sub
+
+' New Project ended. Create: the folder made, its main written when there is none (a console
+' program's start, or a module's for a DLL or library), project.toml written for the kind chosen,
+' the project opened. Open: the folder's project opened. TRUE = a project is open now.
+function Window.FinishNewProject( byval ok as boolean ) as boolean
+    if NewProjDlg = 0 then return false
+    dim as projectdlg.NewProjectDialog ptr dlg = NewProjDlg
+    NewProjDlg = 0
+    dim as ustring folder_ = dlg->OutFolder, name_ = dlg->OutName, main_ = dlg->OutMain, has_ = dlg->HasProject
+    dim as long kind = dlg->OutKind
+    dlg->Close( )
+    delete dlg
+    if ok = false then return false
+    if len( has_ ) then return this.OpenProject( has_ )
+    fs.CreateDirAll( folder_ )
+    dim as ustring mainPath = fs.PathJoin( folder_, main_ )
+    if fs.Exists( mainPath ) = false then
+        fs.CreateDirAll( fs.PathParent( mainPath ) )
+        if fs.WriteAtomic( mainPath, StarterText( iif( kind >= 2, NEWITEM_MODULE, NEWITEM_CONSOLE ) ) ).IsOk( ) = false then
+            this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), mainPath ) )
+            return false
+        end if
+    end if
+    dim as ustring text = project.NewManifestText( name_, fs.PathStem( main_ ), main_ )
+    dim as projfile.ProjectResult pr = projfile.FromText( text )
+    if pr.IsOk( ) andalso (pr.Value( ).Programs.Count( ) > 0) then
+        dim as ustring tbl = "target." & pr.Value( ).Programs[0].Name
+        select case kind
+        case 1 : text = tomledit.SetKey( text, tbl, "subsystem", "'gui'" )
+        case 2 : text = tomledit.SetKey( text, tbl, "kind", "'dll'" )
+        case 3 : text = tomledit.SetKey( text, tbl, "kind", "'lib'" )
+        end select
+    end if
+    dim as ustring mf = fs.PathJoin( folder_, project.MANIFEST_FILE )
+    if fs.WriteAtomic( mf, text ).IsOk( ) = false then
+        this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), mf ) )
+        return false
+    end if
+    return this.OpenProject( mf )
+end function
 
 
 ' ================================================================ the build (P4)

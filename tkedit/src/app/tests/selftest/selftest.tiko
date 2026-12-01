@@ -36,6 +36,7 @@
 #import "tka/mainwin"
 #import "tka/keysdlg"
 #import "tka/settingsdlg"
+#import "tka/projectdlg"
 #import "tka/chrome"
 #import "tka/completion"
 #import "tka/startpanel"
@@ -383,6 +384,17 @@ end sub
 ' so the step comes back by itself, with no one at the keyboard.
 dim shared as long gKeysCancelTries
 dim shared as long gSettingsCancelTries
+dim shared as long gProjectCancelTries
+' The Project dialog, the same way.
+private sub CancelProjectWhenModal( byval payload as any ptr )
+    dim as mainwin.Window ptr w = payload
+    gProjectCancelTries += 1
+    if (w->ProjectDlg <> 0) andalso w->ProjectDlg->IsModal then
+        w->ProjectDlg->Finish( projectdlg.Outcome.Cancelled )
+    elseif gProjectCancelTries < 100000 then
+        tkApp_RunOnUI( @CancelProjectWhenModal, payload )
+    end if
+end sub
 ' The Settings dialog, the same way: Cancel once it runs modally.
 private sub CancelSettingsWhenModal( byval payload as any ptr )
     dim as mainwin.Window ptr w = payload
@@ -2241,11 +2253,12 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     mw.CloseDoc( sdoc )
     mw.ShowDoc( mw.FindOpen( mainF ) )
 
-    ' ---- the Project panel with no project: a project.toml written in main.tiko's folder (target
-    ' "main", main = main.tiko), the project opens and its project.toml is in front; clicked again it
-    ' stays there (no options file any more: PROJECTS.md §8); saving it applies its [run]
+    ' ---- a new project around main.tiko (Save As Project's way: a project.toml in its folder,
+    ' target "main", main = main.tiko); Open Project File puts project.toml in front, once; saving it
+    ' applies its [run]. The Project panel is the Project dialog now (PROJECTS.md P7): projectpass.
     t.Check( mw.StatusText( mainwin.StatusPanel.Project ) = "Project", P( sc, "a Project panel" ) )
-    ClickPanel( mw, mainwin.StatusPanel.Project )
+    mw.NewProject( )
+    mw.Execute( Cmd.ProjectFile )
     dim as ustring pf = fs.PathJoin( dir_, project.MANIFEST_FILE )
     t.Check( mw.ProjOpen andalso fs.IsFile( pf ) andalso (mw.Proj.Targets.Count( ) = 1) andalso _
              (lcase( mw.Proj.MainOf( "main" ) ) = lcase( mainF )), P( sc, "project.toml written: target main, main.tiko its main" ) )
@@ -2254,18 +2267,24 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     t.Check( instr( mw.StatusTip( mainwin.StatusPanel.Project ), mw.Proj.Path & ": " ) = 1, _
              P( sc, "the panel's tooltip starts with the project.toml: " & mw.StatusTip( mainwin.StatusPanel.Project ) ) )
     dim as long nDocs = mw.Docs.Count( )
-    ClickPanel( mw, mainwin.StatusPanel.Project )
+    mw.Execute( Cmd.ProjectFile )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso (mw.Docs.Count( ) = nDocs), _
-             P( sc, "clicked with project.toml in front: it stays, no other file opens: " & mw.ActivePath( ) ) )
+             P( sc, "Open Project File again: it stays, no other file opens: " & mw.ActivePath( ) ) )
     t.Check( instr( mw.View( ).Text( ), nl & "[run]" & nl ) > 0, P( sc, "a new project file has a [run] table to fill in" ) )
     mw.View( ).ReplaceAllText( strings.Replace( mw.View( ).Text( ), nl & "[run]" & nl, nl & "[run]" & nl & "command_line = 'x y'" & nl ) )
     Chord( h, SDLK_S, SDL_SCANCODE_S, KMOD_PRIMARY )
     t.Check( mw.ProjOpen andalso (mw.Proj.Run.CommandLine = "x y"), _
              P( sc, "saving project.toml applied its [run]: command line '" & mw.Proj.Run.CommandLine & "'" ) )
     mw.ShowDoc( mw.FindOpen( mainF ) )
+    ' the Project panel: the Project dialog, Cancelled -- the buffers as they were
+    gProjectCancelTries = 0
+    tkApp_RunOnUI( @CancelProjectWhenModal, @mw )
     ClickPanel( mw, mainwin.StatusPanel.Project )
+    t.Check( (gProjectCancelTries > 0) andalso (mw.ProjectDlg = 0) andalso (lcase( mw.ActivePath( ) ) = lcase( mainF )), _
+             P( sc, "the Project panel's dialog came and went (Cancel), main.tiko still in front" ) )
+    mw.Execute( Cmd.ProjectFile )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso mw.ProjOpen andalso (mw.Docs.Count( ) = nDocs), _
-             P( sc, strings.Format( "with a source in front the panel shows project.toml, no new buffer ({} buffers)", mw.Docs.Count( ) ) ) )
+             P( sc, strings.Format( "with a source in front Open Project File shows project.toml, no new buffer ({} buffers)", mw.Docs.Count( ) ) ) )
     mw.CloseDoc( mw.FindOpen( pf ) )
     mw.ShowDoc( mw.FindOpen( mainF ) )
     dim as ustring title = *SDL_GetWindowTitle( h->win )

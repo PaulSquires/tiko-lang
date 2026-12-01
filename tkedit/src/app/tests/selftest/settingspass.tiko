@@ -51,7 +51,7 @@ end function
 
 ' Is every row of page p inside the page's frame, none of them empty?
 private function PageFits_( byval d as settingsdlg.SettingsDialog ptr, byval pg as long, byref why as ustring ) as boolean
-    dim as TK_WIDGET ptr fr = d->PageFrame( pg )
+    dim as TK_WIDGET ptr fr = d->Pages.Frame( pg )
     dim as Array( of TK_WIDGET ptr ) kids = KidsOf_( fr )
     for each c as TK_WIDGET ptr in kids
         if c->isVisible = false then continue for
@@ -95,7 +95,7 @@ public sub SettingsPass( byref t as Tally, byval sc as single )
         tkTest_PumpFor( h, 15 )
         dim as boolean onlyThis = true
         for k as long = 0 to settingsdlg.PAGE_COUNT - 1
-            if d->PageFrame( k )->isVisible <> (k = pg) then onlyThis = false
+            if d->Pages.Frame( k )->isVisible <> (k = pg) then onlyThis = false
         next
         dim as ustring why
         if (onlyThis = false) orelse (PageFits_( d, pg, why ) = false) orelse (tkLabel_GetText( d->Hint ) <> d->PageTable( pg )) then
@@ -118,12 +118,12 @@ public sub SettingsPass( byref t as Tally, byval sc as single )
     tkComboBox_SetCurSel( d->BuSubsystem, 2 )                         ' GUI
     dim as Array( of ustring ) incs
     incs.Push( "inc dir" )
-    d->Lists( d->BuIncludes ).SetItems( incs )
+    d->Pages.Lists( d->BuIncludes ).SetItems( incs )
     dim as Array( of tomlget.StrPair ) defs
     dim as tomlget.StrPair dp
     dp.Name = "LOG" : dp.Value = "2"
     defs.Push( dp )
-    d->Lists( d->BuDefines ).SetPairs( defs )
+    d->Pages.Lists( d->BuDefines ).SetPairs( defs )
     d->ShowPage( settingsdlg.Page.Run )
     tkTest_PumpFor( h, 15 )
     KeysPress( h, d->RuCommandLine )
@@ -131,13 +131,13 @@ public sub SettingsPass( byref t as Tally, byval sc as single )
     tkTest_PushText( h, typed )
     tkTest_PumpFor( h, 30 )
     t.Check( tkTextBox_GetText( d->RuCommandLine ) = "-v 3", P( sc, "settings: the command line typed: " & tkTextBox_GetText( d->RuCommandLine ) ) )
-    d->Paths( d->RuWorkingDir ).SetPath( "out" )
+    d->Pages.Paths( d->RuWorkingDir ).SetPath( "out" )
     defs.Clear( )
     dp.Name = "APP_MODE" : dp.Value = "test"
     defs.Push( dp )
-    d->Lists( d->RuEnv ).SetPairs( defs )
+    d->Pages.Lists( d->RuEnv ).SetPairs( defs )
     tkCheckBox_SetChecked( d->CoTerminal, false )
-    d->Paths( d->DbAdapter ).SetPath( "C:\llvm\lldb-dap.exe" )
+    d->Pages.Paths( d->DbAdapter ).SetPath( "C:\llvm\lldb-dap.exe" )
 
     ' ---- Builds: one named twice is refused on its page, the reason under it; a new one kept
     dim as Array( of tomlget.StrPair ) bs
@@ -146,13 +146,13 @@ public sub SettingsPass( byref t as Tally, byval sc as single )
     b2.Name = "Fast" : b2.Value = "-O3"
     b3.Name = "fast" : b3.Value = "-O2"
     bs.Push( b1 ) : bs.Push( b2 ) : bs.Push( b3 )
-    d->Lists( d->BsBuilds ).SetPairs( bs )
+    d->Pages.Lists( d->BsBuilds ).SetPairs( bs )
     d->ShowPage( settingsdlg.Page.Editor )
     d->Finish( settingsdlg.Outcome.Ok )
     t.Check( (mw.SettingsDlg <> 0) andalso (d->Result = settingsdlg.Outcome.Cancelled) andalso (d->CurPage = settingsdlg.Page.Builds) andalso _
              (instr( tkLabel_GetText( d->Hint ), "fast" ) > 0), P( sc, "settings: two builds named Fast refused, on the Builds page: " & tkLabel_GetText( d->Hint ) ) )
     bs.Remove( 2 )
-    d->Lists( d->BsBuilds ).SetPairs( bs )
+    d->Pages.Lists( d->BsBuilds ).SetPairs( bs )
     d->ShowPage( settingsdlg.Page.Build )                             ' its build list follows the Builds page
     t.Check( tkComboBox_GetCount( d->BuDefault ) = 2, P( sc, strings.Format( "settings: the Build page lists the two builds ({})", tkComboBox_GetCount( d->BuDefault ) ) ) )
     tkComboBox_SetCurSel( d->BuDefault, 1 )                           ' Fast

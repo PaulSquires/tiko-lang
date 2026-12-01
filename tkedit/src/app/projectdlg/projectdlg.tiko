@@ -1,0 +1,899 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' projectdlg -- the Project dialog and New Project (docs/tkEdit/PROJECTS.md §9.3, §9.4).
+'
+' PROJECT: the open project's file on seven pages -- General ([package]), Programs and Sources
+' ([target.<name>], one program at a time, picked at the top of either page), Builds
+' ([profile.<name>], tiko's debug, release and asan always listed), Dependencies, Defines, Run
+' ([run]) -- with the table a page writes under it, and Edit as Text / OK / Cancel. It edits a copy
+' of the file's model (tkc/projfile): Was as read, Now as the controls say. The host writes
+' projfile.Apply( text, Was, Now ): only what changed, so the person's comments and order, and the
+' tables the dialog does not edit (a program's Windows-only settings, its Android app, [vendor.*]),
+' stay (PJ11). A program with such tables says so on its page.
+'
+' NEW PROJECT: Folder, Name, Main file, Kind; Create (Open, when the folder has a project file).
+' The host writes project.toml and opens the project, then the Project dialog.
+'
+' Both are windows of their own first and modal second (Open, then RunModal), as Settings.
+#module "projectdlg"
+
+#import "std/containers"
+#import "std/strings"
+#import "std/fs"
+#import "tkc/i18n"
+#import "tkc/tomlget"
+#import "tkc/projfile"
+#import "tka/dlgparts"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkListTree"
+#import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkLabel"
+#import "vendor/tkControls/tkTextBox"
+#import "vendor/tkControls/tkComboBox"
+using containers
+using tkApp
+using tkHost
+using tkListTree
+using tkButton
+using tkLabel
+using tkTextBox
+using tkComboBox
+
+public enum Outcome explicit
+    Cancelled = 0
+    Ok
+    EditAsText
+end enum
+
+public enum Page explicit
+    General = 0
+    Programs
+    Sources
+    Builds
+    Dependencies
+    Defines
+    Run
+end enum
+public const PAGE_COUNT = 7
+
+' the PathRow kinds the host's picker is asked for
+public const PICK_SOURCE = 1
+public const PICK_FOLDER = 2
+
+const as long PD_CLIENT_W = 880
+const as long PD_CLIENT_H = 600
+const as long PD_MARGIN = 16
+const as long PD_LIST_W = 160
+const as long PD_FOOTER_H = 52
+const as long PD_HINT_H = 22
+const as long PD_BTN_W = 104
+const as long PD_BTN_H = 32
+
+' kinds and choices as the file spells them, index for index with the combos
+const KIND_VALUES = "|dll|lib|app"
+const SUBSYS_VALUES = "|console|gui"
+const OPT_VALUES = "|0|1|2|3|s"
+const ERR_VALUES = "-||e|ex|exx"              ' "-" = not set
+const FLAG_VALUES = "-1|1|0"
+
+public type ProjectDialog
+    Win as TK_FORM ptr
+    Text as ustring                       ' the project file as read
+    Was as projfile.ProjectDef
+    Now as projfile.ProjectDef
+    Result as Outcome
+    IsModal as boolean
+    Pick as dlgparts.PathPickProc
+    CurPage as long
+    ProgSel as long = -1                  ' the program the pages show
+    BuildSel as long = -1
+    Loading as boolean
+
+    PageList as TK_WIDGET ptr
+    Pages as dlgparts.PageSet
+    Hint as TK_WIDGET ptr
+    BtnText as TK_WIDGET ptr
+    BtnOk as TK_WIDGET ptr
+    BtnCancel as TK_WIDGET ptr
+
+    ' General
+    GeName as TK_WIDGET ptr
+    GeVersion as TK_WIDGET ptr
+    GeLicense as TK_WIDGET ptr
+    GeDescription as TK_WIDGET ptr
+    GeRepository as TK_WIDGET ptr
+    GeAuthors as long
+    ' Programs
+    PrPick as TK_WIDGET ptr
+    PrAdd as TK_WIDGET ptr
+    PrRemove as TK_WIDGET ptr
+    PrName as TK_WIDGET ptr
+    PrMain as long
+    PrKind as TK_WIDGET ptr
+    PrSubsystem as TK_WIDGET ptr
+    PrOutput as TK_WIDGET ptr
+    PrCopyTo as long
+    PrDefines as long
+    PrOthers as TK_WIDGET ptr
+    ' Sources (of the same program)
+    SoPick as TK_WIDGET ptr
+    SoSources as long
+    SoResources as long
+    SoLibs as long
+    SoLibPaths as long
+    SoOptions as long
+    ' Builds
+    BuPick as TK_WIDGET ptr
+    BuAdd as TK_WIDGET ptr
+    BuRemove as TK_WIDGET ptr
+    BuName as TK_WIDGET ptr
+    BuInherits as TK_WIDGET ptr
+    BuOpt as TK_WIDGET ptr
+    BuErrors as TK_WIDGET ptr
+    BuDebug as TK_WIDGET ptr
+    BuOptions as long
+    ' Dependencies, Defines, Run
+    DeDeps as long
+    DfDefines as long
+    RuCommandLine as TK_WIDGET ptr
+    RuWorkingDir as long
+    RuEnv as long
+    RuTerminal as TK_WIDGET ptr
+    RuFirstBuild as TK_WIDGET ptr
+
+    declare sub Open( byval owner as TK_FORM ptr, byref fileText as const ustring, byref model as const projfile.ProjectDef, _
+                      byref title as const ustring )
+    declare function RunModal( ) as Outcome
+    declare sub Close( )
+    declare sub Finish( byval how as Outcome )
+    declare sub Layout( )
+    declare sub ShowPage( byval p as long )
+    declare function PageName( byval p as long ) as ustring
+    declare function PageTable( byval p as long ) as ustring
+    declare sub LoadGeneral( )
+    declare sub StoreGeneral( )
+    declare sub FillProgramPicks( )
+    declare sub SelectProgram( byval i as long )
+    declare sub StoreProgram( )
+    declare sub LoadProgram( )
+    declare sub AddProgram( )
+    declare sub RemoveProgram( )
+    declare sub FillBuildPick( )
+    declare sub SelectBuild( byval i as long )
+    declare sub StoreBuild( )
+    declare sub LoadBuild( )
+    declare sub AddBuild( )
+    declare sub RemoveBuild( )
+    declare sub FillBuildCombos( )
+    declare sub LoadRest( )
+    declare sub StoreRest( )
+    declare function Collect( byref why as ustring, byref onPage as long ) as boolean
+end type
+
+' ---------------------------------------------------------------------- helpers
+
+private function Dlg_( byval w as TK_WIDGET ptr ) as ProjectDialog ptr
+    dim as TK_FORM ptr f = tkForm_FromWidget( w )
+    if f = 0 then return 0
+    return f->Tag
+end function
+
+private sub RaiseOwner_( byval f as TK_FORM ptr )
+    if (f <> 0) andalso (f->pOwner <> 0) then SDL_RaiseWindow( f->pOwner->host->win )
+end sub
+
+' Which of "|a|b" value is: its index; 0 when it is none of them.
+private function IndexIn_( byref values as const ustring, byref v as const ustring ) as long
+    dim as Array( of ustring ) a = dlgparts.SplitItems( values )
+    for i as long = 0 to a.Count( ) - 1
+        if lcase( a[i] ) = lcase( v ) then return i
+    next
+    return 0
+end function
+
+private function ValueAt_( byref values as const ustring, byval i as long ) as ustring
+    dim as Array( of ustring ) a = dlgparts.SplitItems( values )
+    if (i < 0) orelse (i >= a.Count( )) then return a[0]
+    return a[i]
+end function
+
+' A name tiko takes for a program or a build: letters, digits, '-' and '_'.
+private function GoodName_( byref n as const ustring ) as boolean
+    if len( n ) = 0 then return false
+    for i as long = 0 to len( n ) - 1
+        dim as long c = n[i]
+        if ((c >= 48) andalso (c <= 57)) orelse ((c >= 65) andalso (c <= 90)) orelse _
+           ((c >= 97) andalso (c <= 122)) orelse (c = 45) orelse (c = 95) then continue for
+        return false
+    next
+    return true
+end function
+
+private sub OnPdButton( byval h as TK_WIDGET ptr, byval id as long )
+    dim as ProjectDialog ptr d = Dlg_( h )
+    if d = 0 then exit sub
+    select case h
+    case d->BtnOk : d->Finish( Outcome.Ok )
+    case d->BtnCancel : d->Finish( Outcome.Cancelled )
+    case d->BtnText : d->Finish( Outcome.EditAsText )
+    case d->PrAdd : d->AddProgram( )
+    case d->PrRemove : d->RemoveProgram( )
+    case d->BuAdd : d->AddBuild( )
+    case d->BuRemove : d->RemoveBuild( )
+    end select
+end sub
+
+private sub OnPdPage( byval h as TK_WIDGET ptr, byval row as integer )
+    dim as ProjectDialog ptr d = Dlg_( h )
+    if (d = 0) orelse (row < 0) then exit sub
+    d->ShowPage( row )
+end sub
+
+private sub OnPdPick( byval h as TK_WIDGET ptr, byval idxOld as long, byval idxNew as long )
+    dim as ProjectDialog ptr d = Dlg_( h )
+    if (d = 0) orelse d->Loading then exit sub
+    if (h = d->PrPick) orelse (h = d->SoPick) then d->SelectProgram( idxNew )
+    if h = d->BuPick then d->SelectBuild( idxNew )
+end sub
+
+' ---------------------------------------------------------------------- pages
+
+function ProjectDialog.PageName( byval p as long ) as ustring
+    select case p
+    case Page.General : return i18n.Tr( "proj.page_general", "General" )
+    case Page.Programs : return i18n.Tr( "proj.page_programs", "Programs" )
+    case Page.Sources : return i18n.Tr( "proj.page_sources", "Sources and libraries" )
+    case Page.Builds : return i18n.Tr( "proj.page_builds", "Builds" )
+    case Page.Dependencies : return i18n.Tr( "proj.page_deps", "Dependencies" )
+    case Page.Defines : return i18n.Tr( "proj.page_defines", "Defines" )
+    case Page.Run : return i18n.Tr( "proj.page_run", "Run" )
+    end select
+    return ""
+end function
+
+function ProjectDialog.PageTable( byval p as long ) as ustring
+    select case p
+    case Page.General : return "[package]"
+    case Page.Programs, Page.Sources
+        if (ProgSel >= 0) andalso (ProgSel < Now.Programs.Count( )) then return "[target." & Now.Programs[ProgSel].Name & "]"
+        return "[target.<name>]"
+    case Page.Builds
+        if (BuildSel >= 0) andalso (BuildSel < Now.Builds.Count( )) then return "[profile." & Now.Builds[BuildSel].Name & "]"
+        return "[profile.<name>]"
+    case Page.Dependencies : return "[dependencies]"
+    case Page.Defines : return "[defines] -- " & i18n.Tr( "proj.defines_note", "every module of the project sees these" )
+    case Page.Run : return "[run] -- " & i18n.Tr( "proj.run_note", "how tkEdit runs the program; tiko skips this table" )
+    end select
+    return ""
+end function
+
+sub ProjectDialog.Open( byval owner as TK_FORM ptr, byref fileText as const ustring, byref model as const projfile.ProjectDef, _
+                        byref title as const ustring )
+    Text = fileText
+    Was = model
+    Now = model
+    Result = Outcome.Cancelled
+    dim as ustring t = title
+    Win = tkApp_NewForm( t, PD_CLIENT_W, PD_CLIENT_H, owner, tkForm_Host( owner )->fScaleForced )
+    if Win = 0 then exit sub
+    Win->Tag = @this
+    tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
+        RaiseOwner_( f )
+        return true
+    end function )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    PageList = tkListTree_Create( root_, 2 )
+    tkListTree_ShowHeader( PageList, false )
+    tkListTree_ShowTwisty( PageList, false )
+    tkListTree_AddColumn( PageList, "", tkForm_Scale( Win, PD_LIST_W ) )
+    tkListTree_SetFillColumn( PageList, 0 )
+    tkListTree_SetBorderWidth( PageList, 1 )
+    for p as long = 0 to PAGE_COUNT - 1
+        tkListTree_AddString( PageList, this.PageName( p ), p )
+    next
+    tkListTree_SetSelChangeCallback( PageList, @OnPdPage )
+    Pages.Create( root_, Win, PAGE_COUNT, Pick, @OnPdButton )
+    dim as Array( of ustring ) none_
+
+    ' ---- General
+    Pages.Cur = Page.General
+    GeName = Pages.AddText( i18n.Tr( "proj.name", "Name" ) )
+    GeVersion = Pages.AddText( i18n.Tr( "proj.version", "Version" ), true )
+    GeLicense = Pages.AddText( i18n.Tr( "proj.license", "License" ), true )
+    GeDescription = Pages.AddText( i18n.Tr( "proj.description", "Description" ) )
+    GeRepository = Pages.AddText( i18n.Tr( "proj.repository", "Repository" ) )
+    GeAuthors = Pages.AddList( i18n.Tr( "proj.authors", "Authors" ), false, 170, false )
+
+    ' ---- Programs
+    Pages.Cur = Page.Programs
+    PrPick = Pages.AddCombo( i18n.Tr( "proj.program", "Program" ), none_ )
+    PrName = Pages.AddText( i18n.Tr( "proj.program_name", "Name" ), true )
+    PrAdd = Pages.AddButton( i18n.Tr( "proj.add_program", "Add Program" ) )
+    PrRemove = Pages.AddButton( i18n.Tr( "proj.remove_program", "Remove Program" ) )
+    PrMain = Pages.AddPath( i18n.Tr( "proj.main", "Main file" ), PICK_SOURCE, "" )
+    PrKind = Pages.AddCombo( i18n.Tr( "proj.kind", "Kind" ), dlgparts.SplitItems( i18n.Tr( "proj.kind_items", "Program|DLL|Library|Android app" ) ) )
+    PrSubsystem = Pages.AddCombo( i18n.Tr( "proj.subsystem", "Subsystem" ), dlgparts.SplitItems( i18n.Tr( "proj.subsystem_items", "tiko's default|Console|GUI" ) ) )
+    PrOutput = Pages.AddText( i18n.Tr( "proj.output", "Output file" ) )
+    PrCopyTo = Pages.AddList( i18n.Tr( "proj.copy_to", "Copied to after each build" ), false, 120, true )
+    PrDefines = Pages.AddList( i18n.Tr( "proj.program_defines", "This program's defines" ), true, 120, true )
+    PrOthers = Pages.AddLabel( "" )
+
+    ' ---- Sources and libraries
+    Pages.Cur = Page.Sources
+    SoPick = Pages.AddCombo( i18n.Tr( "proj.program", "Program" ), none_ )
+    SoSources = Pages.AddList( i18n.Tr( "proj.sources", "More source files" ), false, 116, true )
+    SoResources = Pages.AddList( i18n.Tr( "proj.resources", "Resource scripts (.rc)" ), false, 116, true )
+    SoLibs = Pages.AddList( i18n.Tr( "proj.libs", "Libraries (-l)" ), false, 116, true )
+    SoLibPaths = Pages.AddList( i18n.Tr( "proj.libpaths", "Library folders (-p)" ), false, 116, true )
+    SoOptions = Pages.AddList( i18n.Tr( "proj.options", "More compiler options" ), false, 100, false )
+
+    ' ---- Builds
+    Pages.Cur = Page.Builds
+    BuPick = Pages.AddCombo( i18n.Tr( "proj.build", "Build" ), none_ )
+    BuName = Pages.AddText( i18n.Tr( "proj.build_name", "Name" ), true )
+    BuAdd = Pages.AddButton( i18n.Tr( "proj.add_build", "Add Build" ) )
+    BuRemove = Pages.AddButton( i18n.Tr( "proj.remove_build", "Remove Build" ) )
+    BuInherits = Pages.AddCombo( i18n.Tr( "proj.inherits", "Based on" ), none_ )
+    BuOpt = Pages.AddCombo( i18n.Tr( "proj.opt", "Optimisation" ), dlgparts.SplitItems( i18n.Tr( "proj.opt_items", "The build's own|None|1|2|3|Size" ) ) )
+    BuErrors = Pages.AddCombo( i18n.Tr( "proj.errors", "Runtime checks" ), dlgparts.SplitItems( i18n.Tr( "proj.errors_items", "The build's own|None|Basic|More|All" ) ) )
+    BuDebug = Pages.AddCombo( i18n.Tr( "proj.debug", "Debug information" ), dlgparts.SplitItems( i18n.Tr( "proj.flag_items", "The build's own|Yes|No" ) ) )
+    BuOptions = Pages.AddList( i18n.Tr( "proj.build_options", "More compiler options" ), false, 150, false )
+
+    ' ---- Dependencies, Defines
+    Pages.Cur = Page.Dependencies
+    DeDeps = Pages.AddList( i18n.Tr( "proj.deps", "Packages this one imports" ), true, 360, false, _
+                            i18n.Tr( "proj.dep_name", "Name" ), i18n.Tr( "proj.dep_folder", "Folder" ) )
+    Pages.Cur = Page.Defines
+    DfDefines = Pages.AddList( i18n.Tr( "proj.defines", "Defines (-d)" ), true, 360, false )
+
+    ' ---- Run
+    Pages.Cur = Page.Run
+    RuCommandLine = Pages.AddText( i18n.Tr( "proj.command_line", "Command line" ) )
+    RuWorkingDir = Pages.AddPath( i18n.Tr( "proj.working_dir", "Working folder" ), PICK_FOLDER, i18n.Tr( "proj.working_dir_cue", "the program's folder" ) )
+    RuTerminal = Pages.AddCombo( i18n.Tr( "proj.run_in_terminal", "In a terminal" ), dlgparts.SplitItems( i18n.Tr( "proj.terminal_items", "As Settings say|Yes|No" ) ) )
+    RuFirstBuild = Pages.AddCombo( i18n.Tr( "proj.first_build", "First build" ), none_ )
+    RuEnv = Pages.AddList( i18n.Tr( "proj.env", "Environment" ), true, 220, false )
+
+    tkComboBox_SetSelChangeCallback( PrPick, @OnPdPick )
+    tkComboBox_SetSelChangeCallback( SoPick, @OnPdPick )
+    tkComboBox_SetSelChangeCallback( BuPick, @OnPdPick )
+
+    Hint = dlgparts.Caption( root_, "" )
+    BtnText = tkButton_Create( root_, 3 )
+    tkButton_SetText( BtnText, i18n.Tr( "prefs.edit_text", "Edit as Text" ) )
+    tkButton_SetClickCallback( BtnText, @OnPdButton )
+    BtnOk = tkButton_Create( root_, 4 )
+    tkButton_SetText( BtnOk, i18n.Tr( "button.ok", "OK" ) )
+    tkButton_SetClickCallback( BtnOk, @OnPdButton )
+    BtnCancel = tkButton_Create( root_, 5 )
+    tkButton_SetText( BtnCancel, i18n.Tr( "button.cancel", "Cancel" ) )
+    tkButton_SetClickCallback( BtnCancel, @OnPdButton )
+
+    this.LoadGeneral( )
+    this.FillProgramPicks( )
+    this.SelectProgram( iif( Now.Programs.Count( ) > 0, 0, -1 ) )
+    this.FillBuildPick( )
+    this.SelectBuild( 0 )
+    this.LoadRest( )
+    tkForm_OnSize( Win, sub( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
+        if f->Tag then cast( ProjectDialog ptr, f->Tag )->Layout( )
+    end sub )
+    tkForm_Show( Win )
+    this.ShowPage( Page.General )
+end sub
+
+' ---------------------------------------------------------------------- General
+
+sub ProjectDialog.LoadGeneral( )
+    tkTextBox_SetText( GeName, Now.Name )
+    tkTextBox_SetText( GeVersion, Now.Version )
+    tkTextBox_SetText( GeLicense, Now.License )
+    tkTextBox_SetText( GeDescription, Now.Description )
+    tkTextBox_SetText( GeRepository, Now.Repository )
+    Pages.Lists( GeAuthors ).SetItems( Now.Authors )
+end sub
+
+sub ProjectDialog.StoreGeneral( )
+    Now.Name = trim( tkTextBox_GetText( GeName ) )
+    Now.Version = trim( tkTextBox_GetText( GeVersion ) )
+    Now.License = trim( tkTextBox_GetText( GeLicense ) )
+    Now.Description = trim( tkTextBox_GetText( GeDescription ) )
+    Now.Repository = trim( tkTextBox_GetText( GeRepository ) )
+    Now.Authors = dlgparts.Trimmed( Pages.Lists( GeAuthors ).Items )
+end sub
+
+' ---------------------------------------------------------------------- Programs
+
+' Both pickers (Programs, Sources): the programs by name, the one shown selected.
+sub ProjectDialog.FillProgramPicks( )
+    Loading = true
+    dim as TK_WIDGET ptr picks( 0 to 1 )
+    picks( 0 ) = PrPick : picks( 1 ) = SoPick
+    for each c as TK_WIDGET ptr in picks
+        tkComboBox_Clear( c )
+        for i as long = 0 to Now.Programs.Count( ) - 1
+            tkComboBox_AddItem( c, Now.Programs[i].Name, i )
+        next
+        if ProgSel >= 0 then tkComboBox_SetCurSel( c, ProgSel )
+    next
+    Loading = false
+    tkWidget_Enable( PrRemove, Now.Programs.Count( ) > 0 )
+end sub
+
+' The program the pages show: the one shown before kept from the controls first.
+sub ProjectDialog.SelectProgram( byval i as long )
+    this.StoreProgram( )
+    if (i < 0) orelse (i >= Now.Programs.Count( )) then i = iif( Now.Programs.Count( ) > 0, 0, -1 )
+    ProgSel = i
+    this.FillProgramPicks( )
+    this.LoadProgram( )
+    if (CurPage = Page.Programs) orelse (CurPage = Page.Sources) then tkLabel_SetText( Hint, this.PageTable( CurPage ) )
+end sub
+
+sub ProjectDialog.StoreProgram( )
+    if (ProgSel < 0) orelse (ProgSel >= Now.Programs.Count( )) then exit sub
+    dim as projfile.ProgramDef ptr p = @Now.Programs[ProgSel]
+    p->Name = trim( tkTextBox_GetText( PrName ) )
+    p->Main = trim( Pages.Paths( PrMain ).Path( ) )
+    ' "Program" is no kind written; one read as kind = 'exe' stays so, not a change
+    dim as ustring kind = ValueAt_( KIND_VALUES, tkComboBox_GetCurSel( PrKind ) )
+    if (len( kind ) = 0) andalso (lcase( p->Kind ) = "exe") then kind = p->Kind
+    p->Kind = kind
+    p->Subsystem = ValueAt_( SUBSYS_VALUES, tkComboBox_GetCurSel( PrSubsystem ) )
+    p->Output = trim( tkTextBox_GetText( PrOutput ) )
+    p->CopyTo = dlgparts.Trimmed( Pages.Lists( PrCopyTo ).Items )
+    p->Defines = Pages.Lists( PrDefines ).Pairs( )
+    p->Sources = dlgparts.Trimmed( Pages.Lists( SoSources ).Items )
+    p->Resources = dlgparts.Trimmed( Pages.Lists( SoResources ).Items )
+    p->Libs = dlgparts.Trimmed( Pages.Lists( SoLibs ).Items )
+    p->LibPaths = dlgparts.Trimmed( Pages.Lists( SoLibPaths ).Items )
+    p->Options = dlgparts.Trimmed( Pages.Lists( SoOptions ).Items )
+end sub
+
+sub ProjectDialog.LoadProgram( )
+    dim as projfile.ProgramDef p
+    dim as boolean have = (ProgSel >= 0) andalso (ProgSel < Now.Programs.Count( ))
+    if have then p = Now.Programs[ProgSel]
+    tkTextBox_SetText( PrName, p.Name )
+    Pages.Paths( PrMain ).SetPath( p.Main )
+    dim as ustring kind = p.Kind
+    if lcase( kind ) = "exe" then kind = ""
+    tkComboBox_SetCurSel( PrKind, IndexIn_( KIND_VALUES, kind ) )
+    tkComboBox_SetCurSel( PrSubsystem, IndexIn_( SUBSYS_VALUES, p.Subsystem ) )
+    tkTextBox_SetText( PrOutput, p.Output )
+    Pages.Lists( PrCopyTo ).SetItems( p.CopyTo )
+    Pages.Lists( PrDefines ).SetPairs( p.Defines )
+    Pages.Lists( SoSources ).SetItems( p.Sources )
+    Pages.Lists( SoResources ).SetItems( p.Resources )
+    Pages.Lists( SoLibs ).SetItems( p.Libs )
+    Pages.Lists( SoLibPaths ).SetItems( p.LibPaths )
+    Pages.Lists( SoOptions ).SetItems( p.Options )
+    if len( p.Others ) then
+        tkLabel_SetText( PrOthers, strings.Format( i18n.Tr( "proj.others", "It has settings this dialog leaves alone ({}): Edit as Text" ), p.Others ) )
+    else
+        tkLabel_SetText( PrOthers, "" )
+    end if
+    tkWidget_Enable( PrName, have )
+end sub
+
+sub ProjectDialog.AddProgram( )
+    this.StoreProgram( )
+    dim as projfile.ProgramDef np
+    dim as long n = Now.Programs.Count( ) + 1
+    np.Name = "program" & n
+    while Now.ProgramIndex( np.Name ) >= 0
+        n += 1
+        np.Name = "program" & n
+    wend
+    np.Main = "main.tiko"
+    Now.Programs.Push( np )
+    ProgSel = -1                                         ' nothing to keep: the new one is shown
+    this.SelectProgram( Now.Programs.Count( ) - 1 )
+end sub
+
+sub ProjectDialog.RemoveProgram( )
+    if (ProgSel < 0) orelse (ProgSel >= Now.Programs.Count( )) then exit sub
+    Now.Programs.Remove( ProgSel )
+    ProgSel = -1
+    this.SelectProgram( 0 )
+end sub
+
+' ---------------------------------------------------------------------- Builds
+
+sub ProjectDialog.FillBuildPick( )
+    Loading = true
+    tkComboBox_Clear( BuPick )
+    for i as long = 0 to Now.Builds.Count( ) - 1
+        tkComboBox_AddItem( BuPick, Now.Builds[i].Name, i )
+    next
+    if BuildSel >= 0 then tkComboBox_SetCurSel( BuPick, BuildSel )
+    Loading = false
+    this.FillBuildCombos( )
+end sub
+
+' Based on and First build: the builds by name, the choice kept.
+sub ProjectDialog.FillBuildCombos( )
+    Loading = true
+    dim as ustring keepI = dlgparts.ComboText( BuInherits ), keepF = dlgparts.ComboText( RuFirstBuild )
+    tkComboBox_Clear( BuInherits )
+    tkComboBox_Clear( RuFirstBuild )
+    dim as ustring nothing = i18n.Tr( "proj.none", "(none)" )
+    tkComboBox_AddItem( BuInherits, nothing, 0 )
+    tkComboBox_AddItem( RuFirstBuild, i18n.Tr( "proj.default_build", "(debug)" ), 0 )
+    for i as long = 0 to Now.Builds.Count( ) - 1
+        tkComboBox_AddItem( BuInherits, Now.Builds[i].Name, i + 1 )
+        tkComboBox_AddItem( RuFirstBuild, Now.Builds[i].Name, i + 1 )
+    next
+    dim as long a = dlgparts.ComboIndexOf( BuInherits, keepI ), b = dlgparts.ComboIndexOf( RuFirstBuild, keepF )
+    tkComboBox_SetCurSel( BuInherits, iif( a < 0, 0, a ) )
+    tkComboBox_SetCurSel( RuFirstBuild, iif( b < 0, 0, b ) )
+    Loading = false
+end sub
+
+sub ProjectDialog.SelectBuild( byval i as long )
+    this.StoreBuild( )
+    if (i < 0) orelse (i >= Now.Builds.Count( )) then i = 0
+    BuildSel = i
+    this.FillBuildPick( )
+    this.LoadBuild( )
+    if CurPage = Page.Builds then tkLabel_SetText( Hint, this.PageTable( CurPage ) )
+end sub
+
+sub ProjectDialog.StoreBuild( )
+    if (BuildSel < 0) orelse (BuildSel >= Now.Builds.Count( )) then exit sub
+    dim as projfile.BuildDef ptr b = @Now.Builds[BuildSel]
+    if b->Builtin = false then b->Name = trim( tkTextBox_GetText( BuName ) )
+    dim as long ii = tkComboBox_GetCurSel( BuInherits )
+    if ii <= 0 then b->Inherits = "" else b->Inherits = dlgparts.ComboText( BuInherits )
+    b->Opt = ValueAt_( OPT_VALUES, tkComboBox_GetCurSel( BuOpt ) )
+    dim as ustring e = ValueAt_( ERR_VALUES, tkComboBox_GetCurSel( BuErrors ) )
+    b->ErrorsSet = (e <> "-")
+    if e = "-" then b->Errors = "" else b->Errors = e
+    b->Debug = valint( ValueAt_( FLAG_VALUES, tkComboBox_GetCurSel( BuDebug ) ) )
+    b->Options = dlgparts.Trimmed( Pages.Lists( BuOptions ).Items )
+end sub
+
+sub ProjectDialog.LoadBuild( )
+    dim as projfile.BuildDef b
+    if (BuildSel >= 0) andalso (BuildSel < Now.Builds.Count( )) then b = Now.Builds[BuildSel]
+    tkTextBox_SetText( BuName, b.Name )
+    tkWidget_Enable( BuName, b.Builtin = false )
+    tkWidget_Enable( BuRemove, b.Builtin = false )
+    Loading = true
+    dim as long ii = dlgparts.ComboIndexOf( BuInherits, b.Inherits )
+    tkComboBox_SetCurSel( BuInherits, iif( (ii < 0) orelse (len( b.Inherits ) = 0), 0, ii ) )
+    tkComboBox_SetCurSel( BuOpt, IndexIn_( OPT_VALUES, b.Opt ) )
+    tkComboBox_SetCurSel( BuErrors, iif( b.ErrorsSet, IndexIn_( ERR_VALUES, b.Errors ), 0 ) )
+    tkComboBox_SetCurSel( BuDebug, IndexIn_( FLAG_VALUES, str( b.Debug ) ) )
+    Loading = false
+    Pages.Lists( BuOptions ).SetItems( b.Options )
+end sub
+
+sub ProjectDialog.AddBuild( )
+    this.StoreBuild( )
+    dim as projfile.BuildDef nb
+    dim as long n = 1
+    nb.Name = "build" & n
+    while Now.BuildIndex( nb.Name ) >= 0
+        n += 1
+        nb.Name = "build" & n
+    wend
+    nb.Inherits = "release"
+    Now.Builds.Push( nb )
+    BuildSel = -1
+    this.SelectBuild( Now.Builds.Count( ) - 1 )
+end sub
+
+sub ProjectDialog.RemoveBuild( )
+    if (BuildSel < 0) orelse (BuildSel >= Now.Builds.Count( )) then exit sub
+    if Now.Builds[BuildSel].Builtin then exit sub
+    Now.Builds.Remove( BuildSel )
+    BuildSel = -1
+    this.SelectBuild( 0 )
+end sub
+
+' ---------------------------------------------------------------------- the rest
+
+sub ProjectDialog.LoadRest( )
+    Pages.Lists( DeDeps ).SetPairs( Now.Deps )
+    Pages.Lists( DfDefines ).SetPairs( Now.Defines )
+    tkTextBox_SetText( RuCommandLine, Now.CommandLine )
+    Pages.Paths( RuWorkingDir ).SetPath( Now.WorkingDir )
+    Pages.Lists( RuEnv ).SetPairs( Now.Env )
+    tkComboBox_SetCurSel( RuTerminal, iif( Now.Terminal < 0, 0, iif( Now.Terminal = 1, 1, 2 ) ) )
+    dim as long fb = dlgparts.ComboIndexOf( RuFirstBuild, Now.DefaultBuild )
+    tkComboBox_SetCurSel( RuFirstBuild, iif( (fb < 0) orelse (len( Now.DefaultBuild ) = 0), 0, fb ) )
+end sub
+
+sub ProjectDialog.StoreRest( )
+    Now.Deps = Pages.Lists( DeDeps ).Pairs( )
+    Now.Defines = Pages.Lists( DfDefines ).Pairs( )
+    Now.CommandLine = tkTextBox_GetText( RuCommandLine )
+    Now.WorkingDir = trim( Pages.Paths( RuWorkingDir ).Path( ) )
+    Now.Env = Pages.Lists( RuEnv ).Pairs( )
+    select case tkComboBox_GetCurSel( RuTerminal )
+    case 1 : Now.Terminal = 1
+    case 2 : Now.Terminal = 0
+    case else : Now.Terminal = -1
+    end select
+    if tkComboBox_GetCurSel( RuFirstBuild ) <= 0 then Now.DefaultBuild = "" else Now.DefaultBuild = dlgparts.ComboText( RuFirstBuild )
+end sub
+
+' The controls into Now. FALSE, with why and the page it is on, when a value cannot be written: a
+' package with no name, a program or build with no name, one tiko refuses, or two with one name.
+function ProjectDialog.Collect( byref why as ustring, byref onPage as long ) as boolean
+    why = ""
+    this.StoreGeneral( )
+    this.StoreProgram( )
+    this.StoreBuild( )
+    this.StoreRest( )
+    if len( Now.Name ) = 0 then
+        why = i18n.Tr( "proj.no_name", "the package needs a name" ) : onPage = Page.General
+        return false
+    end if
+    for i as long = 0 to Now.Programs.Count( ) - 1
+        dim as ustring nm = Now.Programs[i].Name
+        if GoodName_( nm ) = false then
+            why = strings.Format( i18n.Tr( "proj.bad_name", "'{}': a name is letters, digits, '-' and '_'" ), nm ) : onPage = Page.Programs
+            return false
+        end if
+        for j as long = 0 to i - 1
+            if lcase( Now.Programs[j].Name ) = lcase( nm ) then
+                why = strings.Format( i18n.Tr( "proj.program_twice", "two programs are named {}" ), nm ) : onPage = Page.Programs
+                return false
+            end if
+        next
+    next
+    for i as long = 0 to Now.Builds.Count( ) - 1
+        dim as ustring nm = Now.Builds[i].Name
+        if GoodName_( nm ) = false then
+            why = strings.Format( i18n.Tr( "proj.bad_name", "'{}': a name is letters, digits, '-' and '_'" ), nm ) : onPage = Page.Builds
+            return false
+        end if
+        for j as long = 0 to i - 1
+            if lcase( Now.Builds[j].Name ) = lcase( nm ) then
+                why = strings.Format( i18n.Tr( "proj.build_twice", "two builds are named {}" ), nm ) : onPage = Page.Builds
+                return false
+            end if
+        next
+    next
+    return true
+end function
+
+sub ProjectDialog.ShowPage( byval p as long )
+    if (p < 0) orelse (p >= PAGE_COUNT) then exit sub
+    ' a program's or build's name typed on its page is the pickers' from now on
+    if ((CurPage = Page.Programs) orelse (CurPage = Page.Sources)) andalso (p <> CurPage) then
+        this.StoreProgram( )
+        this.FillProgramPicks( )
+    end if
+    if (CurPage = Page.Builds) andalso (p <> CurPage) then
+        this.StoreBuild( )
+        this.FillBuildPick( )
+    end if
+    CurPage = p
+    Pages.Show( p )
+    tkListTree_SetCurSel( PageList, p )
+    tkLabel_SetText( Hint, this.PageTable( p ) )
+    this.Layout( )
+end sub
+
+sub ProjectDialog.Layout( )
+    if Win = 0 then exit sub
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    dim as long cw = root_->cw, ch = root_->ch
+    dim as long mx = tkForm_Scale( Win, PD_MARGIN ), gap = tkForm_Scale( Win, dlgparts.PS_GAP )
+    dim as long lw = tkForm_Scale( Win, PD_LIST_W ), footH = tkForm_Scale( Win, PD_FOOTER_H )
+    dim as long hintH = tkForm_Scale( Win, PD_HINT_H )
+    dim as long bw = tkForm_Scale( Win, PD_BTN_W ), bh = tkForm_Scale( Win, PD_BTN_H )
+    dim as long top = mx, bodyH = ch - footH - hintH - top
+    if bodyH < 0 then bodyH = 0
+    tkWidget_SetPos( PageList, mx, top, lw, bodyH + hintH )
+    dim as long px = mx + lw + mx, pw = cw - px - mx
+    if pw < 0 then pw = 0
+    Pages.Layout( px, top, pw, bodyH )
+    tkWidget_SetPos( Hint, px, top + bodyH, pw, hintH )
+    dim as long by = ch - footH + (footH - bh) \ 2
+    tkWidget_SetPos( BtnText, mx, by, bw + bw \ 2, bh )
+    tkWidget_SetPos( BtnCancel, cw - mx - bw, by, bw, bh )
+    tkWidget_SetPos( BtnOk, cw - mx - 2 * bw - gap, by, bw, bh )
+end sub
+
+function ProjectDialog.RunModal( ) as Outcome
+    IsModal = true
+    tkForm_ShowModalKeep( Win )
+    IsModal = false
+    return Result
+end function
+
+sub ProjectDialog.Finish( byval how as Outcome )
+    if how <> Outcome.Cancelled then
+        dim as ustring why
+        dim as long pg = CurPage
+        if this.Collect( why, pg ) = false then
+            this.ShowPage( pg )
+            tkLabel_SetText( Hint, why )
+            exit sub
+        end if
+    end if
+    Result = how
+    if IsModal then
+        RaiseOwner_( Win )
+        tkForm_EndModal( Win, clng( how ) )
+    end if
+end sub
+
+sub ProjectDialog.Close( )
+    if Win then tkForm_Destroy( Win )
+    Win = 0
+end sub
+
+' ================================================================ New Project
+
+public type NewProjectDialog
+    Win as TK_FORM ptr
+    Pick as dlgparts.PathPickProc
+    Result as boolean
+    IsModal as boolean
+    Folder as dlgparts.PathRow
+    BoxName as TK_WIDGET ptr
+    BoxMain as TK_WIDGET ptr
+    KindPick as TK_WIDGET ptr
+    LblFolder as TK_WIDGET ptr
+    LblName as TK_WIDGET ptr
+    LblMain as TK_WIDGET ptr
+    LblKind as TK_WIDGET ptr
+    Hint as TK_WIDGET ptr
+    BtnCreate as TK_WIDGET ptr
+    BtnCancel as TK_WIDGET ptr
+    ' what OK gives the host
+    OutFolder as ustring
+    OutName as ustring
+    OutMain as ustring
+    OutKind as long                       ' 0 console program, 1 GUI program, 2 DLL, 3 library
+    HasProject as ustring                 ' the folder's project file, when it has one: Open, not Create
+
+    declare sub Open( byval owner as TK_FORM ptr, byref folder_ as const ustring, byref name_ as const ustring, byref main_ as const ustring )
+    declare function RunModal( ) as boolean
+    declare sub Finish( byval ok as boolean )
+    declare sub Close( )
+    declare sub Layout( )
+    declare sub Refresh( )
+end type
+
+private function NewDlg_( byval w as TK_WIDGET ptr ) as NewProjectDialog ptr
+    dim as TK_FORM ptr f = tkForm_FromWidget( w )
+    if f = 0 then return 0
+    return f->Tag
+end function
+
+private sub OnNewButton( byval h as TK_WIDGET ptr, byval id as long )
+    dim as NewProjectDialog ptr d = NewDlg_( h )
+    if d = 0 then exit sub
+    if h = d->BtnCreate then d->Finish( true )
+    if h = d->BtnCancel then d->Finish( false )
+end sub
+
+private sub OnNewFolder( byval part as any ptr, byval tag as long )
+    dim as NewProjectDialog ptr d = part
+    if d then d->Refresh( )
+end sub
+
+
+sub NewProjectDialog.Open( byval owner as TK_FORM ptr, byref folder_ as const ustring, byref name_ as const ustring, byref main_ as const ustring )
+    Win = tkApp_NewForm( i18n.Tr( "proj.new_title", "New Project" ), 560, 260, owner, tkForm_Host( owner )->fScaleForced )
+    if Win = 0 then exit sub
+    Win->Tag = @this
+    tkForm_OnClose( Win, function( byval f as TK_FORM ptr ) as boolean
+        RaiseOwner_( f )
+        return true
+    end function )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    LblFolder = dlgparts.Caption( root_, i18n.Tr( "proj.folder", "Folder" ) )
+    Folder.Create( root_, Win, Pick, PICK_FOLDER )
+    Folder.OnChange = @OnNewFolder
+    Folder.Owner = @this
+    LblName = dlgparts.Caption( root_, i18n.Tr( "proj.name", "Name" ) )
+    BoxName = tkTextBox_Create( root_, 2, false )
+    LblMain = dlgparts.Caption( root_, i18n.Tr( "proj.main", "Main file" ) )
+    BoxMain = tkTextBox_Create( root_, 3, false )
+    LblKind = dlgparts.Caption( root_, i18n.Tr( "proj.kind", "Kind" ) )
+    KindPick = tkComboBox_Create( root_, 4 )
+    dim as long n = 0
+    dim as Array( of ustring ) kinds = dlgparts.SplitItems( i18n.Tr( "proj.new_kinds", "Console program|GUI program|DLL|Library" ) )
+    for each it as ustring in kinds
+        tkComboBox_AddItem( KindPick, it, n )
+        n += 1
+    next
+    tkComboBox_SetCurSel( KindPick, 0 )
+    Hint = dlgparts.Caption( root_, "" )
+    BtnCreate = tkButton_Create( root_, 5 )
+    tkButton_SetClickCallback( BtnCreate, @OnNewButton )
+    BtnCancel = tkButton_Create( root_, 6 )
+    tkButton_SetText( BtnCancel, i18n.Tr( "button.cancel", "Cancel" ) )
+    tkButton_SetClickCallback( BtnCancel, @OnNewButton )
+    Folder.SetPath( folder_ )
+    tkTextBox_SetText( BoxName, name_ )
+    tkTextBox_SetText( BoxMain, main_ )
+    tkForm_OnSize( Win, sub( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
+        if f->Tag then cast( NewProjectDialog ptr, f->Tag )->Layout( )
+    end sub )
+    this.Refresh( )
+    tkForm_Show( Win )
+    this.Layout( )
+end sub
+
+' Create, or Open when the folder already has a project file; the reason Create cannot go, if any.
+sub NewProjectDialog.Refresh( )
+    dim as ustring f = trim( Folder.Path( ) )
+    HasProject = ""
+    if len( f ) then
+        if fs.IsFile( fs.PathJoin( f, "project.toml" ) ) then HasProject = fs.PathJoin( f, "project.toml" )
+        if (len( HasProject ) = 0) andalso fs.IsFile( fs.PathJoin( f, "tiko.toml" ) ) then HasProject = fs.PathJoin( f, "tiko.toml" )
+    end if
+    if len( HasProject ) then
+        tkButton_SetText( BtnCreate, i18n.Tr( "proj.open", "Open" ) )
+        tkLabel_SetText( Hint, i18n.Tr( "proj.has_project", "this folder has a project already: Open opens it" ) )
+    else
+        tkButton_SetText( BtnCreate, i18n.Tr( "proj.create", "Create" ) )
+        tkLabel_SetText( Hint, "" )
+    end if
+end sub
+
+sub NewProjectDialog.Layout( )
+    if Win = 0 then exit sub
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( Win )
+    dim as long cw = root_->cw, ch = root_->ch
+    dim as long mx = tkForm_Scale( Win, 16 ), rowH = tkForm_Scale( Win, dlgparts.PS_ROW_H ), gap = tkForm_Scale( Win, dlgparts.PS_GAP )
+    dim as long capW = tkForm_Scale( Win, 110 ), bw = tkForm_Scale( Win, PD_BTN_W ), bh = tkForm_Scale( Win, PD_BTN_H )
+    dim as long x = mx + capW, w = cw - x - mx, y = mx
+    tkWidget_SetPos( LblFolder, mx, y, capW, rowH ) : Folder.Layout( x, y, w, rowH ) : y += rowH + gap
+    tkWidget_SetPos( LblName, mx, y, capW, rowH ) : tkWidget_SetPos( BoxName, x, y, w, rowH ) : y += rowH + gap
+    tkWidget_SetPos( LblMain, mx, y, capW, rowH ) : tkWidget_SetPos( BoxMain, x, y, w, rowH ) : y += rowH + gap
+    tkWidget_SetPos( LblKind, mx, y, capW, rowH ) : tkWidget_SetPos( KindPick, x, y, w \ 2, rowH ) : y += rowH + gap
+    tkWidget_SetPos( Hint, mx, y, cw - 2 * mx, rowH )
+    dim as long by = ch - mx - bh
+    tkWidget_SetPos( BtnCancel, cw - mx - bw, by, bw, bh )
+    tkWidget_SetPos( BtnCreate, cw - mx - 2 * bw - gap, by, bw, bh )
+end sub
+
+function NewProjectDialog.RunModal( ) as boolean
+    IsModal = true
+    tkForm_ShowModalKeep( Win )
+    IsModal = false
+    return Result
+end function
+
+' Create / Open: a folder, and (to create) a name and a main file, or it says what is missing.
+sub NewProjectDialog.Finish( byval ok as boolean )
+    if ok then
+        this.Refresh( )
+        OutFolder = trim( Folder.Path( ) )
+        OutName = trim( tkTextBox_GetText( BoxName ) )
+        OutMain = trim( tkTextBox_GetText( BoxMain ) )
+        OutKind = tkComboBox_GetCurSel( KindPick )
+        if len( OutFolder ) = 0 then
+            tkLabel_SetText( Hint, i18n.Tr( "proj.need_folder", "choose a folder for the project" ) )
+            exit sub
+        end if
+        if (len( HasProject ) = 0) andalso ((len( OutName ) = 0) orelse (len( OutMain ) = 0)) then
+            tkLabel_SetText( Hint, i18n.Tr( "proj.need_name", "a project needs a name and a main file" ) )
+            exit sub
+        end if
+    end if
+    Result = ok
+    if IsModal then
+        RaiseOwner_( Win )
+        tkForm_EndModal( Win, iif( ok, 1, 0 ) )
+    end if
+end sub
+
+sub NewProjectDialog.Close( )
+    if Win then tkForm_Destroy( Win )
+    Win = 0
+end sub

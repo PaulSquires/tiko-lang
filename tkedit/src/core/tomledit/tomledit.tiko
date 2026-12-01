@@ -16,6 +16,7 @@
 '     RemoveKey( text, table, key )       a key's line(s) taken out
 '     AddTable( text, table )             an empty [table], after the last of its kind
 '     RemoveTable( text, table )          a [table] and its lines (not its sub-tables) taken out
+'     RenameTable( text, old, new )       [old] and its sub-tables' headers renamed
 '     HasTable / HasKey / ValueText       what is there, as written
 '     ArrayItems( arrayText, ok )         a single-line array's items, as written
 '
@@ -483,6 +484,36 @@ public function RemoveTable( byref text as const ustring, byref table_ as const 
         a.Remove( a.Count( ) - 1 )
     wend
     return Join_( a, Eol_( text ), true )
+end function
+
+' text with [old] and every [old.<x>] below it renamed [new] / [new.<x>]: the headers alone change,
+' a comment after one kept. Unchanged when there is no such table.
+public function RenameTable( byref text as const ustring, byref old_ as const ustring, byref new_ as const ustring ) as ustring
+    dim as ustring o = NormTable( old_ )
+    dim as Array( of ustring ) a = Split_( text )
+    dim as boolean any_ = false
+    for i as long = 0 to a.Count( ) - 1
+        dim as ustring h = HeaderOf_( a[i] )
+        if len( h ) = 0 then continue for
+        dim as ustring rest
+        if h = o then
+            rest = ""
+        elseif left( h, len( o ) + 1 ) = o & "." then
+            rest = mid( h, len( o ) + 1 )
+        else
+            continue for
+        end if
+        dim as ustring ln = a[i]
+        dim as long q = instr( ln, "]" )
+        dim as long ind = 0
+        while (ind < len( ln )) andalso ((ln[ind] = 32) orelse (ln[ind] = 9))
+            ind += 1
+        wend
+        a[i] = left( ln, ind ) & "[" & new_ & rest & "]" & mid( ln, q + 1 )
+        any_ = true
+    next
+    if any_ = false then return text
+    return Join_( a, Eol_( text ), EndsEol_( text ) )
 end function
 
 ' A single-line array's items, as written ("'a'", "\"b\"", "3"): ok = false when arrayText is no

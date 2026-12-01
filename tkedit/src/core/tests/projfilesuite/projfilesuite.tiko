@@ -1,0 +1,133 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+' projfilesuite -- tkc/projfile: a project file read into the Project dialog's model and written
+' back with only what changed (docs/tkEdit PROJECTS.md P7). No change writes no byte; every
+' change keeps the comments, the order and the tables the dialog does not edit; what is written
+' reads back as written.
+#module "projfilesuite"
+
+#import "std/containers"
+#import "tkc/tomlget"
+#import "tkc/tomledit"
+#import "tkc/project"
+#import "tkc/projfile"
+#import "../tally"
+using containers
+
+private function Pair_( byref n as const ustring, byref v as const ustring ) as tomlget.StrPair
+    dim as tomlget.StrPair p
+    p.Name = n
+    p.Value = v
+    return p
+end function
+
+public sub Run( byref c as tally.Checker )
+    c.Begin( "projfile" )
+    dim as ustring nl = wchr( 10 )
+    dim as ustring hand = "# my project -- hand written" & nl & _
+        "[package]" & nl & "name = 'app'   # the package" & nl & "version = '1.0'" & nl & nl & _
+        "[dependencies]" & nl & "ui = { path = '../ui' }" & nl & nl & _
+        "[defines]" & nl & "LOG = '1'" & nl & nl & _
+        "# the program" & nl & "[target.app]" & nl & "main = 'main.tiko'" & nl & "sources = ['a.tiko']" & nl & nl & _
+        "[target.app.windows]" & nl & "resources = ['app.rc']" & nl & nl & _
+        "[target.tool]" & nl & "main = 'tool.tiko'" & nl & nl & _
+        "[profile.release]" & nl & "opt = 3" & nl & nl & _
+        "[profile.fast]" & nl & "inherits = 'release'" & nl & nl & _
+        "[vendor.thing]" & nl & "links = ['static']" & nl & nl & _
+        "[run]" & nl & "command_line = '-v'" & nl
+    dim as projfile.ProjectResult r = projfile.FromText( hand )
+    c.Check( r.IsOk( ), "Read: a hand-written project file" )
+    if r.IsOk( ) = false then exit sub
+    dim as projfile.ProjectDef d = r.Value( )
+    c.Check( (d.Name = "app") andalso (d.Programs.Count( ) = 2) andalso (d.Programs[0].Sources.Count( ) = 1) andalso _
+             (d.Programs[0].Others = "windows") andalso (d.Deps.Count( ) = 1) andalso (d.Defines.Count( ) = 1) andalso _
+             (d.CommandLine = "-v"), "Read: package, programs (and the tables left alone), deps, defines, [run]" )
+    c.Check( (d.Builds.Count( ) = 4) andalso d.Builds[0].Builtin andalso (d.Builds[1].Opt = "3") andalso _
+             (d.Builds[3].Name = "fast") andalso (d.Builds[3].Inherits = "release"), "Read: tiko's three builds first, then the file's own" )
+
+    ' NO CHANGE, NO BYTE: opening the dialog and pressing OK leaves the file as it was
+    c.Same( projfile.Apply( hand, d, d ), hand, "Apply with nothing changed: the file untouched" )
+    dim as ustring tmpl = project.NewManifestText( "demo", "demo", "demo.tiko" )
+    dim as projfile.ProjectResult tr = projfile.FromText( tmpl )
+    c.Check( tr.IsOk( ) andalso (projfile.Apply( tmpl, tr.Value( ), tr.Value( ) ) = tmpl), "and a new project's file untouched too" )
+
+    ' a program's keys: changed in place, set, removed; the comment after a value kept
+    dim as projfile.ProjectDef e = d
+    e.Name = "app2"
+    e.Programs[0].Main = "src/main.tiko"
+    e.Programs[0].Subsystem = "gui"
+    e.Programs[0].Sources.Clear( )
+    e.Programs[0].Defines.Push( Pair_( "EDITION", "2" ) )
+    dim as ustring t1 = projfile.Apply( hand, d, e )
+    c.Check( (instr( t1, "name = 'app2'   # the package" ) > 0) andalso _
+             (instr( t1, "[target.app]" & nl & "main = 'src/main.tiko'" & nl & "subsystem = 'gui'" & nl & nl ) > 0) andalso _
+             (instr( t1, nl & "sources = " ) = 0) andalso (instr( t1, "[target.app.defines]" & nl & "EDITION = '2'" & nl ) > 0) andalso _
+             (instr( t1, "# the program" & nl & "[target.app]" ) > 0) andalso (instr( t1, "[target.app.windows]" & nl & "resources = ['app.rc']" ) > 0) andalso _
+             (instr( t1, "[vendor.thing]" ) > 0), "Apply: a program's keys changed, its comment and the tables it does not edit kept" )
+    dim as projfile.ProjectResult r1 = projfile.FromText( t1 )
+    c.Check( r1.IsOk( ) andalso (r1.Value( ).Programs[0].Defines.Count( ) = 1) andalso (r1.Value( ).Programs[0].Main = "src/main.tiko"), _
+             "and it reads back as written" )
+    c.Check( project.ParseManifest( t1, "project.toml" ).IsOk( ), "and tkEdit's project reader takes it" )
+
+    ' renamed: its header and its sub-tables' renamed; removed: its tables gone; added: after the last
+    dim as projfile.ProjectDef f = d
+    f.Programs[0].Name = "main"
+    f.Programs.Remove( 1 )
+    dim as projfile.ProgramDef np
+    np.Name = "extra"
+    np.Main = "extra.tiko"
+    f.Programs.Push( np )
+    dim as ustring t2 = projfile.Apply( hand, d, f )
+    c.Check( (instr( t2, "[target.main]" & nl & "main = 'main.tiko'" ) > 0) andalso (instr( t2, "[target.main.windows]" ) > 0) andalso _
+             (instr( t2, "[target.app" ) = 0) andalso (instr( t2, "[target.tool]" ) = 0) andalso (instr( t2, "tool.tiko" ) = 0), _
+             "Apply: a program renamed with its sub-tables, another removed" )
+    c.Check( instr( t2, "[target.main.windows]" & nl & "resources = ['app.rc']" & nl & nl & "[target.extra]" & nl & "main = 'extra.tiko'" & nl ) > 0, _
+             "Apply: a new program after the last of the programs" )
+
+    ' builds: a built-in one set, an own one renamed, a new one added, one removed
+    dim as projfile.ProjectDef g = d
+    g.Builds[0].Opt = "1"                               ' debug: no table yet
+    g.Builds[0].ErrorsSet = true : g.Builds[0].Errors = ""
+    g.Builds[0].Debug = 0
+    g.Builds[3].Name = "quick"
+    dim as projfile.BuildDef nb
+    nb.Name = "tiny"
+    nb.Inherits = "release"
+    nb.Opt = "s"
+    g.Builds.Push( nb )
+    dim as ustring t3 = projfile.Apply( hand, d, g )
+    c.Check( (instr( t3, "[profile.debug]" & nl & "opt = 1" & nl & "errors = ''" & nl & "debug = false" & nl ) > 0) andalso _
+             (instr( t3, "[profile.quick]" & nl & "inherits = 'release'" ) > 0) andalso _
+             (instr( t3, "[profile.tiny]" & nl & "inherits = 'release'" & nl & "opt = 's'" & nl ) > 0), _
+             "Apply: a built-in build's table made, an own one renamed, a new one after the last build" )
+    dim as projfile.ProjectResult r3 = projfile.FromText( t3 )
+    c.Check( r3.IsOk( ) andalso (r3.Value( ).BuildIndex( "tiny" ) >= 0) andalso (r3.Value( ).Builds[0].Debug = 0) andalso _
+             r3.Value( ).Builds[0].ErrorsSet andalso (r3.Value( ).Builds[0].Opt = "1"), "and the builds read back" )
+    if r3.IsOk( ) then
+        dim as projfile.ProjectDef g2 = r3.Value( )
+        dim as projfile.ProjectDef g3 = g2
+        g3.Builds.Remove( g3.BuildIndex( "quick" ) )
+        c.Check( instr( projfile.Apply( t3, g2, g3 ), "[profile.quick]" ) = 0, "Apply: an own build removed" )
+    end if
+
+    ' dependencies, defines, [run]
+    dim as projfile.ProjectDef k = d
+    k.Deps.Clear( )
+    k.Deps.Push( Pair_( "net", "../net" ) )
+    k.Defines.Clear( )
+    k.Defines.Push( Pair_( "TWO WORDS", "a b" ) )
+    k.CommandLine = ""
+    k.WorkingDir = "out"
+    k.Env.Push( Pair_( "APP_MODE", "test" ) )
+    k.Terminal = 0
+    k.DefaultBuild = "release"
+    dim as ustring t4 = projfile.Apply( hand, d, k )
+    c.Check( (instr( t4, "[dependencies]" & nl & "net = { path = '../net' }" & nl ) > 0) andalso (instr( t4, "ui = " ) = 0) andalso _
+             (instr( t4, "[defines]" & nl & """TWO WORDS"" = 'a b'" & nl ) > 0) andalso _
+             (instr( t4, "[run]" & nl & "working_dir = 'out'" & nl & "env = { APP_MODE = 'test' }" & nl & "run_in_terminal = false" & nl & "default_build = 'release'" & nl ) > 0), _
+             "Apply: a dependency replaced, a define, [run]'s keys set and the command line removed" )
+    dim as project.ManifestResult m4 = project.ParseManifest( t4, "project.toml" )
+    c.Check( m4.IsOk( ) andalso (m4.Value( ).Run.WorkingDir = "out") andalso (m4.Value( ).Run.Terminal = 0) andalso _
+             (m4.Value( ).Run.DefaultBuild = "release"), "and tkEdit's project reader reads the [run] written" )
+end sub

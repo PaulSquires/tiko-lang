@@ -13,6 +13,10 @@
 '               model is its own -- Items, or Items + Values -- read back when the dialog's OK
 '               writes the file.
 '   PathRow     a text box and a "..." button that asks the host for a path (a PathPickProc).
+'   PageSet     a dialog's pages (one container each) and their rows: a caption and a control, a
+'               check box, a number, a combo, a text, a PathRow, a ListEditor, a button. Half rows
+'               go two to a line. Layout places the page shown in the rectangle it is given. The
+'               Settings and Project dialogs are each a page list, a PageSet and their buttons.
 '
 ' Each part is one container widget its controls are children of: the container's pData is the
 ' part, so a control's callback finds its part from its parent (Part_). The parts lay themselves
@@ -28,11 +32,21 @@
 #import "vendor/tkControls/tkListTree"
 #import "vendor/tkControls/tkButton"
 #import "vendor/tkControls/tkTextBox"
+#import "vendor/tkControls/tkLabel"
+#import "vendor/tkControls/tkCheckBox"
+#import "vendor/tkControls/tkComboBox"
+#import "vendor/tkControls/tkNumericUpDown"
+#import "vendor/tkControls/tkPaint"
 using containers
 using tkApp
 using tkListTree
 using tkButton
 using tkTextBox
+using tkLabel
+using tkCheckBox
+using tkComboBox
+using tkNumericUpDown
+using tkPaint
 using tkHost
 
 ' design units
@@ -392,4 +406,288 @@ sub PathRow.Browse( )
     if len( chosen ) = 0 then exit sub
     this.SetPath( chosen )
     if OnChange then OnChange( Owner, Tag )
+end sub
+
+' ================================================================ small helpers for the dialogs
+
+' A caption: one line, centred up and down, cut with an ellipsis when it does not fit.
+public function Caption( byval parent as TK_WIDGET ptr, byref text as const ustring ) as TK_WIDGET ptr
+    dim as TK_WIDGET ptr l = tkLabel_Create( parent, 1 )
+    tkLabel_SetText( l, text )
+    tkLabel_SetVAlign( l, TK_DT_VCENTER )
+    tkLabel_SetEllipsis( l, true )
+    return l
+end function
+
+' "a|b|c" as three items (a translated list of choices).
+public function SplitItems( byref a as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) out_
+    dim as long st = 1
+    while st <= len( a ) + 1
+        dim as long e = instr( st, a, "|" )
+        if e = 0 then e = len( a ) + 1
+        out_.Push( mid( a, st, e - st ) )
+        st = e + 1
+    wend
+    return out_
+end function
+
+public function ComboIndexOf( byval c as TK_WIDGET ptr, byref text as const ustring ) as long
+    for i as long = 0 to tkComboBox_GetCount( c ) - 1
+        if lcase( tkComboBox_GetItemText( c, i ) ) = lcase( text ) then return i
+    next
+    return -1
+end function
+
+' The selected item's text; "" with none.
+public function ComboText( byval c as TK_WIDGET ptr ) as ustring
+    dim as long i = tkComboBox_GetCurSel( c )
+    if i < 0 then return ""
+    return tkComboBox_GetItemText( c, i )
+end function
+
+public function NumberOf( byval w as TK_WIDGET ptr ) as long
+    return clng( tkNumericUpDown_GetValue( w ) )
+end function
+
+' The strings with blanks trimmed off, empty ones left out.
+public function Trimmed( byref a as const Array( of ustring ) ) as Array( of ustring )
+    dim as Array( of ustring ) o
+    for each x as ustring in a
+        if len( trim( x ) ) then o.Push( trim( x ) )
+    next
+    return o
+end function
+
+' ================================================================ PageSet
+
+public const PAGES_MAX = 12
+public const PS_MAX_PATHS = 8
+public const PS_MAX_LISTS = 14
+' design units of a page's rows
+public const as long PS_LABEL_W = 170
+public const as long PS_ROW_H = 28
+public const as long PS_CHECK_H = 26
+public const as long PS_GAP = 8
+public const as long PS_BTN_W = 104
+public const as long PS_BTN_H = 32
+
+' One row of a page: a caption and a control, a check box the width of its column, a part (a
+' PathRow or ListEditor of the set's), or a button. Half rows go two to a line.
+public type PageRow
+    Page as long
+    Lbl as TK_WIDGET ptr
+    Ctl as TK_WIDGET ptr
+    PathIdx as long = -1
+    ListIdx as long = -1
+    H as long                     ' design units
+    Half as boolean
+    IsButton as boolean
+end type
+
+public type PageSet
+    Form as TK_FORM ptr
+    Pick as PathPickProc
+    OnButton as BTN_ClickCallbackSub
+    Count as long
+    Frame( 0 to PAGES_MAX - 1 ) as TK_WIDGET ptr
+    Rows as Array( of PageRow )
+    Paths( 0 to PS_MAX_PATHS - 1 ) as PathRow
+    Lists( 0 to PS_MAX_LISTS - 1 ) as ListEditor
+    NPaths as long
+    NLists as long
+    Cur as long                   ' the page rows are added to while building; the page shown after
+
+    declare sub Create( byval root as TK_WIDGET ptr, byval f as TK_FORM ptr, byval pageCount as long, _
+                        byval pick_ as PathPickProc, byval onButton_ as BTN_ClickCallbackSub )
+    declare function AddCheck( byref text as const ustring, byval half as boolean = true ) as TK_WIDGET ptr
+    declare function AddNumber( byref caption_ as const ustring, byval lo as long, byval hi as long ) as TK_WIDGET ptr
+    declare function AddCombo( byref caption_ as const ustring, byref items as const Array( of ustring ), byval half as boolean = true ) as TK_WIDGET ptr
+    declare function AddText( byref caption_ as const ustring, byval half as boolean = false ) as TK_WIDGET ptr
+    declare function AddLabel( byref caption_ as const ustring ) as TK_WIDGET ptr
+    declare function AddPath( byref caption_ as const ustring, byval kind as long, byref cue as const ustring ) as long
+    declare function AddList( byref caption_ as const ustring, byval asPairs as boolean, byval h as long, byval half as boolean, _
+                              byref nameCap as const ustring = "", byref valueCap as const ustring = "" ) as long
+    declare function AddButton( byref text as const ustring ) as TK_WIDGET ptr
+    declare sub Show( byval p as long )
+    declare sub Layout( byval x as long, byval y as long, byval w as long, byval h as long )
+end type
+
+sub PageSet.Create( byval root as TK_WIDGET ptr, byval f as TK_FORM ptr, byval pageCount as long, _
+                    byval pick_ as PathPickProc, byval onButton_ as BTN_ClickCallbackSub )
+    Form = f
+    Pick = pick_
+    OnButton = onButton_
+    Count = pageCount
+    if Count > PAGES_MAX then Count = PAGES_MAX
+    for k as long = 0 to Count - 1
+        Frame( k ) = tkWidget_CreateChild( root, 10 + k, @Container_, @this )
+    next
+end sub
+
+function PageSet.AddCheck( byref text as const ustring, byval half as boolean ) as TK_WIDGET ptr
+    dim as PageRow r
+    r.Page = Cur
+    r.Ctl = tkCheckBox_Create( Frame( Cur ), 1 )
+    tkCheckBox_SetText( r.Ctl, text )
+    r.H = PS_CHECK_H
+    r.Half = half
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function PageSet.AddNumber( byref caption_ as const ustring, byval lo as long, byval hi as long ) as TK_WIDGET ptr
+    dim as PageRow r
+    r.Page = Cur
+    r.Lbl = Caption( Frame( Cur ), caption_ )
+    r.Ctl = tkNumericUpDown_Create( Frame( Cur ), 1 )
+    tkNumericUpDown_SetRange( r.Ctl, lo, hi )
+    tkNumericUpDown_SetIncrement( r.Ctl, 1 )
+    tkNumericUpDown_SetDecimalPlaces( r.Ctl, 0 )
+    r.H = PS_ROW_H
+    r.Half = true
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function PageSet.AddCombo( byref caption_ as const ustring, byref items as const Array( of ustring ), byval half as boolean ) as TK_WIDGET ptr
+    dim as PageRow r
+    r.Page = Cur
+    r.Lbl = Caption( Frame( Cur ), caption_ )
+    r.Ctl = tkComboBox_Create( Frame( Cur ), 1 )
+    dim as long n = 0
+    for each it as ustring in items
+        tkComboBox_AddItem( r.Ctl, it, n )
+        n += 1
+    next
+    r.H = PS_ROW_H
+    r.Half = half
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function PageSet.AddText( byref caption_ as const ustring, byval half as boolean ) as TK_WIDGET ptr
+    dim as PageRow r
+    r.Page = Cur
+    r.Lbl = Caption( Frame( Cur ), caption_ )
+    r.Ctl = tkTextBox_Create( Frame( Cur ), 1, false )
+    r.H = PS_ROW_H
+    r.Half = half
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function PageSet.AddLabel( byref caption_ as const ustring ) as TK_WIDGET ptr
+    dim as PageRow r
+    r.Page = Cur
+    r.Lbl = Caption( Frame( Cur ), caption_ )
+    r.Ctl = Caption( Frame( Cur ), "" )
+    r.H = PS_ROW_H
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+function PageSet.AddPath( byref caption_ as const ustring, byval kind as long, byref cue as const ustring ) as long
+    dim as long k = NPaths
+    NPaths += 1
+    dim as PageRow r
+    r.Page = Cur
+    r.Lbl = Caption( Frame( Cur ), caption_ )
+    Paths( k ).Create( Frame( Cur ), Form, Pick, kind, cue )
+    r.PathIdx = k
+    r.H = PS_ROW_H
+    Rows.Push( r )
+    return k
+end function
+
+function PageSet.AddList( byref caption_ as const ustring, byval asPairs as boolean, byval h as long, byval half as boolean, _
+                          byref nameCap as const ustring, byref valueCap as const ustring ) as long
+    dim as long k = NLists
+    NLists += 1
+    dim as PageRow r
+    r.Page = Cur
+    r.Lbl = Caption( Frame( Cur ), caption_ )
+    Lists( k ).Create( Frame( Cur ), Form, asPairs, nameCap, valueCap )
+    r.ListIdx = k
+    r.H = h
+    r.Half = half
+    Rows.Push( r )
+    return k
+end function
+
+function PageSet.AddButton( byref text as const ustring ) as TK_WIDGET ptr
+    dim as PageRow r
+    r.Page = Cur
+    r.Ctl = tkButton_Create( Frame( Cur ), 1 )
+    dim as ustring t = text
+    tkButton_SetText( r.Ctl, t )
+    if OnButton then tkButton_SetClickCallback( r.Ctl, OnButton )
+    r.H = PS_BTN_H
+    r.Half = true
+    r.IsButton = true
+    Rows.Push( r )
+    return r.Ctl
+end function
+
+' That page alone visible; the rows laid out at the next Layout.
+sub PageSet.Show( byval p as long )
+    if (p < 0) orelse (p >= Count) then exit sub
+    Cur = p
+    for k as long = 0 to Count - 1
+        tkWidget_Show( Frame( k ), k = p )
+    next
+end sub
+
+' Every page in the rectangle; the shown page's rows top to bottom, half rows two to a line (the
+' second in the right column), a list's caption above it.
+sub PageSet.Layout( byval x0 as long, byval y0 as long, byval pw as long, byval ph as long )
+    if Form = 0 then exit sub
+    for k as long = 0 to Count - 1
+        tkWidget_SetPos( Frame( k ), x0, y0, pw, ph )
+    next
+    dim as long gap = tkForm_Scale( Form, PS_GAP ), capW = tkForm_Scale( Form, PS_LABEL_W )
+    dim as long bw = tkForm_Scale( Form, PS_BTN_W )
+    dim as long colW = (pw - gap) \ 2
+    dim as long y = 0, col = 0, lineH = 0
+    for i as long = 0 to Rows.Count( ) - 1
+        dim as PageRow r = Rows[i]
+        if r.Page <> Cur then continue for
+        dim as long h = tkForm_Scale( Form, r.H )
+        dim as long x = 0, w = pw
+        if r.Half then
+            if col = 1 then x = colW + gap
+            w = colW
+        elseif col = 1 then
+            y += lineH + gap : col = 0 : lineH = 0             ' a full row after a lone half one
+        end if
+        dim as long cap = 0
+        if (r.ListIdx < 0) andalso (r.Lbl <> 0) then cap = capW
+        if r.Half andalso (cap > w \ 2) then cap = w \ 2
+        if r.ListIdx >= 0 then
+            dim as long capH = tkForm_Scale( Form, PS_CHECK_H - 4 )
+            tkWidget_SetPos( r.Lbl, x, y, w, capH )
+            Lists( r.ListIdx ).Layout( x, y + capH, w, h - capH )
+        else
+            if r.Lbl then tkWidget_SetPos( r.Lbl, x, y, cap, h )
+            if r.PathIdx >= 0 then
+                Paths( r.PathIdx ).Layout( x + cap, y, w - cap, h )
+            elseif r.IsButton then
+                dim as long bwid = bw * 2
+                if bwid > w then bwid = w
+                tkWidget_SetPos( r.Ctl, x, y, bwid, h )
+            elseif r.Ctl then
+                tkWidget_SetPos( r.Ctl, x + cap, y, w - cap, h )
+            end if
+        end if
+        if r.Half then
+            if h > lineH then lineH = h
+            if col = 0 then
+                col = 1
+            else
+                y += lineH + gap : col = 0 : lineH = 0
+            end if
+        else
+            y += h + gap
+        end if
+    next
 end sub

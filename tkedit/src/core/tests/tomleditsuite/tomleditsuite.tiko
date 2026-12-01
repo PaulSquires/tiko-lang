@@ -61,6 +61,10 @@ public sub Run( byref c as tally.Checker )
             "[p]" & nl & "n = 1" & nl, "RemoveTable: last" )
     c.Same( tomledit.RemoveTable( "[a]" & nl & "[a.b]" & nl & "z = 1" & nl, "a" ), "[a.b]" & nl & "z = 1" & nl, "RemoveTable: its sub-table stays" )
 
+    ' RenameTable: the table and its sub-tables' headers, a comment after one kept
+    c.Same( tomledit.RenameTable( "[target.a]  # main" & nl & "x = 1" & nl & "[target.a.windows]" & nl & "[target.ab]" & nl, "target.a", "target.b" ), _
+            "[target.b]  # main" & nl & "x = 1" & nl & "[target.b.windows]" & nl & "[target.ab]" & nl, "RenameTable: [target.ab] is another table" )
+
     ' ArrayItems: as written, commas in quotes kept
     dim as boolean ok
     dim as Array( of ustring ) it = tomledit.ArrayItems( "['a', ""b,c"" , 'd']", ok )
