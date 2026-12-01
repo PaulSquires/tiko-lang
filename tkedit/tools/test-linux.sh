@@ -71,7 +71,7 @@ parserlib() {
 }
 if [ "${1:-}" != core ] && parserlib && build src/app; then
     # the self-test builds sample programs with this tiko (P4)
-    export TKEDIT_TIKO=$TIKO
+    export TKEDIT_TIKO=${TKEDIT_TIKO:-$TIKO}     # another (newer) tiko for the self-test's builds, as test-win.sh
     for drv in x11 wayland; do
         run tkEdit "$E/bin" $drv ./tkedit --selftest
     done

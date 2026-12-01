@@ -42,8 +42,10 @@ parserlib() {
 build src/core && run coreall "$ROOT/src/core" ./tests/bin/coreall.exe
 build src/design && run designall "$ROOT/src/design" ./tests/bin/designall.exe
 if [ "${1:-}" != core ] && parserlib && build src/app; then
-    # the self-test builds sample programs with this tiko (P4; a Windows path for the program)
-    export TKEDIT_TIKO=$(cygpath -w "$TIKO")
+    # the self-test builds sample programs with this tiko (P4; a Windows path for the program),
+    # unless TKEDIT_TIKO names another -- the tree's bin/tiko.exe, when tkEdit needs a compiler
+    # newer than the packaged one (docs/tkEdit/PROJECTS.md P3: [run] wants tiko-lang master)
+    export TKEDIT_TIKO=${TKEDIT_TIKO:-$(cygpath -w "$TIKO")}
     run tkEdit "$ROOT/bin" ./tkedit.exe --selftest
 fi
 echo "suites failed: $bad"

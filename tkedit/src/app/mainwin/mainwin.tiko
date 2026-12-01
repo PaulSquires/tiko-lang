@@ -513,7 +513,9 @@ public type Window
 
     ' ---- the project (D8) and the build (P4)
     Proj as project.Manifest            ' the project's tiko.toml
-    ProjOpts as project.ProjectOptions  ' its options file in the config folder
+    ProjBuild as ustring                ' the build picked for it (a profile: debug, release, ...); "" = its default
+    ProjTarget as ustring               ' the program picked (a [target.*] name); "" = the first
+    BuildChoices as Array( of ustring ) ' the Build picker's rows with a project: "<target>|<build>"
     ProjFiles as Array( of ustring )    ' the source files under its folder (ProjectFiles)
     ProjOpen as boolean
     Out as outputpane.Pane
@@ -844,8 +846,10 @@ public type Window
     declare function CloseProject( ) as boolean
     declare function ProjectTarget( ) as ustring
     declare function ProjectFiles( byval refresh as boolean = false ) byref as Array( of ustring )
-    declare sub WriteProjectOptions( )
-    declare sub ApplyProjectOptions( )
+    declare function ProjectBuild( ) as ustring
+    declare function BuildLabelNow( ) as ustring
+    declare function RunInTerminalNow( ) as boolean
+    declare sub ReloadManifest( )
     declare function RunArgsNow( ) as ustring
     declare sub SetRunArgs( byref a as const ustring )
     declare function RunDirFor( byref exe as const ustring ) as ustring
@@ -1013,6 +1017,7 @@ function Window.Create( byval forcedScale as single ) as boolean
     ' the editor's state of projects whose tiko.toml is gone is dropped at every start (author
     ' 2026-10-27). runargs.toml is no longer read: without a project, the command line is
     ' settings.toml's [build] command_line (docs/tkEdit/PROJECTS.md PJ4)
+    project.Migrate( ConfigDir )                ' options files from before 2026-11-30 (PROJECTS.md §11)
     project.Prune( ConfigDir )
 
     form = tkApp_NewForm( appinfo.WindowTitle( ), DEFAULT_CX, DEFAULT_CY, 0, forcedScale )
@@ -1805,7 +1810,7 @@ sub Window.FillStatus( byval bar as TK_WIDGET ptr, byval d as DocRef, byval focu
     tkStatusBar_SetText( bar, StatusPanel.Project, i18n.Tr( "status.project", "Project" ) )
     tkStatusBar_SetText( bar, StatusPanel.Settings, i18n.Tr( "status.settings", "Settings" ) )
     tkStatusBar_SetText( bar, StatusPanel.Keys, i18n.Tr( "status.keys", "Keys" ) )
-    tkStatusBar_SetText( bar, StatusPanel.Build, CurrentBuild )
+    tkStatusBar_SetText( bar, StatusPanel.Build, this.BuildLabelNow( ) )
     tkStatusBar_SetText( bar, StatusPanel.Encoding, docencoding.EncodingName( d->Enc.Encoding ) )
     dim as ustring eol = "CRLF"
     select case v->LineEnding( )
@@ -1828,7 +1833,7 @@ sub Window.ShowTitle( )
     if d andalso (d <> Blank) then
         dim as ustring nm = d->DisplayName( )
         if len( d->Path ) then nm = d->Path       ' the full path (author 2026-10-27)
-        if ProjOpen then nm &= " [" & fs.PathJoin( Proj.Name( ), project.MANIFEST_FILE ) & "]"   ' hello\tiko.toml
+        if ProjOpen then nm &= " [" & fs.PathJoin( Proj.Name( ), fs.PathFileName( Proj.Path ) ) & "]"   ' hello\project.toml
         title = appinfo.WindowTitle( nm )
     end if
     if title = lastTitle then exit sub
@@ -1846,7 +1851,7 @@ end function
 ' panel's: the project file; Settings' and Keys': the key that does the same (author 2026-10-27).
 function Window.StatusTip( byval p as StatusPanel, byval second as boolean ) as ustring
     if p = StatusPanel.Project then
-        if ProjOpen then return strings.Format( i18n.Tr( "status.project_tip", "{}: a click opens it; a click with it in front, tkEdit's options (target, build, command_line)" ), Proj.Path )
+        if ProjOpen then return strings.Format( i18n.Tr( "status.project_tip", "{}: a click opens it -- the project's programs, builds and [run]" ), Proj.Path )
         return i18n.Tr( "status.no_project", "no project: a click makes one" )
     end if
     if p = StatusPanel.Settings then return this.ShortcutText( Cmd.Settings )
@@ -3021,23 +3026,8 @@ sub Window.AfterSave( byval d as DocRef )
         Message = ""
         this.ReloadLanguage( )                  ' the language's catalog, or the user's new copy of it
         this.ShowStatus( )
-    elseif ProjOpen andalso (p = lcase( project.OptionsPath( ConfigDir, Proj.Path ) )) then
-        ' the project's options, edited by hand: what they say now holds
-        dim as project.OptionsResult r = project.LoadOptions( d->Path )
-        if r.IsOk( ) then
-            ProjOpts = r.Value( )
-            ProjOpts.Manifest = Proj.Path         ' which project it is, whatever was typed
-            this.ApplyProjectOptions( )
-            if len( ProjOpts.Ignored ) then       ' say so: a subsystem typed here does nothing
-                dim as ustring t = i18n.Tr( "message.options_ignored", "{0}: {1} ignored; only manifest, target, build and command_line here, build settings go in tiko.toml" )
-                this.SetMessage( strings.Format( t, fs.PathFileName( d->Path ), ProjOpts.Ignored ) )
-                ProjOpts.Ignored = ""
-            else
-                this.ShowStatus( )
-            end if
-        else
-            this.SetMessage( fs.PathFileName( d->Path ) & ": " & r.Failure( ) )
-        end if
+    elseif ProjOpen andalso (p = lcase( Proj.Path )) then
+        this.ReloadManifest( )                  ' its programs, builds and [run] hold from now
     end if
     Side.Rescan( )                              ' a Save As, or a form's generated file, may be new
 end sub
@@ -3984,7 +3974,7 @@ end sub
 
 ' Opens st's open files (stored under base_), their places, the active one, the split.
 sub Window.ApplyState( byref st as const session.SessionState, byref base_ as const ustring )
-    if len( st.Build ) then
+    if len( st.Build ) andalso (len( base_ ) = 0) then      ' a project's (base_ its folder) is its own
         for each b as settings.BuildConfig in Prefs.Builds
             if b.Name = st.Build then CurrentBuild = st.Build
         next
@@ -4356,6 +4346,27 @@ sub Window.OpenChooser( byval kind as PickKind, byval atTop as boolean )
     case PickKind.Build
         Chooser.Cue = i18n.Tr( "cue.build", "Select build configuration" )
         Narrow( Chooser, popW )
+        BuildChoices.Clear( )
+        ' WITH A PROJECT, its builds (PROJECTS.md §6.3) -- and with more than one program, each
+        ' program with each build (PJ5); settings.toml's [[builds]] are not offered
+        if ProjOpen then
+            dim as ustring curT = this.ProjectTarget( ), curB = this.ProjectBuild( )
+            dim as boolean several = (Proj.Targets.Count( ) > 1)
+            for each tg as project.ManifestTarget in Proj.Targets
+                for each bn as ustring in Proj.Builds( )
+                    dim as ustring mark = " "
+                    if (tg.Name = curT) andalso (bn = curB) then
+                        mark = "*"
+                        sel = BuildChoices.Count( )
+                    end if
+                    dim as ustring label = project.BuildLabel( bn )
+                    if several then label = tg.Name & " " & wchr( &hB7 ) & " " & label
+                    rows.Push( Row( mark, label, "", BuildChoices.Count( ) ) )
+                    BuildChoices.Push( tg.Name & "|" & bn )
+                next
+            next
+            exit select
+        end if
         for i as long = 0 to Prefs.Builds.Count( ) - 1
             dim as ustring mark = " "
             if Prefs.Builds[i].Name = CurrentBuild then
@@ -4450,7 +4461,17 @@ sub Window.Chosen( byval tag as long )
         case NEWITEM_CONSOLE_PROJECT : this.NewConsoleProject( "" )
         end select
     case PickKind.Build
-        if (tag >= 0) andalso (tag < Prefs.Builds.Count( )) then this.SetDefaultBuild( Prefs.Builds[tag].Name )
+        if ProjOpen then
+            if (tag >= 0) andalso (tag < BuildChoices.Count( )) then
+                dim as long bar_ = instr( BuildChoices[tag], "|" )
+                ProjTarget = left( BuildChoices[tag], bar_ - 1 )
+                ProjBuild = mid( BuildChoices[tag], bar_ + 1 )
+                this.SaveProject( )                 ' kept in its session
+                this.ShowStatus( )
+            end if
+        elseif (tag >= 0) andalso (tag < Prefs.Builds.Count( )) then
+            this.SetDefaultBuild( Prefs.Builds[tag].Name )
+        end if
     case PickKind.Symbols, PickKind.Functions
         if (tag >= 0) andalso (tag < Hits.Count( )) then
             dim as SymHit hh = Hits[tag]
@@ -4675,17 +4696,17 @@ function Window.OpenProject( byref path as const ustring ) as boolean
     Proj.Path = fs.AbsolutePath( Proj.Path ).ValueOr( Proj.Path )
     ProjOpen = true
     this.RegisterProjectResources( )             ' "res:<name>" on the canvas, as in the program
-    ' the editor's options for it: kept from before, else new ones (the current build)
-    dim as project.OptionsResult o = project.LoadOptions( project.OptionsPath( ConfigDir, Proj.Path ) )
-    dim as project.ProjectOptions none_
-    ProjOpts = none_
-    if o.IsOk( ) then ProjOpts = o.Value( ) else ProjOpts.Build = CurrentBuild
-    ProjOpts.Manifest = Proj.Path
-    this.WriteProjectOptions( )
+    ' the build and program picked last time are the session's; ProjectBuild / ProjectTarget check
+    ' them against the project file as it is now
+    ProjBuild = ""
+    ProjTarget = ""
     this.ProjectFiles( true )
     dim as session.SessionResult sr = session.LoadSession( project.SessionPath( ConfigDir, Proj.Path ) )
-    if sr.IsOk( ) then this.ApplyState( sr.Value( ), Proj.Dir_( ) )
-    this.ApplyProjectOptions( )                  ' the options' build wins over the session's
+    if sr.IsOk( ) then
+        this.ApplyState( sr.Value( ), Proj.Dir_( ) )
+        ProjBuild = lcase( sr.Value( ).Build )
+        ProjTarget = sr.Value( ).Target
+    end if
     if (Docs.Count( ) = 1) andalso Docs[0]->IsNew( ) then
         dim as ustring m = Proj.MainOf( this.ProjectTarget( ) )
         if len( m ) andalso fs.IsFile( m ) then this.OpenText( m )
@@ -4741,9 +4762,9 @@ function Window.SaveProject( ) as boolean
     end if
     dim as session.SessionState st
     this.CaptureState( st, Proj.Dir_( ) )
-    st.Build = CurrentBuild
-    ProjOpts.Build = CurrentBuild
-    this.WriteProjectOptions( )
+    st.Project = Proj.Path                      ' which project the session is (Prune reads it)
+    st.Build = this.ProjectBuild( )
+    st.Target = this.ProjectTarget( )
     dim as fs.FsResultBool w = session.SaveSession( project.SessionPath( ConfigDir, Proj.Path ), st )
     if w.IsOk( ) = false then
         this.SetMessage( strings.Format( i18n.Tr( "message.project_session", "the project's session: {}" ), w.Failure( ).Message( ) ) )
@@ -4752,31 +4773,54 @@ function Window.SaveProject( ) as boolean
     return true
 end function
 
-' The options file for the project, written when it changed; a buffer showing it is reloaded.
-sub Window.WriteProjectOptions( )
-    if ProjOpen = false then exit sub
-    dim as ustring op = project.OptionsPath( ConfigDir, Proj.Path )
-    if project.WriteOptions( op, ProjOpts ) then
-        dim as DocRef pd = this.FindOpen( op )
-        if pd then pd->Reload( )
-    end if
-end sub
-
-' The options' build configuration, when settings.toml has it.
-sub Window.ApplyProjectOptions( )
-    if (ProjOpen = false) orelse (len( ProjOpts.Build ) = 0) then exit sub
-    for each b as settings.BuildConfig in Prefs.Builds
-        if b.Name = ProjOpts.Build then CurrentBuild = ProjOpts.Build
-    next
-end sub
-
-' The target a build makes: the options' when tiko.toml has it, else the first; "" = none.
+' The program a build makes: the one picked when the project file still has it, else the first;
+' "" = none.
 function Window.ProjectTarget( ) as ustring
     if ProjOpen = false then return ""
-    if Proj.TargetIndex( ProjOpts.Target ) >= 0 then return ProjOpts.Target
+    if Proj.TargetIndex( ProjTarget ) >= 0 then return ProjTarget
     if Proj.Targets.Count( ) > 0 then return Proj.Targets[0].Name
     return ""
 end function
+
+' The build a project build uses (a profile): the one picked when the project still has it, else
+' [run] default_build, else debug.
+function Window.ProjectBuild( ) as ustring
+    if ProjOpen = false then return ""
+    if len( ProjBuild ) andalso Proj.HasBuild( ProjBuild ) then return lcase( ProjBuild )
+    if len( Proj.Run.DefaultBuild ) andalso Proj.HasBuild( Proj.Run.DefaultBuild ) then return Proj.Run.DefaultBuild
+    return "debug"
+end function
+
+' The Build panel's text: settings.toml's build, or the project's -- named with its program when
+' the project makes more than one.
+function Window.BuildLabelNow( ) as ustring
+    if ProjOpen = false then return CurrentBuild
+    dim as ustring b = project.BuildLabel( this.ProjectBuild( ) )
+    if Proj.Targets.Count( ) > 1 then b = this.ProjectTarget( ) & " " & wchr( &hB7 ) & " " & b
+    return b
+end function
+
+' Does a GUI program run in a terminal too: the project's [run] run_in_terminal when it says,
+' else settings.toml's.
+function Window.RunInTerminalNow( ) as boolean
+    if ProjOpen andalso (Proj.Run.Terminal >= 0) then return (Proj.Run.Terminal = 1)
+    return Prefs.RunInTerminal
+end function
+
+' The project file read again (saved in tkEdit, or written by Run Arguments): its programs,
+' builds and [run] hold from now. One that does not parse keeps what was read before.
+sub Window.ReloadManifest( )
+    if ProjOpen = false then exit sub
+    dim as ustring keep = Proj.Path
+    dim as project.ManifestResult r = project.LoadManifest( keep )
+    if r.IsOk( ) = false then
+        this.SetMessage( r.Failure( ) )
+        exit sub
+    end if
+    Proj = r.Value( )
+    Proj.Path = keep
+    this.ShowStatus( )
+end sub
 
 private sub CollectSources( byref dir_ as const ustring, byref out_ as Array( of ustring ), byval depth as long )
     if (depth > 12) orelse (out_.Count( ) >= 5000) then exit sub
@@ -4810,7 +4854,7 @@ end function
 ' The program's arguments when it runs: the project's command_line, else settings.toml's [build]
 ' command_line (PROJECTS.md PJ4: one, not one per file).
 function Window.RunArgsNow( ) as ustring
-    if ProjOpen then return ProjOpts.CommandLine
+    if ProjOpen then return Proj.Run.CommandLine
     return Prefs.CommandLine
 end function
 
@@ -4819,8 +4863,25 @@ end function
 ' does not parse is left alone: the arguments hold for this run only.
 sub Window.SetRunArgs( byref a as const ustring )
     if ProjOpen then
-        ProjOpts.CommandLine = a
-        this.WriteProjectOptions( )
+        ' the project file's [run] command_line, spliced in: its comments and order stay. A copy
+        ' open with unsaved changes is the person's to save first.
+        dim as DocRef pd = this.FindOpen( Proj.Path )
+        if (pd <> 0) andalso pd->IsModified( ) then
+            this.SetMessage( strings.Format( i18n.Tr( "message.project_unsaved", "{} has unsaved changes: save it first" ), fs.PathFileName( Proj.Path ) ) )
+            exit sub
+        end if
+        dim as fs.FsResultUStr rt = fs.ReadAllText( Proj.Path )
+        if rt.IsOk( ) = false then
+            this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), Proj.Path ) )
+            exit sub
+        end if
+        dim as ustring nt = project.SetTableKey( rt.Value( ), "run", "command_line", tomlget.Quoted( a ) )
+        if fs.WriteAtomic( Proj.Path, nt ).IsOk( ) = false then
+            this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), Proj.Path ) )
+            exit sub
+        end if
+        Proj.Run.CommandLine = a
+        if pd then pd->Reload( )
         exit sub
     end if
     Prefs.CommandLine = a
@@ -4843,13 +4904,14 @@ end sub
 ' for a file built without a project -- a relative one from the source file's folder (PROJECTS.md §5).
 function Window.RunDirFor( byref exe as const ustring ) as ustring
     dim as ustring own = fs.PathParent( exe )
-    if ProjOpen orelse (len( Prefs.WorkingDir ) = 0) then return own
-    dim as ustring wd = Prefs.WorkingDir
-    if fs.PathIsAbsolute( wd ) = false then
-        dim as ustring base_ = own
-        if len( BuildMain ) then base_ = fs.PathParent( BuildMain )
-        wd = fs.PathJoin( base_, wd )
+    dim as ustring wd = Prefs.WorkingDir, base_ = own
+    if len( BuildMain ) then base_ = fs.PathParent( BuildMain )
+    if ProjOpen then
+        wd = Proj.Run.WorkingDir                ' [run] working_dir, from the project's folder
+        base_ = Proj.Dir_( )
     end if
+    if len( wd ) = 0 then return own
+    if fs.PathIsAbsolute( wd ) = false then wd = fs.PathJoin( base_, wd )
     return fs.PathToNative( wd )
 end function
 
@@ -4857,7 +4919,12 @@ end function
 ' built without a project (PROJECTS.md §5).
 function Window.RunEnvNow( ) as Array( of ustring )
     dim as Array( of ustring ) e
-    if ProjOpen then return e
+    if ProjOpen then
+        for each p as tomlget.StrPair in Proj.Run.Env
+            if len( p.Name ) then e.Push( p.Name & "=" & p.Value )
+        next
+        return e
+    end if
     for each p as tomlget.StrPair in Prefs.Env
         if len( p.Name ) then e.Push( p.Name & "=" & p.Value )
     next
@@ -4873,8 +4940,8 @@ function Window.CloseProject( ) as boolean
     this.RegisterProjectResources( )             ' its names taken back
     dim as project.Manifest none_
     Proj = none_
-    dim as project.ProjectOptions noOpts
-    ProjOpts = noOpts
+    ProjBuild = ""
+    ProjTarget = ""
     ProjFiles.Clear( )
     LastExe = ""
     this.ClearDiagnostics( )
@@ -4903,12 +4970,7 @@ sub Window.EditProjectFile( )
     if ProjOpen = false then
         if this.NewProject( ) = false then exit sub
     end if
-    if fs.PathEquals( this.ActivePath( ), Proj.Path ) then
-        this.WriteProjectOptions( )
-        this.OpenText( project.OptionsPath( ConfigDir, Proj.Path ) )
-    else
-        this.OpenText( Proj.Path )
-    end if
+    this.OpenText( Proj.Path )
 end sub
 
 
@@ -4994,7 +5056,7 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
     dim as boolean useTarget = ProjOpen
     dim as ustring target = this.ProjectTarget( )
     if useTarget andalso (len( target ) = 0) then
-        this.SetBuildMessage( i18n.Tr( "build.no_target", "tiko.toml has no [target.*] to build" ) )
+        this.SetBuildMessage( strings.Format( i18n.Tr( "build.no_target", "{} has no [target.*] to build" ), fs.PathFileName( Proj.Path ) ) )
         return false
     end if
     ' a form is half a module with no main: compiled alone it only gives confusing errors
@@ -5031,8 +5093,15 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
     ' without a project, settings.toml's [build] adds its switches; a project says its own
     ' (docs/tkEdit/PROJECTS.md §5, PJ3)
     dim as ustring extra
-    if useTarget = false then extra = build.SettingsFlags( Prefs.Includes, Prefs.Libs, Prefs.LibPaths, Prefs.Defines, Prefs.Subsystem )
-    BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, extra, "", directives )
+    if useTarget then
+        ' A PROJECT'S BUILD is its profile, as 'tiko build --profile' makes it (PROJECTS.md §6.3):
+        ' no flags of settings.toml's. Start Debugging alone adds -g -exx and -O0 after it.
+        BuildFlags = ""
+        if action = build.BuildAction.StartDebugging then BuildFlags = "-g -exx -O0"
+    else
+        extra = build.SettingsFlags( Prefs.Includes, Prefs.Libs, Prefs.LibPaths, Prefs.Defines, Prefs.Subsystem )
+        BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, extra, "", directives )
+    end if
     BuildDiagFile = fs.PathJoin( ConfigDir, "build.diagnostics" )
     fs.CreateDirAll( ConfigDir )
     fs.RemoveFile( BuildDiagFile )
@@ -5040,12 +5109,7 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
     dim as Array( of ustring ) args, none_
     dim as ustring workDir
     if useTarget then
-        ' a [profile.editor] of tiko.toml is the editor's own (the configuration's flags on top of
-        ' it); without one, debug or release by the flags. tiko refuses an unknown profile (TKO0163).
-        dim as ustring toml = fs.ReadAllText( Proj.Path ).ValueOr( "" )
-        dim as ustring profile_ = "editor"
-        if instr( toml, "[profile.editor]" ) = 0 then profile_ = build.ProfileFor( BuildFlags )
-        args = build.TargetArgs( target, Proj.Dir_( ), profile_, BuildFlags, none_, BuildDiagFile, os_ )
+        args = build.TargetArgs( target, Proj.Dir_( ), this.ProjectBuild( ), BuildFlags, none_, BuildDiagFile, os_ )
         workDir = Proj.Dir_( )
         BuildMain = Proj.MainOf( target )
     else
@@ -5271,7 +5335,7 @@ sub Window.RunProgram( byref exe as const ustring )
     dim as Array( of ustring ) env = this.RunEnvNow( )
     dim as boolean gui = instr( " " & lcase( BuildFlags ) & " ", " -s gui " ) > 0
     dim as Array( of ustring ) argv
-    if gui andalso (Prefs.RunInTerminal = false) then
+    if gui andalso (this.RunInTerminalNow( ) = false) then
         dim as ustring program = exe
         argv.Push( program )
         for each a as ustring in args
@@ -5357,7 +5421,7 @@ sub Window.StartDebugSession( byref exe as const ustring )
     next
     dim as Array( of ustring ) args = project.SplitArgs( this.RunArgsNow( ) )
     dim as boolean gui = instr( " " & lcase( BuildFlags ) & " ", " -s gui " ) > 0
-    dim as boolean useTerm = (gui = false) orelse Prefs.RunInTerminal
+    dim as boolean useTerm = (gui = false) orelse this.RunInTerminalNow( )
     dim as string runDir = fs.PathJoin( ConfigDir, "run" )
     gDbgE.libDir = this.PkgDir( )
     dim as string workDir8 = this.RunDirFor( exe )

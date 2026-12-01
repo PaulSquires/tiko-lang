@@ -5,16 +5,19 @@
 '    License, v. 2.0. If a copy of the MPL was not distributed with this
 '    file, You can obtain one at https://mozilla.org/MPL/2.0/.
 '
-' project -- a project is a folder's tiko.toml (PLAN.md D8, as tiko's own build RFC B3 decided):
-' the manifest says what is built and how, and tkEdit only reads it. What is the editor's own --
-' the target to build, the build configuration, the program's arguments, the open files -- lives
-' in tkEdit's config folder, never in the project (docs/tkEdit/CONFIG.md):
+' project -- a project is a folder's project.toml or tiko.toml, one format under two names
+' (docs/tkEdit/PROJECTS.md; tiko reads both). The project file says everything about the build:
+' its programs ([target.*]), its builds ([profile.*], plus tiko's own debug, release and asan) and,
+' in [run] -- a table tiko skips -- how the program runs (command line, working folder,
+' environment). tkEdit splices [run]; the rest it only reads. What is tkEdit's alone -- the build
+' and program picked, the open files -- is the session in tkEdit's config folder:
 '
-'     <config>/projects/<folder>-<8 hex>.toml           the options: edited by hand, applied on save
-'     <config>/projects/<folder>-<8 hex>.session.toml   the session: written by tkEdit
+'     <config>/projects/<folder>-<8 hex>.session.toml   written by tkEdit; [session] project names
+'                                                        the project file
 '
-' The 8 hex are FNV-1a of the manifest's full path (case-folded where the file system is). An
-' options file names its manifest; Prune removes the pair once that manifest is gone.
+' The 8 hex are FNV-1a of the project file's full path (case-folded where the file system is).
+' Prune removes a session once its project file is gone. Until 2026-11-30 an options file,
+' <folder>-<8 hex>.toml, held target, build and command_line: Migrate moves them (PROJECTS.md §11).
 #module "project"
 
 #import "std/fs"
@@ -26,7 +29,9 @@
 using containers
 using outcome
 
-public const MANIFEST_FILE = "tiko.toml"
+public const MANIFEST_FILE = "tiko.toml"       ' what a new project is written as (until P4)
+public const PROJECT_FILE = "project.toml"
+public const LEGACY_FILE = "tiko.toml"
 public const PROJECTS_DIR = "projects"
 const SESSION_SUFFIX = ".session.toml"
 
@@ -36,15 +41,28 @@ public type ManifestTarget
     Main as ustring                       ' as written: relative to the manifest's folder
 end type
 
+' [run]: how tkEdit runs the program (PROJECTS.md §6.5). tiko skips the table.
+public type RunTable
+    CommandLine as ustring                ' the program's arguments
+    WorkingDir  as ustring                ' "" = the program's folder; relative = to the project's
+    Env         as Array( of tomlget.StrPair )   ' added to the program's environment
+    Terminal    as long = -1              ' run_in_terminal: -1 = settings.toml's, 0 = no, 1 = yes
+    DefaultBuild as ustring               ' default_build: the build a fresh session starts on
+end type
+
 public type Manifest
-    Path     as ustring                   ' the tiko.toml, full
+    Path     as ustring                   ' the project file, full
     Package  as ustring                   ' [package] name
     Targets  as Array( of ManifestTarget )   ' in file order
+    Profiles as Array( of ustring )       ' [profile.<name>] names, lower-cased, in file order
+    Run      as RunTable
 
     declare function Dir_( ) as ustring
     declare function Name( ) as ustring               ' the folder's name
     declare function TargetIndex( byref name_ as const ustring ) as long   ' -1 = none
     declare function MainOf( byref target as const ustring ) as ustring    ' full; "" = none
+    declare function Builds( ) as Array( of ustring )   ' debug, release, asan, then the file's own
+    declare function HasBuild( byref b as const ustring ) as boolean
 end type
 
 public type ManifestResult as Result( of Manifest, ustring )
@@ -70,10 +88,53 @@ function Manifest.MainOf( byref target as const ustring ) as ustring
     return fs.PathToNative( fs.PathJoin( this.Dir_( ), Targets[i].Main ) )
 end function
 
-' Is path a project's manifest: a file named tiko.toml (any case, except on Linux)?
+' tiko's own builds, which every project has (tiko-lang build/plan.tiko Builtin_).
+private function Builtin_( byref b as const ustring ) as boolean
+    return (b = "debug") orelse (b = "release") orelse (b = "asan")
+end function
+
+function Manifest.Builds( ) as Array( of ustring )
+    dim as Array( of ustring ) a
+    a.Push( "debug" ) : a.Push( "release" ) : a.Push( "asan" )
+    for each x as ustring in Profiles
+        if Builtin_( x ) = false then a.Push( x )
+    next
+    return a
+end function
+
+function Manifest.HasBuild( byref b as const ustring ) as boolean
+    if Builtin_( lcase( b ) ) then return true
+    for each x as ustring in Profiles
+        if x = lcase( b ) then return true
+    next
+    return false
+end function
+
+' A build's name as the status line shows it: Debug, Release, ASan, else the name's first letter
+' in upper case ("fast" is Fast).
+public function BuildLabel( byref b as const ustring ) as ustring
+    select case lcase( b )
+    case "debug" : return "Debug"
+    case "release" : return "Release"
+    case "asan" : return "ASan"
+    end select
+    return ucase( left( b, 1 ) ) & mid( b, 2 )
+end function
+
+' Is path a project file: named project.toml or tiko.toml (any case, except on Linux)?
 public function IsManifest( byref path as const ustring ) as boolean
-    if platform.CurrentOs( ) = platform.Os.Linux then return fs.PathFileName( path ) = MANIFEST_FILE
-    return lcase( fs.PathFileName( path ) ) = MANIFEST_FILE
+    dim as ustring nm = fs.PathFileName( path )
+    if platform.CurrentOs( ) <> platform.Os.Linux then nm = lcase( nm )
+    return (nm = PROJECT_FILE) orelse (nm = LEGACY_FILE)
+end function
+
+' The project file in dir_: project.toml, else tiko.toml, else "".
+public function ManifestIn( byref dir_ as const ustring ) as ustring
+    dim as ustring p = fs.PathJoin( dir_, PROJECT_FILE )
+    if fs.IsFile( p ) then return p
+    p = fs.PathJoin( dir_, LEGACY_FILE )
+    if fs.IsFile( p ) then return p
+    return ""
 end function
 
 public function ParseManifest( byref text as const ustring, byref path as const ustring ) as ManifestResult
@@ -91,13 +152,86 @@ public function ParseManifest( byref text as const ustring, byref path as const 
         t.Main = tomlget.GetStr( v, "main" )
         m.Targets.Push( t )
     next
+    dim as config.TomlValue ps = tomlget.Table( root, "profile" )
+    for i as long = 0 to ps.Count( ) - 1
+        m.Profiles.Push( lcase( ps.KeyAt( i ) ) )
+    next
+    dim as config.TomlValue rt = tomlget.Table( root, "run" )
+    m.Run.CommandLine = tomlget.GetStr( rt, "command_line" )
+    m.Run.WorkingDir = tomlget.GetStr( rt, "working_dir" )
+    m.Run.Env = tomlget.GetPairs( rt, "env" )
+    if rt.Has( "run_in_terminal" ) then m.Run.Terminal = iif( tomlget.GetBool( rt, "run_in_terminal", true ), 1, 0 )
+    m.Run.DefaultBuild = lcase( trim( tomlget.GetStr( rt, "default_build" ) ) )
     return Ok( of Manifest, ustring )( m )
 end function
 
+' The project file at path. A folder holding both names is refused, as tiko refuses it (TKO0144).
 public function LoadManifest( byref path as const ustring ) as ManifestResult
+    dim as ustring dir_ = fs.PathParent( path )
+    if fs.IsFile( fs.PathJoin( dir_, PROJECT_FILE ) ) andalso fs.IsFile( fs.PathJoin( dir_, LEGACY_FILE ) ) then
+        return Fail( of Manifest, ustring )( dir_ & ": both " & PROJECT_FILE & " and " & LEGACY_FILE & " -- keep one of the two" )
+    end if
     dim as fs.FsResultUStr r = fs.ReadAllText( path )
     if r.IsOk( ) = false then return Fail( of Manifest, ustring )( fs.PathFileName( path ) & ": " & r.Failure( ).Message( ) )
     return ParseManifest( r.Value( ), path )
+end function
+
+' text with key = valueToml set in [table]: the key's line replaced where the table has it, else
+' the line added after the table's last one, else the table added at the end. Everything else --
+' comments, blank lines, order -- stays; a comment on the key's own line goes with it. The file's
+' line ending is kept. valueToml is TOML already (tomlget.Quoted, InlineTable, ...).
+public function SetTableKey( byref text as const ustring, byref table_ as const ustring, _
+                             byref key_ as const ustring, byref valueToml as const ustring ) as ustring
+    dim as ustring nl = wchr( 10 )
+    if instr( text, wchr( 13, 10 ) ) then nl = wchr( 13, 10 )
+    dim as Array( of ustring ) lines_
+    dim as long st = 1
+    while st <= len( text )
+        dim as long e = instr( st, text, wchr( 10 ) )
+        if e = 0 then e = len( text ) + 1
+        dim as ustring ln = mid( text, st, e - st )
+        if right( ln, 1 ) = wchr( 13 ) then ln = left( ln, len( ln ) - 1 )
+        lines_.Push( ln )
+        st = e + 1
+    wend
+    dim as ustring want = key_ & " = " & valueToml
+    dim as long hdr = -1, last_ = -1, at = -1
+    for i as long = 0 to lines_.Count( ) - 1
+        dim as ustring t = trim( lines_[i] )
+        if left( t, 1 ) = "[" then
+            if hdr >= 0 then exit for                ' the next table: [table] has ended
+            dim as long q = instr( t, "]" )
+            if (q > 0) andalso (left( t, 2 ) <> "[[") andalso (lcase( trim( mid( t, 2, q - 2 ) ) ) = lcase( table_ )) then
+                hdr = i : last_ = i
+            end if
+            continue for
+        end if
+        if hdr < 0 then continue for
+        if (len( t ) > 0) andalso (left( t, 1 ) <> "#") then
+            last_ = i
+            dim as long eq = instr( t, "=" )
+            if (eq > 0) andalso (trim( left( t, eq - 1 ), any wchr( 32, 9, 34, 39 ) ) = key_) then at = i
+        end if
+    next
+    dim as ustring out_
+    if at >= 0 then
+        lines_[at] = want
+    elseif hdr >= 0 then
+        lines_.Insert( last_ + 1, want )
+    else
+        ' no such table: added at the end, after one blank line
+        while (lines_.Count( ) > 0) andalso (len( trim( lines_[lines_.Count( ) - 1] ) ) = 0)
+            lines_.Remove( lines_.Count( ) - 1 )
+        wend
+        if lines_.Count( ) > 0 then lines_.Push( "" )
+        lines_.Push( "[" & table_ & "]" )
+        lines_.Push( want )
+    end if
+    for i as long = 0 to lines_.Count( ) - 1
+        out_ &= lines_[i]
+        if (i < lines_.Count( ) - 1) orelse (right( text, 1 ) = wchr( 10 )) orelse (hdr < 0) then out_ &= nl
+    next
+    return out_
 end function
 
 ' A new project's tiko.toml: a package and one target whose main is mainFile (a name in the folder),
@@ -174,6 +308,7 @@ end function
 
 ' ---------------------------------------------------------------------- the editor's state
 
+' An options file from before 2026-11-30 (read by Migrate only).
 public type ProjectOptions
     Manifest    as ustring                ' the project's tiko.toml, full
     Target      as ustring                ' a [target.*] name; "" = the first
@@ -183,23 +318,6 @@ public type ProjectOptions
 end type
 
 public type OptionsResult as Result( of ProjectOptions, ustring )
-
-private function KeyLine( byref k as const ustring, byref v as const ustring, byref note as const ustring ) as ustring
-    dim as ustring s = k & " = " & v
-    if len( s ) < 38 then s &= space( 38 - len( s ) )
-    return s & " # " & note & wchr( 10 )
-end function
-
-' The options file: every key at its value, like settings.toml.
-public function OptionsText( byref o as const ProjectOptions ) as ustring
-    return "# tkEdit's own options for the project below. Saving this file in tkEdit applies it at once." & wchr( 10 ) & _
-           "# Only these four keys. Build settings (subsystem, defines, profiles) go in the project's" & wchr( 10 ) & _
-           "# tiko.toml -- edit that file; the Project panel opens it." & wchr( 10 ) & _
-           KeyLine( "manifest", tomlget.Quoted( o.Manifest ), "the project's tiko.toml (set by tkEdit)" ) & _
-           KeyLine( "target", tomlget.Quoted( o.Target ), "a [target.*] of tiko.toml; '' = the first" ) & _
-           KeyLine( "build", tomlget.Quoted( o.Build ), "a [[builds]] name of settings.toml" ) & _
-           KeyLine( "command_line", tomlget.Quoted( o.CommandLine ), "the program's arguments (F5, Shift+F5)" )
-end function
 
 public function ParseOptions( byref text as const ustring ) as OptionsResult
     dim as config.ConfigResultToml r = config.ParseToml( text )
@@ -224,21 +342,6 @@ public function LoadOptions( byref path as const ustring ) as OptionsResult
     dim as fs.FsResultUStr r = fs.ReadAllText( path )
     if r.IsOk( ) = false then return Fail( of ProjectOptions, ustring )( r.Failure( ).Message( ) )
     return ParseOptions( r.Value( ) )
-end function
-
-' Writes OptionsText( o ) to path, creating the folder, unless it holds exactly that already.
-' TRUE = written.
-public function WriteOptions( byref path as const ustring, byref o as const ProjectOptions ) as boolean
-    dim as ustring want = OptionsText( o )
-    if fs.IsFile( path ) then
-        if fs.ReadAllText( path ).ValueOr( "" ) = want then return false
-    else
-        dim as ustring dir_ = fs.PathParent( path )
-        if (len( dir_ ) > 0) andalso (fs.IsDir( dir_ ) = false) then
-            if fs.CreateDirAll( dir_ ).IsOk( ) = false then return false
-        end if
-    end if
-    return fs.WriteAtomic( path, want ).IsOk( )
 end function
 
 ' "<folder>-<8 hex>": the folder's name (anything but letters, digits, - _ . as '_') and FNV-1a 32
@@ -272,8 +375,62 @@ public function SessionPath( byref configDir as const ustring, byref manifestPat
     return fs.PathJoin( configDir, PROJECTS_DIR, StateKey( manifestPath ) & SESSION_SUFFIX )
 end function
 
-' At startup: every options file whose manifest is gone goes, with its session, and so does a
-' session left without its options. Returns how many files were removed.
+' Moves what an options file from before 2026-11-30 held to where it lives now (PROJECTS.md §11):
+' target and build into the project's session (the build's name lower-cased: Debug was the debug
+' profile), a command line into the project file's [run] when it has none, then deletes the options
+' file. One whose project file is gone is just deleted. Returns how many were moved.
+public function Migrate( byref configDir as const ustring ) as long
+    dim as ustring dir_ = fs.PathJoin( configDir, PROJECTS_DIR )
+    if fs.IsDir( dir_ ) = false then return 0
+    dim as Array( of ustring ) names
+    for each r in fs.ReadDir( dir_ )
+        if r.IsOk( ) = false then continue for
+        dim as fs.DirEntry e = r.Value( )
+        if e.IsFile( ) then names.Push( e.Name( ) )
+    next
+    dim as long moved = 0
+    for each nm as ustring in names
+        dim as ustring low = lcase( nm )
+        if (right( low, 5 ) <> ".toml") orelse (right( low, len( SESSION_SUFFIX ) ) = SESSION_SUFFIX) then continue for
+        dim as ustring full = fs.PathJoin( dir_, nm )
+        dim as OptionsResult o = LoadOptions( full )
+        if o.IsOk( ) then
+            dim as ProjectOptions op = o.Value( )
+            if (len( op.Manifest ) > 0) andalso fs.IsFile( op.Manifest ) then
+                ' the session: [session] project, build, target set; the rest as it was
+                dim as ustring sp = SessionPath( configDir, op.Manifest )
+                dim as config.TomlValue root = config.TomlValue.NewTable( )
+                if fs.IsFile( sp ) then
+                    dim as config.ConfigResultToml sr = config.LoadToml( sp )
+                    if sr.IsOk( ) then root = sr.Value( )
+                end if
+                dim as config.TomlValue ses = tomlget.Table( root, "session" )
+                tomlget.SetStr( ses, "project", op.Manifest )
+                tomlget.SetStr( ses, "build", lcase( op.Build ) )
+                if len( op.Target ) then tomlget.SetStr( ses, "target", op.Target )
+                root.SetKey( "session", ses )
+                dim as config.ConfigResultText tt = config.ToTomlText( root )
+                if tt.IsOk( ) then fs.WriteAtomic( sp, tt.Value( ) )
+                ' the command line: into [run], unless the project file has one already
+                if len( op.CommandLine ) then
+                    dim as ustring mt = fs.ReadAllText( op.Manifest ).ValueOr( "" )
+                    dim as ManifestResult mr = ParseManifest( mt, op.Manifest )
+                    dim as boolean hasRun = false
+                    if mr.IsOk( ) then hasRun = (instr( lcase( mt ), "[run]" ) > 0)
+                    if mr.IsOk( ) andalso (hasRun = false) then
+                        fs.WriteAtomic( op.Manifest, SetTableKey( mt, "run", "command_line", tomlget.Quoted( op.CommandLine ) ) )
+                    end if
+                end if
+                moved += 1
+            end if
+        end if
+        fs.RemoveFile( full )
+    next
+    return moved
+end function
+
+' At startup, after Migrate: a session whose project file is gone goes, and so does one that names
+' none (a session left from an options file that is gone). Returns how many were removed.
 public function Prune( byref configDir as const ustring ) as long
     dim as ustring dir_ = fs.PathJoin( configDir, PROJECTS_DIR )
     if fs.IsDir( dir_ ) = false then return 0
@@ -285,25 +442,13 @@ public function Prune( byref configDir as const ustring ) as long
     next
     dim as long removed = 0
     for each nm as ustring in names
+        if right( lcase( nm ), len( SESSION_SUFFIX ) ) <> SESSION_SUFFIX then continue for
         dim as ustring full = fs.PathJoin( dir_, nm )
-        dim as ustring low = lcase( nm )
-        if right( low, len( SESSION_SUFFIX ) ) = SESSION_SUFFIX then
-            dim as ustring opt = fs.PathJoin( dir_, left( nm, len( nm ) - len( SESSION_SUFFIX ) ) & ".toml" )
-            if fs.IsFile( opt ) = false then
-                if fs.RemoveFile( full ).IsOk( ) then removed += 1
-            end if
-        elseif right( low, 5 ) = ".toml" then
-            dim as OptionsResult o = LoadOptions( full )
-            ' each Value( ) under its own IsOk( ): a check made through a boolean copy is TKO1150
-            dim as boolean gone = true
-            if o.IsOk( ) then gone = (len( o.Value( ).Manifest ) = 0) orelse (fs.IsFile( o.Value( ).Manifest ) = false)
-            if gone then
-                if fs.RemoveFile( full ).IsOk( ) then removed += 1
-                dim as ustring ses = left( full, len( full ) - 5 ) & SESSION_SUFFIX
-                if fs.IsFile( ses ) then
-                    if fs.RemoveFile( ses ).IsOk( ) then removed += 1
-                end if
-            end if
+        dim as ustring mf
+        dim as config.ConfigResultToml r = config.LoadToml( full )
+        if r.IsOk( ) then mf = tomlget.GetStr( tomlget.Table( r.Value( ), "session" ), "project" )
+        if (len( mf ) = 0) orelse (fs.IsFile( mf ) = false) then
+            if fs.RemoveFile( full ).IsOk( ) then removed += 1
         end if
     next
     return removed

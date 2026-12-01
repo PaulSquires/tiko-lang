@@ -1,9 +1,9 @@
 '    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
 '    Copyright (C) 2026 Paul Squires, PlanetSquires Software
 '
-' projectsuite -- tkc/project: a new project and its main file, Add / Remove / IndexOf, a file
-' written and read back field for field (its session tables too), a wrong format refused, and
-' SplitArgs over tiko's quoting rule.
+' projectsuite -- tkc/project: the project file under either name, its builds and [run],
+' SetTableKey's splice, the move from the old options files (Migrate), Prune, and SplitArgs over
+' tiko's quoting rule.
 #module "projectsuite"
 
 #import "std/containers"
@@ -14,6 +14,11 @@
 #import "tkc/session"
 #import "../tally"
 using containers
+
+' A path as a TOML string (a literal one: Windows' backslashes stay as they are).
+private function tomlQ( byref p as const ustring ) as ustring
+    return "'" & p & "'"
+end function
 
 private function Joined( byref a as const Array( of ustring ) ) as ustring
     dim as ustring s
@@ -96,28 +101,50 @@ public sub Run( byref c as tally.Checker )
                  "NewManifestText's samples, uncommented, read back (" & samples & " lines)" )
     end scope
 
-    ' the options file: every key, round trip, written only when it changes
-    dim as project.ProjectOptions o
-    o.Manifest = mf
-    o.Target = "alpha"
-    o.Build = "Release"
-    o.CommandLine = "one ""two words"" it's"
-    dim as ustring op = project.OptionsPath( d, mf )
-    c.Check( project.WriteOptions( op, o ), "WriteOptions writes it, and its folder" )
-    c.Check( project.WriteOptions( op, o ) = false, "and not again when it holds that already" )
-    dim as project.OptionsResult orr = project.LoadOptions( op )
-    c.Check( orr.IsOk( ) andalso (orr.Value( ).Manifest = mf) andalso (orr.Value( ).Target = "alpha") andalso _
-             (orr.Value( ).Build = "Release") andalso (orr.Value( ).CommandLine = o.CommandLine) andalso _
-             (orr.Value( ).Ignored = ""), "every key back, none ignored" )
-    dim as project.OptionsResult ign = project.ParseOptions( project.OptionsText( o ) & "subsystem = 'console'" & nl & "opt = 2" & nl )
-    if ign.IsOk( ) then
-        c.Check( ign.Value( ).Target = "alpha", "a key it does not know: the rest still read" )
-        c.Same( ign.Value( ).Ignored, "subsystem, opt", "and the unknown ones named" )
-    else
-        c.Check( false, "a key it does not know: still parses -- " & ign.Failure( ) )
+    ' project.toml: the same format under another name (PROJECTS.md PJ2); both in one folder refused
+    c.Check( project.IsManifest( fs.PathJoin( d, "project.toml" ) ) andalso (project.IsManifest( fs.PathJoin( d, "myproject.toml" ) ) = false), _
+             "IsManifest: project.toml too" )
+    dim as ustring pdir = fs.PathJoin( d, "both" )
+    fs.CreateDirAll( pdir )
+    c.Same( project.ManifestIn( pdir ), "", "ManifestIn: none" )
+    fs.WriteAllText( fs.PathJoin( pdir, project.LEGACY_FILE ), "[package]" & nl & "name = 'b'" & nl )
+    c.Same( project.ManifestIn( pdir ), fs.PathJoin( pdir, project.LEGACY_FILE ), "ManifestIn: tiko.toml" )
+    fs.WriteAllText( fs.PathJoin( pdir, project.PROJECT_FILE ), "[package]" & nl & "name = 'b'" & nl )
+    c.Same( project.ManifestIn( pdir ), fs.PathJoin( pdir, project.PROJECT_FILE ), "ManifestIn: project.toml first" )
+    c.Check( project.LoadManifest( fs.PathJoin( pdir, project.PROJECT_FILE ) ).IsOk( ) = false, "a folder with both is refused" )
+
+    ' builds and [run] (PROJECTS.md §6.3, §6.5)
+    dim as project.ManifestResult rr = project.ParseManifest( "[package]" & nl & "name = 'r'" & nl & _
+        "[target.app]" & nl & "main = 'a.tiko'" & nl & "[profile.Fast]" & nl & "inherits = 'release'" & nl & _
+        "[profile.release]" & nl & "opt = 3" & nl & _
+        "[run]" & nl & "command_line = '-v ""x y""'" & nl & "working_dir = 'out'" & nl & _
+        "env = { APP_MODE = 'test' }" & nl & "run_in_terminal = false" & nl & "default_build = ' Release '" & nl, "project.toml" )
+    c.Check( rr.IsOk( ), "a project file with [run] parses" )
+    if rr.IsOk( ) then
+        dim as project.Manifest m = rr.Value( )
+        c.Same( Joined( m.Builds( ) ), "[debug][release][asan][fast]", "Builds: tiko's three, then the file's own, once" )
+        c.Check( m.HasBuild( "FAST" ) andalso (m.HasBuild( "nope" ) = false), "HasBuild, any case" )
+        c.Check( (m.Run.CommandLine = "-v ""x y""") andalso (m.Run.WorkingDir = "out") andalso (m.Run.Env.Count( ) = 1) andalso _
+                 (m.Run.Terminal = 0) andalso (m.Run.DefaultBuild = "release"), "[run] read" )
     end if
-    dim as ustring ot = project.OptionsText( o )
-    c.Check( (instr( ot, nl & "command_line = " ) > 0) andalso (instr( ot, "# command_line" ) = 0), "every key set, none commented out" )
+    dim as project.ManifestResult nrun = project.ParseManifest( "[package]" & nl & "name = 'r'" & nl, "tiko.toml" )
+    c.Check( nrun.IsOk( ) andalso (nrun.Value( ).Run.Terminal = -1) andalso (nrun.Value( ).Run.CommandLine = ""), "no [run]: settings.toml's terminal, nothing else" )
+    c.Same( project.BuildLabel( "asan" ) & project.BuildLabel( "fast" ) & project.BuildLabel( "debug" ), "ASanFastDebug", "BuildLabel" )
+
+    ' SetTableKey: a key replaced in place, added to its table, or the table added -- the rest kept
+    dim as ustring crlf = wchr( 13, 10 )
+    dim as ustring t0 = "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
+                        "# keep me" & crlf & "command_line = 'old'" & crlf & "env = {}" & crlf & crlf & "[target.x]" & crlf & "main = 'x.tiko'" & crlf
+    c.Same( project.SetTableKey( t0, "run", "command_line", "'new'" ), _
+            "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
+            "# keep me" & crlf & "command_line = 'new'" & crlf & "env = {}" & crlf & crlf & "[target.x]" & crlf & "main = 'x.tiko'" & crlf, _
+            "SetTableKey: replaced in place, CRLF and comments kept" )
+    c.Same( project.SetTableKey( t0, "run", "working_dir", "'out'" ), _
+            "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
+            "# keep me" & crlf & "command_line = 'old'" & crlf & "env = {}" & crlf & "working_dir = 'out'" & crlf & crlf & _
+            "[target.x]" & crlf & "main = 'x.tiko'" & crlf, "SetTableKey: added after the table's last key" )
+    c.Same( project.SetTableKey( "[package]" & nl & "name = 'x'" & nl & nl, "run", "command_line", "'a'" ), _
+            "[package]" & nl & "name = 'x'" & nl & nl & "[run]" & nl & "command_line = 'a'" & nl, "SetTableKey: the table added at the end" )
 
     ' where the state lives: <config>/projects/<folder>-<8 hex>
     dim as ustring k = project.StateKey( mf )
@@ -126,21 +153,31 @@ public sub Run( byref c as tally.Checker )
     if platform.CurrentOs( ) = platform.Os.Windows then c.Same( project.StateKey( ucase( mf ) ), k, "case-folded on Windows" )
     c.Check( project.StateKey( fs.PathJoin( d, "other", project.MANIFEST_FILE ) ) <> k, "another project, another key" )
     c.Check( left( project.StateKey( fs.PathJoin( d, "my dir!", project.MANIFEST_FILE ) ), 7 ) = "my_dir_", "as '_'" )
-    c.Same( project.OptionsPath( d, mf ), fs.PathJoin( d, project.PROJECTS_DIR, k & ".toml" ), "OptionsPath" )
     c.Same( project.SessionPath( d, mf ), fs.PathJoin( d, project.PROJECTS_DIR, k & ".session.toml" ), "SessionPath" )
 
-    ' Prune: a pair whose manifest is gone goes; a live one stays; a session alone goes
-    fs.WriteAllText( project.SessionPath( d, mf ), "version = 1" & nl )
+    ' Migrate: an options file from before 2026-11-30 -- its build and target into the session,
+    ' its command line into the project file's [run], then it goes (PROJECTS.md §11)
+    dim as ustring op = project.OptionsPath( d, mf )
+    fs.CreateDirAll( fs.PathParent( op ) )
+    fs.WriteAllText( op, "manifest = " & tomlQ( mf ) & nl & "target = 'alpha'" & nl & "build = 'Release'" & nl & _
+                         "command_line = 'one ""two words""'" & nl )
     dim as ustring goneMf = fs.PathJoin( d, "gone", project.MANIFEST_FILE )
-    dim as project.ProjectOptions g
-    g.Manifest = goneMf
-    project.WriteOptions( project.OptionsPath( d, goneMf ), g )
-    fs.WriteAllText( project.SessionPath( d, goneMf ), "version = 1" & nl )
+    fs.WriteAllText( project.OptionsPath( d, goneMf ), "manifest = " & tomlQ( goneMf ) & nl )
+    c.SameNum( project.Migrate( d ), 1, "Migrate moved the live one" )
+    c.Check( (fs.IsFile( op ) = false) andalso (fs.IsFile( project.OptionsPath( d, goneMf ) ) = false), "and both options files went" )
+    dim as session.SessionResult ms = session.LoadSession( project.SessionPath( d, mf ) )
+    c.Check( ms.IsOk( ) andalso (ms.Value( ).Build = "release") andalso (ms.Value( ).Target = "alpha") andalso _
+             (ms.Value( ).Project = mf), "the session has its build, lower-cased, its target and its project" )
+    dim as project.ManifestResult after = project.LoadManifest( mf )
+    c.Check( after.IsOk( ) andalso (after.Value( ).Run.CommandLine = "one ""two words""") andalso _
+             (instr( fs.ReadAllText( mf ).ValueOr( "" ), "[target.alpha]" & nl & "main = 'a.tiko'" & nl ) > 0), _
+             "the command line in [run], the rest of the file as it was" )
+
+    ' Prune: a session whose project file is gone goes, and one naming none; a live one stays
+    fs.WriteAllText( project.SessionPath( d, goneMf ), "[session]" & nl & "project = " & tomlQ( goneMf ) & nl )
     fs.WriteAllText( fs.PathJoin( d, project.PROJECTS_DIR, "lonely-00000000.session.toml" ), "" )
-    c.SameNum( project.Prune( d ), 3, "Prune removed the gone pair and the lonely session" )
-    c.Check( fs.IsFile( op ) andalso fs.IsFile( project.SessionPath( d, mf ) ), "the live project's pair stays" )
-    c.Check( (fs.IsFile( project.OptionsPath( d, goneMf ) ) = false) andalso (fs.IsFile( project.SessionPath( d, goneMf ) ) = false), _
-             "the gone one's pair is gone" )
+    c.SameNum( project.Prune( d ), 2, "Prune removed the gone one's session and the lonely one" )
+    c.Check( fs.IsFile( project.SessionPath( d, mf ) ), "the live project's session stays" )
     c.SameNum( project.Prune( d ), 0, "nothing more the second time" )
     c.SameNum( project.Prune( fs.PathJoin( d, "no such config" ) ), 0, "no projects folder: nothing" )
 

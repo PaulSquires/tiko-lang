@@ -55,7 +55,8 @@ public type SessionState
     Split      as SplitMode
     SplitRatio as double = 0.5
     Pane2      as ustring              ' the second pane's buffer, stored path
-    Build      as ustring              ' the build configuration's name, "" = the default
+    Build      as ustring              ' the build configuration's name, "" = the default; a project's: its build (profile)
+    Target     as ustring              ' a project's: the program picked (a [target.*] name), "" = the first
     Files      as Array( of FileState )
     Recent     as Array( of ustring )  ' recently opened files, newest first, full paths
     Project    as ustring              ' session.toml: the project that was open, full path
@@ -148,6 +149,7 @@ public function FromToml( byref root as config.TomlValue ) as SessionState
     end if
     st.Pane2 = tomlget.GetStr( s, "pane2" )
     st.Build = tomlget.GetStr( s, "build" )
+    st.Target = tomlget.GetStr( s, "target" )
     st.Project = tomlget.GetStr( s, "project" )
     for each t as config.TomlValue in tomlget.Tables( root, "files" )
         dim as FileState f
@@ -220,6 +222,7 @@ public sub IntoToml( byref root as config.TomlValue, byref st as SessionState )
     s.SetKey( "split_ratio", config.TomlValue.FromFloat( st.SplitRatio ) )
     tomlget.SetStr( s, "pane2", st.Pane2 )
     tomlget.SetStr( s, "build", st.Build )
+    if len( st.Target ) then tomlget.SetStr( s, "target", st.Target )
     if len( st.Project ) then tomlget.SetStr( s, "project", st.Project )
     root.SetKey( "session", s )
     if st.Recent.Count( ) > 0 then

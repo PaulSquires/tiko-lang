@@ -235,18 +235,6 @@ public function BuildArgs( byref mainFile as const ustring, byref modules as Arr
     return a
 end function
 
-' The tiko profile a target build names when tiko.toml has no [profile.editor] (author
-' 2026-11-28): "debug" when the flags carry -g, else "release". A build of a target always has a
-' profile -- tiko's default is debug, -g -exx -O0 -- and the flags in --options only come after
-' its own, so without this a Release configuration (-O2) built a checked program with debug
-' information into out/debug/. Now Release is tiko build --profile release (out/release/), Debug
-' and every Start Debugging (whose flags gain -g) the debug profile, and a configuration's -Os or
-' -O3, being later, is the -O that holds.
-public function ProfileFor( byref flags as const ustring ) as ustring
-    if instr( " " & flags & " ", " -g " ) then return "debug"
-    return "release"
-end function
-
 ' 'tiko build' of a TARGET of tiko.toml (BuildTikoTargetArgs): the manifest says what to build,
 ' under profile_ ("" = none: tiko's default, debug), and the flags plus the extra inputs
 ' (#LINKMODULES objects, a #RESOURCE script the project does not already have) travel in

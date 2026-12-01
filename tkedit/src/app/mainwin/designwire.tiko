@@ -1183,7 +1183,7 @@ sub Window.ApplyAppIcon( byref doc as resfile.ResourceDoc, byref tkresPath as co
     end if
     if (len( Proj.Path ) = 0) orelse (Proj.Targets.Count( ) = 0) then exit sub
     dim as ustring target = Proj.Targets[0].Name
-    if (len( ProjOpts.Target ) > 0) andalso (Proj.TargetIndex( ProjOpts.Target ) >= 0) then target = ProjOpts.Target
+    if (len( ProjTarget ) > 0) andalso (Proj.TargetIndex( ProjTarget ) >= 0) then target = ProjTarget
     dim as DocRef open_ = OpenDocAt_( Docs, Proj.Path )
     dim as ustring t0
     if open_ then t0 = open_->Text( ) else t0 = fs.ReadAllText( Proj.Path ).ValueOr( none )
