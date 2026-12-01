@@ -6206,6 +6206,9 @@ sub Window.QueueScan( byval d as DocRef )
         d = this.OpenCodeDocOf( d )
         if d = 0 then exit sub
     end if
+    ' tiko sources only: the scanner hands a file to tiko's driver, which takes a .rc as a resource to
+    ' compile -- an open resource.rc ran clang and llvm-rc, a console window flashing (2026-12-01)
+    if documents.IsSourceFile( d->Path ) = false then exit sub
     dim as parser.ScanOptions o
     for each inc as ustring in Prefs.Includes
         o.Includes.Push( inc )
