@@ -38,7 +38,7 @@ A subcommand is the first word on the command line. It builds a project from its
 
 | Command | What it does |
 |---|---|
-| `tiko build` | build the targets of tiko.toml, or the roots given -- cached |
+| `tiko build` | build the targets of project.toml/tiko.toml, or the roots given -- cached |
 | `tiko clean` | remove what 'tiko build' would write |
 | `tiko metadata` | print the project as JSON: targets, profiles, modules |
 | `tiko run` | build one exe target, then run it with the arguments after -- |
@@ -71,7 +71,7 @@ A subcommand is the first word on the command line. It builds a project from its
 |---|---|
 | `-i ‹dir›` | add an include search path |
 | `--pkg-dir ‹dir›` | the package tree for #import std/... is found in (else TIKO_PKG, else <exe-dir>/pkg) |
-| `--package-root ‹dir›` | the root of the package the inputs belong to when no tiko.toml names one |
+| `--package-root ‹dir›` | the root of the package the inputs belong to when no project.toml/tiko.toml names one |
 | `-d ‹name=val›` | define a preprocessor symbol |
 | `-p ‹dir›` | add a library search path |
 | `-l ‹name›` | link against a library |
@@ -192,4 +192,4 @@ A subcommand is the first word on the command line. It builds a project from its
 | `--build-only-unit ‹n›` | internal to 'tiko build': compile root n alone into the cache, and link nothing |
 | `--bootstrap-subset-check` | reject constructs outside the self-hosting subset |
 
-<!-- 110 options, generated 2026-11-30 from src/driver/options.ti at 99126ec34 -->
+<!-- 110 options, generated 2026-12-01 from src/driver/options.ti at a0eaa44ce -->

@@ -47,7 +47,7 @@ Text like ‹arg1› marks where the compiler substitutes a name, type or path.
 | `TKO0140` | error | cannot find module '‹arg1›' (searched: ‹arg2›) |
 | `TKO0141` | error | import cycle: ‹arg1› |
 | `TKO0142` | error | relative import '‹arg1›' leaves the package root '‹arg2›' |
-| `TKO0144` | error | malformed tiko.toml: ‹arg1› |
+| `TKO0144` | error | malformed manifest: ‹arg1› |
 | `TKO0145` | error | '‹arg1›' is in module directory '‹arg2›' but does not begin with '#module' |
 | `TKO0146` | error | dependency '‹arg1›': ‹arg2› |
 | `TKO0147` | error | module directory '‹arg1›' contains no .tiko or .bas files |
@@ -796,4 +796,4 @@ Text like ‹arg1› marks where the compiler substitutes a name, type or path.
 | `TKO1308` | error | interpolated string: a hole cannot be only a literal; for a brace in the text (a regular expression's '{3}'), write '{{3}}', or use "...", which has no holes |
 | `TKO1309` | error | interpolated string: the alignment ‹arg1› |
 
-<!-- 693 rows, generated 2026-11-30 from src/diag/diagids.ti at 99126ec34 -->
+<!-- 693 rows, generated 2026-12-01 from src/diag/diagids.ti at a0eaa44ce -->
