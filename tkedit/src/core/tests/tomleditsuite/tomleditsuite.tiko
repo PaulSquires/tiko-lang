@@ -1,0 +1,83 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+' tomleditsuite -- tkc/tomledit: every edit keeps what it does not touch -- comments, blank lines,
+' order, keys it does not know, the line ending, a missing last line break -- and the round trip
+' (a key set, then removed) gives the file back byte for byte (docs/tkEdit PROJECTS.md P5).
+#module "tomleditsuite"
+
+#import "std/containers"
+#import "tkc/tomledit"
+#import "tkc/project"
+#import "../tally"
+using containers
+
+
+public sub Run( byref c as tally.Checker )
+    c.Begin( "tomledit" )
+    dim as ustring nl = wchr( 10 ), crlf = wchr( 13, 10 )
+
+    ' SetKey: in place -- its indent and the comment after it kept; CRLF kept
+    dim as ustring t0 = "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
+                        "# keep me" & crlf & "  command_line = 'old'   # mine too" & crlf & "env = {}" & crlf & crlf & _
+                        "[target.x]" & crlf & "main = 'x.tiko'" & crlf
+    c.Same( tomledit.SetKey( t0, "run", "command_line", "'new'" ), _
+            "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
+            "# keep me" & crlf & "  command_line = 'new'   # mine too" & crlf & "env = {}" & crlf & crlf & _
+            "[target.x]" & crlf & "main = 'x.tiko'" & crlf, "SetKey: in place, indent, comment and CRLF kept" )
+    ' added after the table's last key, above commented samples and the gap before the next table
+    c.Same( tomledit.SetKey( "[run]" & nl & "# how" & nl & "a = 1" & nl & "# b = 2" & nl & nl & "[x]" & nl, "run", "b", "3" ), _
+            "[run]" & nl & "# how" & nl & "a = 1" & nl & "b = 3" & nl & "# b = 2" & nl & nl & "[x]" & nl, _
+            "SetKey: added after the last key, the samples and the gap kept below it" )
+    ' a table that is not there: added, at the end, one blank line before it
+    c.Same( tomledit.SetKey( "[package]" & nl & "name = 'x'" & nl, "run", "command_line", "'a'" ), _
+            "[package]" & nl & "name = 'x'" & nl & nl & "[run]" & nl & "command_line = 'a'" & nl, "SetKey: the table added at the end" )
+    ' a sub-table goes after its parent, not at the end
+    c.Same( tomledit.SetKey( "[target.a]" & nl & "main = 'a'" & nl & nl & "[profile.debug]" & nl, "target.a.windows", "resources", "['x']" ), _
+            "[target.a]" & nl & "main = 'a'" & nl & nl & "[target.a.windows]" & nl & "resources = ['x']" & nl & nl & "[profile.debug]" & nl, _
+            "SetKey: [target.a.windows] after [target.a]" )
+    ' no line break at the end stays none; the top level is a table too
+    c.Same( tomledit.SetKey( "a = 1" & crlf & "b = 2", "", "b", "3" ), "a = 1" & crlf & "b = 3", "SetKey: top level, no final line break kept" )
+    ' a value over several lines is replaced whole
+    dim as ustring ml = "[t]" & nl & "libs = [" & nl & "  'a', # first" & nl & "  'b',"  & nl & "]" & nl & "x = 1" & nl
+    c.Same( tomledit.ValueText( ml, "t", "libs" ), "[" & nl & "  'a', # first" & nl & "  'b'," & nl & "]", "ValueText: a value over several lines" )
+    c.Same( tomledit.SetKey( ml, "t", "libs", "['c']" ), "[t]" & nl & "libs = ['c']" & nl & "x = 1" & nl, "SetKey: replaced whole" )
+    c.Same( tomledit.RemoveKey( ml, "t", "libs" ), "[t]" & nl & "x = 1" & nl, "RemoveKey: all its lines" )
+    ' a table named with blanks and capitals is the same table, as tiko reads it
+    c.Check( tomledit.HasKey( "[ Target . A ]" & nl & "main = 'a'" & nl, "target.a", "main" ), "a table matched as tiko matches it" )
+    c.Check( tomledit.HasTable( "[[builds]]" & nl & "name = 'x'" & nl, "builds" ) = false, "an [[array]] table is never a table" )
+    ' a key that is no bare key: quoted, and found again
+    dim as ustring qk = tomledit.SetKey( "[defines]" & nl, "defines", "TWO WORDS", "'1'" )
+    c.Check( (qk = "[defines]" & nl & """TWO WORDS"" = '1'" & nl) andalso tomledit.HasKey( qk, "defines", "TWO WORDS" ), _
+             "a quoted key written and found" )
+    c.Same( tomledit.RemoveKey( qk, "defines", "nope" ), qk, "RemoveKey of none: unchanged" )
+
+    ' RemoveTable: the comments above the next table stay with it; one blank line between
+    c.Same( tomledit.RemoveTable( "[a]" & nl & "x = 1" & nl & nl & "# about b" & nl & "[b]" & nl & "y = 2" & nl, "a" ), _
+            "# about b" & nl & "[b]" & nl & "y = 2" & nl, "RemoveTable: first, the next table's comment kept" )
+    c.Same( tomledit.RemoveTable( "[p]" & nl & "n = 1" & nl & nl & "[a]" & nl & "x = 1" & nl & nl & "[b]" & nl, "a" ), _
+            "[p]" & nl & "n = 1" & nl & nl & "[b]" & nl, "RemoveTable: between two" )
+    c.Same( tomledit.RemoveTable( "[p]" & nl & "n = 1" & nl & nl & "[a]" & nl & "x = 1" & nl, "a" ), _
+            "[p]" & nl & "n = 1" & nl, "RemoveTable: last" )
+    c.Same( tomledit.RemoveTable( "[a]" & nl & "[a.b]" & nl & "z = 1" & nl, "a" ), "[a.b]" & nl & "z = 1" & nl, "RemoveTable: its sub-table stays" )
+
+    ' ArrayItems: as written, commas in quotes kept
+    dim as boolean ok
+    dim as Array( of ustring ) it = tomledit.ArrayItems( "['a', ""b,c"" , 'd']", ok )
+    c.Check( ok andalso (it.Count( ) = 3) andalso (it[1] = """b,c""") andalso (it[2] = "'d'"), "ArrayItems" )
+    tomledit.ArrayItems( "[" & nl & "'a']", ok )
+    c.Check( ok = false, "ArrayItems: not one over several lines" )
+
+    ' THE ROUND TRIP over a new project's file: every table added, set and taken out again gives it
+    ' back byte for byte
+    dim as ustring pt = project.NewManifestText( "demo", "demo", "demo.tiko" )
+    dim as ustring r1 = tomledit.SetKey( pt, "run", "command_line", "'-v'" )
+    r1 = tomledit.SetKey( r1, "target.demo", "subsystem", "'gui'" )
+    r1 = tomledit.SetKey( r1, "profile.fast", "inherits", "'release'" )
+    c.Check( (instr( r1, nl & "[run]" & nl & "command_line = '-v'" & nl ) > 0) andalso (instr( r1, "[profile.fast]" & nl & "inherits = 'release'" ) > 0), _
+             "a new project's file: keys set, a profile added" )
+    dim as ustring r2 = tomledit.RemoveKey( r1, "run", "command_line" )
+    r2 = tomledit.RemoveKey( r2, "target.demo", "subsystem" )
+    r2 = tomledit.RemoveTable( r2, "profile.fast" )
+    c.Same( r2, pt, "and taken out again: the file back byte for byte" )
+end sub

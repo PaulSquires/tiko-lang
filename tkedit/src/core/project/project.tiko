@@ -9,7 +9,7 @@
 ' (docs/tkEdit/PROJECTS.md; tiko reads both). The project file says everything about the build:
 ' its programs ([target.*]), its builds ([profile.*], plus tiko's own debug, release and asan) and,
 ' in [run] -- a table tiko skips -- how the program runs (command line, working folder,
-' environment). tkEdit splices [run]; the rest it only reads. What is tkEdit's alone -- the build
+' environment). tkEdit splices [run] (tkc/tomledit); the rest it only reads. What is tkEdit's alone -- the build
 ' and program picked, the open files -- is the session in tkEdit's config folder:
 '
 '     <config>/projects/<folder>-<8 hex>.session.toml   written by tkEdit; [session] project names
@@ -26,6 +26,7 @@
 #import "std/outcome"
 #import "tkp/platform"
 #import "tkc/tomlget"
+#import "tkc/tomledit"
 using containers
 using outcome
 
@@ -176,63 +177,6 @@ public function LoadManifest( byref path as const ustring ) as ManifestResult
     return ParseManifest( r.Value( ), path )
 end function
 
-' text with key = valueToml set in [table]: the key's line replaced where the table has it, else
-' the line added after the table's last one, else the table added at the end. Everything else --
-' comments, blank lines, order -- stays; a comment on the key's own line goes with it. The file's
-' line ending is kept. valueToml is TOML already (tomlget.Quoted, InlineTable, ...).
-public function SetTableKey( byref text as const ustring, byref table_ as const ustring, _
-                             byref key_ as const ustring, byref valueToml as const ustring ) as ustring
-    dim as ustring nl = wchr( 10 )
-    if instr( text, wchr( 13, 10 ) ) then nl = wchr( 13, 10 )
-    dim as Array( of ustring ) lines_
-    dim as long st = 1
-    while st <= len( text )
-        dim as long e = instr( st, text, wchr( 10 ) )
-        if e = 0 then e = len( text ) + 1
-        dim as ustring ln = mid( text, st, e - st )
-        if right( ln, 1 ) = wchr( 13 ) then ln = left( ln, len( ln ) - 1 )
-        lines_.Push( ln )
-        st = e + 1
-    wend
-    dim as ustring want = key_ & " = " & valueToml
-    dim as long hdr = -1, last_ = -1, at = -1
-    for i as long = 0 to lines_.Count( ) - 1
-        dim as ustring t = trim( lines_[i] )
-        if left( t, 1 ) = "[" then
-            if hdr >= 0 then exit for                ' the next table: [table] has ended
-            dim as long q = instr( t, "]" )
-            if (q > 0) andalso (left( t, 2 ) <> "[[") andalso (lcase( trim( mid( t, 2, q - 2 ) ) ) = lcase( table_ )) then
-                hdr = i : last_ = i
-            end if
-            continue for
-        end if
-        if hdr < 0 then continue for
-        if (len( t ) > 0) andalso (left( t, 1 ) <> "#") then
-            last_ = i
-            dim as long eq = instr( t, "=" )
-            if (eq > 0) andalso (trim( left( t, eq - 1 ), any wchr( 32, 9, 34, 39 ) ) = key_) then at = i
-        end if
-    next
-    dim as ustring out_
-    if at >= 0 then
-        lines_[at] = want
-    elseif hdr >= 0 then
-        lines_.Insert( last_ + 1, want )
-    else
-        ' no such table: added at the end, after one blank line
-        while (lines_.Count( ) > 0) andalso (len( trim( lines_[lines_.Count( ) - 1] ) ) = 0)
-            lines_.Remove( lines_.Count( ) - 1 )
-        wend
-        if lines_.Count( ) > 0 then lines_.Push( "" )
-        lines_.Push( "[" & table_ & "]" )
-        lines_.Push( want )
-    end if
-    for i as long = 0 to lines_.Count( ) - 1
-        out_ &= lines_[i]
-        if (i < lines_.Count( ) - 1) orelse (right( text, 1 ) = wchr( 10 )) orelse (hdr < 0) then out_ &= nl
-    next
-    return out_
-end function
 
 ' A new project's project.toml: a package and one target whose main is mainFile (a name in the
 ' folder), with every other table tiko reads there and tkEdit's [run], each table's keys as commented
@@ -427,7 +371,7 @@ public function Migrate( byref configDir as const ustring ) as long
                     dim as boolean hasRun = false
                     if mr.IsOk( ) then hasRun = (instr( lcase( mt ), "[run]" ) > 0)
                     if mr.IsOk( ) andalso (hasRun = false) then
-                        fs.WriteAtomic( op.Manifest, SetTableKey( mt, "run", "command_line", tomlget.Quoted( op.CommandLine ) ) )
+                        fs.WriteAtomic( op.Manifest, tomledit.SetKey( mt, "run", "command_line", tomlget.Quoted( op.CommandLine ) ) )
                     end if
                 end if
                 moved += 1

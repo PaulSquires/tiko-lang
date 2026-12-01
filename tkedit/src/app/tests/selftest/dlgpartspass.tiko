@@ -1,0 +1,127 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' dlgpartspass -- the dialogs' shared parts (tka/dlgparts, docs/tkEdit PROJECTS.md P5) in a window
+' of their own: a list of strings and a table of pairs edited by clicks and typing, and a path row
+' whose "..." asks the host. What the person does is told (OnChange); what code sets is not.
+#module "selftest"
+
+#import "std/containers"
+#import "tkc/tomlget"
+#import "tka/mainwin"
+#import "tka/dlgparts"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkTest"
+#import "vendor/tkControls/tkListTree"
+#import "vendor/tkControls/tkTextBox"
+using containers
+using tkApp
+using tkHost
+using tkTest
+using tkListTree
+using tkTextBox
+
+dim shared as long gPartChanges                ' OnChange calls, any part
+
+private sub CountPartChange( byval part as any ptr, byval tag as long )
+    gPartChanges += 1
+end sub
+
+private function PickStub_( byval f as TK_FORM ptr, byval kind as long, byref current as const ustring ) as ustring
+    return "C:\chosen\" & kind
+end function
+
+private function Joined_( byref a as const Array( of ustring ) ) as ustring
+    dim as ustring s
+    for each x as ustring in a
+        s &= "[" & x & "]"
+    next
+    return s
+end function
+
+public sub DlgPartsPass( byref t as Tally, byval sc as single )
+    dim as mainwin.Window mw
+    mw.ConfigDir = FreshConfig( )
+    mw.Ask = @ScriptedAsk
+    mw.Pick = @ScriptedPick
+    t.Check( mw.Create( sc ), P( sc, "parts: main window created" ) )
+    if mw.form = 0 then exit sub
+    mw.Show( )
+    tkTest_PumpFor( tkForm_Host( mw.form ), 100 )
+    dim as TK_FORM ptr f = tkApp_NewForm( "parts", 560, 420, mw.form, tkForm_Host( mw.form )->fScaleForced )
+    t.Check( f <> 0, P( sc, "parts: a window for them" ) )
+    if f = 0 then
+        mw.Destroy( )
+        exit sub
+    end if
+    dim as TK_HOST ptr h = tkForm_Host( f )
+    dim as TK_WIDGET ptr root_ = tkForm_Widget( f )
+    dim as dlgparts.ListEditor ls, pr
+    dim as dlgparts.PathRow pa
+    ls.Create( root_, f, false )
+    pr.Create( root_, f, true )
+    pa.Create( root_, f, @PickStub_, 7 )
+    ls.OnChange = @CountPartChange
+    pr.OnChange = @CountPartChange
+    pa.OnChange = @CountPartChange
+    tkForm_Show( f )
+    ls.Layout( tkForm_Scale( f, 10 ), tkForm_Scale( f, 10 ), tkForm_Scale( f, 300 ), tkForm_Scale( f, 170 ) )
+    pr.Layout( tkForm_Scale( f, 10 ), tkForm_Scale( f, 190 ), tkForm_Scale( f, 400 ), tkForm_Scale( f, 170 ) )
+    pa.Layout( tkForm_Scale( f, 10 ), tkForm_Scale( f, 370 ), tkForm_Scale( f, 400 ), tkForm_Scale( f, 28 ) )
+    tkTest_PumpFor( h, 60 )
+
+    ' ---- a list of strings: set by code (silent), then Add, typing, Up, Down, Remove by the person
+    dim as Array( of ustring ) three
+    three.Push( "a" ) : three.Push( "b" ) : three.Push( "c" )
+    gPartChanges = 0
+    ls.SetItems( three )
+    t.Check( (tkListTree_GetCount( ls.List ) = 3) andalso (tkTextBox_GetText( ls.BoxName ) = "a") andalso (gPartChanges = 0), _
+             P( sc, "parts: SetItems fills the list, the first in the box, nothing told" ) )
+    t.Check( (ls.BtnUp->isEnabled = false) andalso ls.BtnDown->isEnabled, P( sc, "parts: on the first row Up is off, Down on" ) )
+    KeysPress( h, ls.BtnAdd )
+    t.Check( (ls.Items.Count( ) = 4) andalso (ls.Selected = 1) andalso (ls.Items[1] = "") andalso (gPartChanges = 1), _
+             P( sc, "parts: Add makes an empty row after the selected one, and says so" ) )
+    dim as ustring typed = "x"
+    tkTest_PushText( h, typed )
+    tkTest_PumpFor( h, 30 )
+    t.Check( (ls.Items[1] = "x") andalso (tkListTree_GetCellText( ls.List, 1, 0 ) = "x"), _
+             P( sc, "parts: typing in the box edits the new row, its cell too: " & Joined_( ls.Items ) ) )
+    KeysPress( h, ls.BtnUp )
+    t.Check( Joined_( ls.Items ) = "[x][a][b][c]", P( sc, "parts: Up: " & Joined_( ls.Items ) ) )
+    KeysPress( h, ls.BtnDown )
+    KeysPress( h, ls.BtnDown )
+    t.Check( (Joined_( ls.Items ) = "[a][b][x][c]") andalso (ls.Selected = 2), P( sc, "parts: Down twice: " & Joined_( ls.Items ) ) )
+    KeysPress( h, ls.BtnRemove )
+    t.Check( (Joined_( ls.Items ) = "[a][b][c]") andalso (tkListTree_GetCount( ls.List ) = 3) andalso (tkTextBox_GetText( ls.BoxName ) = "c"), _
+             P( sc, "parts: Remove: the row gone, the next one selected" ) )
+
+    ' ---- pairs: a value typed; Pairs( ) leaves out a row with no name
+    dim as Array( of tomlget.StrPair ) ps
+    dim as tomlget.StrPair one
+    one.Name = "LOG" : one.Value = "1"
+    ps.Push( one )
+    pr.SetPairs( ps )
+    t.Check( (tkListTree_GetCount( pr.List ) = 1) andalso (tkListTree_GetCellText( pr.List, 0, 1 ) = "1") andalso _
+             (tkTextBox_GetText( pr.BoxValue ) = "1"), P( sc, "parts: SetPairs: the name and value columns, the boxes" ) )
+    KeysPress( h, pr.BoxValue )
+    dim as ustring more = "2"
+    tkTest_PushText( h, more )
+    tkTest_PumpFor( h, 30 )
+    KeysPress( h, pr.BtnAdd )
+    dim as Array( of tomlget.StrPair ) back = pr.Pairs( )
+    t.Check( (pr.Items.Count( ) = 2) andalso (back.Count( ) = 1) andalso (back[0].Name = "LOG") andalso (right( back[0].Value, 1 ) = "2"), _
+             P( sc, "parts: the value typed is the pair's; an unnamed row is no pair (" & back.Count( ) & ")" ) )
+
+    ' ---- a path row: "..." asks the host and counts as an edit; SetPath does not
+    gPartChanges = 0
+    pa.SetPath( "C:\old" )
+    KeysPress( h, pa.BtnBrowse )
+    t.Check( (pa.Path( ) = "C:\chosen\7") andalso (gPartChanges = 1), P( sc, "parts: ... asks the host with the row's kind: " & pa.Path( ) ) )
+
+    tkForm_Destroy( f )
+    mw.Destroy( )
+end sub

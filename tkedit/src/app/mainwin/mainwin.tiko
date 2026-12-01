@@ -48,6 +48,7 @@
 #import "tkc/session"
 #import "tkc/settings"
 #import "tkc/tomlget"
+#import "tkc/tomledit"
 #import "tkc/symboldb"
 #import "tkc/text"
 #import "tkc/textsearch"
@@ -4877,7 +4878,7 @@ sub Window.SetRunArgs( byref a as const ustring )
             this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), Proj.Path ) )
             exit sub
         end if
-        dim as ustring nt = project.SetTableKey( rt.Value( ), "run", "command_line", tomlget.Quoted( a ) )
+        dim as ustring nt = tomledit.SetKey( rt.Value( ), "run", "command_line", tomlget.Quoted( a ) )
         if fs.WriteAtomic( Proj.Path, nt ).IsOk( ) = false then
             this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), Proj.Path ) )
             exit sub

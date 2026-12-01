@@ -1,0 +1,395 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' dlgparts -- the pieces the Settings and Project dialogs both use (docs/tkEdit PROJECTS.md §9.1):
+'
+'   ListEditor  an array of strings (includes, libs, sources, ...) or, as pairs, a table of
+'               NAME = value (defines, env): a list, an edit box under it for the selected row
+'               (two for pairs, Name and Value), and Add / Remove / Up / Down beside it. The
+'               model is its own -- Items, or Items + Values -- read back when the dialog's OK
+'               writes the file.
+'   PathRow     a text box and a "..." button that asks the host for a path (a PathPickProc).
+'
+' Each part is one container widget its controls are children of: the container's pData is the
+' part, so a control's callback finds its part from its parent (Part_). The parts lay themselves
+' out in the rectangle they are given (Layout); the dialog owns their labels and places.
+' Programmatic changes are silent, as every tk control's: OnChange is told of edits the person
+' makes only (CLAUDE.md: setters are silent).
+#module "dlgparts"
+
+#import "std/containers"
+#import "tkc/i18n"
+#import "tkc/tomlget"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkListTree"
+#import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkTextBox"
+using containers
+using tkApp
+using tkListTree
+using tkButton
+using tkTextBox
+using tkHost
+
+' design units
+const as long DP_BTN_W = 84
+const as long DP_BTN_H = 28
+const as long DP_BOX_H = 28
+const as long DP_GAP = 6
+const as long DP_BROWSE_W = 36
+
+' A part's owner is told of an edit the person made (not of a programmatic one).
+public type PartChangedSub as sub( byval part as any ptr, byval tag as long )
+
+' The host's file or folder picker for a PathRow: the path chosen, "" = cancelled.
+public type PathPickProc as function( byval f as TK_FORM ptr, byval kind as long, byref current as const ustring ) as ustring
+
+' The container: nothing of its own to paint or handle; its children do the work.
+private function Container_( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as boolean
+    return false
+end function
+
+private function MakeButton_( byval parent as TK_WIDGET ptr, byref text as const ustring, _
+                              byval cb as BTN_ClickCallbackSub ) as TK_WIDGET ptr
+    dim as TK_WIDGET ptr b = tkButton_Create( parent, 1 )
+    dim as ustring t = text
+    tkButton_SetText( b, t )
+    tkButton_SetClickCallback( b, cb )
+    return b
+end function
+
+' ================================================================ ListEditor
+
+public type ListEditor
+    Frame as TK_WIDGET ptr
+    List as TK_WIDGET ptr
+    BoxName as TK_WIDGET ptr
+    BoxValue as TK_WIDGET ptr                ' pairs only
+    BtnAdd as TK_WIDGET ptr
+    BtnRemove as TK_WIDGET ptr
+    BtnUp as TK_WIDGET ptr
+    BtnDown as TK_WIDGET ptr
+    Form as TK_FORM ptr
+    IsPairs as boolean
+    Items as Array( of ustring )             ' the strings, or the pairs' names
+    Values as Array( of ustring )            ' the pairs' values (IsPairs)
+    Selected as long = -1
+    Syncing as boolean
+    OnChange as PartChangedSub
+    Owner as any ptr
+    Tag as long
+
+    declare sub Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval asPairs as boolean, _
+                        byref nameCaption as const ustring = "", byref valueCaption as const ustring = "" )
+    declare sub Layout( byval x as long, byval y as long, byval w as long, byval h as long )
+    declare sub SetItems( byref a as const Array( of ustring ) )
+    declare sub SetPairs( byref a as const Array( of tomlget.StrPair ) )
+    declare function Pairs( ) as Array( of tomlget.StrPair )
+    declare sub Select_( byval i as long )
+    declare sub Add( )
+    declare sub Remove( )
+    declare sub Move( byval delta as long )
+    declare sub EditSelected( byref nm as const ustring, byref v as const ustring )
+    declare sub Rebuild( )
+    declare sub LoadBoxes( )
+    declare sub SyncButtons( )
+    declare sub Changed( )
+end type
+
+private function ListOf_( byval w as TK_WIDGET ptr ) as ListEditor ptr
+    if (w = 0) orelse (w->pParent = 0) then return 0
+    return w->pParent->pData
+end function
+
+private sub OnListButton( byval h as TK_WIDGET ptr, byval id as long )
+    dim as ListEditor ptr e = ListOf_( h )
+    if e = 0 then exit sub
+    select case h
+    case e->BtnAdd : e->Add( )
+    case e->BtnRemove : e->Remove( )
+    case e->BtnUp : e->Move( -1 )
+    case e->BtnDown : e->Move( 1 )
+    end select
+    e->Changed( )
+end sub
+
+private sub OnListSel( byval h as TK_WIDGET ptr, byval row as integer )
+    dim as ListEditor ptr e = ListOf_( h )
+    if (e = 0) orelse e->Syncing then exit sub
+    e->Selected = row
+    e->LoadBoxes( )
+    e->SyncButtons( )
+end sub
+
+private sub OnListBox( byval h as TK_WIDGET ptr )
+    dim as ListEditor ptr e = ListOf_( h )
+    if (e = 0) orelse e->Syncing then exit sub
+    dim as ustring v
+    if e->BoxValue then v = tkTextBox_GetText( e->BoxValue )
+    e->EditSelected( tkTextBox_GetText( e->BoxName ), v )
+    e->Changed( )
+end sub
+
+sub ListEditor.Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval asPairs as boolean, _
+                       byref nameCaption as const ustring, byref valueCaption as const ustring )
+    Form = f
+    IsPairs = asPairs
+    Frame = tkWidget_CreateChild( parent, 1, @Container_, @this )
+    List = tkListTree_Create( Frame, 2 )
+    tkListTree_ShowTwisty( List, false )
+    tkListTree_SetBorderWidth( List, 1 )
+    if asPairs then
+        tkListTree_ShowHeader( List, true )
+        tkListTree_AddColumn( List, iif( len( nameCaption ), nameCaption, i18n.Tr( "dialog.name", "Name" ) ), tkForm_Scale( f, 160 ) )
+        tkListTree_AddColumn( List, iif( len( valueCaption ), valueCaption, i18n.Tr( "dialog.value", "Value" ) ), tkForm_Scale( f, 200 ) )
+        tkListTree_SetFillColumn( List, 1 )
+    else
+        tkListTree_ShowHeader( List, false )
+        tkListTree_AddColumn( List, nameCaption, tkForm_Scale( f, 300 ) )
+        tkListTree_SetFillColumn( List, 0 )
+    end if
+    tkListTree_SetSelChangeCallback( List, @OnListSel )
+    BoxName = tkTextBox_Create( Frame, 3, false )
+    tkTextBox_SetChangeCallback( BoxName, @OnListBox )
+    if asPairs then
+        tkTextBox_SetCueBannerText( BoxName, i18n.Tr( "dialog.name", "Name" ) )
+        BoxValue = tkTextBox_Create( Frame, 4, false )
+        tkTextBox_SetCueBannerText( BoxValue, i18n.Tr( "dialog.value", "Value" ) )
+        tkTextBox_SetChangeCallback( BoxValue, @OnListBox )
+    end if
+    BtnAdd = MakeButton_( Frame, i18n.Tr( "dialog.add", "Add" ), @OnListButton )
+    BtnRemove = MakeButton_( Frame, i18n.Tr( "dialog.remove", "Remove" ), @OnListButton )
+    BtnUp = MakeButton_( Frame, i18n.Tr( "dialog.up", "Up" ), @OnListButton )
+    BtnDown = MakeButton_( Frame, i18n.Tr( "dialog.down", "Down" ), @OnListButton )
+    this.Rebuild( )
+end sub
+
+' The list fills the rectangle less a column of buttons on the right and the edit row under it.
+sub ListEditor.Layout( byval x as long, byval y as long, byval w as long, byval h as long )
+    if Frame = 0 then exit sub
+    tkWidget_SetPos( Frame, x, y, w, h )
+    dim as long gap = tkForm_Scale( Form, DP_GAP ), bw = tkForm_Scale( Form, DP_BTN_W )
+    dim as long bh = tkForm_Scale( Form, DP_BTN_H ), boxH = tkForm_Scale( Form, DP_BOX_H )
+    dim as long lw = w - bw - gap, lh = h - boxH - gap
+    if lw < 0 then lw = 0
+    if lh < 0 then lh = 0
+    tkWidget_SetPos( List, 0, 0, lw, lh )
+    if BoxValue then
+        dim as long half = (lw - gap) \ 2
+        tkWidget_SetPos( BoxName, 0, lh + gap, half, boxH )
+        tkWidget_SetPos( BoxValue, half + gap, lh + gap, lw - half - gap, boxH )
+    else
+        tkWidget_SetPos( BoxName, 0, lh + gap, lw, boxH )
+    end if
+    dim as long bx = lw + gap
+    tkWidget_SetPos( BtnAdd, bx, 0, bw, bh )
+    tkWidget_SetPos( BtnRemove, bx, bh + gap, bw, bh )
+    tkWidget_SetPos( BtnUp, bx, 2 * (bh + gap), bw, bh )
+    tkWidget_SetPos( BtnDown, bx, 3 * (bh + gap), bw, bh )
+end sub
+
+sub ListEditor.SetItems( byref a as const Array( of ustring ) )
+    Items.Clear( ) : Values.Clear( )
+    for each s as ustring in a
+        Items.Push( s ) : Values.Push( "" )
+    next
+    Selected = iif( Items.Count( ) > 0, 0, -1 )
+    this.Rebuild( )
+end sub
+
+sub ListEditor.SetPairs( byref a as const Array( of tomlget.StrPair ) )
+    Items.Clear( ) : Values.Clear( )
+    for each p as tomlget.StrPair in a
+        Items.Push( p.Name ) : Values.Push( p.Value )
+    next
+    Selected = iif( Items.Count( ) > 0, 0, -1 )
+    this.Rebuild( )
+end sub
+
+' The pairs in order; a row with no name is left out (it names nothing).
+function ListEditor.Pairs( ) as Array( of tomlget.StrPair )
+    dim as Array( of tomlget.StrPair ) a
+    for i as long = 0 to Items.Count( ) - 1
+        if len( trim( Items[i] ) ) = 0 then continue for
+        dim as tomlget.StrPair p
+        p.Name = trim( Items[i] )
+        p.Value = Values[i]
+        a.Push( p )
+    next
+    return a
+end function
+
+sub ListEditor.Select_( byval i as long )
+    if (i < 0) orelse (i >= Items.Count( )) then i = -1
+    Selected = i
+    Syncing = true
+    if List then tkListTree_SetCurSel( List, i )
+    Syncing = false
+    this.LoadBoxes( )
+    this.SyncButtons( )
+end sub
+
+' A new, empty row after the selected one (at the end with none), selected, its box focused.
+sub ListEditor.Add( )
+    dim as long at = iif( Selected >= 0, Selected + 1, Items.Count( ) )
+    Items.Insert( at, "" ) : Values.Insert( at, "" )
+    Selected = at
+    this.Rebuild( )
+    if (Form <> 0) andalso (BoxName <> 0) then tkHost_SetFocus( tkForm_Host( Form ), BoxName )
+end sub
+
+sub ListEditor.Remove( )
+    if (Selected < 0) orelse (Selected >= Items.Count( )) then exit sub
+    Items.Remove( Selected ) : Values.Remove( Selected )
+    if Selected >= Items.Count( ) then Selected = Items.Count( ) - 1
+    this.Rebuild( )
+end sub
+
+sub ListEditor.Move( byval delta as long )
+    dim as long j = Selected + delta
+    if (Selected < 0) orelse (j < 0) orelse (j >= Items.Count( )) then exit sub
+    dim as ustring t = Items[Selected] : Items[Selected] = Items[j] : Items[j] = t
+    t = Values[Selected] : Values[Selected] = Values[j] : Values[j] = t
+    Selected = j
+    this.Rebuild( )
+end sub
+
+' The selected row's text (and value) as the boxes now say; a row is made when there is none.
+sub ListEditor.EditSelected( byref nm as const ustring, byref v as const ustring )
+    if (Selected < 0) orelse (Selected >= Items.Count( )) then
+        if len( nm ) = 0 then exit sub
+        Items.Push( "" ) : Values.Push( "" )
+        Selected = Items.Count( ) - 1
+        this.Rebuild( )
+    end if
+    Items[Selected] = nm
+    Values[Selected] = v
+    if List then
+        tkListTree_SetCellText( List, Selected, 0, nm )
+        if IsPairs then tkListTree_SetCellText( List, Selected, 1, v )
+        tkWidget_Invalidate( List )
+    end if
+end sub
+
+sub ListEditor.Rebuild( )
+    if List = 0 then exit sub
+    Syncing = true
+    tkListTree_BeginUpdate( List )
+    tkListTree_Clear( List )
+    for i as long = 0 to Items.Count( ) - 1
+        dim as long r = tkListTree_AddString( List, Items[i], i )
+        if IsPairs andalso (r >= 0) then tkListTree_SetCellText( List, r, 1, Values[i] )
+    next
+    tkListTree_EndUpdate( List )
+    if (Selected >= 0) andalso (Selected < Items.Count( )) then tkListTree_SetCurSel( List, Selected )
+    Syncing = false
+    this.LoadBoxes( )
+    this.SyncButtons( )
+end sub
+
+sub ListEditor.LoadBoxes( )
+    Syncing = true
+    dim as ustring nm, v
+    if (Selected >= 0) andalso (Selected < Items.Count( )) then
+        nm = Items[Selected]
+        v = Values[Selected]
+    end if
+    if BoxName then tkTextBox_SetText( BoxName, nm )
+    if BoxValue then tkTextBox_SetText( BoxValue, v )
+    Syncing = false
+end sub
+
+sub ListEditor.SyncButtons( )
+    dim as boolean have = (Selected >= 0) andalso (Selected < Items.Count( ))
+    tkWidget_Enable( BtnRemove, have )
+    tkWidget_Enable( BtnUp, have andalso (Selected > 0) )
+    tkWidget_Enable( BtnDown, have andalso (Selected < Items.Count( ) - 1) )
+end sub
+
+sub ListEditor.Changed( )
+    if OnChange then OnChange( Owner, Tag )
+end sub
+
+' ================================================================ PathRow
+
+public type PathRow
+    Frame as TK_WIDGET ptr
+    Box as TK_WIDGET ptr
+    BtnBrowse as TK_WIDGET ptr
+    Form as TK_FORM ptr
+    Pick as PathPickProc
+    PickKind as long
+    Syncing as boolean
+    OnChange as PartChangedSub
+    Owner as any ptr
+    Tag as long
+
+    declare sub Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval pick_ as PathPickProc, _
+                        byval kind as long, byref cue as const ustring = "" )
+    declare sub Layout( byval x as long, byval y as long, byval w as long, byval h as long )
+    declare sub SetPath( byref p as const ustring )
+    declare function Path( ) as ustring
+    declare sub Browse( )
+end type
+
+private function RowOf_( byval w as TK_WIDGET ptr ) as PathRow ptr
+    if (w = 0) orelse (w->pParent = 0) then return 0
+    return w->pParent->pData
+end function
+
+private sub OnBrowse( byval h as TK_WIDGET ptr, byval id as long )
+    dim as PathRow ptr r = RowOf_( h )
+    if r then r->Browse( )
+end sub
+
+private sub OnPathBox( byval h as TK_WIDGET ptr )
+    dim as PathRow ptr r = RowOf_( h )
+    if (r = 0) orelse r->Syncing then exit sub
+    if r->OnChange then r->OnChange( r->Owner, r->Tag )
+end sub
+
+sub PathRow.Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval pick_ as PathPickProc, _
+                    byval kind as long, byref cue as const ustring )
+    Form = f
+    Pick = pick_
+    PickKind = kind
+    Frame = tkWidget_CreateChild( parent, 1, @Container_, @this )
+    Box = tkTextBox_Create( Frame, 2, false )
+    if len( cue ) then tkTextBox_SetCueBannerText( Box, cue )
+    tkTextBox_SetChangeCallback( Box, @OnPathBox )
+    BtnBrowse = MakeButton_( Frame, "...", @OnBrowse )
+    tkWidget_Enable( BtnBrowse, pick_ <> 0 )
+end sub
+
+sub PathRow.Layout( byval x as long, byval y as long, byval w as long, byval h as long )
+    if Frame = 0 then exit sub
+    tkWidget_SetPos( Frame, x, y, w, h )
+    dim as long bw = tkForm_Scale( Form, DP_BROWSE_W ), gap = tkForm_Scale( Form, DP_GAP )
+    dim as long tw = w - bw - gap
+    if tw < 0 then tw = 0
+    tkWidget_SetPos( Box, 0, 0, tw, h )
+    tkWidget_SetPos( BtnBrowse, tw + gap, 0, bw, h )
+end sub
+
+sub PathRow.SetPath( byref p as const ustring )
+    Syncing = true
+    tkTextBox_SetText( Box, p )
+    Syncing = false
+end sub
+
+function PathRow.Path( ) as ustring
+    return tkTextBox_GetText( Box )
+end function
+
+' The host's picker, from what the box says; a path chosen replaces it and counts as an edit.
+sub PathRow.Browse( )
+    if Pick = 0 then exit sub
+    dim as ustring chosen = Pick( Form, PickKind, this.Path( ) )
+    if len( chosen ) = 0 then exit sub
+    this.SetPath( chosen )
+    if OnChange then OnChange( Owner, Tag )
+end sub

@@ -6,7 +6,7 @@
 '    file, You can obtain one at https://mozilla.org/MPL/2.0/.
 '
 ' appicon -- the program's icon (the Resource Center's "Application icon"): an image made into a
-' Windows .ico, the .rc that builds it into the exe, and the tiko.toml line that names that .rc.
+' Windows .ico, the .rc that builds it into the exe, and the project file's line that names that .rc.
 '
 '   appResources/app.ico     16, 24, 32, 48 and 64 px as 32-bit DIBs, 256 px as a PNG
 '   appResources/app.rc      IMAGE_AAA_MAINICON ICON "app.ico" -- the name sorts first, so Windows
@@ -19,6 +19,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#import "tkc/tomledit"
 #import "vendor/tkControls/tkHost"
 using containers
 using tkHost
@@ -175,106 +176,32 @@ public function RcText( ) as ustring
          & "IMAGE_AAA_MAINICON ICON """ & ICO_FILE & """" & nl
 end function
 
-' ---- tiko.toml ----------------------------------------------------------------------------------
+' ---- the project file -----------------------------------------------------------------------------
 
-private function Eol_( byref text as const ustring ) as ustring
-    if instr( text, chr( 13, 10 ) ) then return chr( 13, 10 )
-    return chr( 10 )
-end function
-
-private function Lines_( byref text as const ustring, byref eol as const ustring ) as Array( of ustring )
-    dim as Array( of ustring ) a
-    dim as long p = 1
-    do
-        dim as long q = instr( p, text, eol )
-        if q = 0 then
-            a.Push( mid( text, p ) )
-            exit do
-        end if
-        a.Push( mid( text, p, q - p ) )
-        p = q + len( eol )
-    loop
-    return a
-end function
-
-private function Join_( byref a as Array( of ustring ), byref eol as const ustring ) as ustring
-    dim as ustring o
-    for i as long = 0 to a.Count( ) - 1
-        if i then o &= eol
-        o &= a[i]
-    next
-    return o
-end function
-
-' The key a line sets in a table ("" for a comment, a header or a blank).
-private function KeyOf_( byref line_ as const ustring ) as ustring
-    dim as ustring t = trim( line_ )
-    if (len( t ) = 0) orelse (left( t, 1 ) = "#") orelse (left( t, 1 ) = "[") then return ""
-    dim as long e = instr( t, "=" )
-    if e = 0 then return ""
-    return trim( left( t, e - 1 ) )
-end function
-
-' tiko.toml with rc in (on) or out of (off) [target.<target>.windows]'s resources list. The rest of
-' the text is kept as it was. A resources list that spans lines is left alone: the text comes back
-' unchanged, and changed says no.
+' The project file (project.toml or tiko.toml) with rc in (on) or out of (off)
+' [target.<target>.windows]'s resources list, through tkc/tomledit: the table made after
+' [target.<target>] when there is none, the entry added to or taken out of the list, the key gone
+' with its last entry. The rest of the text is kept as it was. A resources list that spans lines is
+' left alone: the text comes back unchanged, and changed says no.
 public function TomlWithResource( byref text as const ustring, byref target as const ustring, byref rc as const ustring, _
                                   byval on_ as boolean, byref changed as boolean ) as ustring
     changed = false
-    dim as ustring eol = Eol_( text )
-    dim as Array( of ustring ) a = Lines_( text, eol )
-    dim as ustring header = "[target." & target & ".windows]"
+    dim as ustring tbl = "target." & target & ".windows"
     dim as ustring entry = """" & rc & """"
-    dim as long h = -1
-    for i as long = 0 to a.Count( ) - 1
-        if trim( a[i] ) = header then h = i
-    next
-    if h < 0 then
+    dim as ustring v = tomledit.ValueText( text, tbl, "resources" )
+    if len( v ) = 0 then
         if on_ = false then return text
-        ' a table of its own at the end, after one blank line
-        dim as ustring o = text
-        if (len( o ) > 0) andalso (right( o, len( eol ) ) <> eol) then o &= eol
-        if (len( o ) > 0) andalso (right( o, 2 * len( eol ) ) <> eol & eol) then o &= eol
-        o &= header & eol & "resources = [" & entry & "]" & eol
         changed = true
-        return o
+        return tomledit.SetKey( text, tbl, "resources", "[" & entry & "]" )
     end if
-    ' the table's lines: up to the next header
-    dim as long last = a.Count( ) - 1
-    for i as long = h + 1 to a.Count( ) - 1
-        if left( trim( a[i] ), 1 ) = "[" then
-            last = i - 1
-            exit for
-        end if
-    next
-    dim as long r = -1
-    for i as long = h + 1 to last
-        if KeyOf_( a[i] ) = "resources" then r = i
-    next
-    if r < 0 then
-        if on_ = false then return text
-        a.Insert( h + 1, "resources = [" & entry & "]" )
-        changed = true
-        return Join_( a, eol )
-    end if
-    dim as long lb = instr( a[r], "[" ), rb = instrrev( a[r], "]" )
-    if (lb = 0) orelse (rb < lb) then return text            ' spans lines: not ours to rewrite
-    ' the entries, as written
-    dim as Array( of ustring ) items
-    dim as ustring inner = mid( a[r], lb + 1, rb - lb - 1 )
-    dim as long p = 1
-    do
-        dim as long c = instr( p, inner, "," )
-        dim as ustring it = trim( iif( c = 0, mid( inner, p ), mid( inner, p, c - p ) ) )
-        if len( it ) then items.Push( it )
-        if c = 0 then exit do
-        p = c + 1
-    loop
+    dim as boolean ok
+    dim as Array( of ustring ) items = tomledit.ArrayItems( v, ok )
+    if ok = false then return text                       ' spans lines: not ours to rewrite
     dim as long at_ = -1
     for i as long = 0 to items.Count( ) - 1
-        dim as ustring v = items[i]
-        if (left( v, 1 ) = "'") andalso (right( v, 1 ) = "'") then v = """" & mid( v, 2, len( v ) - 2 ) & """"
-        if v = entry then at_ = i
+        dim as ustring it = items[i]
+        if (left( it, 1 ) = "'") andalso (right( it, 1 ) = "'") then it = """" & mid( it, 2, len( it ) - 2 ) & """"
+        if it = entry then at_ = i
     next
     if on_ then
         if at_ >= 0 then return text
@@ -283,9 +210,8 @@ public function TomlWithResource( byref text as const ustring, byref target as c
         if at_ < 0 then return text
         items.Remove( at_ )
         if items.Count( ) = 0 then
-            a.Remove( r )
             changed = true
-            return Join_( a, eol )
+            return tomledit.RemoveKey( text, tbl, "resources" )
         end if
     end if
     dim as ustring list = ""
@@ -293,7 +219,6 @@ public function TomlWithResource( byref text as const ustring, byref target as c
         if i then list &= ", "
         list &= items[i]
     next
-    a[r] = left( a[r], lb ) & list & mid( a[r], rb )
     changed = true
-    return Join_( a, eol )
+    return tomledit.SetKey( text, tbl, "resources", "[" & list & "]" )
 end function

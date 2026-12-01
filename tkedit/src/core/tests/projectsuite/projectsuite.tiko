@@ -2,7 +2,7 @@
 '    Copyright (C) 2026 Paul Squires, PlanetSquires Software
 '
 ' projectsuite -- tkc/project: the project file under either name, its builds and [run],
-' SetTableKey's splice, the move from the old options files (Migrate), Prune, and SplitArgs over
+' the move from the old options files (Migrate), Prune, and SplitArgs over
 ' tiko's quoting rule.
 #module "projectsuite"
 
@@ -131,20 +131,6 @@ public sub Run( byref c as tally.Checker )
     c.Check( nrun.IsOk( ) andalso (nrun.Value( ).Run.Terminal = -1) andalso (nrun.Value( ).Run.CommandLine = ""), "no [run]: settings.toml's terminal, nothing else" )
     c.Same( project.BuildLabel( "asan" ) & project.BuildLabel( "fast" ) & project.BuildLabel( "debug" ), "ASanFastDebug", "BuildLabel" )
 
-    ' SetTableKey: a key replaced in place, added to its table, or the table added -- the rest kept
-    dim as ustring crlf = wchr( 13, 10 )
-    dim as ustring t0 = "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
-                        "# keep me" & crlf & "command_line = 'old'" & crlf & "env = {}" & crlf & crlf & "[target.x]" & crlf & "main = 'x.tiko'" & crlf
-    c.Same( project.SetTableKey( t0, "run", "command_line", "'new'" ), _
-            "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
-            "# keep me" & crlf & "command_line = 'new'" & crlf & "env = {}" & crlf & crlf & "[target.x]" & crlf & "main = 'x.tiko'" & crlf, _
-            "SetTableKey: replaced in place, CRLF and comments kept" )
-    c.Same( project.SetTableKey( t0, "run", "working_dir", "'out'" ), _
-            "# mine" & crlf & "[package]" & crlf & "name = 'x'" & crlf & crlf & "[run]" & crlf & _
-            "# keep me" & crlf & "command_line = 'old'" & crlf & "env = {}" & crlf & "working_dir = 'out'" & crlf & crlf & _
-            "[target.x]" & crlf & "main = 'x.tiko'" & crlf, "SetTableKey: added after the table's last key" )
-    c.Same( project.SetTableKey( "[package]" & nl & "name = 'x'" & nl & nl, "run", "command_line", "'a'" ), _
-            "[package]" & nl & "name = 'x'" & nl & nl & "[run]" & nl & "command_line = 'a'" & nl, "SetTableKey: the table added at the end" )
 
     ' where the state lives: <config>/projects/<folder>-<8 hex>
     dim as ustring k = project.StateKey( mf )

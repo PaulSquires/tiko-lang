@@ -1,0 +1,521 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' tomledit -- changes to a TOML file the person keeps, made as TEXT so that everything else in it
+' stays as written: comments, blank lines, order, keys tkEdit does not know (docs/tkEdit
+' PROJECTS.md §9.3, PJ11). The Project dialog writes the project file through it; Run Arguments
+' writes [run] command_line; the Resource Center writes a target's resources.
+'
+'     SetKey( text, table, key, value )   a key's value set: its line replaced where the table has
+'                                         it (a comment after the value kept), else added after the
+'                                         table's last key, else the table added with it
+'     RemoveKey( text, table, key )       a key's line(s) taken out
+'     AddTable( text, table )             an empty [table], after the last of its kind
+'     RemoveTable( text, table )          a [table] and its lines (not its sub-tables) taken out
+'     HasTable / HasKey / ValueText       what is there, as written
+'     ArrayItems( arrayText, ok )         a single-line array's items, as written
+'
+' table "" is the top level, before any header. A table is matched as tiko matches one: by its
+' name with blanks around the dots dropped, in any case. [[array]] tables are never touched. A
+' value is TOML text already (tomlget.Quoted, InlineTable, StringArray). A value that runs over
+' several lines (an array or inline table left open, a """ or ''' string) is taken whole. The
+' file's line ending is kept, and so is whether it ends with one.
+#module "tomledit"
+
+#import "std/containers"
+using containers
+
+' ---------------------------------------------------------------------- lines
+
+private function Eol_( byref text as const ustring ) as ustring
+    if instr( text, wchr( 13, 10 ) ) then return wchr( 13, 10 )
+    return wchr( 10 )
+end function
+
+private function Split_( byref text as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) a
+    if len( text ) = 0 then return a
+    dim as long st = 1
+    while st <= len( text )
+        dim as long e = instr( st, text, wchr( 10 ) )
+        if e = 0 then e = len( text ) + 1
+        dim as ustring ln = mid( text, st, e - st )
+        if right( ln, 1 ) = wchr( 13 ) then ln = left( ln, len( ln ) - 1 )
+        a.Push( ln )
+        st = e + 1
+    wend
+    return a
+end function
+
+' The lines joined; a line ending after the last when the original had one (or was empty).
+private function Join_( byref a as Array( of ustring ), byref eol as const ustring, byval endsWithEol as boolean ) as ustring
+    dim as ustring o
+    for i as long = 0 to a.Count( ) - 1
+        o &= a[i]
+        if (i < a.Count( ) - 1) orelse endsWithEol then o &= eol
+    next
+    return o
+end function
+
+private function EndsEol_( byref text as const ustring ) as boolean
+    return (len( text ) = 0) orelse (right( text, 1 ) = wchr( 10 ))
+end function
+
+' ---------------------------------------------------------------------- what a line is
+
+' A header line's table name, normalised (blanks around dots gone, lower case); "" when the line
+' is no [table] header. [[array]] headers read as "[[" & name, so they never match a table.
+private function HeaderOf_( byref ln as const ustring ) as ustring
+    dim as ustring t = trim( ln, any wchr( 32, 9 ) )
+    if left( t, 1 ) <> "[" then return ""
+    dim as boolean aot = (left( t, 2 ) = "[[")
+    dim as long q = instr( t, "]" )
+    if q = 0 then return ""
+    dim as ustring nm = mid( t, iif( aot, 3, 2 ), q - iif( aot, 3, 2 ) )
+    dim as ustring o
+    for i as long = 1 to len( nm )
+        dim as ustring ch = mid( nm, i, 1 )
+        if (ch <> " ") andalso (ch <> wchr( 9 )) then o &= ch
+    next
+    o = lcase( o )
+    if aot then return "[[" & o
+    return o
+end function
+
+public function NormTable( byref table_ as const ustring ) as ustring
+    return HeaderOf_( "[" & table_ & "]" )
+end function
+
+' A key line's key, unquoted when it is quoted whole; "" for a comment, a blank or a header.
+private function KeyOf_( byref ln as const ustring ) as ustring
+    dim as ustring t = trim( ln, any wchr( 32, 9 ) )
+    if (len( t ) = 0) orelse (left( t, 1 ) = "#") orelse (left( t, 1 ) = "[") then return ""
+    ' the first '=' outside quotes
+    dim as long q = 0, eq = 0
+    for i as long = 1 to len( t )
+        dim as ustring ch = mid( t, i, 1 )
+        if q then
+            if (ch = """") andalso (q = 1) then q = 0
+            if (ch = "'") andalso (q = 2) then q = 0
+        elseif ch = """" then
+            q = 1
+        elseif ch = "'" then
+            q = 2
+        elseif ch = "=" then
+            eq = i
+            exit for
+        end if
+    next
+    if eq = 0 then return ""
+    dim as ustring k = trim( left( t, eq - 1 ), any wchr( 32, 9 ) )
+    if (len( k ) >= 2) andalso (((left( k, 1 ) = """") andalso (right( k, 1 ) = """")) orelse _
+                                ((left( k, 1 ) = "'") andalso (right( k, 1 ) = "'"))) then
+        k = mid( k, 2, len( k ) - 2 )
+    end if
+    return k
+end function
+
+' After the '=' of a key line: the value and the comment after it, as written. A value that is
+' left open on this line (a [ or { not closed, a """ or ''' string not ended) says so in open_.
+private sub ValueParts_( byref ln as const ustring, byref value_ as ustring, byref comment_ as ustring, _
+                         byref open_ as boolean )
+    value_ = "" : comment_ = "" : open_ = false
+    dim as long eq = 0, q = 0
+    for i as long = 1 to len( ln )
+        dim as ustring ch = mid( ln, i, 1 )
+        if q then
+            if (ch = """") andalso (q = 1) then q = 0
+            if (ch = "'") andalso (q = 2) then q = 0
+        elseif ch = """" then
+            q = 1
+        elseif ch = "'" then
+            q = 2
+        elseif ch = "=" then
+            eq = i
+            exit for
+        end if
+    next
+    if eq = 0 then exit sub
+    dim as ustring rest = mid( ln, eq + 1 )
+    ' a multi-line string: open unless it closes on this line
+    dim as ustring r0 = trim( rest, any wchr( 32, 9 ) )
+    if (left( r0, 3 ) = """""""") orelse (left( r0, 3 ) = "'''") then
+        dim as ustring delim = left( r0, 3 )
+        if instr( 4, r0, delim ) = 0 then
+            value_ = r0
+            open_ = true
+            exit sub
+        end if
+    end if
+    dim as long depth = 0, cpos = 0
+    q = 0
+    for i as long = 1 to len( rest )
+        dim as ustring ch = mid( rest, i, 1 )
+        if q = 1 then
+            if ch = "\" then
+                i += 1
+            elseif ch = """" then
+                q = 0
+            end if
+        elseif q = 2 then
+            if ch = "'" then q = 0
+        else
+            select case ch
+            case """" : q = 1
+            case "'" : q = 2
+            case "[", "{" : depth += 1
+            case "]", "}" : depth -= 1
+            case "#"
+                cpos = i
+                exit for
+            end select
+        end if
+    next
+    if cpos then
+        ' the comment with the blanks in front of it, so a rewrite keeps its column
+        value_ = trim( left( rest, cpos - 1 ), any wchr( 32, 9 ) )
+        dim as long g = cpos - 1
+        while (g > 0) andalso ((mid( rest, g, 1 ) = " ") orelse (mid( rest, g, 1 ) = wchr( 9 )))
+            g -= 1
+        wend
+        comment_ = mid( rest, g + 1 )
+    else
+        value_ = trim( rest, any wchr( 32, 9 ) )
+    end if
+    open_ = (depth > 0)
+end sub
+
+' The last line of the value that starts on line i: i itself, or the line that closes it.
+private function ValueEnd_( byref a as Array( of ustring ), byval i as long ) as long
+    dim as ustring v, c
+    dim as boolean open_
+    ValueParts_( a[i], v, c, open_ )
+    if open_ = false then return i
+    dim as ustring tv = trim( v, any wchr( 32, 9 ) )
+    if (left( tv, 3 ) = """""""") orelse (left( tv, 3 ) = "'''") then
+        dim as ustring delim = left( tv, 3 )
+        for j as long = i + 1 to a.Count( ) - 1
+            if instr( a[j], delim ) then return j
+        next
+        return a.Count( ) - 1
+    end if
+    ' brackets: count on, outside strings and comments
+    dim as long depth = 0
+    for j as long = i to a.Count( ) - 1
+        dim as ustring s = a[j]
+        if j = i then s = v
+        dim as long q = 0
+        for k as long = 1 to len( s )
+            dim as ustring ch = mid( s, k, 1 )
+            if q = 1 then
+                if ch = "\" then
+                    k += 1
+                elseif ch = """" then
+                    q = 0
+                end if
+            elseif q = 2 then
+                if ch = "'" then q = 0
+            else
+                select case ch
+                case """" : q = 1
+                case "'" : q = 2
+                case "[", "{" : depth += 1
+                case "]", "}" : depth -= 1
+                case "#" : exit for
+                end select
+            end if
+        next
+        if depth <= 0 then return j
+    next
+    return a.Count( ) - 1
+end function
+
+' ---------------------------------------------------------------------- where a table is
+
+' The table's header line (-1 for the top level, which has none) and the last line that belongs to
+' it (before the next header, trailing blanks and comments included). found = false: no such table.
+private sub TableSpan_( byref a as Array( of ustring ), byref table_ as const ustring, _
+                        byref hdr as long, byref last_ as long, byref found as boolean )
+    dim as ustring want = NormTable( table_ )
+    hdr = -1 : last_ = -1 : found = false
+    if len( table_ ) = 0 then
+        found = true
+        for i as long = 0 to a.Count( ) - 1
+            if len( HeaderOf_( a[i] ) ) then return
+            last_ = i
+        next
+        return
+    end if
+    dim as long i = 0
+    while i < a.Count( )
+        dim as ustring h = HeaderOf_( a[i] )
+        if len( h ) then
+            if found then exit while
+            if h = want then
+                found = true : hdr = i : last_ = i
+            end if
+        elseif found then
+            last_ = i
+        end if
+        if (found = false) orelse (len( h ) <> 0) then
+            i += 1
+        elseif len( KeyOf_( a[i] ) ) then
+            dim as long e = ValueEnd_( a, i )
+            last_ = e
+            i = e + 1
+        else
+            i += 1
+        end if
+    wend
+end sub
+
+' The line of key in the table, and the last line of its value; -1 = none.
+private sub KeySpan_( byref a as Array( of ustring ), byref table_ as const ustring, byref key_ as const ustring, _
+                      byref first_ as long, byref end_ as long )
+    first_ = -1 : end_ = -1
+    dim as long hdr, last_
+    dim as boolean found
+    TableSpan_( a, table_, hdr, last_, found )
+    if found = false then exit sub
+    dim as long i = hdr + 1
+    while i <= last_
+        dim as ustring k = KeyOf_( a[i] )
+        if len( k ) then
+            dim as long e = ValueEnd_( a, i )
+            if k = key_ then
+                first_ = i : end_ = e
+                exit sub
+            end if
+            i = e + 1
+        else
+            i += 1
+        end if
+    wend
+end sub
+
+' The line after the table's last key line (or its header): where a new key goes. Comments and
+' blanks after the last key -- commented samples, the gap before the next table -- stay below it.
+private function KeyInsertAt_( byref a as Array( of ustring ), byval hdr as long, byval last_ as long ) as long
+    dim as long at = hdr + 1
+    dim as long i = hdr + 1
+    while i <= last_
+        if len( KeyOf_( a[i] ) ) then
+            dim as long e = ValueEnd_( a, i )
+            at = e + 1
+            i = e + 1
+        else
+            i += 1
+        end if
+    wend
+    return at
+end function
+
+' Where a new [table] goes: after the last table of its kind -- its own parent ([target.x] for
+' [target.x.windows]) or a sibling ([profile.release] for [profile.fast]) -- else at the end.
+private function TableInsertAt_( byref a as Array( of ustring ), byref table_ as const ustring ) as long
+    dim as ustring want = NormTable( table_ )
+    dim as long dot = instrrev( want, "." )
+    if dot = 0 then return a.Count( )
+    dim as ustring parent_ = left( want, dot - 1 )
+    dim as long lastKin = -1
+    for i as long = 0 to a.Count( ) - 1
+        dim as ustring h = HeaderOf_( a[i] )
+        if len( h ) = 0 then continue for
+        if (h = parent_) orelse (left( h, len( parent_ ) + 1 ) = parent_ & ".") then lastKin = i
+    next
+    if lastKin < 0 then return a.Count( )
+    ' the end of that table: before the next header, less the blank lines in front of it
+    dim as long e = a.Count( )
+    for i as long = lastKin + 1 to a.Count( ) - 1
+        if len( HeaderOf_( a[i] ) ) then
+            e = i
+            exit for
+        end if
+    next
+    while (e - 1 > lastKin) andalso (len( trim( a[e - 1], any wchr( 32, 9 ) ) ) = 0)
+        e -= 1
+    wend
+    return e
+end function
+
+' ---------------------------------------------------------------------- the edits
+
+public function HasTable( byref text as const ustring, byref table_ as const ustring ) as boolean
+    dim as Array( of ustring ) a = Split_( text )
+    dim as long hdr, last_
+    dim as boolean found
+    TableSpan_( a, table_, hdr, last_, found )
+    return found
+end function
+
+public function HasKey( byref text as const ustring, byref table_ as const ustring, byref key_ as const ustring ) as boolean
+    dim as Array( of ustring ) a = Split_( text )
+    dim as long f, e
+    KeySpan_( a, table_, key_, f, e )
+    return f >= 0
+end function
+
+' The key's value as written (its lines joined by LF when it runs over several); "" = no such key.
+public function ValueText( byref text as const ustring, byref table_ as const ustring, byref key_ as const ustring ) as ustring
+    dim as Array( of ustring ) a = Split_( text )
+    dim as long f, e
+    KeySpan_( a, table_, key_, f, e )
+    if f < 0 then return ""
+    dim as ustring v, c
+    dim as boolean open_
+    ValueParts_( a[f], v, c, open_ )
+    for i as long = f + 1 to e
+        v &= wchr( 10 ) & a[i]
+    next
+    return v
+end function
+
+' text with [table] in it: unchanged when it is there, else an empty header added where its kind
+' goes, one blank line before it.
+public function AddTable( byref text as const ustring, byref table_ as const ustring ) as ustring
+    if len( table_ ) = 0 then return text
+    dim as Array( of ustring ) a = Split_( text )
+    dim as long hdr, last_
+    dim as boolean found
+    TableSpan_( a, table_, hdr, last_, found )
+    if found then return text
+    dim as long at = TableInsertAt_( a, table_ )
+    dim as Array( of ustring ) add_
+    if at > 0 then
+        if len( trim( a[at - 1], any wchr( 32, 9 ) ) ) then add_.Push( "" )
+    end if
+    add_.Push( "[" & table_ & "]" )
+    if (at < a.Count( )) andalso (len( trim( a[at], any wchr( 32, 9 ) ) ) > 0) then add_.Push( "" )
+    for k as long = add_.Count( ) - 1 to 0 step -1
+        a.Insert( at, add_[k] )
+    next
+    return Join_( a, Eol_( text ), true )
+end function
+
+' text with key = valueToml in [table]: see the header. The table is added when there is none.
+public function SetKey( byref text as const ustring, byref table_ as const ustring, _
+                        byref key_ as const ustring, byref valueToml as const ustring ) as ustring
+    dim as ustring t = AddTable( text, table_ )
+    dim as boolean endsEol = EndsEol_( t )
+    dim as Array( of ustring ) a = Split_( t )
+    dim as ustring keyText = key_
+    dim as boolean bare = (len( key_ ) > 0)
+    for i as long = 0 to len( key_ ) - 1
+        dim as long c = key_[i]
+        if ((c >= 48) andalso (c <= 57)) orelse ((c >= 65) andalso (c <= 90)) orelse _
+           ((c >= 97) andalso (c <= 122)) orelse (c = 45) orelse (c = 95) then continue for
+        bare = false
+    next
+    if bare = false then keyText = """" & key_ & """"
+    dim as long f, e
+    KeySpan_( a, table_, key_, f, e )
+    if f >= 0 then
+        ' in place: the indent before the key and a comment after the value kept
+        dim as ustring v, c
+        dim as boolean open_
+        ValueParts_( a[f], v, c, open_ )
+        dim as ustring ln = a[f]
+        dim as long ind = 0
+        while (ind < len( ln )) andalso ((ln[ind] = 32) orelse (ln[ind] = 9))
+            ind += 1
+        wend
+        dim as ustring nl_ = left( ln, ind ) & keyText & " = " & valueToml
+        if (len( c ) > 0) andalso (open_ = false) then nl_ &= c
+        for k as long = e to f step -1
+            a.Remove( k )
+        next
+        a.Insert( f, nl_ )
+    else
+        dim as long hdr, last_
+        dim as boolean found
+        TableSpan_( a, table_, hdr, last_, found )
+        a.Insert( KeyInsertAt_( a, hdr, last_ ), keyText & " = " & valueToml )
+    end if
+    return Join_( a, Eol_( text ), endsEol )
+end function
+
+' text without key in [table]; unchanged when it is not there.
+public function RemoveKey( byref text as const ustring, byref table_ as const ustring, byref key_ as const ustring ) as ustring
+    dim as Array( of ustring ) a = Split_( text )
+    dim as long f, e
+    KeySpan_( a, table_, key_, f, e )
+    if f < 0 then return text
+    for k as long = e to f step -1
+        a.Remove( k )
+    next
+    return Join_( a, Eol_( text ), EndsEol_( text ) )
+end function
+
+' text without [table] and the lines up to the next header (its sub-tables are tables of their own
+' and stay); one blank line left between what was before and after it. Unchanged when it is not
+' there; the top level is never removed.
+public function RemoveTable( byref text as const ustring, byref table_ as const ustring ) as ustring
+    if len( table_ ) = 0 then return text
+    dim as Array( of ustring ) a = Split_( text )
+    dim as long hdr, last_
+    dim as boolean found
+    TableSpan_( a, table_, hdr, last_, found )
+    if found = false then return text
+    ' comments and blanks just above the next header introduce THAT table: they stay
+    dim as long e = last_
+    if e + 1 < a.Count( ) then
+        while e > hdr
+            dim as ustring t = trim( a[e], any wchr( 32, 9 ) )
+            if (len( t ) > 0) andalso (left( t, 1 ) <> "#") then exit while
+            e -= 1
+        wend
+    end if
+    for k as long = e to hdr step -1
+        a.Remove( k )
+    next
+    ' two blank lines meeting where the table was become one; none left at either end
+    if (hdr = 0) andalso (a.Count( ) > 0) then
+        if len( trim( a[0], any wchr( 32, 9 ) ) ) = 0 then a.Remove( 0 )
+    end if
+    if (hdr > 0) andalso (hdr < a.Count( )) then
+        if (len( trim( a[hdr - 1], any wchr( 32, 9 ) ) ) = 0) andalso (len( trim( a[hdr], any wchr( 32, 9 ) ) ) = 0) then a.Remove( hdr )
+    end if
+    while (a.Count( ) > 0) andalso (len( trim( a[a.Count( ) - 1], any wchr( 32, 9 ) ) ) = 0)
+        a.Remove( a.Count( ) - 1 )
+    wend
+    return Join_( a, Eol_( text ), true )
+end function
+
+' A single-line array's items, as written ("'a'", "\"b\"", "3"): ok = false when arrayText is no
+' [ ... ] on one line. Commas inside quotes are not separators.
+public function ArrayItems( byref arrayText as const ustring, byref ok as boolean ) as Array( of ustring )
+    dim as Array( of ustring ) items
+    dim as ustring v = trim( arrayText, any wchr( 32, 9 ) )
+    ok = (left( v, 1 ) = "[") andalso (right( v, 1 ) = "]") andalso (instr( v, wchr( 10 ) ) = 0)
+    if ok = false then return items
+    dim as ustring inner = mid( v, 2, len( v ) - 2 ), cur
+    dim as long q = 0
+    for i as long = 1 to len( inner )
+        dim as ustring ch = mid( inner, i, 1 )
+        if q = 1 then
+            if ch = "\" then
+                cur &= ch & mid( inner, i + 1, 1 )
+                i += 1
+                continue for
+            end if
+            if ch = """" then q = 0
+        elseif q = 2 then
+            if ch = "'" then q = 0
+        elseif ch = """" then
+            q = 1
+        elseif ch = "'" then
+            q = 2
+        elseif ch = "," then
+            if len( trim( cur, any wchr( 32, 9 ) ) ) then items.Push( trim( cur, any wchr( 32, 9 ) ) )
+            cur = ""
+            continue for
+        end if
+        cur &= ch
+    next
+    if len( trim( cur, any wchr( 32, 9 ) ) ) then items.Push( trim( cur, any wchr( 32, 9 ) ) )
+    return items
+end function
