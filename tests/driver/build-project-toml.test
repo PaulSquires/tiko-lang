@@ -1,0 +1,10 @@
+'' A MANIFEST NAMED project.toml (docs/tkEdit PROJECTS.md C1) is read as tiko.toml is, and its
+'' [run] table -- an editor's, holding even what tiko's TOML subset refuses, a float -- is
+'' skipped unread (C2). --manifest may name the file itself; metadata reports that name.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bpt/cache
+'' CLEAN: build/.bpt
+'' ARGS: metadata -target windows-x86_64 --manifest tests/driver/src/build-projtoml/project.toml
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: {"format":1,"package":{"name":"projdemo","manifest":"tests/driver/src/build-projtoml/project.toml","root":"tests/driver/src/build-projtoml"}
+'' EXPECT-OUT: {"target":"app","root":"tests/driver/src/build-projtoml/src/main.tiko"

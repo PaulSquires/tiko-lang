@@ -1,4 +1,4 @@
-'' manifest.tiko -- a package's tiko.toml (ADR 0017; RFC-0007 §2).
+'' manifest.tiko -- a package's manifest, project.toml or tiko.toml (ADR 0017; RFC-0007 §2).
 ''
 '' A TOML SUBSET, read line by line: '#' comments, '[table]' and '[a.b.c]' headers, bare and
 '' quoted keys, basic strings with \\ \" \n \t \uXXXX, literal strings, integers, booleans,
@@ -25,8 +25,20 @@
 
 namespace Tko.Modules
 
+function ManifestName( byref dir_ as string ) as string
+    if fs.IsFile( JoinPath( dir_, "project.toml" ) ) then return "project.toml"
+    if fs.IsFile( JoinPath( dir_, "tiko.toml" ) ) then return "tiko.toml"
+    return ""
+end function
+
 function HasManifest( byref dir_ as string ) as boolean
-    return fs.IsFile( JoinPath( dir_, "tiko.toml" ) )
+    return len( ManifestName( dir_ ) ) > 0
+end function
+
+'' [run] and [run.<x>]: the editor's own table (tkEdit's command line, working folder,
+'' environment), skipped unread so tiko never refuses what an editor keeps there.
+private function RunTable_( byref table_ as string ) as boolean
+    return (table_ = "run") orelse (left( table_, 4 ) = "run.")
 end function
 
 type TomlCursor_
@@ -178,7 +190,7 @@ private function Value_( byref c as TomlCursor_, byref v as string, byref kind a
             '' and the elements travel joined by LF, where it would vanish: 'copy_to = [""]'
             '' copied nowhere and said nothing. The directory of tiko.toml itself is ".".
             if len( one_ ) = 0 then
-                c.err_ = "an empty string in an array names nothing (tiko.toml's own directory is ""."")"
+                c.err_ = "an empty string in an array names nothing (the manifest's own directory is ""."")"
                 return false
             end if
             v &= iif( n > 0, chr( 10 ), "" ) & one_
@@ -427,7 +439,14 @@ end function
 function LoadManifest _
     ( byref ctx as Tko.CompilerContext, byref dir_ as string, byref m as Manifest ) as boolean
 
-    dim as string file_ = JoinPath( dir_, "tiko.toml" )
+    dim as string name_ = ManifestName( dir_ )
+    if len( name_ ) = 0 then return false
+    dim as string file_ = JoinPath( dir_, name_ )
+    '' ONE MANIFEST PER PACKAGE: with both names there, neither is read.
+    if (name_ = "project.toml") andalso fs.IsFile( JoinPath( dir_, "tiko.toml" ) ) then
+        ctx.diags.ReportGlobal( Tko.TKO0144, file_ & ": its directory also holds tiko.toml -- keep one of the two" )
+        return false
+    end if
     dim as string text_
     if Tko.DiskCache.ReadAll( file_, text_ ) = false then return false
     m.dir_ = NormPath( dir_ )
@@ -447,6 +466,7 @@ function LoadManifest _
         c.s = ln
         c.p = 1
         if AtEnd_( c ) then continue while
+        if (c.s[c.p - 1] <> asc( "[" )) andalso RunTable_( table_ ) then continue while
         dim as string why = ""
         if c.s[c.p - 1] = asc( "[" ) then
             if mid( c.s, c.p, 2 ) = "[[" then
@@ -459,7 +479,8 @@ function LoadManifest _
                     table_ = Tko.Text.LowerAscii( trim( mid( c.s, c.p + 1, q - c.p - 1 ) ) )
                     c.p = q + 1
                     if AtEnd_( c ) = false then why = "text after a table header"
-                    dim as boolean known = (table_ = "package") orelse (table_ = "dependencies") orelse (table_ = "defines")
+                    dim as boolean known = (table_ = "package") orelse (table_ = "dependencies") orelse (table_ = "defines") orelse _
+                                           RunTable_( table_ )
                     if (known = false) andalso (left( table_, 7 ) = "vendor.") then
                         known = true
                         dim as string vm = mid( table_, 8 )

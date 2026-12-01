@@ -1,0 +1,13 @@
+'' 'tiko build' OF A project.toml PACKAGE (docs/tkEdit PROJECTS.md C1): its target builds into
+'' out/debug/ beside project.toml and runs; the [run] table changes nothing tiko does (C2).
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bptr/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bptr
+'' COPY: tests/driver/src/build-projtoml => build/.bptr/pkg
+'' ARGS: build -target windows-x86_64 --manifest build/.bptr/pkg --message-format json
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: {"event":"build-start","format":1,"target":"app","profile":"debug","roots":["build/.bptr/pkg/src/main.tiko"]}
+'' EXPECT-OUT: {"event":"artifact","kind":"exe","path":"build/.bptr/pkg/out/debug/app.exe"}
+'' RUN: build/.bptr/pkg/out/debug/app.exe
+'' EXPECT-RUN-OUT: built from project.toml

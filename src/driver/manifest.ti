@@ -8,7 +8,7 @@
 namespace Tko.Modules
 
 type Manifest
-    as string  dir_          '' the directory holding tiko.toml
+    as string  dir_          '' the directory holding project.toml or tiko.toml
     as string  name          '' [package] name, lower case
     '' [dependencies] x = { path = "..." }: the key, and the path resolved against dir_.
     as StrVec  depNames
@@ -44,10 +44,16 @@ type Manifest
     as StrVec  vendorRtFiles
 end type
 
-'' READ dir_/tiko.toml. False with the reason reported (TKO0144) when it is not the subset
-'' RFC-0007 §2 allows; when the file is not there, false and nothing reported -- ask
-'' HasManifest first.
+'' THE MANIFEST'S NAME: project.toml or tiko.toml, one format under two names (docs/tkEdit
+'' PROJECTS.md C1). "" when dir_ has neither; project.toml when it has both, which
+'' LoadManifest refuses. HasManifest: either is there.
+declare function ManifestName( byref dir_ as string ) as string
 declare function HasManifest( byref dir_ as string ) as boolean
+
+'' READ dir_'s manifest. False with the reason reported (TKO0144) when it is not the subset
+'' RFC-0007 §2 allows, or when dir_ holds both names; when there is none, false and nothing
+'' reported -- ask HasManifest first. A [run] table (and [run.<x>]) is the editor's and is
+'' skipped unread (PROJECTS.md C2).
 declare function LoadManifest _
     ( byref ctx as Tko.CompilerContext, byref dir_ as string, byref m as Manifest ) as boolean
 

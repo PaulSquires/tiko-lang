@@ -516,7 +516,7 @@ private function Metadata_ _
     next
     dim as string pkg = "null"
     if hasM then
-        pkg = "{""name"":" & JsonStr( m.name ) & ",""manifest"":" & JsonStr( Rel( mdir, "tiko.toml" ) ) & _
+        pkg = "{""name"":" & JsonStr( m.name ) & ",""manifest"":" & JsonStr( Rel( mdir, Tko.Modules.ManifestName( mdir ) ) ) & _
               ",""root"":" & JsonStr( mdir ) & "}"
     end if
     dim as string sj = obs.searchJson
@@ -553,15 +553,16 @@ function Entry( byref args as Tko.StrVec ) as int32
     ctx.options.diagFile = a.diagFile
     if Tko.DiagOut.Start( ctx ) = false then ok = false
 
-    '' THE MANIFEST: '--manifest' -- tiko.toml or the directory holding it -- else the nearest
-    '' tiko.toml at or above the current directory, if any. Paths in it stay relative to it.
+    '' THE MANIFEST: '--manifest' -- project.toml / tiko.toml or the directory holding it -- else
+    '' the nearest one at or above the current directory, if any. Paths in it stay relative to it.
     dim as string mdir = ""
     if len( a.manifest ) > 0 then
         mdir = a.manifest
-        if lcase( right( mdir, 9 ) ) = "tiko.toml" then mdir = Tko.Modules.DirOfFile( mdir )
+        dim as string low = lcase( mdir )
+        if (right( low, 9 ) = "tiko.toml") orelse (right( low, 12 ) = "project.toml") then mdir = Tko.Modules.DirOfFile( mdir )
         if len( mdir ) = 0 then mdir = "."
         if Tko.Modules.HasManifest( mdir ) = false then
-            ctx.diags.ReportGlobal( Tko.TKO0144, "no tiko.toml in '" & mdir & "'" )
+            ctx.diags.ReportGlobal( Tko.TKO0144, "no project.toml or tiko.toml in '" & mdir & "'" )
             ok = false
         end if
     else
