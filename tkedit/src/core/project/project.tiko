@@ -29,7 +29,7 @@
 using containers
 using outcome
 
-public const MANIFEST_FILE = "tiko.toml"       ' what a new project is written as (until P4)
+public const MANIFEST_FILE = "project.toml"    ' what a new project is written as (PROJECTS.md PJ2)
 public const PROJECT_FILE = "project.toml"
 public const LEGACY_FILE = "tiko.toml"
 public const PROJECTS_DIR = "projects"
@@ -234,9 +234,10 @@ public function SetTableKey( byref text as const ustring, byref table_ as const 
     return out_
 end function
 
-' A new project's tiko.toml: a package and one target whose main is mainFile (a name in the folder),
-' with every other table tiko reads there, and each table's keys as commented samples to fill in
-' (author 2026-10-27). tiko builds it as it is, and with the samples uncommented (probed).
+' A new project's project.toml: a package and one target whose main is mainFile (a name in the
+' folder), with every other table tiko reads there and tkEdit's [run], each table's keys as commented
+' samples to fill in (author 2026-10-27). tiko builds it as it is, and with the samples uncommented
+' (probed; [run] needs a tiko that skips it, tiko-lang 1f3ec467c or later).
 ' [vendor.<module>] is left out: it is what a vendor package ships, not an application's.
 ' The target's name keeps letters, digits, - and _ (a bare TOML key); anything else becomes '_'.
 public function NewManifestText( byref pkg as const ustring, byref target as const ustring, _
@@ -303,6 +304,14 @@ public function NewManifestText( byref pkg as const ustring, byref target as con
     t &= "# [profile.fast]" & nl
     t &= "# inherits = 'release'" & nl
     t &= "# options = ['-mt']" & nl
+    t &= nl
+    t &= "[run]" & nl
+    t &= "# how tkEdit runs the program; tiko skips this table:" & nl
+    t &= "# command_line = '-v'                     # its arguments (Run Arguments writes this)" & nl
+    t &= "# working_dir = 'out'                     # where it runs; '' = its own folder" & nl
+    t &= "# env = { APP_MODE = 'test' }             # added to its environment" & nl
+    t &= "# run_in_terminal = true                  # left out = settings.toml's" & nl
+    t &= "# default_build = 'release'               # the build a new session starts on" & nl
     return t
 end function
 

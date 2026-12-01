@@ -202,8 +202,8 @@ public sub FinishPass( byref t as Tally, byval sc as single )
     ' Save As Project on a form: a project around it, one folder up, that builds
     t.Check( mw.SaveAsProject( ), P( sc, "Save As Project on a form" ) )
     tkTest_PumpFor( h, 150 )
-    t.Check( fs.IsFile( fs.PathJoin( dir_, "tiko.toml" ) ) andalso fs.IsFile( fs.PathJoin( dir_, "main.tiko" ) ), P( sc, "its files are beside the form's folder" ) )
-    t.Check( fs.IsFile( fs.PathJoin( dir_, "frmOne", "tiko.toml" ) ) = false, P( sc, "not inside it" ) )
+    t.Check( fs.IsFile( fs.PathJoin( dir_, "project.toml" ) ) andalso fs.IsFile( fs.PathJoin( dir_, "main.tiko" ) ), P( sc, "its files are beside the form's folder" ) )
+    t.Check( fs.IsFile( fs.PathJoin( dir_, "frmOne", "project.toml" ) ) = false, P( sc, "not inside it" ) )
     t.Check( mw.ProjOpen andalso (mw.Active( ) <> 0) andalso (mw.Active( )->Designer <> 0), P( sc, "the project is open, the form in front" ) )
     mw.StartBuild( build.BuildAction.Compile, false )
     t.Check( WaitBuild( mw ) andalso mw.BuildSucceeded, P( sc, "and it builds: " & right( mw.BuildRaw, 500 ) ) )
@@ -247,7 +247,7 @@ public sub FinishPass( byref t as Tally, byval sc as single )
     mw.Choosing = mainwin.PickKind.NewItem
     mw.Chosen( mainwin.NEWITEM_CONSOLE_PROJECT )
     tkTest_PumpFor( h, 150 )
-    t.Check( mw.ProjOpen andalso fs.IsFile( fs.PathJoin( projC, "tiko.toml" ) ) andalso (lcase( mw.ActivePath( ) ) = lcase( fs.PathJoin( projC, "main.tiko" ) )), _
+    t.Check( mw.ProjOpen andalso fs.IsFile( fs.PathJoin( projC, "project.toml" ) ) andalso (lcase( mw.ActivePath( ) ) = lcase( fs.PathJoin( projC, "main.tiko" ) )), _
              P( sc, "New > Console Project: open, its main in front" ) )
     mw.StartBuild( build.BuildAction.Compile, false )
     t.Check( WaitBuild( mw ) andalso mw.BuildSucceeded, P( sc, "and it builds: " & right( mw.BuildRaw, 500 ) ) )
@@ -258,9 +258,9 @@ public sub FinishPass( byref t as Tally, byval sc as single )
     mw.Choosing = mainwin.PickKind.NewItem
     mw.Chosen( mainwin.NEWITEM_GUI )
     tkTest_PumpFor( h, 150 )
-    t.Check( fs.IsFile( fs.PathJoin( proj, "tiko.toml" ) ) andalso fs.IsFile( fs.PathJoin( proj, "main.tiko" ) ) andalso _
+    t.Check( fs.IsFile( fs.PathJoin( proj, "project.toml" ) ) andalso fs.IsFile( fs.PathJoin( proj, "main.tiko" ) ) andalso _
              fs.IsFile( fs.PathJoin( proj, "frmMain", "frmMain.tkform" ) ) andalso (fs.Exists( fs.PathJoin( proj, "shared" ) ) = false), _
-             P( sc, "New > GUI Application: tiko.toml, main.tiko, frmMain/, no shared/" ) )
+             P( sc, "New > GUI Application: project.toml, main.tiko, frmMain/, no shared/" ) )
     t.Check( fs.IsFile( fs.PathJoin( proj, "appTheme", "appTheme.tktheme" ) ) andalso fs.IsFile( fs.PathJoin( proj, "appTheme", "appTheme.design.tiko" ) ) _
              andalso (instr( fs.ReadAllText( fs.PathJoin( proj, "main.tiko" ) ).ValueOr( "" ), "appTheme.Install( )" ) > 0), _
              P( sc, "and its theme: appTheme/, installed by main" ) )

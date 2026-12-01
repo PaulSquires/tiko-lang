@@ -170,12 +170,12 @@ public sub ResourcePass( byref t as Tally, byval sc as single )
     ' ---- the program's icon: brand ticked, OK -> app.ico, app.rc and tiko.toml's line; unticked -> gone
     dim as ustring ico = fs.PathJoin( resDir, "app.ico" ), rcf = fs.PathJoin( resDir, "app.rc" )
     t.Check( OpenCenter( mw, 4 ) andalso gResAppBox, P( sc, "an image shows the Application icon box; ticked, OK" ) )
-    dim as ustring toml = fs.ReadAllText( fs.PathJoin( proj, "tiko.toml" ) ).ValueOr( none )
+    dim as ustring toml = fs.ReadAllText( fs.PathJoin( proj, "project.toml" ) ).ValueOr( none )
     tkres = fs.ReadAllText( fs.PathJoin( resDir, "appResources.tkres" ) ).ValueOr( none )
     t.Check( fs.IsFile( ico ) andalso fs.IsFile( rcf ) andalso (instr( toml, "resources = [""appResources/app.rc""]" ) > 0) _
-             andalso (instr( tkres, "app_icon = ""brand""" ) > 0), P( sc, "app.ico, app.rc, the tiko.toml line and app_icon written" ) )
+             andalso (instr( tkres, "app_icon = ""brand""" ) > 0), P( sc, "app.ico, app.rc, the project.toml line and app_icon written" ) )
     t.Check( OpenCenter( mw, 5 ), P( sc, "unticked, OK" ) )
-    toml = fs.ReadAllText( fs.PathJoin( proj, "tiko.toml" ) ).ValueOr( none )
+    toml = fs.ReadAllText( fs.PathJoin( proj, "project.toml" ) ).ValueOr( none )
     t.Check( (fs.IsFile( ico ) = false) andalso (fs.IsFile( rcf ) = false) andalso (instr( toml, "app.rc" ) = 0), P( sc, "and all three gone again" ) )
     ' a Remove's warning names the control's property -- but not the one a "..." is picking for
     c->SelectOnly( "Button1" )

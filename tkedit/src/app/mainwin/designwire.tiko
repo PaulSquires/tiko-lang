@@ -1337,8 +1337,8 @@ function Window.WriteThemeGenerated( byref path as const ustring, byref text as 
     return true
 end function
 
-' A project around a form that has none: tiko.toml and a main beside the form's folder, because that
-' folder is a module. A tiko.toml already there is opened as it stands.
+' A project around a form that has none: project.toml and a main beside the form's folder, because
+' that folder is a module. A project.toml or tiko.toml already there is opened as it stands.
 function Window.NewProjectForForm( byref formPath as const ustring ) as boolean
     dim as ustring formDir = fs.PathParent( formPath ), formName = fs.PathStem( formPath )
     if lcase( fs.PathFileName( formDir ) ) <> lcase( formName ) then
@@ -1346,9 +1346,10 @@ function Window.NewProjectForForm( byref formPath as const ustring ) as boolean
         return false
     end if
     dim as ustring dir_ = fs.PathParent( formDir )
-    dim as ustring manifest = fs.PathJoin( dir_, project.MANIFEST_FILE )
+    dim as ustring manifest = project.ManifestIn( dir_ )
     dim as ustring mainPath = fs.PathJoin( dir_, "main.tiko" )
-    if fs.IsFile( manifest ) = false then
+    if len( manifest ) = 0 then
+        manifest = fs.PathJoin( dir_, project.MANIFEST_FILE )
         if fs.Exists( mainPath ) then
             this.SetMessage( strings.Format( i18n.Tr( "message.form_exists", "{} already exists" ), mainPath ) )
             return false
@@ -1373,8 +1374,9 @@ function Window.NewProjectFolder( byref folder as const ustring, byref dir_ as u
         if len( dir_ ) = 0 then return false
     end if
     manifest = fs.PathJoin( dir_, project.MANIFEST_FILE )
-    if fs.Exists( manifest ) then
-        this.SetMessage( strings.Format( i18n.Tr( "message.form_exists", "{} already exists" ), manifest ) )
+    dim as ustring there = project.ManifestIn( dir_ )      ' a project.toml or a tiko.toml
+    if len( there ) then
+        this.SetMessage( strings.Format( i18n.Tr( "message.form_exists", "{} already exists" ), there ) )
         return false
     end if
     fs.CreateDirAll( dir_ )

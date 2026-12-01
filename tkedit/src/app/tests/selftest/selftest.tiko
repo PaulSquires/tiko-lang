@@ -2223,30 +2223,31 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     mw.CloseDoc( sdoc )
     mw.ShowDoc( mw.FindOpen( mainF ) )
 
-    ' ---- the Project panel with no project: a tiko.toml written in main.tiko's folder (target
-    ' "main", main = main.tiko), the project opens and its tiko.toml is in front; clicked again it
+    ' ---- the Project panel with no project: a project.toml written in main.tiko's folder (target
+    ' "main", main = main.tiko), the project opens and its project.toml is in front; clicked again it
     ' stays there (no options file any more: PROJECTS.md §8); saving it applies its [run]
     t.Check( mw.StatusText( mainwin.StatusPanel.Project ) = "Project", P( sc, "a Project panel" ) )
     ClickPanel( mw, mainwin.StatusPanel.Project )
     dim as ustring pf = fs.PathJoin( dir_, project.MANIFEST_FILE )
     t.Check( mw.ProjOpen andalso fs.IsFile( pf ) andalso (mw.Proj.Targets.Count( ) = 1) andalso _
-             (lcase( mw.Proj.MainOf( "main" ) ) = lcase( mainF )), P( sc, "tiko.toml written: target main, main.tiko its main" ) )
+             (lcase( mw.Proj.MainOf( "main" ) ) = lcase( mainF )), P( sc, "project.toml written: target main, main.tiko its main" ) )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso (instr( mw.View( ).Text( ), "[target.main]" ) > 0), _
-             P( sc, "and the project's tiko.toml in front: " & mw.ActivePath( ) ) )
+             P( sc, "and the project's project.toml in front: " & mw.ActivePath( ) ) )
     t.Check( instr( mw.StatusTip( mainwin.StatusPanel.Project ), mw.Proj.Path & ": " ) = 1, _
-             P( sc, "the panel's tooltip starts with the tiko.toml: " & mw.StatusTip( mainwin.StatusPanel.Project ) ) )
+             P( sc, "the panel's tooltip starts with the project.toml: " & mw.StatusTip( mainwin.StatusPanel.Project ) ) )
     dim as long nDocs = mw.Docs.Count( )
     ClickPanel( mw, mainwin.StatusPanel.Project )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso (mw.Docs.Count( ) = nDocs), _
-             P( sc, "clicked with tiko.toml in front: it stays, no other file opens: " & mw.ActivePath( ) ) )
-    mw.View( ).ReplaceAllText( mw.View( ).Text( ) & nl & "[run]" & nl & "command_line = 'x y'" & nl )
+             P( sc, "clicked with project.toml in front: it stays, no other file opens: " & mw.ActivePath( ) ) )
+    t.Check( instr( mw.View( ).Text( ), nl & "[run]" & nl ) > 0, P( sc, "a new project file has a [run] table to fill in" ) )
+    mw.View( ).ReplaceAllText( strings.Replace( mw.View( ).Text( ), nl & "[run]" & nl, nl & "[run]" & nl & "command_line = 'x y'" & nl ) )
     Chord( h, SDLK_S, SDL_SCANCODE_S, KMOD_PRIMARY )
     t.Check( mw.ProjOpen andalso (mw.Proj.Run.CommandLine = "x y"), _
-             P( sc, "saving tiko.toml applied its [run]: command line '" & mw.Proj.Run.CommandLine & "'" ) )
+             P( sc, "saving project.toml applied its [run]: command line '" & mw.Proj.Run.CommandLine & "'" ) )
     mw.ShowDoc( mw.FindOpen( mainF ) )
     ClickPanel( mw, mainwin.StatusPanel.Project )
     t.Check( (lcase( mw.ActivePath( ) ) = lcase( pf )) andalso mw.ProjOpen andalso (mw.Docs.Count( ) = nDocs), _
-             P( sc, strings.Format( "with a source in front the panel shows tiko.toml, no new buffer ({} buffers)", mw.Docs.Count( ) ) ) )
+             P( sc, strings.Format( "with a source in front the panel shows project.toml, no new buffer ({} buffers)", mw.Docs.Count( ) ) ) )
     mw.CloseDoc( mw.FindOpen( pf ) )
     mw.ShowDoc( mw.FindOpen( mainF ) )
     dim as ustring title = *SDL_GetWindowTitle( h->win )
@@ -2300,7 +2301,7 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     dim as ustring pft = fs.ReadAllText( pf ).ValueOr( "" )
     t.Check( (mw.Finder.isOpen = false) andalso (mw.Proj.Run.CommandLine = "one ""two words""") andalso _
              (instr( pft, "[run]" & nl & "command_line = 'one ""two words""'" ) > 0) andalso (instr( pft, "[target.main]" ) > 0), _
-             P( sc, "Enter set it, in tiko.toml's [run], the rest of the file kept" ) )
+             P( sc, "Enter set it, in project.toml's [run], the rest of the file kept" ) )
 
     ' ---- Shift+F5: Run, in a terminal, with the project's command line
     gLaunched.Clear( )
@@ -2398,14 +2399,14 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     t.Check( fs.IsFile( project.SessionPath( cfg, pf ) ), P( sc, "its session is in the config folder" ) )
     t.Check( mw.CloseProject( ) andalso (mw.ProjOpen = false), P( sc, "Close Project" ) )
     t.Check( (mw.Docs.Count( ) = 1) andalso mw.Docs[0]->IsNew( ), P( sc, "its buffers closed" ) )
-    t.Check( mw.OpenFile( pf ), P( sc, "opening tiko.toml opens the project" ) )
+    t.Check( mw.OpenFile( pf ), P( sc, "opening project.toml opens the project" ) )
     t.Check( (mw.Recent.Count( ) > 0) andalso (lcase( mw.Recent.Item( 0 ) ) = lcase( pf )), P( sc, "the project is the most recent file" ) )
     mw.OpenChooser( mainwin.PickKind.Recent )
-    t.Check( mw.Chooser.IsOpen( ) andalso (mw.Chooser.Rows.Count( ) > 0) andalso (mw.Chooser.Rows[0].Cells[1] = "tiko.toml  [project]"), _
+    t.Check( mw.Chooser.IsOpen( ) andalso (mw.Chooser.Rows.Count( ) > 0) andalso (mw.Chooser.Rows[0].Cells[1] = "project.toml  [project]"), _
              P( sc, "the recent list marks it a project" ) )
     mw.Chooser.Close( )
     t.Check( mw.ProjOpen andalso (mw.FindOpen( mainF ) <> 0) andalso (lcase( mw.ActivePath( ) ) = lcase( pf )), _
-             P( sc, "main.tiko is back, and tiko.toml shown to edit: " & mw.ActivePath( ) ) )
+             P( sc, "main.tiko is back, and project.toml shown to edit: " & mw.ActivePath( ) ) )
     t.Check( mw.Proj.Run.CommandLine = "one ""two words""", P( sc, "the command line kept: " & mw.Proj.Run.CommandLine ) )
     ' a file in the folder that was never opened is the project's
     dim as ustring other = fs.PathJoin( dir_, "util.tiko" )

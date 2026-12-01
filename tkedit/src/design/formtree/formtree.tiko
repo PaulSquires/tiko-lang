@@ -90,7 +90,7 @@ public function GenerateReport( byref path as const ustring, byref outText as us
 end function
 
 ' The glyph numbering of the project a form is in: its appGlyphs/appGlyphs.tkglyphs [codes], looked
-' for from the form's folder up to the folder with the project's tiko.toml. None: the glyphs are
+' for from the form's folder up to the folder with the project's project.toml or tiko.toml. None: the glyphs are
 ' written at their source fonts' codes, as before a project's first build.
 private function ProjectGlyphCodes_( byref formPath as const ustring ) as Array( of Setting )
     dim as Array( of Setting ) codes
@@ -103,7 +103,7 @@ private function ProjectGlyphCodes_( byref formPath as const ustring ) as Array(
             codes = gd.Codes
             exit while
         end if
-        if fs.IsFile( fs.PathJoin( d, "tiko.toml" ) ) then exit while
+        if fs.IsFile( fs.PathJoin( d, "project.toml" ) ) orelse fs.IsFile( fs.PathJoin( d, "tiko.toml" ) ) then exit while
         dim as ustring up = fs.PathParent( d )
         if up = d then exit while
         d = up

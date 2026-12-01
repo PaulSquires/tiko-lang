@@ -40,7 +40,7 @@ the name `tiko-studio` → `tkEdit` (incl. `platform.APP_NAME` and the run-scrip
 | `src/app/popuplist` | — | new: the one chooser popup (query box + tkListTree, fuzzy filter, Ctrl-release accept) |
 | `src/core/session` | `src/core/projstate` (shape) | new: session.toml / a project's session file, `StoredPath`/`FullPath` from projstate |
 | `src/core/tests/sessionsuite` | — | new |
-| `src/core/project` | — | new: reads the project's tiko.toml, the per-project options file; `SplitArgs` from tiko-studio's `tsc/manifest` |
+| `src/core/project` | — | new: reads the project's project.toml / tiko.toml (and splices its `[run]`), moves the old per-project options file; `SplitArgs` from tiko-studio's `tsc/manifest` |
 | `src/core/tests/projectsuite` | — | new |
 | `src/core/tests/fmtsuite` | `src/core/tests/fmtsuite` | — |
 | `src/core/tests/keysdoc.tiko` | — | new: KEYS.md from the command table |
