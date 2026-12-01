@@ -101,6 +101,7 @@ public type SettingsDialog
     CompilerFound as ustring              ' the "in force" lines: what the host found
     AdapterFound as ustring
     CurPage as long
+    StartPage as long                     ' the page shown first (set before Open); Page.Editor = 0
 
     PageList as TK_WIDGET ptr
     Pages as dlgparts.PageSet             ' the pages, their rows, lists and paths
@@ -372,7 +373,7 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
         if f->Tag then cast( SettingsDialog ptr, f->Tag )->Layout( )
     end sub )
     tkForm_Show( Win )
-    this.ShowPage( Page.Editor )
+    this.ShowPage( iif( (StartPage >= 0) andalso (StartPage < PAGE_COUNT), StartPage, Page.Editor ) )
 end sub
 
 ' Work into the controls.

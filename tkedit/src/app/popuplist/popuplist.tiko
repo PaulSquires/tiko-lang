@@ -36,6 +36,9 @@ using tkTheme
 using tkPaint
 
 public const ROW_CY = 22                 ' one list row, unscaled
+' A row's first cell saying "this is the one in force" (the build, the encoding, the line ending):
+' drawn as the icon font's check mark (TK_ICON_CHECKMARK) when the picker has GlyphFont.
+public const CHECK = !"\u2713"
 const ID_QUERY = 1
 const ID_LIST = 2
 
@@ -43,6 +46,7 @@ public type PickRow
     Cells as Array( of ustring )         ' one per column
     Key   as ustring                     ' what the query matches; "" = the first cell
     Tag   as long                        ' the caller's: handed back by OnPick
+    LineBelow as boolean                 ' a separator line under the row (Build Configurations...)
 end type
 
 public type PickedProc as sub( byval payload as any ptr, byval tag as long )
@@ -68,6 +72,7 @@ public type Picker
     OnToggle as PickedProc               ' tag = 0
     SeedQuery as ustring                 ' the query box's text when it opens
     Cue      as ustring                  ' the query box's cue banner: what is asked for
+    GlyphFont as TTF_Font ptr            ' the icon font CHECK is drawn in; 0 = the text's
     OnPick   as PickedProc
     OnMove   as PickedProc               ' the selection moved (Move): tag = the selected row's
     OnCancel as PickedProc               ' closed with no pick (Esc, the focus leaving): tag = -1
@@ -136,12 +141,29 @@ private sub PaintPickRow( byval pi as TKLISTTREE_PAINTINFO ptr )
     b->SetBackColor( back_ )
     b->PaintRect( @pi->rc )
     b->SetForeColor( fore )
+    dim as Picker ptr pk = PickerOf( pi->hList->pHost )
     dim as long pad = tkHost_Scale( pi->hList->pHost, 6 )
     for c as integer = 0 to pi->columnCount - 1
         dim as TKRECT rt = pi->cells[c].rc
+        if (c = 0) andalso (pk <> 0) andalso (pk->GlyphFont <> 0) andalso (pi->cells[0].wszText = CHECK) then
+            dim as ustring g = wchr( TK_ICON_CHECKMARK )
+            b->SetFont( pk->GlyphFont )
+            b->PaintText( g, @rt, TK_DT_CENTER )
+            b->SetFont( tkListTree_GetFont( pi->hList ) )
+            continue for
+        end if
         rt.left += pad : rt.right -= pad
         b->PaintText( pi->cells[c].wszText, @rt, TK_DT_LEFT or TK_DT_ELLIPSIS )
     next
+    ' the separator under a row that asks for one
+    if (pk <> 0) andalso (pi->itemID >= 0) andalso (pi->itemID < pk->Shown.Count( )) then
+        if pk->Rows[pk->Shown[pi->itemID]].LineBelow then
+            dim as TKRECT rl = pi->rc
+            rl.top = rl.bottom - tkHost_Scale( pi->hList->pHost, 1 )
+            b->SetBackColor( mc.BorderColor )
+            b->PaintRect( @rl )
+        end if
+    end if
 end sub
 
 ' The rows that match the query, best first; all of them, in order, for an empty query.

@@ -66,7 +66,7 @@ public sub Run( byref c as tally.Checker )
     scope   ' every table, empty ones too, so they are there to fill in
         dim as ustring mt = project.NewManifestText( "demo", "demo", "demo.tiko" )
         dim as boolean all_ = true
-        dim as ustring tables = "[package] [dependencies] [defines] [target.demo] [profile.debug] [profile.release] [run]"
+        dim as ustring tables = "[package] [dependencies] [target.demo] [run]"
         dim as long st = 1
         while st <= len( tables )
             dim as long sp = instr( st, tables, " " )
@@ -76,7 +76,7 @@ public sub Run( byref c as tally.Checker )
         wend
         c.Check( all_, "NewManifestText writes every table" )
         ' the samples are TOML: every '# key = ' and '# [table]' line uncommented reads back, with the
-        ' fast profile and the target's defines
+        ' target's resources table
         dim as ustring un = ""
         dim as long st2 = 1, samples = 0
         while st2 <= len( mt )
@@ -95,9 +95,9 @@ public sub Run( byref c as tally.Checker )
             un &= ln & nl
         wend
         dim as project.ManifestResult ur = project.ParseManifest( un, "tiko.toml" )
-        c.Check( (samples >= 25) andalso ur.IsOk( ) andalso (ur.Value( ).Targets.Count( ) = 1) andalso _
-                 (ur.Value( ).Targets[0].Main = "demo.tiko") andalso (instr( un, nl & "[profile.fast]" & nl ) > 0) andalso _
-                 (instr( un, nl & "[target.demo.defines]" & nl ) > 0), _
+        c.Check( (samples >= 7) andalso ur.IsOk( ) andalso (ur.Value( ).Targets.Count( ) = 1) andalso _
+                 (ur.Value( ).Targets[0].Main = "demo.tiko") andalso (instr( un, nl & "[target.demo.windows]" & nl ) > 0) andalso _
+                 (instr( mt, "[profile" ) = 0) andalso (instr( mt, "[defines]" ) = 0), _
                  "NewManifestText's samples, uncommented, read back (" & samples & " lines)" )
     end scope
 
@@ -113,23 +113,13 @@ public sub Run( byref c as tally.Checker )
     c.Same( project.ManifestIn( pdir ), fs.PathJoin( pdir, project.PROJECT_FILE ), "ManifestIn: project.toml first" )
     c.Check( project.LoadManifest( fs.PathJoin( pdir, project.PROJECT_FILE ) ).IsOk( ) = false, "a folder with both is refused" )
 
-    ' builds and [run] (PROJECTS.md §6.3, §6.5)
+    ' [run]: the command line, and nothing else read (PROJECTS.md §15)
     dim as project.ManifestResult rr = project.ParseManifest( "[package]" & nl & "name = 'r'" & nl & _
         "[target.app]" & nl & "main = 'a.tiko'" & nl & "[profile.Fast]" & nl & "inherits = 'release'" & nl & _
-        "[profile.release]" & nl & "opt = 3" & nl & _
-        "[run]" & nl & "command_line = '-v ""x y""'" & nl & "working_dir = 'out'" & nl & _
-        "env = { APP_MODE = 'test' }" & nl & "run_in_terminal = false" & nl & "default_build = ' Release '" & nl, "project.toml" )
-    c.Check( rr.IsOk( ), "a project file with [run] parses" )
-    if rr.IsOk( ) then
-        dim as project.Manifest m = rr.Value( )
-        c.Same( Joined( m.Builds( ) ), "[debug][release][asan][fast]", "Builds: tiko's three, then the file's own, once" )
-        c.Check( m.HasBuild( "FAST" ) andalso (m.HasBuild( "nope" ) = false), "HasBuild, any case" )
-        c.Check( (m.Run.CommandLine = "-v ""x y""") andalso (m.Run.WorkingDir = "out") andalso (m.Run.Env.Count( ) = 1) andalso _
-                 (m.Run.Terminal = 0) andalso (m.Run.DefaultBuild = "release"), "[run] read" )
-    end if
+        "[run]" & nl & "command_line = '-v ""x y""'" & nl & "working_dir = 'out'" & nl, "project.toml" )
+    c.Check( rr.IsOk( ) andalso (rr.Value( ).Run.CommandLine = "-v ""x y"""), "[run] command_line read" )
     dim as project.ManifestResult nrun = project.ParseManifest( "[package]" & nl & "name = 'r'" & nl, "tiko.toml" )
-    c.Check( nrun.IsOk( ) andalso (nrun.Value( ).Run.Terminal = -1) andalso (nrun.Value( ).Run.CommandLine = ""), "no [run]: settings.toml's terminal, nothing else" )
-    c.Same( project.BuildLabel( "asan" ) & project.BuildLabel( "fast" ) & project.BuildLabel( "debug" ), "ASanFastDebug", "BuildLabel" )
+    c.Check( nrun.IsOk( ) andalso (nrun.Value( ).Run.CommandLine = ""), "no [run]: no command line" )
 
 
     ' where the state lives: <config>/projects/<folder>-<8 hex>

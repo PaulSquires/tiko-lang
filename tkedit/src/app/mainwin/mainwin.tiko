@@ -84,6 +84,7 @@
 #import "tka/settingsdlg"
 #import "tka/projectdlg"
 #import "tkc/projfile"
+#import "tkd/appicon"
 #import "tka/outputpane"
 #import "tka/popuplist"
 #import "tka/startpanel"
@@ -135,6 +136,9 @@ public const TIKO_TYPES = "any boolean byte double integer long longint short si
                           "ulong ulongint ushort ustring wstring zstring int8 uint8 int16 uint16 int32 uint32 " & _
                           "int64 uint64 float32 float64 const function sub"
 public const FONT_CJK = "NotoSansSC-tkEdit.otf"   ' the zh catalog's characters (tools/make-cjk-font.py)
+' The profile a project's program is built under: tiko's flag-free one, so the build
+' configuration's options alone say how (tiko-lang build/plan.tiko, 2026-12-01).
+public const PROJECT_PROFILE = "none"
 public const ASK_ICON_PT = 32                 ' the question box's icon (author 2026-10-27); its cell grows to fit
 public const START_ICON_PT = 14               ' the start panel's icons
 ' The start panel's icons: PsIcons copies of Fluent's (tools/add-psicons.py)
@@ -517,9 +521,8 @@ public type Window
 
     ' ---- the project (D8) and the build (P4)
     Proj as project.Manifest            ' the project's tiko.toml
-    ProjBuild as ustring                ' the build picked for it (a profile: debug, release, ...); "" = its default
-    ProjTarget as ustring               ' the program picked (a [target.*] name); "" = the first
-    BuildChoices as Array( of ustring ) ' the Build picker's rows with a project: "<target>|<build>"
+    ProjBuild as ustring                ' the build configuration picked for it (a settings.toml [[builds]] name); "" = the default
+    ProjTarget as ustring               ' kept from the session; the program built is always the first (PROJECTS.md §15)
     ProjFiles as Array( of ustring )    ' the source files under its folder (ProjectFiles)
     ProjOpen as boolean
     Out as outputpane.Pane
@@ -671,7 +674,7 @@ public type Window
     NewProjDlg as projectdlg.NewProjectDialog ptr   ' New Project while it is open (§9.4)
     declare sub OpenKeys( )                                      ' the Keyboard Shortcuts dialog, not yet modal
     declare sub FinishKeys( byval apply_ as boolean )
-    declare sub OpenSettings( )
+    declare sub OpenSettings( byval startPage as long = 0 )
     declare sub FinishSettings( byval how as settingsdlg.Outcome )
     declare sub OpenSettingsText( )
     declare sub OpenProjectDialog( )
@@ -2912,7 +2915,7 @@ end function
 
 ' Settings (the panel, Ctrl+Comma): the dialog over settings.toml as it reads now. One that does
 ' not parse is the person's to fix: it opens as text, the reason in the status line.
-sub Window.OpenSettings( )
+sub Window.OpenSettings( byval startPage as long )
     if SettingsDlg then exit sub
     dim as settings.SettingsResult r = settings.LoadSettings( this.SettingsFile( ) )
     if r.IsOk( ) = false then
@@ -2928,6 +2931,7 @@ sub Window.OpenSettings( )
     SettingsDlg->LangCodes = this.LangCodes( )
     SettingsDlg->CompilerFound = this.CompilerPath( )
     SettingsDlg->AdapterFound = platform.FindLldbDap( Prefs.DebugAdapter )
+    SettingsDlg->StartPage = startPage
     SettingsDlg->Open( form, r.Value( ) )
     if SettingsDlg->Win = 0 then
         delete SettingsDlg
@@ -4285,6 +4289,9 @@ end sub
 
 ' ================================================================ the chooser popup
 
+' The Build picker's first row: Build Configurations... (not a build).
+const PICK_BUILD_CONFIGS = &h7FFF0000
+
 private function Row( byval a as ustring, byval b as ustring, byval c as ustring, _
                       byval tag as long ) as popuplist.PickRow
     dim as popuplist.PickRow r
@@ -4324,6 +4331,7 @@ sub Window.OpenChooser( byval kind as PickKind, byval atTop as boolean )
     Chooser.Columns.Push( 18 )
     Chooser.Columns.Push( 220 )
     Chooser.Columns.Push( 200 )
+    Chooser.GlyphFont = tkForm_Font( form, TKFONT_GLYPH )   ' popuplist.CHECK's check mark
     dim as long popW = 460
     select case kind
     case PickKind.Symbols
@@ -4457,7 +4465,7 @@ sub Window.OpenChooser( byval kind as PickKind, byval atTop as boolean )
         for e as long = docencoding.FileEncoding.Ansi to docencoding.FileEncoding.Utf16Bom
             dim as ustring mark = " "
             if (this.Active( ) <> 0) andalso (clng( this.Active( )->Enc.Encoding ) = e) then
-                mark = "*"
+                mark = popuplist.CHECK
                 sel = rows.Count( )
             end if
             rows.Push( Row( mark, docencoding.EncodingName( cast( docencoding.FileEncoding, e ) ), "", e ) )
@@ -4472,7 +4480,7 @@ sub Window.OpenChooser( byval kind as PickKind, byval atTop as boolean )
         for k as long = 0 to 2
             dim as ustring mark = " "
             if ends( k ) = now_ then
-                mark = "*"
+                mark = popuplist.CHECK
                 sel = k
             end if
             rows.Push( Row( mark, names( k ), notes( k ), clng( ends( k ) ) ) )
@@ -4492,32 +4500,18 @@ sub Window.OpenChooser( byval kind as PickKind, byval atTop as boolean )
     case PickKind.Build
         Chooser.Cue = i18n.Tr( "cue.build", "Select build configuration" )
         Narrow( Chooser, popW )
-        BuildChoices.Clear( )
-        ' WITH A PROJECT, its builds (PROJECTS.md §6.3) -- and with more than one program, each
-        ' program with each build (PJ5); settings.toml's [[builds]] are not offered
-        if ProjOpen then
-            dim as ustring curT = this.ProjectTarget( ), curB = this.ProjectBuild( )
-            dim as boolean several = (Proj.Targets.Count( ) > 1)
-            for each tg as project.ManifestTarget in Proj.Targets
-                for each bn as ustring in Proj.Builds( )
-                    dim as ustring mark = " "
-                    if (tg.Name = curT) andalso (bn = curB) then
-                        mark = "*"
-                        sel = BuildChoices.Count( )
-                    end if
-                    dim as ustring label = project.BuildLabel( bn )
-                    if several then label = tg.Name & " " & wchr( &hB7 ) & " " & label
-                    rows.Push( Row( mark, label, "", BuildChoices.Count( ) ) )
-                    BuildChoices.Push( tg.Name & "|" & bn )
-                next
-            next
-            exit select
-        end if
+        ' Build Configurations... (Settings, on its Builds page), a line, then settings.toml's
+        ' [[builds]] -- a project's too (PROJECTS.md §15), the one in force checked
+        dim as popuplist.PickRow cfg = Row( " ", i18n.Tr( "picker.build_configs", "Build Configurations..." ), "", PICK_BUILD_CONFIGS )
+        cfg.LineBelow = true
+        rows.Push( cfg )
+        dim as ustring cur = iif( ProjOpen, this.ProjectBuild( ), CurrentBuild )
+        sel = 1
         for i as long = 0 to Prefs.Builds.Count( ) - 1
             dim as ustring mark = " "
-            if Prefs.Builds[i].Name = CurrentBuild then
-                mark = "*"
-                sel = i
+            if Prefs.Builds[i].Name = cur then
+                mark = popuplist.CHECK
+                sel = rows.Count( )
             end if
             rows.Push( Row( mark, Prefs.Builds[i].Name, Prefs.Builds[i].Options, i ) )
         next
@@ -4607,16 +4601,17 @@ sub Window.Chosen( byval tag as long )
         case NEWITEM_CONSOLE_PROJECT : this.NewConsoleProject( "" )
         end select
     case PickKind.Build
-        if ProjOpen then
-            if (tag >= 0) andalso (tag < BuildChoices.Count( )) then
-                dim as long bar_ = instr( BuildChoices[tag], "|" )
-                ProjTarget = left( BuildChoices[tag], bar_ - 1 )
-                ProjBuild = mid( BuildChoices[tag], bar_ + 1 )
+        if tag = PICK_BUILD_CONFIGS then
+            this.OpenSettings( settingsdlg.Page.Builds )
+            if SettingsDlg then this.FinishSettings( SettingsDlg->RunModal( ) )
+        elseif (tag >= 0) andalso (tag < Prefs.Builds.Count( )) then
+            if ProjOpen then
+                ProjBuild = Prefs.Builds[tag].Name
                 this.SaveProject( )                 ' kept in its session
                 this.ShowStatus( )
+            else
+                this.SetDefaultBuild( Prefs.Builds[tag].Name )
             end if
-        elseif (tag >= 0) andalso (tag < Prefs.Builds.Count( )) then
-            this.SetDefaultBuild( Prefs.Builds[tag].Name )
         end if
     case PickKind.Symbols, PickKind.Functions
         if (tag >= 0) andalso (tag < Hits.Count( )) then
@@ -4850,7 +4845,7 @@ function Window.OpenProject( byref path as const ustring ) as boolean
     dim as session.SessionResult sr = session.LoadSession( project.SessionPath( ConfigDir, Proj.Path ) )
     if sr.IsOk( ) then
         this.ApplyState( sr.Value( ), Proj.Dir_( ) )
-        ProjBuild = lcase( sr.Value( ).Build )
+        ProjBuild = sr.Value( ).Build
         ProjTarget = sr.Value( ).Target
     end if
     if (Docs.Count( ) = 1) andalso Docs[0]->IsNew( ) then
@@ -4921,37 +4916,30 @@ function Window.SaveProject( ) as boolean
     return true
 end function
 
-' The program a build makes: the one picked when the project file still has it, else the first;
-' "" = none.
+' The program a build makes: the project file's first (PROJECTS.md §15); "" = none.
 function Window.ProjectTarget( ) as ustring
-    if ProjOpen = false then return ""
-    if Proj.TargetIndex( ProjTarget ) >= 0 then return ProjTarget
-    if Proj.Targets.Count( ) > 0 then return Proj.Targets[0].Name
-    return ""
+    if (ProjOpen = false) orelse (Proj.Targets.Count( ) = 0) then return ""
+    return Proj.Targets[0].Name
 end function
 
-' The build a project build uses (a profile): the one picked when the project still has it, else
-' [run] default_build, else debug.
+' The build configuration a project build uses: the one picked for it while settings.toml still
+' has it, else settings.toml's default.
 function Window.ProjectBuild( ) as ustring
     if ProjOpen = false then return ""
-    if len( ProjBuild ) andalso Proj.HasBuild( ProjBuild ) then return lcase( ProjBuild )
-    if len( Proj.Run.DefaultBuild ) andalso Proj.HasBuild( Proj.Run.DefaultBuild ) then return Proj.Run.DefaultBuild
-    return "debug"
+    for each b as settings.BuildConfig in Prefs.Builds
+        if lcase( b.Name ) = lcase( ProjBuild ) then return b.Name
+    next
+    return Prefs.DefaultBuild( )
 end function
 
-' The Build panel's text: settings.toml's build, or the project's -- named with its program when
-' the project makes more than one.
+' The Build panel's text: the build configuration in force.
 function Window.BuildLabelNow( ) as ustring
     if ProjOpen = false then return CurrentBuild
-    dim as ustring b = project.BuildLabel( this.ProjectBuild( ) )
-    if Proj.Targets.Count( ) > 1 then b = this.ProjectTarget( ) & " " & wchr( &hB7 ) & " " & b
-    return b
+    return this.ProjectBuild( )
 end function
 
-' Does a GUI program run in a terminal too: the project's [run] run_in_terminal when it says,
-' else settings.toml's.
+' Does a GUI program run in a terminal too: settings.toml says, a project or not.
 function Window.RunInTerminalNow( ) as boolean
-    if ProjOpen andalso (Proj.Run.Terminal >= 0) then return (Proj.Run.Terminal = 1)
     return Prefs.RunInTerminal
 end function
 
@@ -5054,10 +5042,7 @@ function Window.RunDirFor( byref exe as const ustring ) as ustring
     dim as ustring own = fs.PathParent( exe )
     dim as ustring wd = Prefs.WorkingDir, base_ = own
     if len( BuildMain ) then base_ = fs.PathParent( BuildMain )
-    if ProjOpen then
-        wd = Proj.Run.WorkingDir                ' [run] working_dir, from the project's folder
-        base_ = Proj.Dir_( )
-    end if
+    if ProjOpen then return own                 ' a project's program: its own folder (PROJECTS.md §15)
     if len( wd ) = 0 then return own
     if fs.PathIsAbsolute( wd ) = false then wd = fs.PathJoin( base_, wd )
     return fs.PathToNative( wd )
@@ -5067,12 +5052,7 @@ end function
 ' built without a project (PROJECTS.md §5).
 function Window.RunEnvNow( ) as Array( of ustring )
     dim as Array( of ustring ) e
-    if ProjOpen then
-        for each p as tomlget.StrPair in Proj.Run.Env
-            if len( p.Name ) then e.Push( p.Name & "=" & p.Value )
-        next
-        return e
-    end if
+    if ProjOpen then return e                   ' a project's program: nothing added (PROJECTS.md §15)
     for each p as tomlget.StrPair in Prefs.Env
         if len( p.Name ) then e.Push( p.Name & "=" & p.Value )
     next
@@ -5134,7 +5114,10 @@ private function ProjectPick_( byval f as TK_FORM ptr, byval kind as long, byref
     dim as Window ptr w = gProjectHost
     if (w = 0) orelse (w->Pick = 0) then return ""
     if kind = projectdlg.PICK_FOLDER then return w->Pick( f, TKFD_SAVE, current )
-    dim as ustring p = w->Pick( f, TKFD_OPEN, current )
+    ' the Output file name: a file to save as, from the project's folder when it is relative
+    dim as ustring cur = current
+    if (len( cur ) > 0) andalso w->ProjOpen andalso (fs.PathIsAbsolute( cur ) = false) then cur = fs.PathJoin( fs.PathParent( w->Proj.Path ), cur )
+    dim as ustring p = w->Pick( f, iif( kind = projectdlg.PICK_OUTPUT, TKFD_SAVE, TKFD_OPEN ), cur )
     if (len( p ) > 0) andalso w->ProjOpen then
         ' under the project's folder: relative to it, as the file's other paths are
         dim as ustring base_ = fs.PathParent( w->Proj.Path )
@@ -5144,7 +5127,7 @@ private function ProjectPick_( byval f as TK_FORM ptr, byval kind as long, byref
     return p
 end function
 
-' The Project dialog over the project file as it reads now. One open with unsaved changes is the
+' Project Options over the project file as it reads now. One open with unsaved changes is the
 ' person's to save first; one that does not parse opens as text with the reason.
 sub Window.OpenProjectDialog( )
     if (ProjOpen = false) orelse (ProjectDlg <> 0) then exit sub
@@ -5155,7 +5138,7 @@ sub Window.OpenProjectDialog( )
         exit sub
     end if
     dim as ustring text = fs.ReadAllText( Proj.Path ).ValueOr( "" )
-    dim as projfile.ProjectResult r = projfile.FromText( text )
+    dim as projfile.OptionsResult r = projfile.FromText( text )
     if r.IsOk( ) = false then
         this.OpenText( Proj.Path )
         this.SetMessage( fs.PathFileName( Proj.Path ) & ": " & r.Failure( ) )
@@ -5164,23 +5147,25 @@ sub Window.OpenProjectDialog( )
     gProjectHost = @this
     ProjectDlg = new projectdlg.ProjectDialog
     ProjectDlg->Pick = @ProjectPick_
-    ProjectDlg->Open( form, text, r.Value( ), strings.Format( i18n.Tr( "proj.title", "Project {}" ), Proj.Name( ) ) )
+    ProjectDlg->Open( form, text, r.Value( ), strings.Format( i18n.Tr( "proj.options_title", "Project Options - {}" ), fs.PathFileName( Proj.Path ) ) )
     if ProjectDlg->Win = 0 then
         delete ProjectDlg
         ProjectDlg = 0
     end if
 end sub
 
-' The dialog ended. OK / Edit as Text: only what changed written into the project file (its
-' comments and the tables the dialog does not edit kept), the project read again, an open copy
-' reloaded; then, for Edit as Text, the file in front. A file changed on disk while the dialog was
-' open is not overwritten.
+' Project Options ended. OK: only what changed written into the project file (its comments and
+' the tables and keys the dialog does not edit kept) -- with Create resource file and manifest
+' switched on, resource.rc and manifest.xml written beside it when they are not there, and
+' resource.rc put in [target.<t>.windows] resources (switched off: taken out, the files left) --
+' the project read again, an open copy reloaded. A file changed on disk while the dialog was open
+' is not overwritten.
 sub Window.FinishProjectDialog( byval how as projectdlg.Outcome )
     if ProjectDlg = 0 then exit sub
     dim as projectdlg.ProjectDialog ptr dlg = ProjectDlg
     ProjectDlg = 0
     dim as ustring text = dlg->Text
-    dim as projfile.ProjectDef was = dlg->Was, now_ = dlg->Now
+    dim as projfile.ProjectOptions was = dlg->Was, now_ = dlg->Now
     dlg->Close( )
     delete dlg
     if how = projectdlg.Outcome.Cancelled then
@@ -5188,6 +5173,21 @@ sub Window.FinishProjectDialog( byval how as projectdlg.Outcome )
         exit sub
     end if
     dim as ustring nt = projfile.Apply( text, was, now_ )
+    if now_.Manifest <> was.Manifest then
+        dim as boolean changed
+        nt = appicon.TomlWithResource( nt, was.Target, projfile.RESOURCE_FILE, now_.Manifest, changed )
+    end if
+    if now_.Manifest andalso (was.Manifest = false) then
+        dim as ustring dir_ = Proj.Dir_( )
+        dim as ustring rc = fs.PathJoin( dir_, projfile.RESOURCE_FILE ), mx = fs.PathJoin( dir_, projfile.MANIFEST_XML )
+        dim as ustring nm = iif( len( Proj.Package ), Proj.Package, was.Target )
+        if fs.Exists( mx ) = false then fs.WriteAtomic( mx, projfile.ManifestText( nm ) )
+        if fs.Exists( rc ) = false then fs.WriteAtomic( rc, projfile.ResourceText( ) )
+        if (fs.Exists( mx ) = false) orelse (fs.Exists( rc ) = false) then
+            this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), rc ) )
+            exit sub
+        end if
+    end if
     if nt <> text then
         if fs.ReadAllText( Proj.Path ).ValueOr( "" ) <> text then
             this.SetMessage( strings.Format( i18n.Tr( "message.project_changed", "{} changed on disk while the dialog was open: nothing written" ), fs.PathFileName( Proj.Path ) ) )
@@ -5201,7 +5201,7 @@ sub Window.FinishProjectDialog( byval how as projectdlg.Outcome )
         if pd then pd->Reload( )
         this.ReloadManifest( )
     end if
-    if how = projectdlg.Outcome.EditAsText then this.OpenText( Proj.Path ) else this.FocusEditor( )
+    this.FocusEditor( )
 end sub
 
 ' New Project, from the source file in front: its folder, the folder's name, its name as main.
@@ -5247,9 +5247,9 @@ function Window.FinishNewProject( byval ok as boolean ) as boolean
         end if
     end if
     dim as ustring text = project.NewManifestText( name_, fs.PathStem( main_ ), main_ )
-    dim as projfile.ProjectResult pr = projfile.FromText( text )
-    if pr.IsOk( ) andalso (pr.Value( ).Programs.Count( ) > 0) then
-        dim as ustring tbl = "target." & pr.Value( ).Programs[0].Name
+    dim as projfile.OptionsResult pr = projfile.FromText( text )
+    if pr.IsOk( ) then
+        dim as ustring tbl = "target." & pr.Value( ).Target
         select case kind
         case 1 : text = tomledit.SetKey( text, tbl, "subsystem", "'gui'" )
         case 2 : text = tomledit.SetKey( text, tbl, "kind", "'dll'" )
@@ -5311,8 +5311,9 @@ end sub
 ' The configuration the build panel shows, as tkc/build wants it.
 function Window.ActiveBuildConfig( ) as build.BuildConfig
     dim as build.BuildConfig c
+    dim as ustring want = iif( ProjOpen, this.ProjectBuild( ), CurrentBuild )
     for each b as settings.BuildConfig in Prefs.Builds
-        if b.Name = CurrentBuild then
+        if b.Name = want then
             c.Name = b.Name
             c.Options = b.Options
             return c
@@ -5385,10 +5386,11 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
     ' (docs/tkEdit/PROJECTS.md §5, PJ3)
     dim as ustring extra
     if useTarget then
-        ' A PROJECT'S BUILD is its profile, as 'tiko build --profile' makes it (PROJECTS.md §6.3):
-        ' no flags of settings.toml's. Start Debugging alone adds -g -exx and -O0 after it.
-        BuildFlags = ""
-        if action = build.BuildAction.StartDebugging then BuildFlags = "-g -exx -O0"
+        ' A PROJECT'S BUILD (PROJECTS.md §15): its program under tiko's flag-free profile, the
+        ' build configuration's options on it -- Start Debugging's -g -exx, no -O, as for a file --
+        ' and the target's own options (Compiler switches) from the project file, tiko's to add.
+        ' settings.toml's [build] includes, libs, defines and subsystem are not a project's.
+        BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, "", "", directives )
     else
         extra = build.SettingsFlags( Prefs.Includes, Prefs.Libs, Prefs.LibPaths, Prefs.Defines, Prefs.Subsystem )
         BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, extra, "", directives )
@@ -5400,7 +5402,7 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
     dim as Array( of ustring ) args, none_
     dim as ustring workDir
     if useTarget then
-        args = build.TargetArgs( target, Proj.Dir_( ), this.ProjectBuild( ), BuildFlags, none_, BuildDiagFile, os_ )
+        args = build.TargetArgs( target, Proj.Dir_( ), PROJECT_PROFILE, BuildFlags, none_, BuildDiagFile, os_ )
         workDir = Proj.Dir_( )
         BuildMain = Proj.MainOf( target )
     else
