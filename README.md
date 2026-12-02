@@ -12,7 +12,7 @@
 <a href="https://tiko-lang.net/book/">The book</a> ·
 <a href="https://tiko-lang.net/by-example/">By Example</a> ·
 <a href="https://tiko-lang.net/controls.html">tkControls gallery</a> ·
-<a href="wiki/Home.md">Docs</a>
+<a href="https://github.com/PaulSquires/tiko-lang/wiki/Home">Docs</a>
 </p>
 
 <p align="center">
@@ -209,7 +209,7 @@ Every diagnostic has a stable `TKOnnnn` id, a location and a caret. Add
 | | |
 | --- | --- |
 | **Compiles to** | Native x86-64 and arm64 executables, DLLs / shared objects / dylibs and static libraries, through LLVM |
-| **Platforms** | Windows x86-64 (MSVC ABI, no Visual Studio needed), Linux x86-64, Linux arm64 (aarch64, glibc 2.35 or newer), and macOS on Apple Silicon (arm64, macOS 13 or newer). Experimental: Android 10 or newer, arm64 phones and the x86-64 emulator, built from Windows as a signed APK ([Android](wiki/Android.md)) |
+| **Platforms** | Windows x86-64 (MSVC ABI, no Visual Studio needed), Linux x86-64, Linux arm64 (aarch64, glibc 2.35 or newer), and macOS on Apple Silicon (arm64, macOS 13 or newer). Experimental: Android 10 or newer, arm64 phones and the x86-64 emulator, built from Windows as a signed APK ([Android](https://github.com/PaulSquires/tiko-lang/wiki/Android)) |
 | **Types** | Static, with inference (`var`), fixed-width names (`int32`, `uint8`, `float64`, …), generics, tuples, UDTs with methods, properties, operator overloading, single inheritance and virtual methods |
 | **Memory** | Deterministic: scope-based destruction, `defer`, `SharedPtr` / `WeakPtr`; no GC |
 | **Errors** | `Result( of T, E )` and `Optional( of T )`, plus runtime checks up to array bounds and null pointers with `-exx` |
@@ -226,9 +226,9 @@ Every diagnostic has a stable `TKOnnnn` id, a location and a caret. Add
 | Values | `Result`, `Optional`, `SharedPtr`, `WeakPtr`, `ustring` (UTF-16 on every platform) |
 | System | filesystem (paths, directory walks, globbing, file watching, memory mapping), date and time with time zones and a monotonic clock |
 | Numbers | math, statistics, vectors and matrices, seeded random streams, exact `Currency` and `Decimal`, finance functions |
-| Apps | structured logging, a terminal UI toolkit, [tkControls](wiki/Category-tkControls.md) (cross platform GUI library) |
+| Apps | structured logging, a terminal UI toolkit, [tkControls](https://github.com/PaulSquires/tiko-lang/wiki/Category-tkControls) (cross platform GUI library) |
 
-Reference pages for each are in the [Feature Index](wiki/Feature-Index.md).
+Reference pages for each are in the [Feature Index](https://github.com/PaulSquires/tiko-lang/wiki/Feature-Index).
 
 ## Tooling
 
@@ -251,9 +251,9 @@ tiko, and has an editor, a debugger and a visual form designer.
 <td width="33%" valign="top"><a href=".github/readme/tkedit-designer-themes.png"><img src=".github/readme/tkedit-designer-themes.png" alt="The Form Designer: toolbox, a form of real controls, the object tree and properties"></a></td>
 </tr>
 <tr>
-<td valign="top"><b>Editor.</b> Multi-buffer editing with tiko-aware highlighting, a project explorer, light and dark themes, and build-and-run on <kbd>F5</kbd>. <a href="wiki/Quick-Start.md">Get started →</a></td>
-<td valign="top"><b>Debugger.</b> Breakpoints, stepping, run to cursor, and locals, globals and watches as trees. Hover over a name to see its value. It runs on lldb-dap. <a href="wiki/Debugging.md#in-tkedit">Debugging in tkEdit →</a></td>
-<td valign="top"><b>Form Designer.</b> Draw a window from real tkControls, double-click a control to write its handler, and bind controls to your data. The output is ordinary tiko source. <a href="wiki/Form-Designer.md">Form Designer guide →</a></td>
+<td valign="top"><b>Editor.</b> Multi-buffer editing with tiko-aware highlighting, a project explorer, light and dark themes, and build-and-run on <kbd>F5</kbd>. <a href="https://github.com/PaulSquires/tiko-lang/wiki/Quick-Start">Get started →</a></td>
+<td valign="top"><b>Debugger.</b> Breakpoints, stepping, run to cursor, and locals, globals and watches as trees. Hover over a name to see its value. It runs on lldb-dap. <a href="https://github.com/PaulSquires/tiko-lang/wiki/Debugging#in-tkedit">Debugging in tkEdit →</a></td>
+<td valign="top"><b>Form Designer.</b> Draw a window from real tkControls, double-click a control to write its handler, and bind controls to your data. The output is ordinary tiko source. <a href="https://github.com/PaulSquires/tiko-lang/wiki/Form-Designer">Form Designer guide →</a></td>
 </tr>
 </table>
 
@@ -261,17 +261,17 @@ tiko, and has an editor, a debugger and a visual form designer.
 
 <a href="https://tiko-lang.net/controls.html#tkDataGrid"><img src=".github/readme/tkdatagrid.png" alt="tkDataGrid: 100,000 rows with typed columns, check boxes, progress cells and a multi-row selection"></a>
 
-[tkControls](wiki/Category-tkControls.md) is a GUI toolkit of over 60 owner-drawn controls, written in
+[tkControls](https://github.com/PaulSquires/tiko-lang/wiki/Category-tkControls) is a GUI toolkit of over 60 owner-drawn controls, written in
 tiko on SDL3. It includes a data grid, charts, a code editor, date and time pickers, printing and
 reports. It ships with the toolchain: `#import "vendor/tkControls/tkButton"` and build.
 
 - **Windows, Linux and macOS** build from one source, with no changes. Every control draws itself.
 - **Android, experimentally:** the same source as an app, with touch, the screen keyboard and BACK
-  ([Android Setup Tutorial](wiki/Android-Setup-Tutorial.md)).
+  ([Android Setup Tutorial](https://github.com/PaulSquires/tiko-lang/wiki/Android-Setup-Tutorial)).
 - **Themeable:** light, dark, or your own palette. The fonts are bundled.
 - **Data-binding aware:** in the Form Designer a form's `LoadFrom` fills its controls from a
   record, and `SaveTo` validates them and writes them back. Grids and lists fill from an
-  `Array( of T )`, and [tkDataGrid](wiki/tkDataGrid.md) also from an SQLite query.
+  `Array( of T )`, and [tkDataGrid](https://github.com/PaulSquires/tiko-lang/wiki/tkDataGrid) also from an SQLite query.
 - **MPL 2.0:** you can use the controls in closed-source software.
 
 **[Explore the tkControls gallery →](https://tiko-lang.net/controls.html)** Every control has a
@@ -338,17 +338,17 @@ fbc's own test corpus print what fbc's builds print, byte for byte, and so do th
 fuzz-generated programs. `.bas` and `.bi` files are still recognised, and they mix freely with
 `.tiko` and `.ti`.
 What differs, what is refused and why is on
-[Compatibility](wiki/Compatibility.md).
+[Compatibility](https://github.com/PaulSquires/tiko-lang/wiki/Compatibility).
 
 ## Documentation
 
 | | |
 | --- | --- |
-| [Feature Index](wiki/Feature-Index.md) | the language features and the standard library, one page each |
-| [Language reference](wiki/Home.md) | every keyword, operator and intrinsic |
-| [Goroutines tutorial](wiki/Modern-Goroutines-Tutorial.md) | concurrency from first `spawn` to cancellation |
-| [Packages and Modules Tutorial](wiki/Packages-and-Modules-Tutorial.md) | `#import`, the standard library and splitting a program into modules |
-| [AI Cheatsheet](wiki/AI-Cheatsheet.md) | the language and standard library on one page, for AI coding agents; plain markdown at [tiko-lang.net/ai-cheatsheet.md](https://tiko-lang.net/ai-cheatsheet.md) |
+| [Feature Index](https://github.com/PaulSquires/tiko-lang/wiki/Feature-Index) | the language features and the standard library, one page each |
+| [Language reference](https://github.com/PaulSquires/tiko-lang/wiki/Home) | every keyword, operator and intrinsic |
+| [Goroutines tutorial](https://github.com/PaulSquires/tiko-lang/wiki/Modern-Goroutines-Tutorial) | concurrency from first `spawn` to cancellation |
+| [Packages and Modules Tutorial](https://github.com/PaulSquires/tiko-lang/wiki/Packages-and-Modules-Tutorial) | `#import`, the standard library and splitting a program into modules |
+| [AI Cheatsheet](https://github.com/PaulSquires/tiko-lang/wiki/AI-Cheatsheet) | the language and standard library on one page, for AI coding agents; plain markdown at [tiko-lang.net/ai-cheatsheet.md](https://tiko-lang.net/ai-cheatsheet.md) |
 | [bench/](bench/README.md) | the benchmarks and how to run them |
 
 ## Contributing
