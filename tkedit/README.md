@@ -52,6 +52,15 @@ Copied modules and their source: [PROVENANCE.md](PROVENANCE.md).
 
 ## Build and test
 
+On Windows, from a clone or a download of this repository, with the
+[Windows toolchain](https://github.com/PaulSquires/tiko-lang/releases) of the same version unpacked
+anywhere (and clang 18+ and Visual Studio's C++ tools, as tiko's README says), `build.bat` builds
+`bin\tkedit.exe` -- the scanner archive first, then the editor, both with that toolchain's compiler:
+
+```bat
+tkedit\build.bat C:\path\to\the\toolchain
+```
+
 ```bash
 bash tools/test-win.sh
 ```
