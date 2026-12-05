@@ -121,6 +121,7 @@ public type Picker
     declare function Open( byval v as editor.CodeView ptr, byref items as const Array( of symboldb.Completion ), _
                            byval start_ as longint ) as boolean
     declare sub Close( )
+    declare sub Discard( )                ' Close, and the kept popup window goes too
     declare function IsOpen( ) as boolean
     declare sub Sync( )                   ' the document changed or the caret moved
     declare sub Commit( )
@@ -134,6 +135,7 @@ public type Picker
     declare sub GlyphCenter( byval i as long, byref cx as long, byref cy as long )   ' popup pixels; row i shown
     declare sub Filter( )
     declare function Place( ) as boolean
+    declare function CanKeep( ) as boolean
     declare function Key( byval m as TK_MSG ptr ) as boolean
     declare function Text( byval m as TK_MSG ptr ) as boolean
 end type
@@ -179,7 +181,21 @@ function Picker.Selected( ) as ustring
 end function
 
 function Picker.IsOpen( ) as boolean
-    return (Pop <> 0) andalso tkHost_IsOpen( Pop )
+    return (Pop <> 0) andalso tkHost_IsOpen( Pop ) andalso (Pop->bParked = false)
+end function
+
+' ONE POPUP WINDOW, KEPT: a new one -- an OS window and its renderer -- cost 31 ms to open and 46 ms
+' to replace on a fast Windows box (tkEdit --perf, 2026-12-04), at the third letter of most words
+' typed and again each time the rows shown changed: the lag at every keystroke on an old computer.
+' So the popup is moved and resized in place, and hidden (parked, tkHost_Hide) when it closes.
+' Not on Wayland, which can neither re-show nor resize a popup, nor for a virtual surface: there a
+' popup per open, as before.
+function Picker.CanKeep( ) as boolean
+    if (Pop = 0) orelse (tkHost_IsOpen( Pop ) = false) orelse Pop->bVirtual then return false
+    if Pop->pOwner <> Owner then return false
+    dim as const zstring ptr drv = SDL_GetCurrentVideoDriver( )
+    if (drv <> 0) andalso (*drv = "wayland") then return false
+    return true
 end function
 
 ' Rows = All filtered by the word typed: a case-blind prefix, in All's (sorted) order. The
@@ -490,6 +506,19 @@ function Picker.Place( ) as boolean
     dim as long ax = a.left + px - tkHost_Scale( Owner, GLYPH_WIDTH ) - bw   ' the names line up with the word
     tkRect_Set( anchor, ax, a.top + py, ax + W, a.top + py + Target->LineHeight( ) )
     tkHost_PlacePopup( Owner, anchor, W, H, false, X, Y )
+    if this.CanKeep( ) then
+        dim as single d = Owner->fDensity
+        tkHost_SetPixelSize( Pop, W, H )
+        SDL_SetWindowPosition( Pop->win, cint( X / d ), cint( Y / d ) )   ' as tkHost_CreatePopup places it
+        Pop->clrBack = Argb( Look.CallTipBack )
+        if Font then Pop->pDefaultFont = Font
+        Hot = -1
+        tkWidget_SetPos( List, 0, 0, W, H )
+        tkWidget_Invalidate( List )
+        tkHost_Show( Pop )                ' unparked, if it was; its root takes the new size
+        tkHost_SetFocus( Pop, List )
+        return true
+    end if
     dim as TK_HOST ptr old = Pop
     ' never the keyboard focus: the editor keeps it and its text input (the keys come here
     ' through tkHost's top-popup routing). A popup that takes it on X11 / Wayland has no text
@@ -560,6 +589,15 @@ function Picker.Open( byval v as editor.CodeView ptr, byref items as const Array
 end function
 
 sub Picker.Close( )
+    if this.CanKeep( ) then
+        Target = 0
+        if Pop->bParked = false then tkHost_Hide( Pop )
+        exit sub
+    end if
+    this.Discard( )
+end sub
+
+sub Picker.Discard( )
     dim as TK_HOST ptr p = Pop
     Pop = 0
     List = 0

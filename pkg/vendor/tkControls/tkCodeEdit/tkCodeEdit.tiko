@@ -1492,11 +1492,38 @@ type TKCE_TIP
 end type
 dim shared as TKCE_TIP gTip
 
-private sub TipClose()
+' Is the tip up (not parked)?
+private function TipShown() as boolean
+    return (gTip.popup <> 0) andalso (gTip.popup->bParked = false)
+end function
+
+' ONE TIP POPUP, KEPT: a new popup (a window and its renderer) cost 33 ms to show and 7.8 ms to
+' close on a fast Windows box, and its close flushed every editor's run cache (tkEdit --perf,
+' 2026-12-04). So a closed tip's popup is hidden (parked, tkHost_Hide) and the next tip on the same
+' host moves and resizes it. Not on Wayland, which cannot re-show a popup, nor for a virtual surface.
+' host = 0: any host.
+private function TipKeepable( byval host as TK_HOST ptr ) as boolean
+    if (gTip.popup = 0) orelse gTip.popup->bVirtual then return false
+    if (host <> 0) andalso (gTip.popup->pOwner <> host) then return false
+    dim as const zstring ptr drv = SDL_GetCurrentVideoDriver()
+    if (drv <> 0) andalso (*drv = "wayland") then return false
+    return true
+end function
+
+' The popup goes, window and all.
+private sub TipDiscard()
     if gTip.popup = 0 then exit sub
     gTip.bHiding = true
     tkHost_Close( gTip.popup )
     gTip.bHiding = false
+end sub
+
+private sub TipClose()
+    if TipKeepable( 0 ) then
+        if gTip.popup->bParked = false then tkHost_Hide( gTip.popup )
+        exit sub
+    end if
+    TipDiscard()
 end sub
 
 private sub TipClosed( byval h as TK_HOST ptr )
@@ -1554,9 +1581,25 @@ private sub CtShow cdecl ( byval user as any ptr, byval editor as any ptr, byval
                            byval w as long, byval h as long )
     dim as TKCE_STATE ptr t = user
     if (t = 0) orelse (w <= 0) orelse (h <= 0) then exit sub
-    TipClose()
     dim as long px, py
     PopupAt( t, x, w, h, px, py )
+    dim as TK_HOST ptr host = t->hWin->pHost
+    if TipKeepable( host ) then
+        dim as TK_HOST ptr kept = gTip.popup
+        dim as single d = host->fDensity
+        tkHost_SetPixelSize( kept, w, h )
+        SDL_SetWindowPosition( kept->win, cint( px / d ), cint( py / d ) )   ' as tkHost_CreatePopup places it
+        gTip.owner = t : gTip.bDirty = true
+        dim as long kw = w, kh = h
+        tkHost_PixelSize( kept, kw, kh )
+        if (kw <= 0) orelse (kh <= 0) then kw = w : kh = h
+        tkWidget_SetPos( gTip.w, 0, 0, kw, kh )
+        tkWidget_Invalidate( gTip.w )
+        tkHost_Show( kept )                 ' unparked; its root takes the new size
+        tkHost_SetFocus( kept, gTip.w )
+        exit sub
+    end if
+    TipDiscard()
     ' never the keyboard focus: the editor keeps it and its text input; tkHost routes the keys here
     dim as TK_HOST ptr ph = tkHost_CreatePopup( t->hWin->pHost, px, py, w, h, TK_SURF_POPUP, SDL_WINDOW_NOT_FOCUSABLE )
     if ph = 0 then exit sub
@@ -1754,7 +1797,7 @@ private function CeProc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bo
     case TKM_KILLFOCUS
         ' NOT for this editor's own popup: on Linux the list takes the keyboard the moment it
         ' maps, and forwarding that loss cancels the list in the frame it opened (PsSciInput)
-        if ((gList.popup <> 0) andalso (gList.owner = t)) orelse ((gTip.popup <> 0) andalso (gTip.owner = t)) then return true
+        if ((gList.popup <> 0) andalso (gList.owner = t)) orelse (TipShown() andalso (gTip.owner = t)) then return true
         gLib.SetFocus( t->pSci, 0 )
         return true
 
@@ -1776,7 +1819,7 @@ private function CeProc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bo
 
     case TKM_DESTROY
         if gList.owner = t then ListClose() : gList.owner = 0
-        if gTip.owner = t then TipClose() : gTip.owner = 0
+        if gTip.owner = t then TipDiscard() : gTip.owner = 0
         if gActive = t then gActive = 0
         if gMenuOwner = t then gMenuOwner = 0
         ' detached first: Scintilla notifies and invalidates during its own teardown
@@ -2143,7 +2186,9 @@ public function tkCodeEdit_ListPopup() as TK_HOST ptr
     return gList.popup
 end function
 
+' The tip's popup while the tip is up; 0 while there is none (a kept one, hidden, is none).
 public function tkCodeEdit_CallTipPopup() as TK_HOST ptr
+    if TipShown() = false then return 0
     return gTip.popup
 end function
 

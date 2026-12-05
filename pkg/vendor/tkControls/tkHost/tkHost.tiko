@@ -311,6 +311,7 @@ public type TK_HOST_
     vw           as long
     vh           as long
     bShown       as boolean           ' virtual: tkHost_Show'n and not hidden
+    bParked      as boolean           ' a popup tkHost_Hide'n to be shown again: not the open popup
     sTitle       as string            ' virtual: the title a window would have shown (UTF-8)
     ix           as long              ' a window with virtual surfaces: its safe area's corner,
     iy           as long              ' in window pixels (see top); its size is root->cw/ch
@@ -994,6 +995,7 @@ end function
 
 public sub tkHost_Show( byval h as TK_HOST ptr )
     if h = 0 then exit sub
+    h->bParked = false
     if h->bVirtual then
         h->bShown = true
         h->pBase->bDirty = true
@@ -1016,9 +1018,13 @@ private sub GiveActivationToOwner_( byval h as TK_HOST ptr )
     SDL_RaiseWindow( h->pOwner->win )
 end sub
 
-' Hides the window and keeps everything in it. tkHost_Show brings it back.
+' Hides the window and keeps everything in it. tkHost_Show brings it back. A hidden POPUP is
+' parked: until it is shown again it takes no keys and no dismissing press (TopPopup, DismissFor),
+' so one popup can be kept and re-shown instead of made per open -- a window and its renderer cost
+' tens of ms to make (tkEdit's completion list, measured 31 ms; Wayland cannot re-show one).
 public sub tkHost_Hide( byval h as TK_HOST ptr )
     if h = 0 then exit sub
+    if h->kind = TK_SURF_POPUP then h->bParked = true
     if h->bVirtual then
         h->bShown = false
         h->pBase->bDirty = true
@@ -2262,7 +2268,7 @@ end sub
 ' The open dismissable popup on top, if any.
 private function TopPopup() as TK_HOST ptr
     for i as long = gnHosts - 1 to 0 step -1
-        if (gHosts(i)->kind = TK_SURF_POPUP) andalso (gHosts(i)->bClosed = false) then return gHosts(i)
+        if (gHosts(i)->kind = TK_SURF_POPUP) andalso (gHosts(i)->bClosed = false) andalso (gHosts(i)->bParked = false) then return gHosts(i)
     next
     return 0
 end function
@@ -2286,7 +2292,7 @@ private function DismissFor( byval target as TK_HOST ptr, byval bFocusLoss as bo
         if i >= gnHosts then continue for
         dim as TK_HOST ptr p = gHosts(i)
         if bFocusLoss andalso p->bKeepOnFocusLoss then continue for
-        if (p->kind = TK_SURF_POPUP) andalso (p->bClosed = false) then
+        if (p->kind = TK_SURF_POPUP) andalso (p->bClosed = false) andalso (p->bParked = false) then
             if InChainOf( target, p ) = false then
                 ' a popup that lets its dismissing click through does not make it consumed
                 if p->bPassDismissClick = false then bClosedAny = true
