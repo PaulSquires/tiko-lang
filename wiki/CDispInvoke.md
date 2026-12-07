@@ -325,9 +325,7 @@ Releases the current object and takes over another.
 
 - The pointer form takes over the reference you hold, or adds one when `fAddRef` is `true`.
 - The `VARIANT ptr` form takes an object of type `VT_DISPATCH` and sets the variant to
-  `VT_EMPTY` without releasing it. It also adds a reference, so the object keeps one reference
-  more than it should and is not freed when the `CDispInvoke` releases it; prefer
-  `Attach( pvar->pdispVal )` followed by `pvar->vt = VT_EMPTY`.
+  `VT_EMPTY` without releasing it.
 
 **Returns** `S_OK`, or `E_INVALIDARG` for `NULL` or a variant that holds no object.
 
@@ -625,6 +623,7 @@ pDic.SetRef( "Item", key, obj )   ' stores the dictionary itself as the item
 ### Invoke
 
 ```freebasic
+DECLARE FUNCTION Invoke (BYVAL dispID AS DISPID) AS DVARIANT
 DECLARE FUNCTION Invoke (BYVAL dispID AS DISPID, BYREF dv AS DVARIANT) AS DVARIANT
 DECLARE FUNCTION Invoke (BYVAL dispID AS DISPID, BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS DVARIANT
 DECLARE FUNCTION Invoke (BYVAL dispID AS DISPID, BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT, BYREF dv3 AS DVARIANT) AS DVARIANT
@@ -662,9 +661,7 @@ DECLARE FUNCTION Invoke (BYVAL pwszName AS WSTRING PTR, BYREF dv1 AS DVARIANT, B
 ```
 
 Calls a method, by name or `DISPID`, with up to 16 arguments in order. It calls with
-`DISPATCH_METHOD or DISPATCH_PROPERTYGET`, so a property read works too. From three arguments on,
-the declarations name the third parameter `dv2` again (and the eighth and ninth `cvAg7` and
-`cvAg8`); the names do not matter to a caller, and the arguments still go in the order given.
+`DISPATCH_METHOD or DISPATCH_PROPERTYGET`, so a property read works too.
 
 **Returns** the value the method returned, empty for a method that returns nothing or on failure;
 [GetLastResult](#getlastresult-setresult) tells which.

@@ -17,11 +17,7 @@ COM objects this way, usually inside a `VARIANT` whose type has the `VT_ARRAY` b
 - **Locked and unlocked arrays.** An array made by a [Constructor](#constructor) is unlocked.
   One made by [Create](#create), [CreateEx](#createex), [CreateVector](#createvector) or
   [CreateVectorEx](#createvectorex), and every copy (the copy constructor, [Let](#let),
-  [CopyFrom](#copyfrom), the constructors that take a `SAFEARRAY ptr` or a `VARIANT ptr`, and the
-  arrays [StrSplit](#strsplit) and [FileReadAllLinesA, FileReadAllLinesW](#filereadalllinesa-filereadalllinesw)
-  return) and an attached one is kept locked. A locked array cannot change size: the `Append`,
-  `Insert`, `Delete` and `Remove` methods and the count-and-bound forms of [Redim](#redim) fail on it with
-  `DISP_E_ARRAYISLOCKED`. **To build a list that grows, create it with a constructor.**
+  [CopyFrom](#copyfrom), the constructors that take a `SAFEARRAY ptr` or a `VARIANT ptr`. A locked array cannot change size: the `Append`, `Insert`, `Delete` and `Remove` methods and the count-and-bound forms of [Redim](#redim) fail on it with`DISP_E_ARRAYISLOCKED`. **To build a list that grows, create it with a constructor.**
   [LocksCount](#lockscount) tells you which kind you have, and `SafeArrayUnlock( *dsa )` turns a
   locked one into an unlocked one.
 - **Indexes include the lower bound.** An array created with 5 elements and a lower bound of 1
@@ -335,7 +331,7 @@ Microsoft Learn: [SafeArrayCreateVector](https://learn.microsoft.com/en-us/windo
 function CreateVectorEx( byval vt as VARTYPE, byval cElements as ulong, byval lLBound as long, byval pvExtra as any ptr ) as HRESULT
 ```
 
-[CreateVector](#createvector) with `pvExtra` as in [CreateEx](#createex). The array is locked.
+[CreateVector](#createvector) with `pvExtra` as in [CreateEx](#createex).
 
 **Returns** as [CreateVector](#createvector).
 
@@ -461,9 +457,7 @@ Microsoft Learn: [SafeArrayGetVartype](https://learn.microsoft.com/en-us/windows
 function LocksCount() as UINT
 ```
 
-**Returns** how many times the array is locked without a matching unlock, read from the
-descriptor: 0 for an array made by a constructor, 1 for one made by `Create` or copied, one more
-while [AccessData](#accessdata) is in effect.
+**Returns** how many times the array is locked without a matching unlock.
 
 **Example**
 
@@ -730,10 +724,7 @@ VariantClear( @v )
 function MoveFromVariant( byval pvar as VARIANT ptr ) as HRESULT
 ```
 
-Replaces the array with a copy of the one in `pvar` and sets the `VARIANT` to `VT_EMPTY`. The
-array the `VARIANT` held is not destroyed, and nothing refers to it any more: it leaks. Use
-[CopyFromVariant](#copyfromvariant) and then `VariantClear`, or [Attach](#attach)
-`pvar->parray` and set `pvar->vt` to `VT_EMPTY` yourself, to take the array over.
+Transfers ownership of the safe array contained in the variant parameter to this object.
 
 **Returns** as [CopyFromVariant](#copyfromvariant).
 
@@ -743,8 +734,7 @@ array the `VARIANT` held is not destroyed, and nothing refers to it any more: it
 dim v as VARIANT
 DSafeArray( VT_I4, 3, 0 ).CopyToVariant( @v )
 dim a as DSafeArray
-a.Attach( v.parray )   ' takes the array over without a copy
-v.vt = VT_EMPTY
+a.MoveFromVariant( @v )
 ```
 
 ### CopyToVariant
@@ -1101,15 +1091,14 @@ function Find( byref wszFind as wstring, byval IgnoreCase as boolean = true ) as
 Search a one-dimensional `VT_BSTR` array for a string equal to `wszFind`, ignoring case unless
 `IgnoreCase` is `false`.
 
-**Returns** the index of the first match, or 0 when there is none or the array is not a
-one-dimensional `VT_BSTR` array. In an array whose lower bound is 0 a match at the first index
-also gives 0: compare the element when that matters.
+**Returns** the index of the first match, or -1 when there is none or the array is not a
+one-dimensional `VT_BSTR` array.
 
 **Example**
 
 ```freebasic
 dim a as DSafeArray = StrSplit( "red green blue", " " )
-print a.Find( "GREEN" ), a.Find( "GREEN", false )   ' 2  0
+print a.Find( "GREEN" ), a.Find( "GREEN", false )   ' 2  -1
 ```
 
 ### Sort
@@ -1163,9 +1152,6 @@ the two indexes directly.
   variable of the element type. From a `VT_BSTR` array you receive a new `BSTR` to free, from a
   `VT_VARIANT` array a copy of the `VARIANT` to clear.
 - The `DVARIANT` forms copy the element of a `VT_VARIANT` array into `dvData`.
-- The `BSTRING` forms do not work as intended: they pass the `BSTRING`'s text where the address
-  of a `BSTR` is expected, so the copy of the element is written over the first characters of
-  `bsData` (or to address 0 when `bsData` is empty) and is never freed. Use [GetStr](#getstr).
 
 **Returns** `S_OK`; `DISP_E_BADINDEX` for an index outside the bounds; `E_FAIL` for an empty or
 wrongly typed array.
@@ -1214,8 +1200,7 @@ function GetVar( byval cElem as long, byval cDim as long ) as DVARIANT
 
 Returns the element at an index of a `VT_VARIANT` array as a `DVARIANT`.
 
-**Returns** the value. For an empty or wrongly typed array the result is a `DVARIANT` holding the
-number `E_FAIL` (`VT_I4`), not an empty one.
+**Returns** the value. For an empty or wrongly typed array the result is an empty one.
 
 **Example**
 
@@ -1315,7 +1300,6 @@ a.PutVar( 0, dv )
 | [Operator * (descriptor)](#operator--descriptor) | Returns the `SAFEARRAY` descriptor. |
 | [StrSplit](#strsplit) | Splits a string into a `VT_BSTR` array. |
 | [StrJoin](#strjoin) | Joins the strings of a `VT_BSTR` array. |
-| [FileReadAllLinesA, FileReadAllLinesW](#filereadalllinesa-filereadalllinesw) | Read the lines of a text file into a `VT_BSTR` array. |
 | [DSafeArrayCompare, DSafeArrayReverseCompare](#dsafearraycompare-dsafearrayreversecompare) | Compare two `BSTR`s for `qsort`. |
 
 ### Operator * (descriptor)
@@ -1335,7 +1319,9 @@ dim a as DSafeArray = DSafeArray( VT_I4, 4, 0 )
 print SafeArrayGetDim( *a )   ' 1
 ```
 
-### StrSplit
+Microsoft Learn: [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
+
+## StrSplit
 
 ```freebasic
 function StrSplit( byref wszStr as wstring, byref wszDelimiters as wstring ) as DSafeArray
@@ -1343,7 +1329,7 @@ function StrSplit( byref wszStr as wstring, byref wszDelimiters as wstring ) as 
 
 Splits `wszStr` at every character that occurs in `wszDelimiters` and returns the pieces in a
 `VT_BSTR` array with a lower bound of 1. Each delimiter is a single character; runs of delimiters
-and delimiters at either end produce no empty pieces. The array is locked (see the introduction).
+and delimiters at either end produce no empty pieces.
 
 **Returns** the pieces; an array with no elements when there are none.
 
@@ -1374,42 +1360,6 @@ not `VT_BSTR`.
 dim a as DSafeArray = StrSplit( "a b c", " " )
 print StrJoin( a, chr( 34, 44, 34 ) )   ' "a","b","c"
 ```
-
-### FileReadAllLinesA, FileReadAllLinesW
-
-```freebasic
-function FileReadAllLinesA( byref wszFileName as wstring, byref szDelimiter as const zstring = chr( 13, 10 ) ) as DSafeArray
-function FileReadAllLinesW( byref wszFileName as wstring, byref wszDelimiter as const wstring = chr( 13, 10 ) ) as DSafeArray
-```
-
-Read a text file and return its lines in a `VT_BSTR` array with a lower bound of 1.
-`FileReadAllLinesA` reads an ANSI file (a UTF-8 byte-order mark is skipped, but the text is
-converted from the ANSI code page); `FileReadAllLinesW` reads a UTF-16 file, skipping a
-byte-order mark. The lines end at `szDelimiter` / `wszDelimiter`, CR LF by default.
-
-Both have limits to know about:
-
-- A line after the last delimiter is not returned, so end the file with a delimiter.
-- A line no longer than the delimiter (2 characters with CR LF in `FileReadAllLinesA`; 4 with
-  CR LF in `FileReadAllLinesW`, which compares characters with bytes) comes back empty.
-- The file is read into a buffer with no terminating null, which the delimiter search can run
-  past.
-
-The array is locked (see the introduction). A file that cannot be opened gives an empty array.
-
-**Returns** the lines.
-
-**Example**
-
-```freebasic
-dim lines as DSafeArray = FileReadAllLinesA( "notes.txt" )
-for i as long = lines.LBound to lines.UBound
-    print lines.GetStr( i ).Utf8
-next
-```
-
-Microsoft Learn: [CreateFileW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew)
-
 ### DSafeArrayCompare, DSafeArrayReverseCompare
 
 ```freebasic

@@ -192,10 +192,9 @@ Type mismatch.
 | [GetLastResult](#getlastresult) | Returns the result code of the last operation. |
 | [SetResult](#setresult) | Sets the stored result code. |
 | [GetErrorInfo](#geterrorinfo) | Describes a result code in words. |
-| [Compound assignment](#compound-assignment) | `+=`, `&=`, `-=`, `*=`, `/=`, `\=`, `^=`, `and=`, `or=`, `xor=`, `eqv=`, `imp=`, `mod=`. |
 | [Arithmetic operators](#arithmetic-operators) | `+`, `-`, `*`, `/`, `\`, `^` and negation between variants. |
 | [Concatenation](#concatenation) | `&` joins two variants as text. |
-| [Comparison operators](#comparison-operators) | `<>`, `<`, `>`, `<=`, `>=`. |
+| [Comparison operators](#comparison-operators) | `=`, `<>`, `<`, `>`, `<=`, `>=`. |
 | [And, Or, Xor, Eqv, Imp, Mod, Not](#and-or-xor-eqv-imp-mod-not) | Bitwise and remainder operators, returning an `integer`. |
 | [Abs, Fix, Int](#abs-fix-int) | Absolute value and truncation, returning an `integer`. |
 | [Pointer operator](#pointer-operator) | `*dv` is the address of the `VARIANT`. |
@@ -1343,10 +1342,6 @@ Returns a copy of element `iElem` of a one-dimensional array of variants
 (`VT_ARRAY or VT_VARIANT`), the kind most Automation collections return. `iElem` is the real
 index, so loop from [GetLBound](#getlbound) to [GetUBound](#getubound).
 
-The type is **not** checked: on any other variant the call treats the value as a safe array.
-On a number it crashes, and on an array of another element type it returns a meaningless
-value. Check `vType() = VT_ARRAY or VT_VARIANT` first.
-
 **Returns** the element; empty, with [GetLastResult](#getlastresult) set, when the index is out
 of range.
 
@@ -1623,8 +1618,7 @@ Copies the bytes of a `VT_ARRAY or VT_UI1` variant out: the first `cb` bytes int
 `pv`, or all of them into a new `string`. [GetElementCount](#getelementcount) gives the size.
 
 The first form copies only `cb` bytes when the variant holds more, and fails (`E_FAIL`) when it
-holds fewer. The second form does not check the type: for a variant that is not an array it
-returns a single space (`" "`), and for an empty array an empty string.
+holds fewer. The second form returns an empty string for a variant that is not an array and for an empty array.
 
 **Returns** `S_OK` or an error `HRESULT`; the second form the bytes.
 
@@ -1792,8 +1786,7 @@ Microsoft Learn: [VariantToGUID](https://learn.microsoft.com/en-us/windows/win32
 function ToGuidStr() as ustring
 ```
 
-Reads a GUID as [ToGuid](#toguid) does and returns it in canonical braced, upper-case form. Unlike
-the other methods it does not update [GetLastResult](#getlastresult).
+Reads a GUID as [ToGuid](#toguid) does and returns it in canonical braced, upper-case form.
 
 **Returns** the GUID text, or an empty string on failure.
 
@@ -2535,48 +2528,6 @@ print dv.GetErrorInfo( E_INVALIDARG )   ' Error &h80070057, then The parameter i
 
 Microsoft Learn: [FormatMessageW](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-formatmessagew)
 
-### Compound assignment
-
-```freebasic
-operator +=( byref dv as DVARIANT )
-operator &=( byref dv as DVARIANT )
-operator -=( byref dv as DVARIANT )
-operator *=( byref dv as DVARIANT )
-operator /=( byref dv as DVARIANT )
-operator \=( byref dv as DVARIANT )
-operator ^=( byref dv as DVARIANT )
-operator and=( byref dv as DVARIANT )
-operator or=( byref dv as DVARIANT )
-operator xor=( byref dv as DVARIANT )
-operator eqv=( byref dv as DVARIANT )
-operator imp=( byref dv as DVARIANT )
-operator mod=( byref dv as DVARIANT )
-```
-
-Combines the variant with `dv` and stores the result, with Automation's rules for mixed types.
-The right-hand side must be a `DVARIANT`: write `x += DVARIANT( 1 )`, or keep the value in one.
-
-- `+=` and `&=` **concatenate** when both sides are strings and **add** otherwise, so `&=` on two
-  numbers adds them (`5 &= 1` gives 6).
-- The other operators do nothing when either side is a string: the variant is left as it was and
-  [GetLastResult](#getlastresult) is `S_OK`.
-- `and=`, `or=`, `xor=`, `eqv=`, `imp=` are bitwise on integers; `mod=` is the remainder.
-
-On failure the variant keeps its value and [GetLastResult](#getlastresult) holds the error.
-
-**Example**
-
-```freebasic
-dim x as DVARIANT = 7, y as DVARIANT = 2
-x += y  : print x        ' prints 9
-x \= y  : print x        ' prints 4
-x ^= y  : print x        ' prints 16
-dim s as DVARIANT = "ab"
-s &= DVARIANT( "cd" ) : print s    ' prints abcd
-```
-
-Microsoft Learn: [VarAdd](https://learn.microsoft.com/en-us/windows/win32/api/oleauto/nf-oleauto-varadd)
-
 ### Arithmetic operators
 
 ```freebasic
@@ -2625,6 +2576,7 @@ Microsoft Learn: [VarCat](https://learn.microsoft.com/en-us/windows/win32/api/ol
 ### Comparison operators
 
 ```freebasic
+operator =( byref dv1 as DVARIANT, byref dv2 as DVARIANT ) as boolean
 operator <>( byref dv1 as DVARIANT, byref dv2 as DVARIANT ) as boolean
 operator <( byref dv1 as DVARIANT, byref dv2 as DVARIANT ) as boolean
 operator >( byref dv1 as DVARIANT, byref dv2 as DVARIANT ) as boolean
@@ -2634,7 +2586,6 @@ operator >=( byref dv1 as DVARIANT, byref dv2 as DVARIANT ) as boolean
 
 Compare two variants with Automation's rules, in the thread's locale: numbers by value, strings
 by text (case counts), and a number is always less than a string, so `7 <> "7"` is `true`.
-There is **no `=` operator** between two variants: write `not ( a <> b )`.
 
 **Example**
 
