@@ -176,7 +176,7 @@ Microsoft Learn: [COLORREF](https://learn.microsoft.com/en-us/windows/win32/gdi/
 | `RGB_OLIVE` | `&h008080` | 128, 128, 0 | Green |
 | `RGB_DARKOLIVEGREEN` | `&h2F6B55` | 85, 107, 47 | Green |
 | `RGB_MEDIUMAQUAMARINE` | `&hAACD66` | 102, 205, 170 | Green |
-| `RGB_DARKSEAGREEN` | `&h8FBC8F` | 143, 188, 143| Green |
+| `RGB_DARKSEAGREEN` | `&h8FBC8F` | 143, 188, 143 | Green |
 | `RGB_LIGHTSEAGREEN` | `&hAAB220` | 32, 178, 170 | Green |
 | `RGB_DARKCYAN` | `&h8B8B00` | 0, 139, 139 | Green |
 | `RGB_TEAL` | `&h808000` | 0, 128, 128 | Green |
