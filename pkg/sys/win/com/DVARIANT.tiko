@@ -1,6 +1,5 @@
 ' ########################################################################################
 ' Platform: Microsoft Windows
-' Filename: DVARIANT.inc
 ' Purpose:  Implements a VARIANT data type.
 ' Compiler: tiko-lang
 ' Copyright (c) 2026 José Roca
@@ -142,14 +141,14 @@ Public:
    DECLARE FUNCTION PutBooleanArray (BYVAL prgf AS WINBOOL PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutShortArray (BYVAL prgf AS SHORT PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutUShortArray (BYVAL prgf AS USHORT PTR, BYVAL cElems AS ULONG) AS HRESULT
-   DECLARE FUNCTION PutLongArray (BYVAL prgn AS LONG PTR, BYVAL cElems AS ULONG) AS DVARIANT
+   DECLARE FUNCTION PutLongArray (BYVAL prgn AS LONG PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutULongArray (BYVAL prgn AS ULONG PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutLongIntArray (BYVAL prgn AS LONGINT PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutULongIntArray (BYVAL prgn AS ULONGINT PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutDoubleArray (BYVAL prgn AS DOUBLE PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutStringArray (BYVAL prgsz AS PCWSTR PTR, BYVAL cElems AS ULONG) AS HRESULT
    DECLARE FUNCTION PutPropVariant (BYVAL pPropVar AS PROPVARIANT PTR) AS HRESULT
-   DECLARE FUNCTION PutVariantArrayElement(BYVAL pvarIn AS VARIANT PTR, BYVAL iElem AS ULONG) AS DVARIANT
+   DECLARE FUNCTION PutVariantArrayElement(BYVAL pvarIn AS VARIANT PTR, BYVAL iElem AS ULONG) AS HRESULT
    ' // Assignments by reference
    DECLARE FUNCTION PutRef (BYVAL _value AS ANY PTR, BYVAL _vType AS WORD = VT_I8) AS HRESULT
    DECLARE FUNCTION PutRef (BYVAL _pvar AS ANY PTR, BYREF strType AS STRING) AS HRESULT
@@ -224,22 +223,6 @@ Public:
    DECLARE FUNCTION Round (BYVAL cDecimals AS LONG) AS DVARIANT
    DECLARE FUNCTION FormatNumber (BYVAL iNumDig AS LONG = -1, BYVAL ilncLead AS LONG = -2, _
            BYVAL iUseParens AS LONG = -2, BYVAL iGroup AS LONG = -2, BYVAL dwFlags AS DWORD = 0) AS USTRING
-   ' =====================================================================================
-
-   ' ================================== MATH OPERATORS ===================================
-   DECLARE OPERATOR += (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR &= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR -= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR *= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR /= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR \= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR ^= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR And= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR Or= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR Xor= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR Eqv= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR Imp= (BYREF dv AS DVARIANT)
-   DECLARE OPERATOR Mod= (BYREF dv AS DVARIANT)
    ' =====================================================================================
 
 END TYPE
@@ -324,7 +307,8 @@ END CONSTRUCTOR
 ' Initializes a DVARIANT from a DECIMAL structure.
 ' ========================================================================================
 CONSTRUCTOR DVARIANT (BYVAL dec AS DECIMAL)
-   vd.vt = VT_DECIMAL : vd.decVal = dec
+   ' // decVal overlays the whole VARIANT, vt included (DECIMAL.wReserved): store it first
+   vd.decVal = dec : vd.vt = VT_DECIMAL
    m_Result = 0
 END CONSTRUCTOR
 ' ========================================================================================
@@ -342,7 +326,7 @@ END CONSTRUCTOR
 ' Initializes a DVARIANT from an IDispatch pointer
 ' ========================================================================================
 CONSTRUCTOR DVARIANT (BYVAL pdisp AS IDispatch PTR, BYVAL fAddRef AS BOOLEAN = FALSE)
-   IF fAddRef THEN IDispatch_AddRef(pdisp)
+   IF fAddRef ANDALSO pdisp <> NULL THEN IDispatch_AddRef(pdisp)
    V_VT(@vd) = VT_DISPATCH : V_DISPATCH(@vd) = pdisp
    m_Result = 0
 END CONSTRUCTOR
@@ -351,7 +335,7 @@ END CONSTRUCTOR
 ' Initializes a DVARIANT from an IUnknown pointer
 ' ========================================================================================
 CONSTRUCTOR DVARIANT (BYVAL punk AS IUnknown PTR, BYVAL fAddRef AS BOOLEAN = FALSE)
-   IF fAddRef THEN IUnknown_AddRef(punk)
+   IF fAddRef ANDALSO punk <> NULL THEN IUnknown_AddRef(punk)
    V_VT(@vd) = VT_UNKNOWN : V_UNKNOWN(@vd) = punk
    m_Result = 0
 END CONSTRUCTOR
@@ -366,12 +350,13 @@ CONSTRUCTOR DVARIANT (BYVAL _value AS LONGINT, BYVAL _vType AS WORD = VT_I4)
       ' // require a variant with a null safearray of a given type.
       vd.vt = _vType
    ELSE
-      ' // If _value exceeds the limits of max long or max ulong, promote to ulongint
-      IF SGN(_value) = -1 AND _value > LONG_MAX THEN
-         _vType = VT_I8
-      ELSEIF _value > ULONG_MAX THEN
-         _vType = VT_I8
-      END IF
+      ' // If _value does not fit a 32-bit type, promote to VT_I8 instead of truncating it
+      SELECT CASE _vType
+         CASE VT_I4, VT_INT
+            IF _value < LONG_MIN OR _value > LONG_MAX THEN _vType = VT_I8
+         CASE VT_UI4, VT_UINT
+            IF _value < 0 OR _value > ULONG_MAX THEN _vType = VT_I8
+      END SELECT
       SELECT CASE _vType
          CASE VT_BOOL  : vd.vt = VT_BOOL : vd.boolVal = IIF(_value = 0, 0, -1)
          CASE VT_I1    : vd.vt = VT_I1   : vd.cVal = CBYTE(_value)
@@ -387,7 +372,12 @@ CONSTRUCTOR DVARIANT (BYVAL _value AS LONGINT, BYVAL _vType AS WORD = VT_I4)
          ' // If you need to assign an ULongInt value greater than a LongInt, use PutUlongInt.
          CASE VT_EMPTY  : vd.vt = VT_EMPTY
          CASE VT_NULL  : vd.vt = VT_NULL
-         CASE ELSE     : vd.vt = VT_I4   : vd.lVal = CLNG(_value)
+         CASE ELSE
+            IF CLNG(_value) = _value THEN
+               vd.vt = VT_I4 : vd.lVal = CLNG(_value)
+            ELSE
+               vd.vt = VT_I8 : vd.llVal = _value
+            END IF
       END SELECT
    END IF
    m_Result = 0
@@ -422,12 +412,10 @@ END CONSTRUCTOR
 ' If _vType is wrong, default to VT_R8 (double).
 ' ========================================================================================
 CONSTRUCTOR DVARIANT (BYVAL _value AS DOUBLE, BYVAL _vType AS WORD = VT_R8)
-    DIM s AS SINGLE = CSNG(_value)
-    IF (s = 0 AND _value <> 0) OR (ABS(_value) > ABS(CDBL(s)) * 2) THEN
-        vd.vt = VT_R8 : vd.dblVal = _value
-    ELSE
-        vd.vt = VT_R4 : vd.fltVal = s
-    END IF
+   SELECT CASE _vType
+      CASE VT_R4 : vd.vt = VT_R4   : vd.fltVal = CSNG(_value)
+      CASE ELSE vd.vt = VT_R8   : vd.dblVal = CDBL(_value)
+   END SELECT
    m_Result = 0
 END CONSTRUCTOR
 ' ========================================================================================
@@ -452,63 +440,14 @@ END CONSTRUCTOR
 ' print dv   ' // prints 345.12
 ' ========================================================================================
 CONSTRUCTOR DVARIANT (BYVAL _pvar AS ANY PTR, BYVAL _vType AS WORD)
-   SELECT CASE _vType
-      CASE VT_BOOL      : vd.vt = VT_BOOL OR VT_BYREF      : vd.pboolVal = _pvar
-      CASE VT_I1        : vd.vt = VT_I1 OR VT_BYREF        : vd.pcVal = _pvar
-      CASE VT_UI1       : vd.vt = VT_UI1 OR VT_BYREF       : vd.pbVal = _pvar
-      CASE VT_I2        : vd.vt = VT_I2 OR VT_BYREF        : vd.piVal = _pvar
-      CASE VT_UI2       : vd.vt = VT_UI2 OR VT_BYREF       : vd.puiVal = _pvar
-      CASE VT_INT       : vd.vt = VT_INT OR VT_BYREF       : vd.pintVal = _pvar
-      CASE VT_UINT      : vd.vt = VT_UINT OR VT_BYREF      : vd.puintVal = _pvar
-      CASE VT_I4        : vd.vt = VT_I4 OR VT_BYREF        : vd.plVal = _pvar
-      CASE VT_UI4       : vd.vt = VT_UI4 OR VT_BYREF       : vd.pulVal = _pvar
-      CASE VT_I8        : vd.vt = VT_I8 OR VT_BYREF        : vd.pllVal = _pvar
-      CASE VT_UI8       : vd.vt = VT_UI8 OR VT_BYREF       : vd.pullVal = _pvar
-      CASE VT_R4        : vd.vt = VT_R4 OR VT_BYREF        : vd.pfltVal = _pvar
-      CASE VT_R8        : vd.vt = VT_R8 OR VT_BYREF        : vd.pdblVal = _pvar
-      CASE VT_BSTR      : vd.vt = VT_BSTR OR VT_BYREF      : vd.pbstrVal = _pvar
-      CASE VT_UNKNOWN   : vd.vt = VT_UNKNOWN OR VT_BYREF   : vd.ppunkVal = _pvar
-      CASE VT_DISPATCH  : vd.vt = VT_DISPATCH OR VT_BYREF  : vd.ppdispVal = _pvar
-      CASE VT_DECIMAL   : vd.vt = VT_DECIMAL OR VT_BYREF   : vd.pdecVal = _pvar
-      CASE VT_CY        : vd.vt = VT_CY OR VT_BYREF        : vd.pcyVal = _pvar
-      CASE VT_DATE      : vd.vt = VT_DATE OR VT_BYREF      : vd.pdate = _pvar
-      CASE VT_VARIANT   : vd.vt = VT_VARIANT OR VT_BYREF   : vd.pvarVal = _pvar
-      CASE VT_SAFEARRAY : vd.vt = VT_SAFEARRAY OR VT_BYREF : vd.pparray = _pvar
-   END SELECT
-   m_Result = 0
+   ' // An unknown type or a NULL pointer leaves the variant empty (see GetLastResult)
+   this.PutRef(_pvar, _vType)
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
 CONSTRUCTOR DVARIANT (BYVAL _pvar AS ANY PTR, BYREF strType AS STRING)
-   IF _pvar <> NULL THEN
-      SELECT CASE UCASE(strType)
-         CASE "BOOL"      : vd.vt = VT_BOOL OR VT_BYREF      : vd.pboolVal = _pvar
-         CASE "BOOLEAN"   : vd.vt = VT_BOOL OR VT_BYREF      : vd.pboolVal = _pvar
-         CASE "BYTE"      : vd.vt = VT_I1 OR VT_BYREF        : vd.pcVal = _pvar
-         CASE "UBYTE"     : vd.vt = VT_UI1 OR VT_BYREF       : vd.pbVal = _pvar
-         CASE "SHORT"     : vd.vt = VT_I2 OR VT_BYREF        : vd.piVal = _pvar
-         CASE "USHORT"    : vd.vt = VT_UI2 OR VT_BYREF       : vd.puiVal = _pvar
-         CASE "INT"       : vd.vt = VT_INT OR VT_BYREF       : vd.pintVal = _pvar
-         CASE "UINT"      : vd.vt = VT_UINT OR VT_BYREF      : vd.puintVal = _pvar
-         CASE "LONG"      : vd.vt = VT_I4 OR VT_BYREF        : vd.plVal = _pvar
-         CASE "ULONG"     : vd.vt = VT_UI4 OR VT_BYREF       : vd.pulVal = _pvar
-         CASE "LONGINT"   : vd.vt = VT_I8 OR VT_BYREF        : vd.pllVal = _pvar
-         CASE "ULONGINT"  : vd.vt = VT_UI8 OR VT_BYREF       : vd.pullVal = _pvar
-         CASE "SINGLE"    : vd.vt = VT_R4 OR VT_BYREF        : vd.pfltVal = _pvar
-         CASE "FLOAT"     : vd.vt = VT_R4 OR VT_BYREF        : vd.pfltVal = _pvar
-         CASE "DOUBLE"    : vd.vt = VT_R8 OR VT_BYREF        : vd.pdblVal = _pvar
-         CASE "BSTR"      : vd.vt = VT_BSTR OR VT_BYREF      : vd.pbstrVal = _pvar
-         CASE "UNKNOWN"   : vd.vt = VT_UNKNOWN OR VT_BYREF   : vd.ppunkVal = _pvar
-         CASE "DISPATCH"  : vd.vt = VT_DISPATCH OR VT_BYREF  : vd.ppdispVal = _pvar
-         CASE "DECIMAL"   : vd.vt = VT_DECIMAL OR VT_BYREF   : vd.pdecVal = _pvar
-         CASE "CY"        : vd.vt = VT_CY OR VT_BYREF        : vd.pcyVal = _pvar
-         CASE "CURRENCY"  : vd.vt = VT_CY OR VT_BYREF        : vd.pcyVal = _pvar
-         CASE "DATE"      : vd.vt = VT_DATE OR VT_BYREF      : vd.pdate = _pvar
-         CASE "VARIANT"   : vd.vt = VT_VARIANT OR VT_BYREF   : vd.pvarVal = _pvar
-         CASE "SAFEARRAY" : vd.vt = VT_SAFEARRAY OR VT_BYREF : vd.pparray = _pvar
-      END SELECT
-   END IF
-   m_Result = 0
+   ' // An unknown type name or a NULL pointer leaves the variant empty (see GetLastResult)
+   this.PutRef(_pvar, strType)
 END CONSTRUCTOR
 ' ========================================================================================
 
@@ -651,7 +590,8 @@ END OPERATOR
 ' Assigns a Dispatch pointer
 ' ========================================================================================
 OPERATOR DVARIANT.LET (BYVAL pdisp AS IDispatch PTR)
-   VariantClear(@vd) : V_VT(@vd) = VT_DISPATCH : V_DISPATCH(@vd) = pdisp : IDispatch_AddRef(pdisp)
+   VariantClear(@vd) : V_VT(@vd) = VT_DISPATCH : V_DISPATCH(@vd) = pdisp
+   IF pdisp THEN IDispatch_AddRef(pdisp)
    m_Result = 0
 END OPERATOR
 ' ========================================================================================
@@ -659,7 +599,8 @@ END OPERATOR
 ' Assigns an IUnknown pointer
 ' ========================================================================================
 OPERATOR DVARIANT.LET (BYVAL punk AS IUnknown PTR)
-   VariantClear(@vd) : V_VT(@vd) = VT_UNKNOWN : V_UNKNOWN(@vd) = punk : IUnknown_AddRef(punk)
+   VariantClear(@vd) : V_VT(@vd) = VT_UNKNOWN : V_UNKNOWN(@vd) = punk
+   IF punk THEN IUnknown_AddRef(punk)
    m_Result = 0
 END OPERATOR
 ' ========================================================================================
@@ -778,7 +719,7 @@ END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 ' Assigns an integer value to a DVARIANT
-' If _vType is wrong, default to VT_I8 (LongInt).
+' If _vType is not an integer type, VT_I4 if the value fits, else VT_I8 (LongInt).
 ' ========================================================================================
 SUB DVARIANT.Put (BYVAL _value AS LONGINT, BYVAL _vType AS WORD)
    VariantClear(@vd)
@@ -787,12 +728,13 @@ SUB DVARIANT.Put (BYVAL _value AS LONGINT, BYVAL _vType AS WORD)
       ' // require a variant with a null safearray of a given type.
       vd.vt = _vType
    ELSE
-      ' // If _value exceeds the limits of max long or max ulong, promote to ulongint
-      IF SGN(_value) = -1 AND _value > LONG_MAX THEN
-         _vType = VT_I8
-      ELSEIF _value > ULONG_MAX THEN
-         _vType = VT_I8
-      END IF
+      ' // If _value does not fit a 32-bit type, promote to VT_I8 instead of truncating it
+      SELECT CASE _vType
+         CASE VT_I4, VT_INT
+            IF _value < LONG_MIN OR _value > LONG_MAX THEN _vType = VT_I8
+         CASE VT_UI4, VT_UINT
+            IF _value < 0 OR _value > ULONG_MAX THEN _vType = VT_I8
+      END SELECT
       SELECT CASE _vType
          CASE VT_BOOL  : vd.vt = VT_BOOL : vd.boolVal = IIF(_value = 0, 0, -1)
          CASE VT_I1    : vd.vt = VT_I1   : vd.cVal = CBYTE(_value)
@@ -806,8 +748,15 @@ SUB DVARIANT.Put (BYVAL _value AS LONGINT, BYVAL _vType AS WORD)
          CASE VT_I8    : vd.vt = VT_I8   : vd.llVal = CLNGINT(_value)
          CASE VT_UI8   : vd.vt = VT_UI8  : vd.ullVal = CULNGINT(_value)
          ' // If you need to assign an ULongInt value greater than a LongInt, use PutUlongInt.
+         CASE VT_EMPTY : vd.vt = VT_EMPTY
          CASE VT_NULL  : vd.vt = VT_NULL
-         CASE ELSE     : vd.vt = VT_I8   : vd.llVal = CLNGINT(_value)
+         ' // Any other type: VT_I4 if the value fits, else VT_I8 (as the constructor does)
+         CASE ELSE
+            IF CLNG(_value) = _value THEN
+               vd.vt = VT_I4 : vd.lVal = CLNG(_value)
+            ELSE
+               vd.vt = VT_I8 : vd.llVal = _value
+            END IF
       END SELECT
    END IF
    m_Result = 0
@@ -843,7 +792,9 @@ END SUB
 ' ========================================================================================
 SUB DVARIANT.Put (BYVAL _value AS DOUBLE, BYVAL _vType AS WORD = VT_R8)
    VariantClear(@vd)
-   IF _value > FLT_MAX OR _value < FLT_MIN THEN _vType = VT_R8
+   ' // A value out of the range of a SINGLE is stored as a DOUBLE. FLT_MIN is the smallest
+   ' // positive SINGLE, not the most negative one, so it is not the lower limit.
+   IF _vType = VT_R4 ANDALSO ABS(_value) > FLT_MAX THEN _vType = VT_R8
    SELECT CASE _vType
       CASE VT_R4 : vd.vt = VT_R4 : vd.fltVal = CSNG(_value)
       CASE VT_R8 : vd.vt = VT_R8 : vd.dblVal = CDBL(_value)
@@ -870,9 +821,29 @@ END SUB
 ' ========================================================================================
 ' Assigns a value by reference (a pointer to a variable).
 ' ========================================================================================
+' A safe array by reference: _vType = VT_ARRAY OR <element type> and _pvar = @psa, or
+' VT_SAFEARRAY, which takes the element type from the array psa points to (psa can't be NULL).
+' Returns E_INVALIDARG, and leaves the variant empty, for a NULL pointer or an unknown type.
 FUNCTION DVARIANT.PutRef (BYVAL _pvar AS ANY PTR, BYVAL _vType AS WORD) AS HRESULT
    VariantClear(@vd)
-   IF _pvar = NULL THEN RETURN E_INVALIDARG
+   m_Result = E_INVALIDARG
+   IF _pvar = NULL THEN RETURN m_Result
+   _vType = _vType AND (NOT VT_BYREF)
+   IF _vType = VT_SAFEARRAY THEN
+      DIM psa AS SAFEARRAY PTR = *CAST(SAFEARRAY PTR PTR, _pvar)
+      IF psa = NULL THEN RETURN m_Result
+      DIM vtElem AS VARTYPE
+      m_Result = SafeArrayGetVartype(psa, @vtElem)
+      IF m_Result <> S_OK THEN RETURN m_Result
+      _vType = VT_ARRAY OR vtElem
+   END IF
+   IF (_vType AND VT_ARRAY) = VT_ARRAY THEN
+      ' // VT_SAFEARRAY is not a valid VARIANT type: an array by reference is
+      ' // VT_ARRAY OR VT_BYREF OR <element type>, pointing to a SAFEARRAY PTR
+      vd.vt = _vType OR VT_BYREF : vd.pparray = _pvar
+      m_Result = S_OK
+      RETURN m_Result
+   END IF
    SELECT CASE _vType
       CASE VT_BOOL      : vd.vt = VT_BOOL OR VT_BYREF      : vd.pboolVal = _pvar
       CASE VT_I1        : vd.vt = VT_I1 OR VT_BYREF        : vd.pcVal = _pvar
@@ -894,46 +865,49 @@ FUNCTION DVARIANT.PutRef (BYVAL _pvar AS ANY PTR, BYVAL _vType AS WORD) AS HRESU
       CASE VT_CY        : vd.vt = VT_CY OR VT_BYREF        : vd.pcyVal = _pvar
       CASE VT_DATE      : vd.vt = VT_DATE OR VT_BYREF      : vd.pdate = _pvar
       CASE VT_VARIANT   : vd.vt = VT_VARIANT OR VT_BYREF   : vd.pvarVal = _pvar
-      CASE VT_SAFEARRAY : vd.vt = VT_SAFEARRAY OR VT_BYREF : vd.pvarVal = _pvar
-      CASE VT_ERROR     : vd.vt = VT_ERROR OR VT_BYREF     : vd.pparray = _pvar
-      CASE ELSE         : RETURN E_INVALIDARG
+      CASE VT_ERROR     : vd.vt = VT_ERROR OR VT_BYREF     : vd.pscode = _pvar
+      CASE ELSE         : RETURN m_Result
    END SELECT
-   m_Result = 0
+   m_Result = S_OK
+   RETURN m_Result
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION DVARIANT.PutRef (BYVAL _pvar AS ANY PTR, BYREF strType AS STRING) AS HRESULT
-   VariantClear(@vd)
-   IF _pvar = NULL THEN RETURN E_INVALIDARG
+   DIM vt AS WORD
    SELECT CASE UCASE(strType)
-      CASE "BOOL"      : vd.vt = VT_BOOL OR VT_BYREF      : vd.pboolVal = _pvar
-      CASE "BOOLEAN"   : vd.vt = VT_BOOL OR VT_BYREF      : vd.pboolVal = _pvar
-      CASE "BYTE"      : vd.vt = VT_I1 OR VT_BYREF        : vd.pcVal = _pvar
-      CASE "UBYTE"     : vd.vt = VT_UI1 OR VT_BYREF       : vd.pbVal = _pvar
-      CASE "SHORT"     : vd.vt = VT_I2 OR VT_BYREF        : vd.piVal = _pvar
-      CASE "USHORT"    : vd.vt = VT_UI2 OR VT_BYREF       : vd.puiVal = _pvar
-      CASE "INT"       : vd.vt = VT_INT OR VT_BYREF       : vd.pintVal = _pvar
-      CASE "UINT"      : vd.vt = VT_UINT OR VT_BYREF      : vd.puintVal = _pvar
-      CASE "LONG"      : vd.vt = VT_I4 OR VT_BYREF        : vd.plVal = _pvar
-      CASE "ULONG"     : vd.vt = VT_UI4 OR VT_BYREF       : vd.pulVal = _pvar
-      CASE "LONGINT"   : vd.vt = VT_I8 OR VT_BYREF        : vd.pllVal = _pvar
-      CASE "ULONGINT"  : vd.vt = VT_UI8 OR VT_BYREF       : vd.pullVal = _pvar
-      CASE "SINGLE"    : vd.vt = VT_R4 OR VT_BYREF        : vd.pfltVal = _pvar
-      CASE "FLOAT"     : vd.vt = VT_R4 OR VT_BYREF        : vd.pfltVal = _pvar
-      CASE "DOUBLE"    : vd.vt = VT_R8 OR VT_BYREF        : vd.pdblVal = _pvar
-      CASE "BSTR"      : vd.vt = VT_BSTR OR VT_BYREF      : vd.pbstrVal = _pvar
-      CASE "UNKNOWN"   : vd.vt = VT_UNKNOWN OR VT_BYREF   : vd.ppunkVal = _pvar
-      CASE "DISPATCH"  : vd.vt = VT_DISPATCH OR VT_BYREF  : vd.ppdispVal = _pvar
-      CASE "DECIMAL"   : vd.vt = VT_DECIMAL OR VT_BYREF   : vd.pdecVal = _pvar
-      CASE "CY"        : vd.vt = VT_CY OR VT_BYREF        : vd.pcyVal = _pvar
-      CASE "CURRENCY"  : vd.vt = VT_CY OR VT_BYREF        : vd.pcyVal = _pvar
-      CASE "DATE"      : vd.vt = VT_DATE OR VT_BYREF      : vd.pdate = _pvar
-      CASE "VARIANT"   : vd.vt = VT_VARIANT OR VT_BYREF   : vd.pvarVal = _pvar
-      CASE "SAFEARRAY" : vd.vt = VT_SAFEARRAY OR VT_BYREF : vd.pvarVal = _pvar
-      CASE "ERROR"     : vd.vt = VT_ERROR OR VT_BYREF     : vd.pparray = _pvar
-      CASE ELSE        : RETURN E_INVALIDARG
+      ' // VT_BOOL by reference must point to a 2-byte VARIANT_BOOL (TRUE = -1). A BOOLEAN
+      ' // (1 byte) or a BOOL (4 bytes) would be read and written with the wrong size.
+      CASE "VARIANT_BOOL" : vt = VT_BOOL
+      CASE "BYTE"         : vt = VT_I1
+      CASE "UBYTE"        : vt = VT_UI1
+      CASE "SHORT"        : vt = VT_I2
+      CASE "USHORT"       : vt = VT_UI2
+      CASE "INT"          : vt = VT_INT
+      CASE "UINT"         : vt = VT_UINT
+      CASE "LONG"         : vt = VT_I4
+      CASE "ULONG"        : vt = VT_UI4
+      CASE "LONGINT"      : vt = VT_I8
+      CASE "ULONGINT"     : vt = VT_UI8
+      CASE "SINGLE"       : vt = VT_R4
+      CASE "FLOAT"        : vt = VT_R4
+      CASE "DOUBLE"       : vt = VT_R8
+      CASE "BSTR"         : vt = VT_BSTR
+      CASE "UNKNOWN"      : vt = VT_UNKNOWN
+      CASE "DISPATCH"     : vt = VT_DISPATCH
+      CASE "DECIMAL"      : vt = VT_DECIMAL
+      CASE "CY"           : vt = VT_CY
+      CASE "CURRENCY"     : vt = VT_CY
+      CASE "DATE"         : vt = VT_DATE
+      CASE "VARIANT"      : vt = VT_VARIANT
+      CASE "SAFEARRAY"    : vt = VT_SAFEARRAY
+      CASE "ERROR"        : vt = VT_ERROR
+      CASE ELSE
+         VariantClear(@vd)
+         m_Result = E_INVALIDARG
+         RETURN m_Result
    END SELECT
-   m_Result = 0
+   RETURN this.PutRef(_pvar, vt)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1166,6 +1140,9 @@ END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
 ' Converts a SYSTEMTIME to a VT_DATE variant.
+' Returns TRUE on success, FALSE on failure (GetLastResult = E_FAIL). Unlike the other
+' Put* methods this returns a BOOLEAN, not an HRESULT; kept so existing
+' IF dv.PutSystemTime(@st) THEN tests keep working.
 ' =====================================================================================
 FUNCTION DVARIANT.PutSystemTime (BYVAL st AS SYSTEMTIME PTR) AS BOOLEAN
    m_Result = 0
@@ -1302,7 +1279,7 @@ END FUNCTION
 ' =====================================================================================
 ' Initializes a DVARIANT from an array of 32-bit integer values.
 ' =====================================================================================
-FUNCTION DVARIANT.PutLongArray (BYVAL prgn AS LONG PTR, BYVAL cElems AS ULONG) AS DVARIANT
+FUNCTION DVARIANT.PutLongArray (BYVAL prgn AS LONG PTR, BYVAL cElems AS ULONG) AS HRESULT
    m_Result = 0
    VariantClear(@vd)
    m_Result = InitVariantFromInt32Array(prgn, cElems, @vd)
@@ -1381,7 +1358,7 @@ END FUNCTION
 ' Called VarGetElement (inline function) in the propvarutil.h header, which I find confusing.
 ' VariantFromVariantArrayElement is more descriptive.
 ' ========================================================================================
-FUNCTION DVARIANT.PutVariantArrayElement (BYVAL pvarIn AS VARIANT PTR, BYVAL iElem AS ULONG) AS DVARIANT
+FUNCTION DVARIANT.PutVariantArrayElement (BYVAL pvarIn AS VARIANT PTR, BYVAL iElem AS ULONG) AS HRESULT
    m_Result = 0
    VariantClear(@vd)
    m_Result = InitVariantFromVariantArrayElem(pvarIn, iElem, @vd)
@@ -1396,11 +1373,21 @@ END FUNCTION
 ' =====================================================================================
 ' Returns the number of dimensions for variants of type VT_ARRAY; returns 0 otherwise.
 ' =====================================================================================
+' // The SAFEARRAY of a VT_ARRAY variant, by value or by reference; NULL otherwise
+PRIVATE FUNCTION DVARIANT_ArrayOf (BYVAL pv AS VARIANT PTR) AS SAFEARRAY PTR
+   IF (pv->vt AND VT_ARRAY) <> VT_ARRAY THEN RETURN NULL
+   IF (pv->vt AND VT_BYREF) = VT_BYREF THEN
+      IF pv->pparray = NULL THEN RETURN NULL
+      RETURN *pv->pparray
+   END IF
+   RETURN pv->parray
+END FUNCTION
+' =====================================================================================
+' =====================================================================================
 FUNCTION DVARIANT.GetDim () AS ULONG
    m_Result = 0
-   IF (vd.vt AND VT_ARRAY) = VT_ARRAY THEN
-      IF vd.parray THEN RETURN SafeArrayGetDim(vd.parray)
-   END IF
+   DIM psa AS SAFEARRAY PTR = DVARIANT_ArrayOf(@vd)
+   IF psa THEN RETURN SafeArrayGetDim(psa)
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -1409,9 +1396,10 @@ END FUNCTION
 ' =====================================================================================
 FUNCTION DVARIANT.GetLBound (BYVAL nDim AS UINT = 1) AS LONG
    m_Result = 0
-   IF (vd.vt AND VT_ARRAY) = VT_ARRAY THEN
+   DIM psa AS SAFEARRAY PTR = DVARIANT_ArrayOf(@vd)
+   IF psa THEN
       DIM nBound AS LONG
-      IF vd.parray THEN m_Result = SafeArrayGetLBound(vd.parray, nDim, @nBound)
+      m_Result = SafeArrayGetLBound(psa, nDim, @nBound)
       IF m_Result = S_OK THEN RETURN nBound
    END IF
 END FUNCTION
@@ -1422,9 +1410,12 @@ END FUNCTION
 ' =====================================================================================
 FUNCTION DVARIANT.GetUBound (BYVAL nDim AS UINT = 1) AS LONG
    m_Result = 0
-   IF (vd.vt AND VT_ARRAY) = VT_ARRAY THEN
+   ' // A variant with no (or a NULL) array has no elements: -1, not 0, so that a
+   ' // FOR i = GetLBound TO GetUBound loop does not run
+   DIM psa AS SAFEARRAY PTR = DVARIANT_ArrayOf(@vd)
+   IF psa THEN
       DIM nBound AS LONG
-      IF vd.parray THEN m_Result = SafeArrayGetUBound(vd.parray, nDim, @nBound)
+      m_Result = SafeArrayGetUBound(psa, nDim, @nBound)
       IF m_Result = S_OK THEN RETURN nBound
    END IF
    RETURN -1
@@ -1433,14 +1424,20 @@ END FUNCTION
 ' =====================================================================================
 ' Extracts a single Variant element from a safe array of variants.
 ' =====================================================================================
+' The array must be one-dimensional. Returns an empty DVARIANT on failure (see GetLastResult).
 FUNCTION DVARIANT.GetVariantElement (BYVAL iElem AS LONG) AS DVARIANT
-   m_Result = 0
-   DIM vItem AS VARIANT
-   IF vd.vt = VT_ARRAY OR VT_VARIANT THEN
-      DIM idx AS LONG = iElem
-      m_Result = SafeArrayGetElement(vd.parray, @idx, @vItem)
+   ' // Get the element straight into the DVARIANT that is returned: a plain VARIANT local
+   ' // would be copied into the result and never cleared, leaking BSTRs and interfaces
+   DIM dvItem AS DVARIANT
+   m_Result = E_INVALIDARG
+   IF (vd.vt AND VT_TYPEMASK) = VT_VARIANT THEN
+      DIM psa AS SAFEARRAY PTR = DVARIANT_ArrayOf(@vd)
+      IF psa <> NULL ANDALSO SafeArrayGetDim(psa) = 1 THEN
+         DIM idx AS LONG = iElem
+         m_Result = SafeArrayGetElement(psa, @idx, @dvItem.vd)
+      END IF
    END IF
-   RETURN vItem
+   RETURN dvItem
 END FUNCTION
 ' =====================================================================================
 
@@ -1569,7 +1566,7 @@ END FUNCTION
 ' =====================================================================================
 FUNCTION DVARIANT.ToBuffer () AS STRING
    m_Result = 0
-   IF (vd.vt = VT_ARRAY OR VT_UI1) THEN
+   IF vd.vt = (VT_ARRAY OR VT_UI1) THEN
       DIM cb AS LONG = this.GetElementCount
       IF cb THEN
          DIM s AS STRING = SPACE(cb)
@@ -1632,13 +1629,11 @@ FUNCTION DVARIANT.ToDispatch () AS ANY PTR
       IF vd.punkVal = NULL THEN RETURN NULL
       DIM pdisp AS IDispatch PTR
       m_Result = vd.punkVal->lpvtbl->QueryInterface(vd.punkVal, @IID_IDispatch, @pdisp)
-      IF m_Result = S_OK THEN
-         ' // QueryInterface calls IUnknown_AddRef in the pointer it returns
-         RETURN pdisp
-      ELSE
-         IUnknown_AddRef(vd.punkVal)
-         RETURN vd.punkVal
-      END IF
+      ' // QueryInterface calls IUnknown_AddRef in the pointer it returns.
+      ' // If the object has no IDispatch, return NULL: never the IUnknown pointer, which a
+      ' // caller would use as an IDispatch (GetLastResult returns E_NOINTERFACE).
+      IF m_Result = S_OK THEN RETURN pdisp
+      RETURN NULL
    END IF
 END FUNCTION
 ' =====================================================================================
@@ -1689,14 +1684,14 @@ FUNCTION DVARIANT.ToGuid () AS GUID
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
-' Extracts a GUID property value as a DWSTRING.
+' Extracts a GUID property value as a USTRING.
 ' =====================================================================================
 FUNCTION DVARIANT.ToGuidStr () AS USTRING
    m_Result = 0
    DIM guid_ AS GUID, ustrGuid AS USTRING, pwsz AS WSTRING PTR
-   DIM m_Result AS HRESULT = VariantToGUID(@vd, @guid_)
+   m_Result = VariantToGUID(@vd, @guid_)
    IF m_Result = S_OK THEN
-      StringFromCLSID(@guid_, CAST(LPOLESTR PTR, @pwsz))
+      m_Result = StringFromCLSID(@guid_, CAST(LPOLESTR PTR, @pwsz))
       IF pwsz THEN ustrGuid = *pwsz
       CoTaskMemFree(pwsz)
    END IF
@@ -1979,11 +1974,7 @@ FUNCTION DVARIANT.Attach (BYVAL pvar AS VARIANT PTR) AS HRESULT
    END IF
    VariantClear @vd
    ' // Copy the contents and give control to CVar
-   DIM pdest AS ANY PTR = memcpy(@vd, pvar, SIZEOF(VARIANT))
-   IF pdest = NULL THEN
-      m_Result = E_FAIL
-      RETURN E_FAIL
-   END IF
+   memcpy(@vd, pvar, SIZEOF(VARIANT))
    ' // Mark the source variant as VT_EMPTY instead of clearing it with VariantClear
    ' // because we aren't making a duplicate of the contents, but transfering ownership.
    pvar->vt = VT_EMPTY
@@ -1995,11 +1986,7 @@ FUNCTION DVARIANT.Attach (BYREF v AS VARIANT) AS HRESULT
    m_Result = 0
    VariantClear @vd
    ' // Copy the contents and give control to CVar
-   DIM pdest AS ANY PTR = memcpy(@vd, @v, SIZEOF(VARIANT))
-   IF pdest = NULL THEN
-      m_Result = E_FAIL
-      RETURN E_FAIL
-   END IF
+   memcpy(@vd, @v, SIZEOF(VARIANT))
    ' // Mark the source variant as VT_EMPTY instead of clearing it with VariantClear
    ' // because we aren't making a duplicate of the contents, but transfering ownership.
    v.vt = VT_EMPTY
@@ -2014,15 +2001,11 @@ END FUNCTION
 FUNCTION DVARIANT.Detach (BYVAL pvar AS VARIANT PTR) AS HRESULT
    m_Result = 0
    IF pvar = NULL THEN
-      m_Result = E_FAIL
+      m_Result = E_INVALIDARG
       RETURN E_INVALIDARG
    END IF
    VariantClear(pvar)
-   DIM pdest AS ANY PTR = memcpy(pvar, @vd, SIZEOF(VARIANT))
-   IF pdest = NULL THEN
-      m_Result = E_FAIL
-      RETURN E_FAIL
-   END IF
+   memcpy(pvar, @vd, SIZEOF(VARIANT))
    vd.vt = VT_EMPTY
    RETURN m_Result
 END FUNCTION
@@ -2031,11 +2014,7 @@ END FUNCTION
 FUNCTION DVARIANT.Detach (BYREF v AS VARIANT) AS HRESULT
    m_Result = 0
    VariantClear(@v)
-   DIM pdest AS ANY PTR = memcpy(@v, @vd, SIZEOF(VARIANT))
-   IF pdest = NULL THEN
-      m_Result = E_FAIL
-      RETURN E_FAIL
-   END IF
+   memcpy(@v, @vd, SIZEOF(VARIANT))
    vd.vt = VT_EMPTY
    RETURN m_Result
 END FUNCTION
@@ -2075,10 +2054,17 @@ END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
 FUNCTION DVARIANT.Round (BYVAL cDecimals AS LONG) AS DVARIANT
-   m_Result = 0
-   DIM dwRes AS DVARIANT = vd
+   ' // VarRound writes an [out] result: give it an empty variant, not a copy it would leak.
+   DIM dwRes AS DVARIANT
    m_Result = VarRound(@vd, cDecimals, @dwRes.vd)
-   IF m_Result = S_OK THEN vd = dwRes.vd
+   IF m_Result = S_OK THEN
+      ' // Move the result into this variant and return a copy of it
+      VariantClear(@vd)
+      vd = dwRes.vd
+      dwRes.vd.vt = VT_EMPTY
+      RETURN this
+   END IF
+   ' // Empty on failure
    RETURN dwRes
 END FUNCTION
 ' =====================================================================================
@@ -2094,147 +2080,6 @@ FUNCTION DVARIANT.FormatNumber (BYVAL iNumDig AS LONG = -1, BYVAL iIncLead AS LO
    RETURN ustrOut
 END FUNCTION
 ' =====================================================================================
-
-' ########################################################################################
-'                                   MATH OPERATORS
-' ########################################################################################
-
-' ========================================================================================
-OPERATOR DVARIANT.+= (BYREF dv AS DVARIANT)
-   IF vd.vt = VT_BSTR AND dv.vd.vt = VT_BSTR THEN
-      ' // Both values are strings, so concatenate
-      m_Result = VarCat(@vd, @dv.vd, @vd)
-   ELSE
-      ' // Add
-      DIM vRes AS VARIANT
-      m_Result = VarAdd(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.&= (BYREF dv AS DVARIANT)
-   IF vd.vt = VT_BSTR AND dv.vd.vt = VT_BSTR THEN
-      ' // Both values are strings, so concatenate
-      m_Result = VarCat(@vd, @dv.vd, @vd)
-   ELSE
-      ' // Add
-      DIM vRes AS VARIANT
-      m_Result = VarAdd(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.-= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result= VarSub(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.*= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarMul(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT./= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarDiv(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.\= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarIDiv(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.^= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarPow(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.And= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarAnd(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.Or= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarOr(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.Xor= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarXor(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.Eqv= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarEqv(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.Imp= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarImp(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
-' ========================================================================================
-OPERATOR DVARIANT.Mod= (BYREF dv AS DVARIANT)
-   m_Result = 0
-   IF vd.vt <> VT_BSTR AND dv.vd.vt <> VT_BSTR THEN
-      DIM vRes AS VARIANT
-      m_Result = VarMod(@vd, @dv.vd, @vRes)
-      IF m_Result = S_OK THEN m_Result = VariantCopy(@vd, @vRes)
-   END IF
-END OPERATOR
-' ========================================================================================
 
 ' ########################################################################################
  '                                      ERRORS
@@ -2319,8 +2164,30 @@ END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
+' Converts the result of a Var* operation to a number with VariantChangeType. Going through
+' the result's text with VAL misreads a locale-formatted number ("2,5" is 2 in a comma
+' locale), loses digits past 2^53 and reads "True" as 0. Returns 0 if it can't convert.
+' ========================================================================================
+PRIVATE FUNCTION DVARIANT_ResultToLongInt (BYREF dv AS DVARIANT) AS LONGINT
+   DIM v AS VARIANT
+   IF VariantChangeType(@v, @dv.vd, 0, VT_I8) <> S_OK THEN RETURN 0
+   RETURN v.llVal
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PRIVATE FUNCTION DVARIANT_ResultToDouble (BYREF dv AS DVARIANT) AS DOUBLE
+   DIM v AS VARIANT
+   IF VariantChangeType(@v, @dv.vd, 0, VT_R8) <> S_OK THEN RETURN 0
+   RETURN v.dblVal
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
 ' Math operators
 ' ========================================================================================
+' // If EITHER operand is a VT_BSTR the operands are concatenated as text, so
+' // DVARIANT("1") + DVARIANT(2) is "12" (VB and VarAdd would give 3). Deliberate; for an
+' // explicit concatenation use &, for a numeric sum convert the string operand first.
 PUBLIC OPERATOR + (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS DVARIANT
    DIM dvRes AS DVARIANT
    IF dv1.vd.vt = VT_BSTR OR dv2.vd.vt = VT_BSTR THEN
@@ -2373,8 +2240,10 @@ END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR <> (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS BOOLEAN
-   ' // Inequality
-   RETURN (VarCmp(@dv1.vd, @dv2.vd, GetThreadLocale(), 0) <> VARCMP_EQ)
+   ' // Inequality. Like the other comparisons, FALSE when VarCmp fails or returns
+   ' // VARCMP_NULL (a VT_NULL operand): such values are neither equal nor unequal.
+   DIM hr AS HRESULT = VarCmp(@dv1.vd, @dv2.vd, GetThreadLocale(), 0)
+   RETURN (hr = VARCMP_LT) OR (hr = VARCMP_GT)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
@@ -2412,77 +2281,78 @@ PUBLIC OPERATOR Not (BYREF dv AS DVARIANT) AS INTEGER
    ' // Bitwise negation
    DIM dvRes AS DVARIANT
    VarNot(@dv.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR And (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarAnd(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Or (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarOr(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Xor (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarXor(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Mod (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarMod(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Imp (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarImp(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Eqv (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarEqv(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR ^ (BYREF dv1 AS DVARIANT, BYREF dv2 AS DVARIANT) AS DOUBLE
    DIM dvRes AS DVARIANT
    VarPow(@dv1.vd, @dv2.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToDouble(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
-PUBLIC OPERATOR Abs (BYREF dv AS DVARIANT) AS INTEGER
+' // DOUBLE, not INTEGER: Abs(-2.5) is 2.5
+PUBLIC OPERATOR Abs (BYREF dv AS DVARIANT) AS DOUBLE
    DIM dvRes AS DVARIANT
    VarAbs(@dv.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToDouble(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Fix (BYREF dv AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarFix(@dv.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
 PUBLIC OPERATOR Int (BYREF dv AS DVARIANT) AS INTEGER
    DIM dvRes AS DVARIANT
    VarInt(@dv.vd, @dvRes.vd)
-   OPERATOR = VAL(dvRes)
+   OPERATOR = DVARIANT_ResultToLongInt(dvRes)
 END OPERATOR
 ' ========================================================================================
 

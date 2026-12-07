@@ -81,6 +81,40 @@ END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
+' Total number of elements of a safe array, all dimensions (0 for NULL or no dimensions).
+' VarToStr formats multidimensional arrays as one flat list in memory order.
+' ========================================================================================
+PRIVATE FUNCTION SaElemCount_ (BYVAL psa AS SAFEARRAY PTR) AS LONG
+   IF psa = NULL ORELSE psa->cDims = 0 THEN RETURN 0
+   DIM pBound AS SAFEARRAYBOUND PTR = @psa->rgsabound(0)
+   DIM n AS LONGINT = 1
+   FOR d AS LONG = 0 TO psa->cDims - 1
+      n *= pBound[d].cElements
+   NEXT
+   IF n > &h7FFFFFFF THEN RETURN 0
+   RETURN n
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Formats a CURRENCY value as text with four decimals and a "." separator, e.g. "5.0000",
+' "-0.5000". Integer arithmetic on the scaled 64-bit value: dividing it as a DOUBLE loses
+' the last digits above about 10^11.
+' ========================================================================================
+PRIVATE FUNCTION CyToStr_ (BYVAL cyIn AS CY) AS USTRING
+   DIM v AS LONGINT = cyIn.int64
+   ' // The magnitude as ULONGINT: -(v + 1) + 1 does not overflow for the most negative value
+   DIM u AS ULONGINT
+   IF v < 0 THEN u = CULNGINT(-(v + 1)) + 1 ELSE u = CULNGINT(v)
+   DIM sFrac AS STRING = STR(u MOD 10000)
+   sFrac = STRING(4 - LEN(sFrac), "0") & sFrac
+   DIM s AS STRING = STR(u \ 10000) & "." & sFrac
+   IF v < 0 THEN s = "-" & s
+   RETURN s
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
 ' Extracts the contents of a VARIANT and returns them as a USTRING.
 ' When pvarIn contains an array, each element of the array is appended to the resulting
 ' string separated with a semicolon and a space.
@@ -103,48 +137,30 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
       ' // Unsupported by VariantToStringAlloc
       CASE VT_ERROR : ustr = WSTR(pvarin->scode)
       CASE VT_R4 : ustr = WSTR(pvarIn->fltVal)
-      CASE VT_CY   ' // Currency
-         DIM s AS STRING = STR(pvarIn->cyVal.int64 / 10000)
-         DIM p AS LONG = INSTR(s, ".")
-         DIM dec AS STRING
-         IF p THEN
-            dec = MID(s + "0000", p + 1, 4)
-            s = LEFT(s, p) & dec
-         END IF
-         IF s = "0" THEN s = "0.0000"
-         RETURN s
-      CASE VT_CY OR VT_BYREF   ' // BYREF CURRENCY
-         DIM _cy AS CY = *pVarIn->pcyVal
-         DIM s AS STRING = STR(_cy.int64 / 10000)
-         DIM p AS LONG = INSTR(s, ".")
-         DIM dec AS STRING
-         IF p THEN
-            dec = MID(s + "0000", p + 1, 4)
-            s = LEFT(s, p) & dec
-         END IF
-         IF s = "0" THEN s = "0.0000"
-         RETURN s
-      CASE VT_DECIMAL   ' // Decimal
+      ' // Currency, always with four decimals. No early RETURN, so bClear is honoured.
+      CASE VT_CY : ustr = CyToStr_(pvarIn->cyVal)
+      CASE VT_CY OR VT_BYREF : IF pVarIn->pcyVal THEN ustr = CyToStr_(*pVarIn->pcyVal)
+      ' // Decimal; a failed conversion returns "" and leaves the variant uncleared
+      CASE VT_DECIMAL, VT_DECIMAL OR VT_BYREF
+         DIM pdec AS DECIMAL PTR
+         IF pVarIn->vt = VT_DECIMAL THEN pdec = @pVarIn->decVal ELSE pdec = pVarIn->pdecVal
+         IF pdec = NULL THEN RETURN ""
          DIM bstrOut AS BSTR
-         VarBstrFromDec(@pVarIn->decVal, 0, 0, @bstrOut)
-         DIM s AS STRING = *cast(WSTRING PTR, bstrOut)
-         SysFreeString(bstrOut)
-         RETURN s
-      CASE VT_DECIMAL OR VT_BYREF   ' // BYREF DECIMAL
-         DIM bstrOut AS BSTR
-         DIM dec AS DECIMAL = *pVarIn->pdecVal
-         VarBstrFromDec(@dec, 0, 0, @bstrOut)
-         DIM s AS STRING = *cast(WSTRING PTR, bstrOut)
-         SysFreeString(bstrOut)
-         RETURN s
+         IF VarBstrFromDec(pdec, 0, 0, @bstrOut) <> S_OK THEN RETURN ""
+         IF bstrOut THEN
+            ustr = *CAST(WSTRING PTR, bstrOut)
+            SysFreeString(bstrOut)
+         END IF
 
       ' // VT_BYREF variants
-      CASE VT_BSTR OR VT_BYREF : IF pVarIn->pbstrVal THEN ustr = WSTR(*CAST(WSTRING PTR, pVarin->pbstrVal))
+      ' // pbstrVal is a BSTR PTR: dereference it once to get the BSTR
+      CASE VT_BSTR OR VT_BYREF
+         IF pVarIn->pbstrVal ANDALSO *pVarIn->pbstrVal THEN ustr = *CAST(WSTRING PTR, *pVarIn->pbstrVal)
       CASE VT_BOOL OR VT_BYREF : IF pVarIn->pboolVal THEN ustr = WSTR(*pVarIn->pboolVal)
       CASE VT_I1 OR VT_BYREF   : IF pVarIn->pcVal    THEN ustr = WSTR(*pVarIn->pcVal)
       CASE VT_UI1 OR VT_BYREF  : IF pVarIn->pbVal    THEN ustr = WSTR(*pVarIn->pbVal)
       CASE VT_I2 OR VT_BYREF   : IF pVarIn->piVal    THEN ustr = WSTR(*pVarIn->piVal)
-      CASE VT_UI2 OR VT_BYREF  : IF pVarIn->piVal    THEN ustr = WSTR(*pVarIn->puiVal)
+      CASE VT_UI2 OR VT_BYREF  : IF pVarIn->puiVal   THEN ustr = WSTR(*pVarIn->puiVal)
       CASE VT_INT OR VT_BYREF  : IF pVarIn->pintVal  THEN ustr = WSTR(*pVarIn->pintVal)
       CASE VT_UINT OR VT_BYREF : IF pVarIn->puintVal THEN ustr = WSTR(*pVarIn->puintVal)
       CASE VT_I4 OR VT_BYREF   : IF pVarIn->plVal    THEN ustr = WSTR(*pVarIn->plVal)
@@ -159,15 +175,15 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS SINGLE PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
          ' Format the array contents
          FOR i AS LONG = lBound_ TO uBound_
             IF i > lBound_ THEN ustr += " "
-            ustr += WSTR(pvData[i])
+            ustr += WSTR(pvData[i - lBound_])
             IF i < uBound_ THEN ustr += ";"
          NEXT
          SafeArrayUnaccessData(pvarIn->parray)
@@ -176,13 +192,13 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
       CASE VT_ARRAY OR VT_R8
          IF pvarIn->parray = NULL THEN RETURN ""
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          DIM pvData AS DOUBLE PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
          FOR i AS LONG = lBound_ TO uBound_
             IF i > lBound_ THEN ustr += " "
-            ustr += WSTR(pvData[i])
+            ustr += WSTR(pvData[i - lBound_])
             IF i < uBound_ THEN ustr += ";"
          NEXT
          SafeArrayUnaccessData(pvarIn->parray)
@@ -192,8 +208,8 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS SHORT PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
@@ -210,8 +226,8 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS USHORT PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
@@ -228,8 +244,8 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS LONG PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
@@ -246,8 +262,8 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS ULONG PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
@@ -264,8 +280,8 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS LONGINT PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
@@ -282,8 +298,8 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
          IF pvarIn->parray = NULL THEN RETURN ""
          ' Get array bounds
          DIM lBound_ AS LONG, uBound_ AS LONG
-         IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-         IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+         ' // Every element of every dimension, in memory order
+         lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
          ' Access the data
          DIM pvData AS ULONGINT PTR
          IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
@@ -302,22 +318,16 @@ PUBLIC FUNCTION VarToStr OVERLOAD (BYVAL pvarIn AS VARIANT PTR, BYVAL bClear AS 
             IF SafeArrayGetVartype(pvarIn->parray, @vt) <> S_OK THEN RETURN ""
             IF vt <> VT_VARIANT THEN RETURN ""  ' Ensure it's an array of VARIANTs
             DIM lBound_ AS LONG, uBound_ AS LONG
-            IF SafeArrayGetLBound(pvarIn->parray, 1, @lBound_) <> S_OK THEN RETURN ""
-            IF SafeArrayGetUBound(pvarIn->parray, 1, @uBound_) <> S_OK THEN RETURN ""
+            ' // Every element of every dimension, in memory order
+            lBound_ = 0 : uBound_ = SaElemCount_(pvarIn->parray) - 1
             DIM pvData AS VARIANT PTR
             IF SafeArrayAccessData(pvarIn->parray, @pvData) <> S_OK THEN RETURN ""
             FOR i AS LONG = lBound_ TO uBound_
+               ' // An element that does not convert contributes "", but keeps its separator
+               IF i > lBound_ THEN ustr += "; "
                DIM ppwszBuf AS WSTRING PTR
-               IF VariantToStringAlloc(@pvData[i], @ppwszBuf) = S_OK AND ppwszBuf <> NULL THEN
-                  IF i = lBound_ THEN
-                     ustr += *ppwszBuf
-                     IF uBound_ > lBound_ THEN ustr += ";"
-                  ELSE
-                     ustr += " " & *ppwszBuf
-                     IF i < uBound_ THEN ustr += ";"
-                  END IF
-                  CoTaskMemFree ppwszBuf
-               END IF
+               IF VariantToStringAlloc(@pvData[i - lBound_], @ppwszBuf) = S_OK ANDALSO ppwszBuf <> NULL THEN ustr += *ppwszBuf
+               IF ppwszBuf THEN CoTaskMemFree ppwszBuf
             NEXT
             SafeArrayUnaccessData(pvarIn->parray)
 

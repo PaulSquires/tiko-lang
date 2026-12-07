@@ -111,7 +111,7 @@ END FUNCTION
 ' ========================================================================================
 ' Returns a 38-byte human-readable guid string from a 16-byte GUID.
 ' ========================================================================================
-PUBLIC FUNCTION GuidText OVERLOAD (BYVAL classID AS CLSID PTR) AS STRING
+PUBLIC FUNCTION GuidText OVERLOAD (BYVAL classID AS CLSID PTR) AS USTRING
    DIM pwsz AS WSTRING PTR
    SetLastError(StringFromCLSID(classID, CAST(LPOLESTR PTR, @pwsz)))
    FUNCTION = *pwsz
@@ -119,7 +119,7 @@ PUBLIC FUNCTION GuidText OVERLOAD (BYVAL classID AS CLSID PTR) AS STRING
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
-PUBLIC FUNCTION GuidText OVERLOAD (BYVAL classID AS CLSID) AS STRING
+PUBLIC FUNCTION GuidText OVERLOAD (BYVAL classID AS CLSID) AS USTRING
    DIM pwsz AS WSTRING PTR
    SetLastError(StringFromCLSID(@classID, CAST(LPOLESTR PTR, @pwsz)))
    FUNCTION = *pwsz
@@ -127,7 +127,7 @@ PUBLIC FUNCTION GuidText OVERLOAD (BYVAL classID AS CLSID) AS STRING
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
-PUBLIC FUNCTION GuidText OVERLOAD (BYVAL riid AS REFIID) AS STRING
+PUBLIC FUNCTION GuidText OVERLOAD (BYVAL riid AS REFIID) AS USTRING
    DIM pwsz AS WSTRING PTR
    SetLastError(StringFromIID(riid, CAST(LPOLESTR PTR, @pwsz)))
    FUNCTION = *pwsz

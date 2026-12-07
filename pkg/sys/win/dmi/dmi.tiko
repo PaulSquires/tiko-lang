@@ -250,29 +250,28 @@ END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
-PUBLIC FUNCTION SMBIOS_GetSystemUUID () AS STRING
+' Returns the 16-byte UUID of the system structure (type 1, offset &h08) as 32 hexadecimal
+' digits in five groups, 78563412-BC9A-F0DE-0123-456789ABCDEF.
+' Since SMBIOS 2.6 the first three groups are stored lowest byte first, and Windows
+' (Win32_ComputerSystemProduct.UUID, wmic csproduct) reverses them for display.
+' ========================================================================================
+PUBLIC FUNCTION GetSystemUUID() AS STRING
    DIM pBios AS CBiosTable = 1
    DIM pTable AS RawSMBIOSTable PTR = pBios.GetTable
    IF pTable = NULL THEN RETURN ""
    DIM p AS BYTE PTR = CAST(BYTE PTR, pTable) + &h08
-   ' SMBIOS UUID is 16 bytes
-   DIM uuid AS STRING
-   FOR i AS LONG = 0 TO 15
-      uuid &= HEX(p[i], 2)
-      IF i = 3 OR i = 5 OR i = 7 OR i = 9 THEN uuid &= "-"
-   NEXT
-   RETURN uuid
+   RETURN _
+      HEX(p[3],2) & HEX(p[2],2) & HEX(p[1],2) & HEX(p[0],2) & "-" & _
+      HEX(p[5],2) & HEX(p[4],2) & "-" & _
+      HEX(p[7],2) & HEX(p[6],2) & "-" & _
+      HEX(p[8],2) & HEX(p[9],2) & "-" & _
+      HEX(p[10],2) & HEX(p[11],2) & HEX(p[12],2) & _
+      HEX(p[13],2) & HEX(p[14],2) & HEX(p[15],2)
 END FUNCTION
-' ========================================================================================
-
 
 ' // Macros:
 
 ' --- Type 0: BIOS Information ---
-'#define SMBIOS_BIOSVendor               CBiosTable(0).GetString(&h04)
-'#define SMBIOS_BIOSVersion              CBiosTable(0).GetString(&h05)
-'#define SMBIOS_BIOSReleaseDate          CBiosTable(0).GetString(&h08)
-'#define SMBIOS_BiosROMSize              CBiosTable(0).GetByte(&h09)
 
 ' ========================================================================================
 PUBLIC FUNCTION GetBiosVendor () AS STRING
@@ -290,101 +289,269 @@ PUBLIC FUNCTION GetBiosReleaseDate () AS STRING
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
-PUBLIC FUNCTION GetBiosROMSize () AS BYTE
-   RETURN CBiosTable(0).GetByte(&h09)
+PUBLIC FUNCTION GetBiosROMSize () AS UBYTE   ' HEX: &HFF, decimal: 255
+   RETURN CBiosTable(0).GetUByte(&h09)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' BIOS Characteristics Extension Bytes (Type 0, offset 12h)
+' DIM b AS BYTE = GetBiosCharacteristicsExt1
+' IF (b AND &h01) THEN print "ACPI supported"
+' IF (b AND &h02) THEN print "USB legacy supported"
+' IF (b AND &h04) THEN print "AGP supported"
+' IF (b AND &h08) THEN print "I2O boot supported"
+' IF (b AND &h10) THEN print "LS-120 boot supported"
+' IF (b AND &h20) THEN print "ATAPI ZIP boot supported"
+' IF (b AND &h40) THEN print "1394 boot supported"
+' IF (b AND &h80) THEN print "Smart battery supported"
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBiosCharacteristicsExt1 () AS BYTE
+   RETURN CBiosTable(0).GetByte(&h12)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' BIOS Characteristics Extension Bytes (Type 0, offset 13h)
+' DIM b AS BYTE = GetBiosCharacteristicsExt2
+' IF (b AND &h01) THEN print "BIOS boot spec supported"
+' IF (b AND &h02) THEN print "Function key-initiated network boot supported"
+' IF (b AND &h04) THEN print "Targeted content distribution supported"
+' IF (b AND &h08) THEN print "UEFI supported"
+' IF (b AND &h10) THEN print "SMBIOS table describes virtual machine"
+' ========================================================================================
+PUBLIC FUNCTION GetBiosCharacteristicsExt2 () AS BYTE
+   RETURN CBiosTable(0).GetByte(&h13)
 END FUNCTION
 ' ========================================================================================
 
 ' --- Type 1: System Information ---
-'#define SMBIOS_SystemManufacturer       CBiosTable(1).GetString(&h04)
-'#define SMBIOS_SystemProductName        CBiosTable(1).GetString(&h05)
-'#define SMBIOS_SystemVersion            CBiosTable(1).GetString(&h06)
-'#define SMBIOS_SystemSerialNumber       CBiosTable(1).GetString(&h07)
-'#define SMBIOS_SystemSKUNumber          CBiosTable(1).GetString(&h19)
-'#define SMBIOS_SystemFamily             CBiosTable(1).GetString(&h1A)
-'#define SMBIOS_WakeupType               CBiosTable(1).GetByte(&h18)
+
 ' ========================================================================================
-' BIOS Characteristics Extension Bytes (Type 0, offsets 12h y 13h)
+PUBLIC FUNCTION GetSystemManufacturer () AS STRING
+   RETURN CBiosTable(1).GetString(&h04)
+END FUNCTION
 ' ========================================================================================
-'#define SMBIOS_BIOSCharacteristicsExt1  CBiosTable(0).GetByte(&h12)
 ' ========================================================================================
-'IF (b AND &h01) THEN print "ACPI supported"
-'IF (b AND &h02) THEN print "USB legacy supported"
-'IF (b AND &h04) THEN print "AGP supported"
-'IF (b AND &h08) THEN print "I2O boot supported"
-'IF (b AND &h10) THEN print "LS-120 boot supported"
-'IF (b AND &h20) THEN print "ATAPI ZIP boot supported"
-'IF (b AND &h40) THEN print "1394 boot supported"
-'IF (b AND &h80) THEN print "Smart battery supported"
+PUBLIC FUNCTION GetSystemProductName () AS STRING
+   RETURN CBiosTable(1).GetString(&h05)
+END FUNCTION
 ' ========================================================================================
-'#define SMBIOS_BIOSCharacteristicsExt2  CBiosTable(0).GetByte(&h13)
 ' ========================================================================================
-'IF (b AND &h01) THEN print "BIOS boot spec supported"
-'IF (b AND &h02) THEN print "Function key-initiated network boot supported"
-'IF (b AND &h04) THEN print "Targeted content distribution supported"
-'IF (b AND &h08) THEN print "UEFI supported"
-'IF (b AND &h10) THEN print "SMBIOS table describes virtual machine"
+PUBLIC FUNCTION GetSystemVersion () AS STRING
+   RETURN CBiosTable(1).GetString(&h06)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetSystemSerialNumber () AS STRING
+   RETURN CBiosTable(1).GetString(&h07)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetSystemSKUNumber () AS STRING
+   RETURN CBiosTable(1).GetString(&h19)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetSystemFamily () AS STRING
+   RETURN CBiosTable(1).GetString(&h1A)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetWakeupType () AS BYTE
+   RETURN CBiosTable(1).GetByte(&h18)
+END FUNCTION
 ' ========================================================================================
 
 ' --- Type 2: Baseboard ---
-'#define SMBIOS_BaseBoardManufacturer  CBiosTable(2).GetString(&h04)
-'#define SMBIOS_BaseBoardProduct       CBiosTable(2).GetString(&h05)
-'#define SMBIOS_BaseBoardVersion       CBiosTable(2).GetString(&h06)
-'#define SMBIOS_BaseBoardSerialNumber  CBiosTable(2).GetString(&h07)
-'#define SMBIOS_BaseBoardAssetTag      CBiosTable(2).GetString(&h08)
+
+' ========================================================================================
+PUBLIC FUNCTION GetBaseBoardManufacturer () AS STRING
+   RETURN CBiosTable(2).GetString(&h04)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBaseBoardProduct () AS STRING
+   RETURN CBiosTable(2).GetString(&h05)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBaseBoardVersion () AS STRING
+   RETURN CBiosTable(2).GetString(&h06)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBaseBoardSerialNumber () AS STRING
+   RETURN CBiosTable(2).GetString(&h07)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetBaseBoardAssetTag () AS STRING
+   RETURN CBiosTable(2).GetString(&h08)
+END FUNCTION
+' ========================================================================================
 
 ' --- Type 3: Chassis ---
-'#define SMBIOS_ChassisManufacturer    CBiosTable(3).GetString(&h04)
-'#define SMBIOS_ChassisVersion         CBiosTable(3).GetString(&h06)
-'#define SMBIOS_ChassisSerialNumber    CBiosTable(3).GetString(&h07)
-'#define SMBIOS_ChassisAssetTag        CBiosTable(3).GetString(&h08)
-'#define SMBIOS_ChassisType            CBiosTable(3).GetByte(&h05, &h7F)   ' bits 0-6
-'#define SMBIOS_ChassisLockPresent     CBiosTable(3).GetByte(&h05, &h80)   ' bit 7
+
+' ========================================================================================
+PUBLIC FUNCTION GetChassisManufacturer () AS STRING
+   RETURN CBiosTable(3).GetString(&h04)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetChassisVersion () AS STRING
+   RETURN CBiosTable(3).GetString(&h06)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetChassisSerialNumber () AS STRING
+   RETURN CBiosTable(3).GetString(&h07)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetChassisAssetTag () AS STRING
+   RETURN CBiosTable(3).GetString(&h08)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetChassisType () AS BYTE
+   RETURN CBiosTable(3).GetByte(&h05, &h7F)   ' bits 0-6
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetChassisLockPresent () AS BYTE
+   RETURN CBiosTable(3).GetByte(&h05, &h80)   ' bit 7
+END FUNCTION
+' ========================================================================================
+
 
 ' --- Type 4: Processor ---
-'#define SMBIOS_ProcessorSocket        CBiosTable(4).GetString(&h04)
-'#define SMBIOS_ProcessorType          CBiosTable(4).GetByte(&h05)
-'#define SMBIOS_ProcessorFamily        CBiosTable(4).GetUByte(&h06)
-'#define SMBIOS_ProcessorManufacturer  CBiosTable(4).GetString(&h07)
-'#define SMBIOS_ProcessorID            CBiosTable(4).GetQWord(&h08)
-'#define SMBIOS_ProcessorVersion       CBiosTable(4).GetString(&h10)
-'#define SMBIOS_ProcessorVoltage       CBiosTable(4).GetUByte(&h11)  ' // deprecated
-'#define SMBIOS_ProcessorExternalClock CBiosTable(4).GetWord(&h12)
-'#define SMBIOS_ProcessorMaxSpeed      CBiosTable(4).GetWord(&h14)
-'#define SMBIOS_ProcessorCurrentSpeed  CBiosTable(4).GetWord(&h16)
-'#define SMBIOS_ProcessorSerialNumber  CBiosTable(4).GetString(&h20)
-'#define SMBIOS_ProcessorAssetTag      CBiosTable(4).GetString(&h21)
-'#define SMBIOS_ProcessorPartNumber    CBiosTable(4).GetString(&h22)
-'#define SMBIOS_ProcessorCoreCount     CBiosTable(4).GetByte(&h23)
-'#define SMBIOS_ProcessorThreadCount   CBiosTable(4).GetByte(&h25)
+
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorSocket () AS STRING
+   RETURN CBiosTable(4).GetString(&h04)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorType () AS BYTE
+   RETURN CBiosTable(4).GetByte(&h05)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorFamily () AS UBYTE
+   RETURN CBiosTable(4).GetUByte(&h06)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorManufacturer () AS STRING
+   RETURN CBiosTable(4).GetString(&h07)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorID () AS ULONGINT
+   RETURN CBiosTable(4).GetQWord(&h08)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorVersion () AS STRING
+   RETURN CBiosTable(4).GetString(&h10)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorExternalClock () AS WORD
+   RETURN CBiosTable(4).GetWord(&h12)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorMaxSpeed () AS WORD
+   RETURN CBiosTable(4).GetWord(&h14)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorCurrentSpeed () AS WORD
+   RETURN CBiosTable(4).GetWord(&h16)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorSerialNumber () AS STRING
+   RETURN CBiosTable(4).GetString(&h20)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorAssetTag () AS STRING
+   RETURN CBiosTable(4).GetString(&h21)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorPartNumber () AS STRING
+   RETURN CBiosTable(4).GetString(&h22)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorCoreCount () AS BYTE
+   RETURN CBiosTable(4).GetByte(&h23)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetProcessorThreadCount () AS BYTE
+   RETURN CBiosTable(4).GetByte(&h25)
+END FUNCTION
+' ========================================================================================
 
 ' --- Type 17: Memory Device ---
-'#define SMBIOS_MemoryDeviceLocator       CBiosTable(17).GetString(&h10)
-'#define SMBIOS_MemoryDeviceBankLocator   CBiosTable(17).GetString(&h11)
-'#define SMBIOS_MemoryDeviceManufacturer  CBiosTable(17).GetString(&h17)
-'#define SMBIOS_MemoryDeviceSerialNumber  CBiosTable(17).GetString(&h18)
-'#define SMBIOS_MemoryDeviceAssetTag      CBiosTable(17).GetString(&h19)
-'#define SMBIOS_MemoryDevicePartNumber    CBiosTable(17).GetString(&h1A)
+
+' ========================================================================================
+PUBLIC FUNCTION GetMemoryDeviceLocator () AS STRING
+   RETURN CBiosTable(17).GetString(&h10)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetMemoryDeviceBankLocator () AS STRING
+   RETURN CBiosTable(17).GetString(&h11)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetMemoryDeviceManufacturer () AS STRING
+   RETURN CBiosTable(17).GetString(&h17)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetMemoryDeviceSerialNumber () AS STRING
+   RETURN CBiosTable(17).GetString(&h18)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetMemoryDeviceAssetTag () AS STRING
+   RETURN CBiosTable(17).GetString(&h19)
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetMemoryDevicePartNumber () AS STRING
+   RETURN CBiosTable(17).GetString(&h1A)
+END FUNCTION
+' ========================================================================================
+
 
 ' ########################################################################################
-
 
 
 ' ########################################################################################
 '                    *** IOCTL - Device Input and Output Control ***
+'                           IOCTL_DISK_GET_DRIVE_GEOMETRY_EX
 ' ########################################################################################
 
 ' ========================================================================================
 ' Retrieves the number of bytes per sector.
 ' Parameter: wszPath = Drive to open.
-' Return value:
+' Return values:
 ' - bps: The number of bytes per sector.
-' - errcode: The Windows error code
+' - errCode: The Windows error code
 ' Usage example:
-' var (bps, errcode) = GetBytesPerSector
-' if errcode then print GetWinErrMsg(errcode) else print "Bytes per sector: ", bps
+'   var (bps, errCode) = GetBytesPerSector
+'   if errCode then print GetWinErrMsg(errCode) else print "Bytes per sector: ", bps
 ' ========================================================================================
-PUBLIC FUNCTION GetBytesPerSector (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (bps AS DWORD, errcode AS DWORD)
+PUBLIC FUNCTION GetBytesPerSector (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -397,8 +564,15 @@ END FUNCTION
 
 ' ========================================================================================
 ' Retrieves the number of cylinders of the specified disk.
+' Parameter: wszPath = Drive to open.
+' Return values:
+' - cylinders: The number of cylinders
+' - errCode: The Windows error code
+' Usage example:
+'   var (cylinders, errCode) = GetCylinders
+'   if errCode then print GetWinErrMsg(errCode) else print "Number of cylinders ", cylinders
 ' ========================================================================================
-PUBLIC FUNCTION GetCylinders (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (cylinders AS LONGLONG, errcode AS DWORD)
+PUBLIC FUNCTION GetCylinders (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (LONGLONG, DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -411,8 +585,15 @@ END FUNCTION
 
 ' ========================================================================================
 ' Retrieves the size of the specified disk.
+' Parameter: wszPath = Drive to open.
+' Return values:
+' - diskSize: The disk size
+' - errCode: The Windows error code
+' Usage example:
+'   var (diskSize, errCode) = GetDiskSize
+'   if errCode then print GetWinErrMsg(errCode) else print "Disk size: ", diskSize
 ' ========================================================================================
-PUBLIC FUNCTION GetDiskSize (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (diskSize AS LONGLONG, errcode AS DWORD)
+PUBLIC FUNCTION GetDiskSize (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (LONGLONG, DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -425,8 +606,15 @@ END FUNCTION
 
 ' ========================================================================================
 ' Retrieves the type of media.
+' Parameter: wszPath = Drive to open.
+' Return values:
+' - mediaType: The media type
+' - errCode: The Windows error code
+' Usage example:
+'   var (mediaTYpe, errCode) = GetMediaType
+'   if errCode then print GetWinErrMsg(errCode) else print "media type: ", mediaTYpe
 ' ========================================================================================
-PUBLIC FUNCTION GetMediaType (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (mediaType AS MEDIA_TYPE, errcode AS DWORD)
+PUBLIC FUNCTION GetMediaType (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (MEDIA_TYPE, DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -439,8 +627,15 @@ END FUNCTION
 
 ' ========================================================================================
 ' Retrieves the number of tracks per cylinder.
+' Parameter: wszPath = Drive to open.
+' Return values:
+' - tracks: The media type
+' - errCode: The Windows error code
+' Usage example:
+'   var (tracks, errCode) = GetTracksPerCylinder
+'   if errCode then print GetWinErrMsg(errCode) else print "Tracks per cylinder: ", tracks
 ' ========================================================================================
-PUBLIC FUNCTION GetTracksPerCylinder (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (tracks AS DWORD, errcode AS DWORD)
+PUBLIC FUNCTION GetTracksPerCylinder (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -453,8 +648,15 @@ END FUNCTION
 
 ' ========================================================================================
 ' Retrieves the number of sectors per track
+' Parameter: wszPath = Drive to open.
+' Return values:
+' - sectors: The number of sectors
+' - errCode: The Windows error code
+' Usage example:
+'   var (sectors, errCode) = GetSectorsPerTrack
+'   if errCode then print GetWinErrMsg(errCode) else print "Sectores per track: ", sectors
 ' ========================================================================================
-PUBLIC FUNCTION GetSectorsPerTrack (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (spt AS DWORD, errcode AS DWORD)
+PUBLIC FUNCTION GetSectorsPerTrack (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (spt AS DWORD, errCode AS DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -465,10 +667,23 @@ PUBLIC FUNCTION GetSectorsPerTrack (BYREF wszPath AS WSTRING = "//./PhysicalDriv
 END FUNCTION
 ' ========================================================================================
 
+
+' ########################################################################################
+'                    *** IOCTL - Device Input and Output Control ***
+'                           IOCTL_STORAGE_DEVICE_DESCRIPTOR
+' ########################################################################################
+
 ' ========================================================================================
 ' Retrieve STORAGE_DEVICE_DESCRIPTOR using the IOCTL_STORAGE_QUERY_PROPERTY
+' Parameter: wszPath = Drive to open.
+' Return values:
+' - pDesc: A pointer to the STORAGE_DEVICE_DESCRIPTOR structure
+' - errCode: The Windows error code
+' Usage example:
+'   var (pDesc, errCode) = GetStorageDeviceDescriptor
+'   if errCode then print GetWinErrMsg(errCode) else print "descriptor: ", pDesc
 ' ========================================================================================
-PUBLIC FUNCTION GetStorageDeviceDescriptor (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (pdesc AS PSTORAGE_DEVICE_DESCRIPTOR, errcode AS DWORD)
+PUBLIC FUNCTION GetStorageDeviceDescriptor (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (PSTORAGE_DEVICE_DESCRIPTOR, DWORD)
    DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
    IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (0, GetLastError)
    DEFER CloseHandle(hDevice)
@@ -500,7 +715,7 @@ END FUNCTION
 ' Usage example:
 ' var (pdesc, errCode) = GetStorageDeviceDescriptor("//./PhysicalDrive0")
 ' IF errCode THEN
-'    PRINT win.GetWinErrMsg(errcode)
+'    PRINT win.GetWinErrMsg(errCode)
 ' ELSEIF pdesc <> 0 THEN
 '    print "Vendor: "; GetStorageDeviceDescriptorString(pdesc, pdesc->VendorIdOffset)
 '    print "Product: "; GetStorageDeviceDescriptorString(pdesc, pdesc->ProductIdOffset)
@@ -512,7 +727,7 @@ END FUNCTION
 ' ========================================================================================
 PUBLIC FUNCTION GetStorageDeviceDescriptorString (BYVAL pdesc AS PSTORAGE_DEVICE_DESCRIPTOR, BYVAL offset AS DWORD) AS STRING
    IF offset = 0 THEN RETURN ""
-   DIM pstr AS ZSTRING PTR = CAST(ZSTRING PTR, cast(BYTE PTR, pdesc) + offset)
+   DIM pstr AS ZSTRING PTR = CAST(ZSTRING PTR, CAST(BYTE PTR, pdesc) + offset)
    IF pstr THEN RETURN *pstr
 END FUNCTION
 ' ========================================================================================
@@ -529,44 +744,533 @@ END FUNCTION
 '   The retrieved serial number on success or an empty string om failure.
 '   0 or an error code returned by GetLastError.
 '   To retrieve a localized error code, use win.GetWinErrMsg(errCode).
+' Usage example:
+'   var (serialNumber, errCode) = GetStorageDeviceSerialNumber
+'   print serialNumber
 ' ========================================================================================
-PUBLIC FUNCTION GetDeviceSerialNumber (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (serialNumber AS STRING, errCode AS DWORD)
-   DIM hDevice AS HANDLE = CreateFileW (wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
-   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN ("", GetLastError)
-   DEFER CloseHandle(hDevice)
-   DIM query AS STORAGE_PROPERTY_QUERY
-   query.PropertyId = StorageDeviceProperty
-   query.QueryType = PropertyStandardQuery
-   ' // First call: get the need size for the full descriptor
-   DIM header AS STORAGE_DESCRIPTOR_HEADER
-   DIM bytesReturned AS DWORD
-   DIM bRes AS BOOLEAN = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
-                                         @header, sizeof(header), @bytesReturned, NULL)
-   IF bRes = FALSE THEN RETURN ("", GetLastError)
-   ' // Allocate the device descriptor
-   DIM pDesc AS PSTORAGE_DEVICE_DESCRIPTOR = cast(PSTORAGE_DEVICE_DESCRIPTOR, Allocate(header.Size))
-   IF pDesc = NULL THEN RETURN ("", ERROR_NOT_ENOUGH_MEMORY)
+PUBLIC FUNCTION GetStorageDeviceSerialNumber (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (STRING, DWORD)
+   var (pdesc, errCode) = GetStorageDeviceDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN ("", errCode)
    DEFER Deallocate(pDesc)
-   ' // Second call: Get the descriptor
-   bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
-                          pDesc, header.Size, @bytesReturned, NULL)
-   IF bRes = FALSE THEN RETURN ("", GetLastError)
-   IF pDesc->SerialNumberOffset = 0 THEN RETURN ("", ERROR_INVALID_ADDRESS)
-   ' // Retrieve the string
-   DIM serialNumber AS STRING
-   DIM pstr AS ZSTRING PTR = CAST(ZSTRING PTR, cast(BYTE PTR, pDesc) + pDesc->SerialNumberOffset)
-   IF pstr THEN serialNumber = *pstr
+   DIM serialNumber AS STRING = GetStorageDeviceDescriptorString(pdesc, pdesc->SerialNumberOffset)
    RETURN (serialNumber, 0)
 END FUNCTION
 ' ========================================================================================
+
+' ========================================================================================
+' * Returns an ASCII string that contains the device's vendor ID.
+' Parameter:
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   STRING : The retrieved serial number on success or an empty string on failure.
+'   DWORD : Error code
+' Usage example:
+'   var (vendorId, errCode) = GetStorageDeviceVendorId
+'   print vendorId
+' ========================================================================================
+PUBLIC FUNCTION GetStorageDeviceVendorId (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (STRING, DWORD)
+   var (pdesc, errCode) = GetStorageDeviceDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN ("", errCode)
+   DEFER Deallocate(pDesc)
+   DIM vendorId AS STRING = GetStorageDeviceDescriptorString(pdesc, pdesc->VendorIdOffset)
+   RETURN (vendorId, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' * Retrieves the device's product ID.
+' Parameter:
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   STRING : The retrieved product identifier on success or an empty string on failure.
+'   DWORD : Error code
+' Usage example:
+'   var (productId, errCode) = GetStorageDeviceProductId
+'   print vendorId
+' ========================================================================================
+PUBLIC FUNCTION GetStorageDeviceProductId (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (STRING, DWORD)
+   var (pdesc, errCode) = GetStorageDeviceDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN ("", errCode)
+   DEFER Deallocate(pDesc)
+   DIM productId AS STRING = GetStorageDeviceDescriptorString(pdesc, pdesc->ProductIdOffset)
+   RETURN (productId, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' * Retrieves the device's product revision string.
+' Parameter:
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   STRING : The device's product revision string
+'   DWORD : Error code
+' Usage example:
+'   var (productRevision, errCode) = GetStorageDeviceProductRevision
+'   print productRevision
+' ========================================================================================
+PUBLIC FUNCTION GetStorageDeviceProductRevision (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (STRING, DWORD)
+   var (pdesc, errCode) = GetStorageDeviceDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN ("", errCode)
+   DEFER Deallocate(pDesc)
+   DIM productRevision AS STRING = GetStorageDeviceDescriptorString(pdesc, pdesc->ProductRevisionOffset)
+   RETURN (productRevision, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' * Retrieves an enumeration value of type STORAGE_BUS_TYPE that indicates the type of bus
+' to which the device is connected. 
+' Parameter:
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   STORAGE_BUS_TYPE : Enumeration
+'   DWORD : Error code
+' Usage example:
+'   var (busType, errCode) = GetStorageDeviceBusType
+'   print busType
+' ========================================================================================
+PUBLIC FUNCTION GetStorageDeviceBusType (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (STORAGE_BUS_TYPE, DWORD)
+   var (pdesc, errCode) = GetStorageDeviceDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN (0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pdesc->BusType, 0)
+END FUNCTION
+' ========================================================================================
+
+
+' ########################################################################################
+'                    *** IOCTL - Device Input and Output Control ***
+'                          STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR
+' ########################################################################################
+
+' ========================================================================================
+' Retrieves the storage access alignment device descriptor.
+' Parameter:
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   PSTORAGE_ACCESS_ALIGNMENT_DESCRIPTOR: Pointer to as STORAGE_ACCESS_ALIGNMENT_DESCRIPTOR structure
+'   DWORD : Error code
+' Usage example:
+'   var (pDesc, errCode) = GetStorageAccessAlignmentDescriptor
+'   IF errCode THEN PRINT win.GetWinErrMsg(errCode)
+'   ...
+'   IF pDesc THEN Deallocate(pDesc)
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAccessAlignmentDescriptor (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (PSTORAGE_ACCESS_ALIGNMENT_DESCRIPTOR, DWORD)
+   ' // Open the device to be queried
+   DIM hDevice AS HANDLE = CreateFileW(wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (NULL, GetLastError)
+   defer CloseHandle(hDevice)
+   ' // Query the device
+   DIM query AS STORAGE_PROPERTY_QUERY = (StorageAccessAlignmentProperty, PropertyStandardQuery)
+   ' // First call: get the need size for the full descriptor
+   DIM header AS STORAGE_DESCRIPTOR_HEADER, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl (hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                                          @header, sizeof(header), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN(NULL, GetLastError)
+   ' // Allocate the device descriptor
+   DIM pDesc AS PSTORAGE_ACCESS_ALIGNMENT_DESCRIPTOR = cast(PSTORAGE_ACCESS_ALIGNMENT_DESCRIPTOR, Allocate(header.Size))
+   ' // Second call: Get the descriptor
+   bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                          pDesc, header.Size, @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN(NULL, GetLastError)
+   RETURN (pDesc, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retieves the number of bytes in a cache line of the device.
+' Parameter:
+'   wszPath: The name of the file or device to be created or opened.
+' Return values:
+'   DWORD : The number of bytes in a cache line of the device.
+'   DWORD : Error code
+' Usage example:
+'   var (bytesPerCacheLine, errCode) = GetStorageAccessBytesPerCacheLine
+'   print bytesPerCacheLine
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAccessBytesPerCacheLine (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAccessAlignmentDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BytesPerCacheLine, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the address offset necessary for proper cache access alignment, in bytes.
+' Parameter:
+'   wszPath: The name of the file or device to be created or opened.
+' Return values:
+'   DWORD : The address offset necessary for proper cache access alignment, in bytes.
+'   DWORD : Error code
+' Usage example:
+'   var (bytesOffsetForCacheAlignment, errCode) = GetStorageAccessBytesOffsetForCacheAlignment
+'   print bytesOffsetForCacheAlignment
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAccessBytesOffsetForCacheAlignment (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAccessAlignmentDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BytesOffsetForCacheAlignment, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the number of bytes in a logical sector of the device.
+' Parameter:
+'   wszPath: The name of the file or device to be created or opened.
+' Return values:
+'   DWORD : The number of bytes in a logical sector of the device.
+'   DWORD : Error code
+' Usage example:
+'   var (bytesPerLogicalSector, errCode) = GetStorageAccessBytesOffsetForCacheAlignment
+'   print bytesPerLogicalSector
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAccessBytesPerLogicalSector (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAccessAlignmentDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BytesPerLogicalSector, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the number of bytes in a physical sector of the device.
+' Parameter:
+'   wszPath: The name of the file or device to be created or opened.
+' Return values:
+'   DWORD : The number of bytes in a logical sector of the device.
+'   DWORD : Error code
+' Usage example:
+'   var (bytesPerPhysicalSector, errCode) = GetStorageAccessBytesPerPhysicalSector
+'   print bytesPerPhysicalSector
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAccessBytesPerPhysicalSector (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAccessAlignmentDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BytesPerPhysicalSector, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the logical sector offset within the first physical sector where the first
+' logical sector is placed, in bytes.
+' Parameter:
+'   wszPath: The name of the file or device to be created or opened.
+' Return values:
+'   DWORD : The logical sector offset within the first physical sector where the first logical sector is placed, in bytes.
+'   DWORD : Error code
+' Usage example:
+'   var (bytesOffsetForSectorAlignment, errCode) = GetStorageAccessBytesOffsetForSectorAlignment
+'   print bytesOffsetForSectorAlignment
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAccessBytesOffsetForSectorAlignment (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAccessAlignmentDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BytesOffsetForSectorAlignment, 0)
+END FUNCTION
+' ========================================================================================
+
+
+' ########################################################################################
+'                    *** IOCTL - Device Input and Output Control ***
+'                            STORAGE_ADAPTER_DESCRIPTOR
+' ########################################################################################
+
+' ========================================================================================
+' Retrieves the storage storage adapter descriptor data for a device.
+' Parameter:
+' wszPath: The name of the file or device to be created or opened.
+'          You may use either forward slashes (/) or backslashes (\) in this name.
+' - Drives  : "//./PhysicalDrive0" -> "//./C:"
+'             "//./PhysicalDrive1" -> "//./D:"
+' - Volumes : "//./C:"
+' - Drivers : "//./DriverName"
+' Return values:
+'   PSTORAGE_ADAPTER_DESCRIPTOR: Pointer to as STORAGE_ADAPTER_DESCRIPTOR structure
+'   DWORD : Error code
+' Usage example:
+'   var (pDesc, errCode) = GetStorageAdapterDescriptor
+'   IF errCode THEN PRINT win.GetWinErrMsg(errCode)
+'   ...
+'   IF pDesc THEN Deallocate(pDesc)
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterDescriptor (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (PSTORAGE_ADAPTER_DESCRIPTOR, DWORD)
+   ' // Open the device to be queried
+   DIM hDevice AS HANDLE = CreateFileW(wszPath, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)
+   IF hDevice = INVALID_HANDLE_VALUE THEN RETURN (NULL, GetLastError)
+   DEFER CloseHandle(hDevice)
+   ' // Query the device
+   DIM query AS STORAGE_PROPERTY_QUERY = (StorageAdapterProperty, PropertyStandardQuery)
+   ' // First call: get the need size for the full descriptor
+   DIM header AS STORAGE_DESCRIPTOR_HEADER, bytesReturned AS DWORD
+   DIM bRes AS BOOLEAN = DeviceIoControl (hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                                          @header, sizeof(header), @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN(NULL, GetLastError)
+   ' // Allocate the device descriptor
+   DIM pDesc AS PSTORAGE_ADAPTER_DESCRIPTOR = cast(PSTORAGE_ADAPTER_DESCRIPTOR, Allocate(header.Size))
+   ' // Second call: Get the descriptor
+   bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
+                          pDesc, header.Size, @bytesReturned, NULL)
+   IF bRes = FALSE THEN RETURN(NULL, GetLastError)
+   RETURN (pDesc, 0)
+END FUNCTION
+' ========================================================================================
+
+ ' ========================================================================================
+' Retrieves the maximum number of bytes the storage adapter can transfer in a single operation.
+' Parameter:
+'   wszPath: The name of the file or device to be created or opened.
+' Return values:
+'   DWORD : The maximum number of bytes the storage adapter can transfer in a single operation.
+'   DWORD : Error code
+' Usage example:
+'   var (transferLen, errCode) = GetStorageAdapterMaximumTransferLength
+'   print transferLen
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterMaximumTransferLength (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->MaximumTransferLength, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves the maximum number of discontinuous physical pages the storage adapter can manage
+' in a single transfer (in other words, the extent of its scatter/gather support).
+' Return values:
+'   DWORD : The maximum number of discontinuous physical pages the storage adapter can manage
+'           in a single transfer (in other words, the extent of its scatter/gather support).
+'   DWORD : Error code
+' Usage example:
+'   var (maxPages, errCode) = GetStorageAdapterMaximumPhysicalPages
+'   print maxPages
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterMaximumPhysicalPages (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->MaximumPhysicalPages, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Retrieves storage adapter's alignment requirements for transfers. The alignment mask
+' indicates alignment restrictions for buffers required by the storage adapter for transfer
+' operations. Valid mask values are also restricted by characteristics of the memory managers
+' on different versions of Windows.
+' Return values:
+'   DWORD : The maximum number of discontinuous physical pages the storage adapter can manage
+'           in a single transfer (in other words, the extent of its scatter/gather support).
+'   DWORD : Error code
+' Usage example:
+'   var (mask, errCode) = GetStorageAdapterAlignmentMask
+'   print mask
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterAlignmentMask (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (DWORD, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->AlignmentMask, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' If this member is TRUE, the storage adapter uses programmed I/O (PIO) and requires the
+' use of system-space virtual addresses mapped to physical memory for data buffers. When
+' this member is FALSE, the storage adapter does not use PIO.
+' Return values:
+'   BOOLEAN : TRUE or FALSE
+'   DWORD : Error code
+' Usage example:
+'   var (usesPio, errCode) = GetStorageAdapterAdapterUsesPio
+'   print usesPio
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterAdapterUsesPio (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (BOOLEAN, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->AdapterUsesPio, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' If this member is TRUE, the storage adapter scans down for BIOS devices, that is, the
+' storage adapter begins scanning with the highest device number rather than the lowest.
+' When this member is FALSE, the storage adapter begins scanning with the lowest device
+' number. This member is reserved for legacy miniport drivers.
+' Usage example: print IOCtl_Storage_Adapter_AdapterScansDown("//./PhysicalDrive0")
+' Return values:
+'   BOOLEAN : TRUE or FALSE
+'   DWORD : Error code
+' Usage example:
+'   var (scansDown, errCode) = GetStorageAdapterAdapterScansDown
+'   print scansDown
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterAdapterScansDown (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (BOOLEAN, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->AdapterScansDown, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' If this member is TRUE, the storage adapter supports SCSI tagged queuing and/or per-logical-unit
+' internal queues, or the non-SCSI equivalent. When this member is FALSE, the storage adapter
+' neither supports SCSI-tagged queuing nor per-logical-unit internal queues.
+' Return values:
+'   BOOLEAN : TRUE or FALSE
+'   DWORD : Error code
+' Usage example:
+'   var (queueing, errCode) = GetStorageAdapterCommandQueueing
+'   print queueing
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterCommandQueueing (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (BOOLEAN, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->CommandQueueing, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' If this member is TRUE, the storage adapter supports synchronous transfers as a way of
+' speeding up I/O. When this member is FALSE, the storage adapter does not support synchronous
+' transfers as a way of speeding up I/O.
+' Return values:
+'   BOOLEAN : TRUE or FALSE
+'   DWORD : Error code
+' Usage example:
+'   var (transfer, errCode) = GetStorageAdapterAcceleratedTransfer
+'   print transfer
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterAcceleratedTransfer (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (BOOLEAN, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->AcceleratedTransfer, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Specifies a value of type STORAGE_BUS_TYPE that indicates the type of the bus to which
+' the device is connected.
+' Return values:
+'   STORAGE_BUS_TYPE : Specifies a value of type STORAGE_BUS_TYPE that indicates the type
+'     of the bus to which the device is connected.
+'   DWORD : Error code
+' Usage example:
+'   var (busType, errCode) = GetStorageAdapterBusType
+'   print busType
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterBusType (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (STORAGE_BUS_TYPE, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BusType, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Specifies the major version number, if any, of the storage adapter.
+' Return values:
+'   WORD : Specifies the major version number, if any, of the storage adapter.
+'   DWORD : Error code
+'   USTRING : Localized description of the error
+' Usage example:
+'   var (version, errCode) = GetStorageAdapterBusMajorVersion
+'   print version
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterBusMajorVersion (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (WORD, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BusMajorVersion, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Specifies the minor version number, if any, of the storage adapter.
+' Return values:
+'   WORD : Specifies the minor version number, if any, of the storage adapter.
+'   DWORD : Error code
+' Usage example:
+'   var (version, errCode) = GetStorageAdapterBusMinorVersion
+'   print version
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterBusMinorVersion (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (WORD, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(0, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->BusMinorVersion, 0)
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
+' Specifies the SCSI request block (SRB) type used by the HBA.
+' SRB_TYPE_SCSI_REQUEST_BLOCK (0) The HBA uses SCSI request blocks.
+' SRB_TYPE_STORAGE_REQUEST_BLOCK (1) The HBA uses extended SCSI request blocks.
+' Usage example: print IOCtl_Storage_Adapter_SrbType("//./PhysicalDrive0")
+' - Member not included in the FreeBasic headers.
+' Return values:
+'   BYTE : Specifies the SCSI request block (SRB) type used by the HBA.
+'   DWORD : Error code
+' Usage example:
+'   var (srbType, errCode) = GetStorageAdapterSrbType
+'   print srbType
+' ========================================================================================
+' ========================================================================================
+PUBLIC FUNCTION GetStorageAdapterSrbType (BYREF wszPath AS WSTRING = "//./PhysicalDrive0") AS (BYTE, DWORD)
+   var (pDesc, errCode) = GetStorageAdapterDescriptor(wszPath)
+   IF pDesc = NULL THEN RETURN(-1, errCode)
+   DEFER Deallocate(pDesc)
+   RETURN (pDesc->SrbType, 0)
+END FUNCTION
+' ========================================================================================
+
+
+' ########################################################################################
+'                    *** IOCTL - Device Input and Output Control ***
+'                                 VOLUME_DISK_EXTENTS 
+' ########################################################################################
 
 ' ========================================================================================
 ' Retrieves the physical location of a specified volume on one or more disks.
 ' wszVolume: Volume path, e.g. "//./C:"
 ' Returns: Disk number on success, or -1 on failure.
 ' Usage example:
-' DIM disk AS LONG = dmi.GetVolumeDiskNumber("//./C:")
-' PRINT "C: is in PhysicalDrive" & STR(disk)
+' DIM diskNumber AS LONG = GetVolumeDiskNumber("//./C:")
+' PRINT "C: is in PhysicalDrive" & STR(diskNumber)
 ' ========================================================================================
 PUBLIC FUNCTION GetVolumeDiskNumber (BYREF wszVolume AS WSTRING) AS LONG
    DIM hVolume AS HANDLE = CreateFileW (wszVolume, 0, FILE_SHARE_READ OR FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL)

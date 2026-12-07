@@ -32,9 +32,13 @@ using win
 ' ########################################################################################
 ' DSafeArray - Safe array class
 ' ########################################################################################
+' GetLastResult: the HRESULT of the last constructor, LET or GetVar, which cannot return
+' one (e.g. E_INVALIDARG for an unknown type name, E_FAIL when SafeArrayCreate fails).
+' Methods that return an HRESULT return it directly and leave GetLastResult alone.
 PUBLIC TYPE DSafeArray
 
    m_psa AS SAFEARRAY PTR
+   m_Result AS HRESULT
 
    DECLARE CONSTRUCTOR
    DECLARE CONSTRUCTOR (BYVAL vt AS VARTYPE, BYVAL cDims AS UINT, BYVAL prgsabounds AS SAFEARRAYBOUND PTR)
@@ -52,8 +56,7 @@ PUBLIC TYPE DSafeArray
    DECLARE OPERATOR Let (BYVAL psa AS SAFEARRAY PTR)
    DECLARE OPERATOR Let (BYVAL pvar AS VARIANT PTR)
    DECLARE FUNCTION GetPtr () AS SAFEARRAY PTR
-'   DECLARE OPERATOR @ () AS ANY PTR
-'   DECLARE FUNCTION vptr () AS SAFEARRAY PTR
+   DECLARE FUNCTION GetLastResult () AS HRESULT
    DECLARE FUNCTION Create (BYVAL vt AS VARTYPE, BYVAL cDims AS UINT, BYVAL prgsabound AS SAFEARRAYBOUND PTR) AS HRESULT
    DECLARE FUNCTION Create (BYVAL vt AS VARTYPE, BYVAL cElements AS ULONG, BYVAL lLBound AS LONG) AS HRESULT
    DECLARE FUNCTION Create (BYVAL vt AS VARTYPE, BYVAL cElements1 AS ULONG, BYVAL lLBound1 AS LONG, BYVAL cElements2 AS ULONG, BYVAL lLBound2 AS LONG) AS HRESULT
@@ -190,6 +193,43 @@ END TYPE
 ' ########################################################################################
 
 ' ========================================================================================
+' The element type for a type name of the string constructors; VT_EMPTY if unknown.
+' ========================================================================================
+PRIVATE FUNCTION DSafeArray_VtFromName (BYREF strType AS STRING) AS VARTYPE
+   SELECT CASE UCASE(strType)
+      CASE "STRING"      : RETURN VT_BSTR
+      CASE "BSTR"        : RETURN VT_BSTR
+      CASE "DWSTRING"    : RETURN VT_BSTR
+      CASE "BSTRING"     : RETURN VT_BSTR
+      CASE "BOOL"        : RETURN VT_BOOL
+      CASE "BOOLEAN"     : RETURN VT_BOOL
+      CASE "BYTE"        : RETURN VT_I1
+      CASE "UBYTE"       : RETURN VT_UI1
+      CASE "SHORT"       : RETURN VT_I2
+      CASE "USHORT"      : RETURN VT_UI2
+      CASE "INT"         : RETURN VT_INT
+      CASE "UINT"        : RETURN VT_UINT
+      CASE "LONG"        : RETURN VT_I4
+      CASE "ULONG"       : RETURN VT_UI4
+      CASE "LONGINT"     : RETURN VT_I8
+      CASE "ULONGINT"    : RETURN VT_UI8
+      CASE "SINGLE"      : RETURN VT_R4
+      CASE "FLOAT"       : RETURN VT_R4
+      CASE "DOUBLE"      : RETURN VT_R8
+      CASE "VARIANT"     : RETURN VT_VARIANT
+      CASE "DVARIANT"    : RETURN VT_VARIANT
+      CASE "CY"          : RETURN VT_CY
+      CASE "CURRENCY"    : RETURN VT_CY
+      CASE "DECIMAL"     : RETURN VT_DECIMAL
+      CASE "UNKNOWN"     : RETURN VT_UNKNOWN
+      CASE "DISPATCH"    : RETURN VT_DISPATCH
+      CASE "DATE"        : RETURN VT_DATE
+   END SELECT
+   RETURN VT_EMPTY
+END FUNCTION
+' ========================================================================================
+
+' ========================================================================================
 ' Default constructor
 ' ========================================================================================
 CONSTRUCTOR DSafeArray
@@ -211,140 +251,50 @@ END CONSTRUCTOR
 ' ========================================================================================
 ' // Multidimensional array
 CONSTRUCTOR DSafeArray (BYVAL vt AS VARTYPE, BYVAL cDims AS UINT, BYVAL prgsabounds AS SAFEARRAYBOUND PTR)
-   m_psa = SafeArrayCreate(vt, cDims, prgsabounds)
+   IF vt <> VT_EMPTY THEN m_psa = SafeArrayCreate(vt, cDims, prgsabounds)
+   IF m_psa = NULL THEN m_Result = IIF(vt = VT_EMPTY, E_INVALIDARG, E_FAIL)
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
 ' // One-dimensional array
 CONSTRUCTOR DSafeArray (BYVAL vt AS VARTYPE, BYVAL cElements AS ULONG = 0, BYVAL lLBound AS LONG = 0)
    DIM rgsabounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
-   m_psa = SafeArrayCreate(vt, 1, @rgsabounds(0))
+   IF vt <> VT_EMPTY THEN m_psa = SafeArrayCreate(vt, 1, @rgsabounds(0))
+   IF m_psa = NULL THEN m_Result = IIF(vt = VT_EMPTY, E_INVALIDARG, E_FAIL)
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
 ' // Two-dimensional array
 CONSTRUCTOR DSafeArray (BYVAL vt AS VARTYPE, BYVAL cElements1 AS ULONG, BYVAL lLBound1 AS LONG, BYVAL cElements2 AS ULONG, BYVAL lLBound2 AS LONG)
    DIM rgsabounds(1) AS SAFEARRAYBOUND = {(cElements1, lLBound1), (cElements2, lLBound2)}
-   m_psa = SafeArrayCreate(vt, 2, @rgsabounds(0))
+   IF vt <> VT_EMPTY THEN m_psa = SafeArrayCreate(vt, 2, @rgsabounds(0))
+   IF m_psa = NULL THEN m_Result = IIF(vt = VT_EMPTY, E_INVALIDARG, E_FAIL)
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
 ' // Multidimensional array
 CONSTRUCTOR DSafeArray (BYREF strType AS STRING, BYVAL cDims AS UINT, BYVAL prgsabounds AS SAFEARRAYBOUND PTR)
-   DIM vt AS WORD
-   SELECT CASE UCASE(strType)
-      CASE "STRING"      : vt = VT_BSTR
-      CASE "BSTR"        : vt = VT_BSTR
-      CASE "DWSTRING"    : vt = VT_BSTR
-      CASE "BSTRING"     : vt = VT_BSTR
-      CASE "BOOL"        : vt = VT_BOOL
-      CASE "BOOLEAN"     : vt = VT_BOOL
-      CASE "BYTE"        : vt = VT_I1
-      CASE "UBYTE"       : vt = VT_UI1
-      CASE "SHORT"       : vt = VT_I2
-      CASE "USHORT"      : vt = VT_UI2
-      CASE "INT"         : vt = VT_INT
-      CASE "UINT"        : vt = VT_UINT
-      CASE "LONG"        : vt = VT_I4
-      CASE "ULONG"       : vt = VT_UI4
-      CASE "LONGINT"     : vt = VT_I8
-      CASE "ULONGINT"    : vt = VT_UI8
-      CASE "SINGLE"      : vt = VT_R4
-      CASE "FLOAT"       : vt = VT_R4
-      CASE "DOUBLE"      : vt = VT_R8
-      CASE "VARIANT"     : vt = VT_VARIANT
-      CASE "DVARIANT"    : vt = VT_VARIANT
-      CASE "CY"          : vt = VT_CY
-      CASE "CURRENCY"    : vt = VT_CY
-      CASE "DECIMAL"     : vt = VT_DECIMAL
-      CASE "UNKNOWN"     : vt = VT_UNKNOWN
-      CASE "DISPATCH"    : vt = VT_DISPATCH
-      CASE "FILETIME"    : vt = VT_FILETIME
-      CASE "DATE"        : vt = VT_DATE
-      CASE "USERDEFINED" : vt = VT_USERDEFINED
-      CASE "PTR"         : vt = VT_PTR
-   END SELECT
-   m_psa = SafeArrayCreate(vt, cDims, prgsabounds)
+   DIM vt AS VARTYPE = DSafeArray_VtFromName(strType)
+   IF vt <> VT_EMPTY THEN m_psa = SafeArrayCreate(vt, cDims, prgsabounds)
+   IF m_psa = NULL THEN m_Result = IIF(vt = VT_EMPTY, E_INVALIDARG, E_FAIL)
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
 ' // One-dimensional array
 CONSTRUCTOR DSafeArray (BYREF strType AS STRING, BYVAL cElements AS ULONG = 0, BYVAL lLBound AS LONG = 0)
-   DIM vt AS WORD
-   SELECT CASE UCASE(strType)
-      CASE "STRING"      : vt = VT_BSTR
-      CASE "BSTR"        : vt = VT_BSTR
-      CASE "DWSTRING"    : vt = VT_BSTR
-      CASE "BSTRING"     : vt = VT_BSTR
-      CASE "BOOL"        : vt = VT_BOOL
-      CASE "BOOLEAN"     : vt = VT_BOOL
-      CASE "BYTE"        : vt = VT_I1
-      CASE "UBYTE"       : vt = VT_UI1
-      CASE "SHORT"       : vt = VT_I2
-      CASE "USHORT"      : vt = VT_UI2
-      CASE "INT"         : vt = VT_INT
-      CASE "UINT"        : vt = VT_UINT
-      CASE "LONG"        : vt = VT_I4
-      CASE "ULONG"       : vt = VT_UI4
-      CASE "LONGINT"     : vt = VT_I8
-      CASE "ULONGINT"    : vt = VT_UI8
-      CASE "SINGLE"      : vt = VT_R4
-      CASE "FLOAT"       : vt = VT_R4
-      CASE "DOUBLE"      : vt = VT_R8
-      CASE "VARIANT"     : vt = VT_VARIANT
-      CASE "DVARIANT"    : vt = VT_VARIANT
-      CASE "CY"          : vt = VT_CY
-      CASE "CURRENCY"    : vt = VT_CY
-      CASE "DECIMAL"     : vt = VT_DECIMAL
-      CASE "UNKNOWN"     : vt = VT_UNKNOWN
-      CASE "DISPATCH"    : vt = VT_DISPATCH
-      CASE "FILETIME"    : vt = VT_FILETIME
-      CASE "DATE"        : vt = VT_DATE
-      CASE "USERDEFINED" : vt = VT_USERDEFINED
-      CASE "PTR"         : vt = VT_PTR
-   END SELECT
+   DIM vt AS VARTYPE = DSafeArray_VtFromName(strType)
    DIM rgsabounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
-   m_psa = SafeArrayCreate(vt, 1, @rgsabounds(0))
+   IF vt <> VT_EMPTY THEN m_psa = SafeArrayCreate(vt, 1, @rgsabounds(0))
+   IF m_psa = NULL THEN m_Result = IIF(vt = VT_EMPTY, E_INVALIDARG, E_FAIL)
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
 ' // Two-dimensional array
 CONSTRUCTOR DSafeArray (BYREF strType AS STRING, BYVAL cElements1 AS ULONG, BYVAL lLBound1 AS LONG, BYVAL cElements2 AS ULONG, BYVAL lLBound2 AS LONG)
-   DIM vt AS WORD
-   SELECT CASE UCASE(strType)
-      CASE "STRING"      : vt = VT_BSTR
-      CASE "BSTR"        : vt = VT_BSTR
-      CASE "DWSTRING"    : vt = VT_BSTR
-      CASE "BSTRING"     : vt = VT_BSTR
-      CASE "BOOL"        : vt = VT_BOOL
-      CASE "BOOLEAN"     : vt = VT_BOOL
-      CASE "BYTE"        : vt = VT_I1
-      CASE "UBYTE"       : vt = VT_UI1
-      CASE "SHORT"       : vt = VT_I2
-      CASE "USHORT"      : vt = VT_UI2
-      CASE "INT"         : vt = VT_INT
-      CASE "UINT"        : vt = VT_UINT
-      CASE "LONG"        : vt = VT_I4
-      CASE "ULONG"       : vt = VT_UI4
-      CASE "LONGINT"     : vt = VT_I8
-      CASE "ULONGINT"    : vt = VT_UI8
-      CASE "SINGLE"      : vt = VT_R4
-      CASE "FLOAT"       : vt = VT_R4
-      CASE "DOUBLE"      : vt = VT_R8
-      CASE "VARIANT"     : vt = VT_VARIANT
-      CASE "DVARIANT"    : vt = VT_VARIANT
-      CASE "CY"          : vt = VT_CY
-      CASE "CURRENCY"    : vt = VT_CY
-      CASE "DECIMAL"     : vt = VT_DECIMAL
-      CASE "UNKNOWN"     : vt = VT_UNKNOWN
-      CASE "DISPATCH"    : vt = VT_DISPATCH
-      CASE "FILETIME"    : vt = VT_FILETIME
-      CASE "DATE"        : vt = VT_DATE
-      CASE "USERDEFINED" : vt = VT_USERDEFINED
-      CASE "PTR"         : vt = VT_PTR
-   END SELECT
+   DIM vt AS VARTYPE = DSafeArray_VtFromName(strType)
    DIM rgsabounds(1) AS SAFEARRAYBOUND = {(cElements1, lLBound1), (cElements2, lLBound2)}
-   m_psa = SafeArrayCreate(vt, 2, @rgsabounds(0))
+   IF vt <> VT_EMPTY THEN m_psa = SafeArrayCreate(vt, 2, @rgsabounds(0))
+   IF m_psa = NULL THEN m_Result = IIF(vt = VT_EMPTY, E_INVALIDARG, E_FAIL)
 END CONSTRUCTOR
 ' ========================================================================================
 
@@ -352,7 +302,8 @@ END CONSTRUCTOR
 ' Creates a safe array from another DSafeArray.
 ' ========================================================================================
 CONSTRUCTOR DSafeArray (BYREF dsa AS DSafeArray)
-   this.CopyFrom(dsa.m_psa)
+   ' // Copying an empty DSafeArray (e.g. a failed temporary) carries its result over
+   IF dsa.m_psa THEN m_Result = this.CopyFrom(dsa.m_psa) ELSE m_Result = dsa.m_Result
 END CONSTRUCTOR
 ' ========================================================================================
 
@@ -360,7 +311,7 @@ END CONSTRUCTOR
 ' Creates a safe array from another safe array.
 ' ========================================================================================
 CONSTRUCTOR DSafeArray (BYVAL psa AS SAFEARRAY PTR)
-   this.CopyFrom(psa)
+   m_Result = this.CopyFrom(psa)
 END CONSTRUCTOR
 ' ========================================================================================
 
@@ -369,7 +320,7 @@ END CONSTRUCTOR
 ' If fAttach = TRUE, the safe array is attached, else a copy is made.
 ' ========================================================================================
 CONSTRUCTOR DSafeArray (BYVAL psa AS SAFEARRAY PTR, BYVAL fAttach AS BOOLEAN)
-   IF fAttach THEN this.Attach(psa) ELSE this.CopyFrom(psa)
+   IF fAttach THEN m_Result = this.Attach(psa) ELSE m_Result = this.CopyFrom(psa)
 END CONSTRUCTOR
 ' ========================================================================================
 
@@ -377,7 +328,7 @@ END CONSTRUCTOR
 ' Creates a safe array from a variant.
 ' ========================================================================================
 CONSTRUCTOR DSafeArray (BYVAL pvar AS VARIANT PTR)
-   this.CopyFromVariant(pvar)
+   m_Result = this.CopyFromVariant(pvar)
 END CONSTRUCTOR
 ' ========================================================================================
 
@@ -390,10 +341,7 @@ END CONSTRUCTOR
 ' to release object references and other values of a record without deallocating the record.
 ' ========================================================================================
 DESTRUCTOR DSafeArray
-   IF m_psa THEN
-      SafeArrayUnlock(m_psa)
-      SafeArrayDestroy(m_psa)
-   END IF
+   IF m_psa THEN SafeArrayDestroy(m_psa)
 END DESTRUCTOR
 ' ========================================================================================
 
@@ -401,7 +349,14 @@ END DESTRUCTOR
 ' Assigns a DSafeArray.
 ' ========================================================================================
 OPERATOR DSafeArray.Let (BYREF dsa AS DSafeArray)
-   this.CopyFrom(dsa.m_psa)
+   ' // Assigning an empty DSafeArray empties this one (CopyFrom(NULL) would keep the old
+   ' // array and fail); its result is carried over, as in the copy constructor
+   IF dsa.m_psa THEN
+      m_Result = this.CopyFrom(dsa.m_psa)
+   ELSE
+      m_Result = this.Destroy
+      IF m_Result = S_OK THEN m_Result = dsa.m_Result
+   END IF
 END OPERATOR
 ' ========================================================================================
 
@@ -409,7 +364,7 @@ END OPERATOR
 ' Assigns a safe array.
 ' ========================================================================================
 OPERATOR DSafeArray.Let (BYVAL psa AS SAFEARRAY PTR)
-   this.CopyFrom(psa)
+   m_Result = this.CopyFrom(psa)
 END OPERATOR
 ' ========================================================================================
 
@@ -417,33 +372,8 @@ END OPERATOR
 ' Assigns a variant.
 ' ========================================================================================
 OPERATOR DSafeArray.Let (BYVAL pvar AS VARIANT PTR)
-   this.CopyFromVariant(pvar)
+   m_Result = this.CopyFromVariant(pvar)
 END OPERATOR
-' ========================================================================================
-
-' ========================================================================================
-' Returns the address of the safe array descriptor.
-' Removed to allow to use @ to get the address of the class.
-' ========================================================================================
-'PRIVATE OPERATOR DSafeArray.@ () AS ANY PTR
-'   OPERATOR = @m_psa
-'END OPERATOR
-' ========================================================================================
-
-' ========================================================================================
-' Destroys the safe array and returns the address of the descriptor.
-' To be used with BYVAL OUT safe array parameters to avoid a memory leak.
-' Gotcha: The returned safe array won't be locked. Better declare a variable as a safe
-' array, e.g. DIM psa AS SAFEARRAY PTR, pass it to that function or method, e.g. @psa,
-' and then attach if to the class.
-' ========================================================================================
-'PRIVATE FUNCTION DSafeArray.vptr () AS SAFEARRAY PTR
-'   IF m_psa THEN
-'      SafeArrayUnlock(m_psa)
-'      SafeArrayDestroy(m_psa)
-'   END IF
-'   RETURN @m_psa
-'END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
@@ -451,6 +381,13 @@ END OPERATOR
 ' ========================================================================================
 FUNCTION DSafeArray.GetPtr () AS SAFEARRAY PTR
    RETURN m_psa
+END FUNCTION
+' ========================================================================================
+' ========================================================================================
+' Returns the HRESULT of the last constructor, LET operator or GetVar call.
+' ========================================================================================
+FUNCTION DSafeArray.GetLastResult () AS HRESULT
+   RETURN m_Result
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -485,7 +422,7 @@ FUNCTION DSafeArray.Create (BYVAL vt AS VARTYPE, BYVAL cDims AS UINT, BYVAL prgs
    IF cDims < 1 THEN RETURN E_INVALIDARG
    m_psa = SafeArrayCreate(vt, cDims, prgsabound)
    IF m_psa = NULL THEN RETURN E_OUTOFMEMORY
-   RETURN SafeArrayLock(m_psa)
+   RETURN S_OK
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -539,7 +476,7 @@ FUNCTION DSafeArray.CreateEx (BYVAL vt AS VARTYPE, BYVAL cDims AS UINT, BYVAL pr
    IF cDims < 1 THEN RETURN E_INVALIDARG
    m_psa = SafeArrayCreateEx(vt, cDims, prgsabound, pvExtra)
    IF m_psa = NULL THEN RETURN E_OUTOFMEMORY
-   RETURN SafeArrayLock(m_psa)
+   RETURN S_OK
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -587,7 +524,7 @@ FUNCTION DSafeArray.CreateVector (BYVAL vt AS VARTYPE, BYVAL cElements AS ULONG,
    IF m_psa <> NULL THEN RETURN E_FAIL
    m_psa = SafeArrayCreateVector(vt, lLBound, cElements)
    IF m_psa = NULL THEN RETURN E_OUTOFMEMORY
-   RETURN SafeArrayLock(m_psa)
+   RETURN S_OK
 END FUNCTION
 ' =====================================================================================
 
@@ -616,7 +553,7 @@ FUNCTION DSafeArray.CreateVectorEx (BYVAL vt AS VARTYPE, BYVAL cElements AS ULON
    IF m_psa <> NULL THEN RETURN E_FAIL
    m_psa = SafeArrayCreateVectorEx(vt, lLBound, cElements, pvExtra)
    IF m_psa = NULL THEN RETURN E_OUTOFMEMORY
-   RETURN SafeArrayLock(m_psa)
+   RETURN S_OK
 END FUNCTION
 ' =====================================================================================
 
@@ -757,12 +694,7 @@ END FUNCTION
 FUNCTION DSafeArray.Redim (BYVAL pnewsabounds AS SAFEARRAYBOUND PTR) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    IF (m_psa->fFeatures AND FADF_FIXEDSIZE) = FADF_FIXEDSIZE THEN RETURN E_FAIL
-   DIM hr AS HRESULT = SafeArrayUnlock(m_psa)
-   IF SUCCEEDED(hr) THEN
-      hr = SafeArrayRedim(m_psa, pnewsabounds)
-      SafeArrayLock(m_psa)
-   END IF
-   RETURN hr
+   RETURN SafeArrayRedim(m_psa, pnewsabounds)
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -772,8 +704,14 @@ FUNCTION DSafeArray.Redim (BYVAL cElements AS ULONG, BYVAL lLBound AS LONG) AS H
 END FUNCTION
 ' ========================================================================================
 ' =====================================================================================
+' // Two-dimensional array.
+' // SafeArrayRedim can change only the last (least significant) dimension: cElements1 and
+' // lLBound1 must match the current first dimension, or E_INVALIDARG is returned.
 FUNCTION DSafeArray.Redim (BYVAL cElements1 AS ULONG, BYVAL lLBound1 AS LONG, BYVAL cElements2 AS ULONG, BYVAL lLBound2 AS LONG) AS HRESULT
-   DIM sanewbounds(1) AS SAFEARRAYBOUND = {(cElements1, lLBound1), (cElements2, lLBound2)}
+   IF m_psa = NULL THEN RETURN E_FAIL
+   IF SafeArrayGetDim(m_psa) <> 2 THEN RETURN E_INVALIDARG
+   IF cElements1 <> this.Count(1) OR lLBound1 <> this.LBound(1) THEN RETURN E_INVALIDARG
+   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements2, lLBound2)}
    RETURN SafeArrayRedim(m_psa, @sanewbounds(0))
 END FUNCTION
 ' ========================================================================================
@@ -819,11 +757,17 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.CopyFrom (BYVAL psaSrc AS SAFEARRAY PTR) AS HRESULT
    IF psaSrc = NULL THEN RETURN E_INVALIDARG
-   ' // Destroy the safe array
-   IF m_psa THEN this.Destroy
-   ' // Copy the passed safe array and lock it
-   DIM hr AS HRESULT = SafeArrayCopy(psaSrc, @m_psa)
-   SafeArrayLock(m_psa)
+   ' // Self-assignment: destroying m_psa would free the source before it is copied
+   IF psaSrc = m_psa THEN RETURN S_OK
+   ' // Destroy the safe array; if it is locked (DISP_E_ARRAYISLOCKED) keep it and fail,
+   ' // rather than overwriting m_psa and leaking it
+   DIM hr AS HRESULT
+   IF m_psa THEN
+      hr = this.Destroy
+      IF FAILED(hr) THEN RETURN hr
+   END IF
+   ' // Copy the passed safe array
+   hr = SafeArrayCopy(psaSrc, @m_psa)
    RETURN hr
 END FUNCTION
 ' ========================================================================================
@@ -838,7 +782,8 @@ END FUNCTION
 '   Pointer to the array element.
 ' ========================================================================================
 ' // Multidimensional array
-' // prgIndices: first the element, then the dimension
+' // prgIndices: one index per dimension, in dimension order: prgIndices[0] is the index
+' // into dimension 1 (the first bounds given to the constructor), prgIndices[1] into dimension 2...
 FUNCTION DSafeArray.PtrOfIndex (BYVAL prgIndices AS LONG PTR) AS ANY PTR
    IF m_psa = NULL THEN RETURN NULL
    DIM pvData AS ANY PTR
@@ -857,7 +802,8 @@ END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.PtrOfIndex (BYVAL cElem AS LONG, BYVAL cDim AS LONG) AS ANY PTR
    IF m_psa = NULL THEN RETURN NULL
    DIM rgIdx(1) AS LONG = {cElem, cDim}
@@ -877,7 +823,6 @@ END FUNCTION
 FUNCTION DSafeArray.Destroy () AS HRESULT
    DIM hr AS HRESULT
    IF m_psa THEN
-      hr = SafeArrayUnlock(m_psa)
       hr = SafeArrayDestroy(m_psa)
       IF SUCCEEDED(hr) THEN m_psa = NULL
    END IF
@@ -902,10 +847,7 @@ END FUNCTION
 FUNCTION DSafeArray.DestroyData () AS HRESULT
    DIM hr AS HRESULT
    IF m_psa THEN
-      SafeArrayUnlock(m_psa)
       hr = SafeArrayDestroyData(m_psa)
-'      Don't lock the erased array
-'      SafeArrayLock(m_psa)
    END IF
    RETURN hr
 END FUNCTION
@@ -933,19 +875,30 @@ END FUNCTION
 FUNCTION DSafeArray.CopyFromVariant (BYVAL pvar AS VARIANT PTR) AS HRESULT
    IF pvar = NULL THEN RETURN E_INVALIDARG
    IF (pvar->vt AND VT_ARRAY) <> VT_ARRAY THEN RETURN HRESULT_FROM_WIN32(ERROR_INVALID_DATA)
+   ' // VT_ARRAY OR VT_BYREF holds a pointer to the SAFEARRAY PTR, not the SAFEARRAY PTR
+   IF (pvar->vt AND VT_BYREF) = VT_BYREF THEN
+      IF pvar->pparray = NULL THEN RETURN E_INVALIDARG
+      RETURN this.CopyFrom(*pvar->pparray)
+   END IF
    RETURN this.CopyFrom(pvar->parray)
 END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
-' Transfers ownership of the safe array contained in the variant parameter to this
-' object. The variant is then changed to VT_EMPTY.
+' Transfers ownership of the safe array contained in the variant parameter to this object.
 ' ========================================================================================
 FUNCTION DSafeArray.MoveFromVariant (BYVAL pvar AS VARIANT PTR) AS HRESULT
    IF pvar = NULL THEN RETURN E_INVALIDARG
    IF (pvar->vt AND VT_ARRAY) <> VT_ARRAY THEN RETURN HRESULT_FROM_WIN32(ERROR_INVALID_DATA)
-   FUNCTION = this.CopyFrom(pvar->parray)
+   ' // A VT_BYREF variant does not own the array it points to: copy it and leave the
+   ' // variant unaltered.
+   IF (pvar->vt AND VT_BYREF) = VT_BYREF THEN RETURN this.CopyFromVariant(pvar)
+   IF pvar->parray = m_psa THEN RETURN S_OK
+   IF m_psa THEN SafeArrayDestroy(m_psa)
+   m_psa = pvar->parray
+   pvar->parray = NULL
    pvar->vt = VT_EMPTY
+   RETURN S_OK
 END FUNCTION
 ' ========================================================================================
 
@@ -957,9 +910,15 @@ FUNCTION DSafeArray.CopyToVariant (BYVAL pvar AS VARIANT PTR) AS HRESULT
    IF pvar = NULL THEN RETURN E_INVALIDARG
    VariantClear(pvar)
    DIM vt AS VARTYPE
-   SafeArrayGetVartype(m_psa, @vt)
+   DIM hr AS HRESULT = SafeArrayGetVartype(m_psa, @vt)
+   IF FAILED(hr) THEN RETURN hr
+   DIM psaCopy AS SAFEARRAY PTR
+   hr = SafeArrayCopy(m_psa, @psaCopy)
+   IF FAILED(hr) THEN RETURN hr
+   ' // Set the type only once the copy exists, so a failure leaves pvar VT_EMPTY
+   pvar->parray = psaCopy
    pvar->vt = vt OR VT_ARRAY
-   RETURN SafeArrayCopy(m_psa, @pvar->parray)
+   RETURN S_OK
 END FUNCTION
 ' ========================================================================================
 
@@ -971,11 +930,12 @@ FUNCTION DSafeArray.MoveToVariant (BYVAL pvar AS VARIANT PTR) AS HRESULT
    IF pvar = NULL THEN RETURN E_INVALIDARG
    VariantClear(pvar)
    DIM vt AS VARTYPE
-   SafeArrayGetVartype(m_psa, @vt)
-   pvar->vt = vt OR VT_ARRAY
-   FUNCTION = SafeArrayUnlock(m_psa)
+   DIM hr AS HRESULT = SafeArrayGetVartype(m_psa, @vt)
+   IF FAILED(hr) THEN RETURN hr
    pvar->parray = m_psa
+   pvar->vt = vt OR VT_ARRAY
    m_psa = NULL
+   RETURN S_OK
 END FUNCTION
 ' ========================================================================================
 
@@ -989,11 +949,10 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.Attach (BYVAL psaSrc AS SAFEARRAY PTR) AS HRESULT
    IF psaSrc = NULL THEN RETURN E_FAIL
+   ' // Attaching the array already attached: destroying it first would leave a freed pointer
+   IF psaSrc = m_psa THEN RETURN S_OK
    DIM hr AS HRESULT = this.Destroy
-   IF SUCCEEDED(hr) THEN
-      m_psa = psaSrc
-      hr = SafeArrayLock(m_psa)
-   END IF
+   IF SUCCEEDED(hr) THEN m_psa = psaSrc
    RETURN hr
 END FUNCTION
 ' ========================================================================================
@@ -1004,7 +963,6 @@ END FUNCTION
 ' The caller takes ownership of it and must destroy it when no longer needed.
 ' ========================================================================================
 FUNCTION DSafeArray.Detach () AS SAFEARRAY PTR
-   SafeArrayUnlock(m_psa)
    FUNCTION = m_psa
    m_psa = NULL
 END FUNCTION
@@ -1095,7 +1053,8 @@ END FUNCTION
 ' // *** BYVAL ANY PTR ***
 ' =====================================================================================
 ' // Multidimensional array
-' // prgIndices: first the element, then the dimension
+' // prgIndices: one index per dimension, in dimension order: prgIndices[0] is the index
+' // into dimension 1 (the first bounds given to the constructor), prgIndices[1] into dimension 2...
 FUNCTION DSafeArray.GetElement (BYVAL prgIndices AS LONG PTR, BYVAL pData AS ANY PTR) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    RETURN SafeArrayGetElement(m_psa, prgIndices, pData)
@@ -1122,7 +1081,8 @@ END FUNCTION
 
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.GetElement (BYVAL cElem AS LONG, BYVAL cDim AS LONG, BYVAL pData AS ANY PTR) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM rgIdx(1) AS LONG = {cElem, cDim}
@@ -1139,12 +1099,13 @@ END FUNCTION
 ' ** BYREF BSTRING ***
 ' =====================================================================================
 ' // Multidimensional array
-' // prgIndices: first the element, then the dimension
+' // prgIndices: one index per dimension, in dimension order: prgIndices[0] is the index
+' // into dimension 1 (the first bounds given to the constructor), prgIndices[1] into dimension 2...
 FUNCTION DSafeArray.GetElement (BYVAL prgIndices AS LONG PTR, BYREF bsData AS BSTRING) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
    IF vt <> VT_BSTR THEN RETURN E_FAIL
-   RETURN SafeArrayGetElement(m_psa, prgIndices, bsData)
+   RETURN SafeArrayGetElement(m_psa, prgIndices, @bsData)
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -1174,7 +1135,7 @@ FUNCTION DSafeArray.GetElement (BYVAL idx AS LONG, BYREF bsData AS BSTRING) AS H
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
    IF vt <> VT_BSTR THEN RETURN E_FAIL
-   RETURN SafeArrayGetElement(m_psa, @idx, bsData)
+   RETURN SafeArrayGetElement(m_psa, @idx, @bsData)
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -1200,13 +1161,14 @@ END FUNCTION
 
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.GetElement (BYVAL cElem AS LONG, BYVAL cDim AS LONG, BYREF bsData AS BSTRING) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
    IF vt <> VT_BSTR THEN RETURN E_FAIL
    DIM rgIdx(1) AS LONG = {cElem, cDim}
-   RETURN SafeArrayGetElement(m_psa, @rgIdx(0), bsData)
+   RETURN SafeArrayGetElement(m_psa, @rgIdx(0), @bsData)
 END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
@@ -1216,7 +1178,8 @@ END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.GetStr (BYVAL cElem AS LONG, BYVAL cDim AS LONG) AS BSTRING
    IF m_psa = NULL THEN RETURN ""
    DIM vt AS VARTYPE = this.GetType
@@ -1237,13 +1200,15 @@ END FUNCTION
 ' ** BYREF DVARIANT ***
 ' =====================================================================================
 ' // Multidimensional array
-' // prgIndices: first the element, then the dimension
+' // prgIndices: one index per dimension, in dimension order: prgIndices[0] is the index
+' // into dimension 1 (the first bounds given to the constructor), prgIndices[1] into dimension 2...
 FUNCTION DSafeArray.GetElement (BYVAL prgIndices AS LONG PTR, BYREF dvData AS DVARIANT) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
    IF vt <> VT_VARIANT THEN RETURN E_FAIL
-   ' // No need to clear the variant because SafeArrayGetElement uses VariantCopy to
-   ' // copy the data and VariantCopy clears the destination variant.
+   ' // SafeArrayGetElement treats the destination as uninitialised and does not clear
+   ' // it, so clear it first or its previous contents leak.
+   dvData.Clear
    RETURN SafeArrayGetElement(m_psa, prgIndices, dvData)
 END FUNCTION
 ' =====================================================================================
@@ -1254,13 +1219,15 @@ END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
 ' // Multidimensional array
-' // prgIndices: first the element, then the dimension
+' // prgIndices: one index per dimension, in dimension order: prgIndices[0] is the index
+' // into dimension 1 (the first bounds given to the constructor), prgIndices[1] into dimension 2...
 FUNCTION DSafeArray.GetVar (BYVAL prgIndices AS LONG PTR) AS DVARIANT
-   IF m_psa = NULL THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_VARIANT THEN RETURN E_FAIL
+   ' // On failure returns an empty (VT_EMPTY) DVARIANT; see GetLastResult
    DIM dvData AS DVARIANT
-   SafeArrayGetElement(m_psa, prgIndices, dvData)
+   m_Result = E_FAIL
+   IF m_psa = NULL THEN RETURN dvData
+   IF this.GetType <> VT_VARIANT THEN RETURN dvData
+   m_Result = SafeArrayGetElement(m_psa, prgIndices, dvData)
    RETURN dvData
 END FUNCTION
 ' =====================================================================================
@@ -1271,6 +1238,7 @@ FUNCTION DSafeArray.GetElement (BYVAL idx AS LONG, BYREF dvData AS DVARIANT) AS 
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
    IF vt <> VT_VARIANT THEN RETURN E_FAIL
+   dvData.Clear   ' // see the prgIndices overload
    RETURN SafeArrayGetElement(m_psa, @idx, dvData)
 END FUNCTION
 ' =====================================================================================
@@ -1282,23 +1250,26 @@ END FUNCTION
 ' =====================================================================================
 ' // One-dimensional array
 FUNCTION DSafeArray.GetVar (BYVAL idx AS LONG) AS DVARIANT
-   IF m_psa = NULL THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_VARIANT THEN RETURN E_FAIL
+   ' // On failure returns an empty (VT_EMPTY) DVARIANT; see GetLastResult
    DIM dvData AS DVARIANT
-   SafeArrayGetElement(m_psa, @idx, dvData)
+   m_Result = E_FAIL
+   IF m_psa = NULL THEN RETURN dvData
+   IF this.GetType <> VT_VARIANT THEN RETURN dvData
+   m_Result = SafeArrayGetElement(m_psa, @idx, dvData)
    RETURN dvData
 END FUNCTION
 ' =====================================================================================
 
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.GetElement (BYVAL cElem AS LONG, BYVAL cDim AS LONG, BYREF dvData AS DVARIANT) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
    IF vt <> VT_VARIANT THEN RETURN E_FAIL
    DIM rgIdx(1) AS LONG = {cElem, cDim}
+   dvData.Clear   ' // see the prgIndices overload
    RETURN SafeArrayGetElement(m_psa, @rgIdx(0), dvData)
 END FUNCTION
 ' =====================================================================================
@@ -1309,14 +1280,16 @@ END FUNCTION
 ' =====================================================================================
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.GetVar (BYVAL cElem AS LONG, BYVAL cDim AS LONG) AS DVARIANT
-   IF m_psa = NULL THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_VARIANT THEN RETURN E_FAIL
-   DIM rgIdx(1) AS LONG = {cElem, cDim}
+   ' // On failure returns an empty (VT_EMPTY) DVARIANT; see GetLastResult
    DIM dvData AS DVARIANT
-   SafeArrayGetElement(m_psa, @rgIdx(0), dvData)
+   m_Result = E_FAIL
+   IF m_psa = NULL THEN RETURN dvData
+   IF this.GetType <> VT_VARIANT THEN RETURN dvData
+   DIM rgIdx(1) AS LONG = {cElem, cDim}
+   m_Result = SafeArrayGetElement(m_psa, @rgIdx(0), dvData)
    RETURN dvData
 END FUNCTION
 ' =====================================================================================
@@ -1380,7 +1353,8 @@ END FUNCTION
 
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.PutElement (BYVAL cElem AS LONG, BYVAL cDim AS LONG, BYVAL pData AS ANY PTR) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM rgIdx(1) AS LONG = {cElem, cDim}
@@ -1427,7 +1401,8 @@ END FUNCTION
 
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.PutElement (BYVAL cElem AS LONG, BYVAL cDim AS LONG, BYREF bsData AS BSTRING) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM rgIdx(1) AS LONG = {cElem, cDim}
@@ -1476,7 +1451,8 @@ END FUNCTION
 
 ' =====================================================================================
 ' // Two-dimensional array
-' // First element, then dimension, e.g. 2, 1 (element 2, first dimension), 1, 2 (element 1, 2nd dimension).
+' // cElem is the index into dimension 1, cDim the index into dimension 2 (the first and second
+' // bounds given to the constructor); cDim is an index, not a dimension number.
 FUNCTION DSafeArray.PutElement (BYVAL cElem AS LONG, BYVAL cDim AS LONG, BYREF dvData AS DVARIANT) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
    DIM vt AS VARTYPE = this.GetType
@@ -1650,8 +1626,9 @@ END FUNCTION
 '   E_FAIL The item pointed to by m_psa is not a safe array descriptor.
 '          It is a fixed-size array.
 '          It is not a one-dimensional array.
-' - nPos = Index of the array element where the new string will be inserted.
-' - pData = Pointer to the data to insert.
+' - nPos = Index of the array element where the new value will be inserted.
+' - pData = Pointer to the data to insert, as SafeArrayPutElement takes it: the BSTR or
+'   interface pointer itself for VT_BSTR/VT_UNKNOWN/VT_DISPATCH, else the data's address.
 ' ========================================================================================
 FUNCTION DSafeArray.InsertElement (BYVAL nPos AS LONG, BYVAL pData AS ANY PTR) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
@@ -1659,24 +1636,30 @@ FUNCTION DSafeArray.InsertElement (BYVAL nPos AS LONG, BYVAL pData AS ANY PTR) A
    DIM nDims AS UINT = SafeArrayGetDim(m_psa)
    IF nDims <> 1 THEN RETURN E_FAIL
    IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN DISP_E_BADINDEX
-   DIM cElements AS DWORD = this.Count(1) + 1
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
+   DIM lb AS LONG = this.LBound(1)
+   DIM ub AS LONG = this.UBound(1)
+   IF nPos < lb OR nPos > ub THEN RETURN DISP_E_BADINDEX
+   ' Increase the size of the array by one element
+   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(this.Count(1) + 1, lb)}
    DIM hr AS HRESULT = SafeArrayRedim(m_psa, @sanewbounds(0))
    IF hr THEN RETURN hr
-   ' // Move all the elements up to nPos down
-   DIM pvData AS ANY PTR, idx AS LONG
-   FOR i AS LONG = cElements TO nPos STEP - 1
-      idx = i - 1
-      hr = SafeArrayGetElement(m_psa, @idx, @pvData)
-      IF hr = S_OK THEN
-         idx = i
-         hr = SafeArrayPutElement(m_psa, @idx, @pvData)
-      END IF
-   NEXT
-   ' // Set the value in the specified position
-   idx = nPos
+   ' Move the elements from nPos up one position as raw bytes. Ownership of BSTRs,
+   ' interfaces, variants and records moves with the bytes: nothing is copied or freed.
+   ' (SafeArrayGetElement/SafeArrayPutElement can't be used for this: they copy, and
+   ' PutElement takes a BSTR or interface pointer itself, not its address.)
+   DIM cbElem AS UINT = SafeArrayGetElemsize(m_psa)
+   DIM pvData AS UBYTE PTR
+   hr = SafeArrayAccessData(m_psa, @pvData)
+   IF hr THEN RETURN hr
+   DIM cElem AS LONG = nPos - lb
+   DIM nCount AS LONG = this.Count(1)
+   memmove(pvData + (cElem + 1) * cbElem, pvData + cElem * cbElem, (nCount - 1 - cElem) * cbElem)
+   ' The slot at nPos now holds a duplicate of what nPos + 1 owns: zero it, so that
+   ' SafeArrayPutElement does not free it (NULL BSTR, NULL interface, VT_EMPTY variant).
+   memset(pvData + cElem * cbElem, 0, cbElem)
+   SafeArrayUnaccessData(m_psa)
+   ' Insert the new element
+   DIM idx AS LONG = nPos
    RETURN SafeArrayPutElement(m_psa, @idx, pData)
 END FUNCTION
 ' ========================================================================================
@@ -1697,31 +1680,12 @@ END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
+' ========================================================================================
 FUNCTION DSafeArray.InsertElement (BYVAL nPos AS LONG, BYREF bsData AS BSTRING) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
-   IF this.Count = 0 AND nPos = this.LBound THEN RETURN this.AppendElement(bsData)
-   DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN E_FAIL
-   IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_BSTR THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN DISP_E_BADINDEX
-   DIM cElements AS DWORD = this.Count(1) + 1
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
-   DIM hr AS HRESULT = SafeArrayRedim(m_psa, @sanewbounds(0))
-   IF hr THEN RETURN hr
-   ' // Move all the elements down
-   DIM cElem AS LONG = nPos - this.LBound
-   DIM pvData AS WBSTR PTR = this.AccessData
-   IF pvData THEN
-      ' // Move all the elements from nPos down
-      FOR i AS LONG = cElements - 1 TO cElem + 1 STEP - 1
-         pvData[i] = pvData[i - 1]
-      NEXT
-      pvData[cElem] = SysAllocString(bsData)
-      this.UnaccessData
-   END IF
+   IF this.GetType <> VT_BSTR THEN RETURN E_FAIL
+   ' // The generic version; SafeArrayPutElement copies the BSTR
+   RETURN this.InsertElement(nPos, CAST(ANY PTR, bsData.m_bstr))
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1743,29 +1707,14 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.InsertStr (BYVAL nPos AS LONG, BYVAL pwszData AS WSTRING PTR) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
-   IF this.Count = 0 AND nPos = this.LBound THEN RETURN this.AppendStr(pwszData)
-   DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN E_FAIL
-   IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_BSTR THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN DISP_E_BADINDEX
-   DIM cElements AS DWORD = this.Count(1) + 1
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
-   DIM hr AS HRESULT = SafeArrayRedim(m_psa, @sanewbounds(0))
-   IF hr THEN RETURN hr
-   ' // Move all the elements down
-   DIM cElem AS LONG = nPos - this.LBound
-   DIM pvData AS WBSTR PTR = this.AccessData
-   IF pvData THEN
-      ' // Move all the elements from nPos down
-      FOR i AS LONG = cElements - 1 TO cElem + 1 STEP - 1
-         pvData[i] = pvData[i - 1]
-      NEXT
-      pvData[cElem] = SysAllocString(pwszData)
-      this.UnaccessData
-   END IF
+   IF this.GetType <> VT_BSTR THEN RETURN E_FAIL
+   ' // SafeArrayPutElement needs a real BSTR (it reads the length prefix): pass a
+   ' // temporary one to the generic version, which copies it
+   DIM bs AS BSTR = SysAllocString(pwszData)
+   IF bs = NULL ANDALSO pwszData <> NULL THEN RETURN E_OUTOFMEMORY
+   DIM hr AS HRESULT = this.InsertElement(nPos, CAST(ANY PTR, bs))
+   SysFreeString(bs)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1797,32 +1746,9 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.InsertElement (BYVAL nPos AS LONG, BYREF dvData AS DVARIANT) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
-   IF this.Count = 0 AND nPos = this.LBound THEN RETURN this.AppendElement(dvData)
-   DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN E_FAIL
-   IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_VARIANT THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN DISP_E_BADINDEX
-   DIM cElements AS DWORD = this.Count(1) + 1
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
-   DIM hr AS HRESULT = SafeArrayRedim(m_psa, @sanewbounds(0))
-   IF hr THEN RETURN hr
-   ' // Move all the elements down
-   DIM cElem AS LONG = nPos - this.LBound
-   DIM pvData AS VARIANT PTR = this.AccessData
-   IF pvData THEN
-      ' // Move all the elements from nPos down
-      FOR i AS LONG = cElements - 1 TO cElem + 1 STEP - 1
-         pvData[i] = pvData[i - 1]
-      NEXT
-      ' // Mark it as empty to avoid that VariantClear,
-      ' // called by VariantCopy, will free it.
-      pvData[cElem].vt = VT_EMPTY
-      VariantCopy(@pvData[cElem], dvData)
-      this.UnaccessData
-   END IF
+   IF this.GetType <> VT_VARIANT THEN RETURN E_FAIL
+   ' // The generic version; SafeArrayPutElement copies the variant (VariantCopy)
+   RETURN this.InsertElement(nPos, CAST(ANY PTR, @dvData.vd))
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1834,32 +1760,9 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.InsertElement (BYVAL nPos AS LONG, BYVAL vData AS VARIANT) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
-   IF this.Count = 0 AND nPos = this.LBound THEN RETURN this.AppendElement(vData)
-   DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN E_FAIL
-   IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_VARIANT THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN DISP_E_BADINDEX
-   DIM cElements AS DWORD = this.Count(1) + 1
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements, lLBound)}
-   DIM hr AS HRESULT = SafeArrayRedim(m_psa, @sanewbounds(0))
-   IF hr THEN RETURN hr
-   ' // Move all the elements down
-   DIM cElem AS LONG = nPos - this.LBound
-   DIM pvData AS VARIANT PTR = this.AccessData
-   IF pvData THEN
-      ' // Move all the elements from nPos down
-      FOR i AS LONG = cElements - 1 TO cElem + 1 STEP - 1
-         pvData[i] = pvData[i - 1]
-      NEXT
-      ' // Mark it as empty to avoid that VariantClear,
-      ' // called by VariantCopy, will free it.
-      pvData[cElem].vt = VT_EMPTY
-      VariantCopy(@pvData[cElem], @vData)
-      this.UnaccessData
-   END IF
+   IF this.GetType <> VT_VARIANT THEN RETURN E_FAIL
+   ' // The generic version; SafeArrayPutElement copies the variant (VariantCopy)
+   RETURN this.InsertElement(nPos, CAST(ANY PTR, @vData))
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1879,13 +1782,12 @@ END FUNCTION
 ' ========================================================================================
 
 ' ========================================================================================
-' Appends a value to the end of the one-dimensional safe array.
+' Deletes the element at nPos of the one-dimensional safe array (any element type).
 ' If the safe array is not a one-dimensional array or it is not resizable it will return E_FAIL.
 ' Return value:
 '   S_OK Success.
 '   DISP_E_BADINDEX The specified index is not valid.
-'   E_INVALIDARG One of the arguments is not valid.
-'   E_OUTOFMEMORY Memory could not be allocated for the element.
+'   E_OUTOFMEMORY Memory could not be allocated for the temporary element.
 '   E_FAIL The item pointed to by m_psa is not a safe array descriptor.
 '          It is a fixed-size array.
 '          It is not a one-dimensional array.
@@ -1895,30 +1797,30 @@ FUNCTION DSafeArray.DeleteElement (BYVAL nPos AS LONG) AS HRESULT
    DIM nDims AS UINT = SafeArrayGetDim(m_psa)
    IF nDims <> 1 THEN RETURN E_FAIL
    IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN E_FAIL
-   DIM cElements AS DWORD = this.Count(1)
-   ' // Save the element to be deleted
-   DIM idx AS LONG, pTemp AS ANY PTR
-   idx = nPos
-   DIM hr AS HRESULT = SafeArrayGetElement(m_psa, @idx, @pTemp)
-   IF hr THEN RETURN hr
-   ' // Move all the elements from nPos + 1 up
-   DIM pvData AS ANY PTR
-   FOR i AS LONG = nPos TO cElements - 1 STEP 1
-      idx = i + 1
-      hr = SafeArrayGetElement(m_psa, @idx, @pvData)
-      IF hr = S_OK THEN
-         idx = i
-         hr = SafeArrayPutElement(m_psa, @idx, @pvData)
-      END IF
-   NEXT
-   ' // Copy the element to be deleted to the end of the array
-   idx = cElements
-   hr = SafeArrayPutElement(m_psa, @idx, @pTemp)
-   ' // Shrink the array by one element (will free the last element)
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements - 1, lLBound)}
-   RETURN SafeArrayRedim(m_psa, @sanewbounds(0))
+   DIM lb AS LONG = this.LBound(1)
+   DIM ub AS LONG = this.UBound(1)
+   IF nPos < lb OR nPos > ub THEN RETURN DISP_E_BADINDEX
+   ' Rotate the element to delete to the end as raw bytes, moving the ones above nPos
+   ' down one position. Ownership moves with the bytes: nothing is copied or freed.
+   DIM cbElem AS UINT = SafeArrayGetElemsize(m_psa)
+   DIM pTemp AS UBYTE PTR = Allocate(cbElem)
+   IF pTemp = NULL THEN RETURN E_OUTOFMEMORY
+   DIM pvData AS UBYTE PTR
+   DIM hr AS HRESULT = SafeArrayAccessData(m_psa, @pvData)
+   IF hr THEN
+      Deallocate(pTemp)
+      RETURN hr
+   END IF
+   DIM cElem AS LONG = nPos - lb
+   DIM nCount AS LONG = ub - lb + 1
+   memcpy(pTemp, pvData + cElem * cbElem, cbElem)
+   memmove(pvData + cElem * cbElem, pvData + (cElem + 1) * cbElem, (nCount - 1 - cElem) * cbElem)
+   memcpy(pvData + (nCount - 1) * cbElem, pTemp, cbElem)
+   SafeArrayUnaccessData(m_psa)
+   Deallocate(pTemp)
+   ' Shrink the array by one element: SafeArrayRedim frees the last one, the deleted element
+   DIM saNewBounds(0) AS SAFEARRAYBOUND = {(this.Count(1) - 1, lb)}
+   RETURN SafeArrayRedim(m_psa, @saNewBounds(0))
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1930,30 +1832,8 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.DeleteStringElement (BYVAL nPos AS LONG) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
-   DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_BSTR THEN RETURN E_FAIL
-   IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN E_FAIL
-   DIM cElem AS LONG = nPos - this.LBound
-   DIM cElements AS DWORD = this.Count(1)
-   DIM pvData AS WBSTR PTR = this.AccessData
-   IF pvData THEN
-      ' // Save the element to be deleted
-      DIM pTemp AS WBSTR = pvData[cElem]
-      ' // Move all the elements from nPos + 1 up
-      FOR i AS LONG = cElem TO cElements - 2 STEP 1
-         pvData[i] = pvData[i + 1]
-      NEXT
-      ' // Copy the element to be deleted to the end of the array
-      pvData[cElements - 1] = pTemp
-      this.UnaccessData
-   END IF
-   ' // Shrink the array by one element (will free the last element)
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements - 1, lLBound)}
-   RETURN SafeArrayRedim(m_psa, @sanewbounds(0))
+   IF this.GetType <> VT_BSTR THEN RETURN E_FAIL
+   RETURN this.DeleteElement(nPos)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -1965,30 +1845,8 @@ END FUNCTION
 ' ========================================================================================
 FUNCTION DSafeArray.DeleteVariantElement (BYVAL nPos AS LONG) AS HRESULT
    IF m_psa = NULL THEN RETURN E_FAIL
-   DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN E_FAIL
-   DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_VARIANT THEN RETURN E_FAIL
-   IF this.IsResizable = FALSE THEN RETURN E_FAIL
-   IF nPos < this.LBound OR nPos > this.UBound THEN RETURN E_FAIL
-   DIM cElem AS LONG = nPos - this.LBound
-   DIM cElements AS DWORD = this.Count(1)
-   DIM pvData AS VARIANT PTR = this.AccessData
-   IF pvData THEN
-      ' // Save the element to be deleted
-      DIM pTemp AS VARIANT = pvData[cElem]
-      ' // Move all the elements from nPos + 1 up
-      FOR i AS LONG = cElem TO cElements - 2 STEP 1
-         pvData[i] = pvData[i + 1]
-      NEXT
-      ' // Copy the element to be deleted to the end of the array
-      pvData[cElements - 1] = pTemp
-      this.UnaccessData
-   END IF
-   ' // Shrink the array by one element (will free the last element)
-   DIM lLBound AS LONG = this.LBound(1)
-   DIM sanewbounds(0) AS SAFEARRAYBOUND = {(cElements - 1, lLBound)}
-   RETURN SafeArrayRedim(m_psa, @sanewbounds(0))
+   IF this.GetType <> VT_VARIANT THEN RETURN E_FAIL
+   RETURN this.DeleteElement(nPos)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -2001,18 +1859,25 @@ END FUNCTION
 ' Scans the array to search for the specified string.
 ' - wszFind = The string to search.
 ' - bNoCase = TRUE: Ignore case.
+' Return value: The index of the found string (between LBound and UBound), or -1. With
+' a negative LBound, -1 is also a valid index: test against LBound - 1 there.
 ' ========================================================================================
 FUNCTION DSafeArray.FindElement (BYREF wszFind AS WSTRING, BYVAL IgnoreCase AS BOOLEAN = TRUE) AS LONG
-   IF m_psa = NULL THEN RETURN 0
+   IF m_psa = NULL THEN RETURN -1
    DIM nDims AS UINT = SafeArrayGetDim(m_psa)
-   IF nDims <> 1 THEN RETURN 0
+   IF nDims <> 1 THEN RETURN -1
    DIM vt AS VARTYPE = this.GetType
-   IF vt <> VT_BSTR THEN RETURN 0
-   DIM ustrFind AS USTRING = IIF(IgnoreCase = TRUE, UCASE(wszFind), wszFind)
+   IF vt <> VT_BSTR THEN RETURN -1
+   ' // IF, not IIF: IIF evaluates both arms, so UCASE would run for every element anyway
+   DIM ustrFind AS USTRING = wszFind
+   IF IgnoreCase THEN ustrFind = UCASE(ustrFind)
    DIM pvData AS WBSTR PTR = this.AccessData
+   FUNCTION = -1   ' // Assume not found for now
    IF pvData THEN
       FOR i AS LONG = 0 TO this.UBound - this.LBound
-         IF IIF(IgnoreCase = TRUE, UCASE(*pvData[i]), *pvData[i]) = ustrFind THEN
+         DIM ustrElem AS USTRING = *pvData[i]
+         IF IgnoreCase THEN ustrElem = UCASE(ustrElem)
+         IF ustrElem = ustrFind THEN
             FUNCTION = i + this.LBound
             EXIT FOR
          END IF
@@ -2030,17 +1895,23 @@ END FUNCTION
 ' ========================================================================================
 ' qsort DSafeArray comparison function
 ' ========================================================================================
+' A NULL BSTR is a valid empty string (every element of a new VT_BSTR array is NULL):
+' compare it as "", never hand NULL to wcscmp.
 PUBLIC FUNCTION DSafeArrayCompare CDECL (BYVAL a AS BSTR PTR, BYVAL b AS BSTR PTR) AS LONG
-   FUNCTION = wcscmp(*a, *b)
+   DIM wszEmpty AS USHORT = 0
+   DIM pa AS WSTRING PTR = *a
+   DIM pb AS WSTRING PTR = *b
+   IF pa = NULL THEN pa = CAST(WSTRING PTR, @wszEmpty)
+   IF pb = NULL THEN pb = CAST(WSTRING PTR, @wszEmpty)
+   FUNCTION = wcscmp(pa, pb)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 ' Reverse qsort DSafeArray comparison function
 ' ========================================================================================
 PUBLIC FUNCTION DSafeArrayReverseCompare CDECL (BYVAL a AS BSTR PTR, BYVAL b AS BSTR PTR) AS LONG
-   DIM r AS LONG = wcscmp(*a, *b)
-   IF r = 1 THEN r = -1 ELSE IF r = -1 THEN r = 1
-   RETURN r
+   ' wcscmp guarantees only the sign of its result, not -1/0/1: negate it
+   RETURN -DSafeArrayCompare(a, b)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -2088,57 +1959,50 @@ END FUNCTION
 '    print dsa.GetStr(i)
 ' NEXT
 ' ========================================================================================
-'PUBLIC FUNCTION StrSplit (BYREF wszStr AS WSTRING, BYREF wszDelimiters AS WSTRING) AS DSafeArray
-'   ' Longitud en caracteres (sin incluir el terminador)
-'   DIM cch AS SIZE_T = LEN(wszStr)
-
-'   ' Reservar memoria para un búfer mutable UTF‑16
-'   DIM pbuf AS WSTRING PTR = CAllocate((cch + 1) * SIZEOF(WSTRING))
-'   ' Copiar la cadena original al búfer
-'   wcscpy(pbuf, STRPTR(wszStr))
-'   ' Crear el SafeArray destino
-'   DIM dsa AS DSafeArray = DSafeArray(VT_BSTR, 0, 1)
-'   ' Tokenizar usando wcstok sobre el búfer
-'   DIM pwsz AS WSTRING PTR = wcstok(pbuf, @wszDelimiters)
-'   WHILE pwsz <> NULL
-'      dsa.AppendStr(pwsz)
-''print    ' Sin esto, no funciona; o compilar con -exx
-' Parece ser que el fallo se produce por optimizaciones del compilador clang
-'      pwsz = wcstok(NULL, @wszDelimiters)
-'   WEND
-'   ' Liberar el búfer
-'   DeAllocate(pbuf)
-'   RETURN dsa
-
-'END FUNCTION
+PRIVATE FUNCTION StrSplitIsDelim_ (BYVAL ch AS USHORT, BYVAL pd AS USHORT PTR, BYVAL nDelims AS LONG) AS BOOLEAN
+   FOR k AS LONG = 0 TO nDelims - 1
+      IF pd[k] = ch THEN RETURN TRUE
+   NEXT
+   RETURN FALSE
+END FUNCTION
 ' ========================================================================================
-
+' ========================================================================================
 PUBLIC FUNCTION StrSplit (BYREF wszStr AS WSTRING, BYREF wszDelimiters AS WSTRING) AS DSafeArray
-   DIM ustr      AS USTRING = wszStr          ' Cadena de trabajo gestionada
-   DIM udelims   AS USTRING = wszDelimiters   ' Delimitadores gestionados
-   DIM dsa       AS DSafeArray = DSafeArray(VT_BSTR, 0, 1)
-
-   DIM i         AS LONG
-   DIM start     AS LONG = 1
-   DIM ch        AS USTRING
-
-   FOR i = 1 TO LEN(ustr)
-      ch = Mid(ustr, i, 1)
-      ' Si el carácter actual está en la lista de delimitadores…
-      IF INSTR(udelims, ch) > 0 THEN
-         ' Añadir token si hay algo entre start e i-1
-         IF i > start THEN
-            dsa.AppendStr(Mid(ustr, start, i - start))
-         END IF
-         start = i + 1
+   ' // Two passes: count the tokens, create the array once with that many elements, then
+   ' // store each token. No SafeArrayRedim per token, no Mid per character.
+   DIM pc AS USHORT PTR = CAST(USHORT PTR, @wszStr)
+   DIM pd AS USHORT PTR = CAST(USHORT PTR, @wszDelimiters)
+   DIM nLen AS LONG = LEN(wszStr)
+   DIM nDelims AS LONG = LEN(wszDelimiters)
+   DIM nTokens AS LONG
+   DIM fInToken AS BOOLEAN
+   FOR i AS LONG = 0 TO nLen - 1
+      IF StrSplitIsDelim_(pc[i], pd, nDelims) THEN
+         fInToken = FALSE
+      ELSEIF fInToken = FALSE THEN
+         fInToken = TRUE
+         nTokens += 1
       END IF
    NEXT
-
-   ' Último token (si no termina en delimitador)
-   IF start <= LEN(ustr) THEN
-      dsa.AppendStr(Mid(ustr, start))
-   END IF
-
+   DIM dsa AS DSafeArray = DSafeArray(VT_BSTR, nTokens, 1)
+   IF nTokens = 0 ORELSE dsa.m_psa = NULL THEN RETURN dsa
+   DIM pvData AS BSTR PTR
+   IF SafeArrayAccessData(dsa.m_psa, @pvData) <> S_OK THEN RETURN dsa
+   ' // The array owns each new BSTR
+   DIM n AS LONG
+   DIM nStart AS LONG = -1
+   FOR i AS LONG = 0 TO nLen
+      IF i = nLen ORELSE StrSplitIsDelim_(pc[i], pd, nDelims) THEN
+         IF nStart >= 0 THEN
+            pvData[n] = SysAllocStringLen(CAST(WSTRING PTR, pc + nStart), i - nStart)
+            n += 1
+            nStart = -1
+         END IF
+      ELSEIF nStart < 0 THEN
+         nStart = i
+      END IF
+   NEXT
+   SafeArrayUnaccessData(dsa.m_psa)
    RETURN dsa
 END FUNCTION
 ' ========================================================================================
@@ -2177,146 +2041,5 @@ PUBLIC FUNCTION StrJoin (BYREF dsa AS DSafeArray, BYREF wszDelimiter AS WSTRING)
    ' // Add a trailing ""
    IF wszDelimiter = CHR(34, 44, 34) THEN ustr += CHR(34)
    RETURN ustr
-END FUNCTION
-' ========================================================================================
-
-' ========================================================================================
-' Reads all the lines of the specified file into a safe array.
-' - wszFileName: Path of the file
-' - szDelimiter: Delimiter of the line (CHR(13, 10) in Windows, CHR(10) in Linmux).
-' ========================================================================================
-PUBLIC FUNCTION FileReadAllLinesA (BYREF wszFileName AS WSTRING, BYREF szDelimiter AS CONST ZSTRING = CHR(13, 10)) AS DSafeArray
-   DIM _dsa AS DSafeArray = DSafeArray(VT_BSTR, 0, 1)
-   DIM dwCount AS DWORD, dwFileSize AS DWORD, dwHighSize AS DWORD, dwBytesRead AS DWORD
-   IF LEN(szDelimiter) = 0 THEN RETURN _dsa
-   ' // Open the file
-   DIM hFile AS HANDLE = CreateFileW(@wszFileName, GENERIC_READ, FILE_SHARE_READ, NULL, _
-                         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL)
-   IF hFile = INVALID_HANDLE_VALUE THEN RETURN _dsa
-   defer CloseHandle(hFile)
-   ' // Get the size of the file
-   dwFileSize = GetFileSize(hFile, @dwHighSize)
-   DIM pBuffer AS UBYTE PTR
-   pBuffer = CAllocate(1, dwFileSize)
-   IF pBuffer = NULL THEN RETURN _dsa
-   defer DeAllocate(pBuffer)
-   DIM bSuccess AS LONG = ReadFile(hFile, pBuffer, dwFileSize, @dwBytesRead, NULL)
-   IF bSuccess = FALSE THEN RETURN _dsa
-   ' // Get the number of lines
-   DIM nLen AS LONG = LEN(szDelimiter)
-   DIM pstr AS ANY PTR = pBuffer
-   DO
-      pstr = strstr(pstr, szDelimiter)
-      IF pstr = NULL THEN EXIT DO
-      pstr += nLen
-      dwCount += 1
-   LOOP
-' -------------------------------------------------------------------
-  ' // Dimension a safe array with dwCount elements
-'   DIM dsa AS DSafeArray = DSafeArray(VT_BSTR, dwCount, 1)
-'   Note: strtok can't be used because it skips empty lines.
-'   ' // Fill the array with the lines
-'   DIM pwsz AS ZSTRING PTR = strtok(pBuffer, @szDelimiter)
-'   DIM idx AS LONG = 1
-'   WHILE pwsz <> NULL
-'      IF idx < dwCount THEN dsa.PutElement(idx, BSTRING(*pwsz))
-'      idx += 1
-'      pwsz = strtok(NULL, @szDelimiter)
-'   WEND
-' -------------------------------------------------------------------
-  ' // Dimension a safe array with dwCount elements
-   DIM dsa AS DSafeArray = DSafeArray(VT_BSTR, dwCount, 1)
-   DIM s AS STRING, sLen AS LONG
-   DIM idx AS LONG = 1
-   DIM _pstr AS ANY PTR = pBuffer
-   pstr = pBuffer
-   ' // Check for UTF-8 BOM
-   s = "   "
-   strncpy CAST(ANY PTR, STRPTR(s)), _pstr, 3
-   IF s = CHR(&hEF, &hBB, &hBF) THEN _pstr += 3
-   ' // Parse the buffer
-   DO
-      pstr = strstr(pstr, szDelimiter)
-      IF pstr = NULL THEN EXIT DO
-      sLen = pstr - _pstr
-      s = ""
-      IF sLen > nLen THEN
-         s = STRING(sLen, CHR(0))
-         strncpy CAST(ANY PTR, STRPTR(s)), _pstr, sLen
-      END IF
-      IF idx <= dwCount THEN dsa.PutElement(idx, BSTRING(s))
-      idx += 1
-      pstr += nLen
-      _pstr = pstr
-   LOOP
-   RETURN dsa
-END FUNCTION
-' ========================================================================================
-
-' ========================================================================================
-' Reads all the lines of the specified file into a safe array.
-' - wszFileName: Path of the file
-' - szDelimiter: Delimiter of the line (CHR(13, 10) in Windows, CHR(10) in Linmux).
-' ========================================================================================
-PUBLIC FUNCTION FileReadAllLinesW (BYREF wszFileName AS WSTRING, BYREF wszDelimiter AS CONST WSTRING = CHR(13, 10)) AS DSafeArray
-   DIM _dsa AS DSafeArray = DSafeArray(VT_BSTR, 0, 1)
-   DIM dwCount AS DWORD, dwFileSize AS DWORD, dwHighSize AS DWORD, dwBytesRead AS DWORD
-   IF LEN(wszDelimiter) = 0 THEN RETURN _dsa
-   ' // Open the file
-   DIM hFile AS HANDLE = CreateFileW(@wszFileName, GENERIC_READ, FILE_SHARE_READ, NULL, _
-                         OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL)
-   IF hFile = INVALID_HANDLE_VALUE THEN RETURN _dsa
-   defer CloseHandle(hFile)
-   ' // Get the size of the file
-   dwFileSize = GetFileSize(hFile, @dwHighSize)
-   DIM pBuffer AS UBYTE PTR
-   pBuffer = CAllocate(1, dwFileSize)
-   IF pBuffer = NULL THEN RETURN _dsa
-   defer DeAllocate(pBuffer)
-   DIM bSuccess AS LONG = ReadFile(hFile, pBuffer, dwFileSize, @dwBytesRead, NULL)
-   IF bSuccess = FALSE THEN RETURN _dsa
-   ' // Get the number of lines
-   DIM nLen AS LONG = LEN(wszDelimiter) * 2
-   DIM pstr AS ANY PTR = pBuffer
-   DO
-      pstr = wcsstr(pstr, @wszDelimiter)
-      IF pstr = NULL THEN EXIT DO
-      pstr += nLen
-      dwCount += 1
-   LOOP
-  ' // Dimension a safe array with dwCount elements
-   DIM dsa AS DSafeArray = DSafeArray(VT_BSTR, dwCount, 1)
-   DIM ustr AS USTRING, sLen AS LONG
-   DIM idx AS LONG = 1
-   DIM _pstr AS ANY PTR = pBuffer
-   pstr = pBuffer
-   ' / Skip the BOM
-   DIM s AS STRING = "  "
-   strncpy CAST(ANY PTR, STRPTR(s)), _pstr, 2
-   ' // Check for UTF-16 BOM (little endian)
-   IF s = CHR(&hFF, &hFE) THEN
-      _pstr += 2
-   ELSE
-      ' // Check for UTF-8 BOM
-      s = "   "
-      strncpy CAST(ANY PTR, STRPTR(s)), _pstr, 3
-      IF s = CHR(&hEF, &hBB, &hBF) THEN _pstr += 3
-   END IF
-   ' // Parse the buffer
-   DO
-      pstr = wcsstr(pstr, @wszDelimiter)
-      IF pstr = NULL THEN EXIT DO
-      sLen = (pstr - _pstr) \ 2
-      ustr = ""
-      IF sLen > nLen THEN
-         ustr = STRING(sLen, CHR(0))
-         wcsncpy STRPTR(ustr), _pstr, sLen
-      END IF
-      IF idx <= dwCount THEN dsa.PutElement(idx, BSTRING(ustr))
-      idx += 1
-      pstr += nLen
-      _pstr = pstr
-   LOOP
-   RETURN dsa
 END FUNCTION
 ' ========================================================================================

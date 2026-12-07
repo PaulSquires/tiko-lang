@@ -569,7 +569,6 @@ FUNCTION CDispInvoke.Attach (BYVAL pvar AS VARIANT PTR) AS HRESULT
    IF m_pDisp THEN m_pDisp->lpvtbl->Release(m_pDisp)
    ' // Assign the new dispatch pointer
    m_pDisp = pvar->pdispVal
-   IF m_pDisp THEN m_pDisp->lpvtbl->AddRef(m_pDisp)
    ' // Mark the source variant as VT_EMPTY instead of clearing it with VariantClear
    ' // because we aren't making a duplicate of the contents, but transfering ownership.
    pvar->vt = VT_EMPTY
@@ -727,9 +726,9 @@ BYVAL prgArgs AS VARIANT PTR = NULL, BYVAL cArgs AS UINT = 0, BYVAL lcid AS LCID
    ' // Fill the DISPPARAMS structure
    m_dispParams.cArgs = cArgs
    m_dispParams.rgvarg = prgArgs
+   DIM dispidNamed AS DISPID = DISPID_PROPERTYPUT
    IF wFlags = DISPATCH_PROPERTYPUT OR wFlags = DISPATCH_PROPERTYPUTREF THEN
       m_dispParams.cNamedArgs = 1
-      DIM dispidNamed AS DISPID = DISPID_PROPERTYPUT
       m_dispParams.rgdispidNamedArgs = @dispidNamed
    END IF
    ' // Call the Invoke method
