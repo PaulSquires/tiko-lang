@@ -895,10 +895,15 @@ PUBLIC FUNCTION GetStorageAccessAlignmentDescriptor (BYREF wszPath AS WSTRING = 
    IF bRes = FALSE THEN RETURN(NULL, GetLastError)
    ' // Allocate the device descriptor
    DIM pDesc AS PSTORAGE_ACCESS_ALIGNMENT_DESCRIPTOR = cast(PSTORAGE_ACCESS_ALIGNMENT_DESCRIPTOR, Allocate(header.Size))
+   IF pDesc = NULL THEN RETURN (NULL, ERROR_NOT_ENOUGH_MEMORY)
    ' // Second call: Get the descriptor
    bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
                           pDesc, header.Size, @bytesReturned, NULL)
-   IF bRes = FALSE THEN RETURN(NULL, GetLastError)
+   IF bRes = FALSE THEN
+      DIM dwErr AS DWORD = GetLastError
+      Deallocate(pDesc)
+      RETURN (NULL, dwErr)
+   END IF
    RETURN (pDesc, 0)
 END FUNCTION
 ' ========================================================================================
@@ -1037,10 +1042,15 @@ PUBLIC FUNCTION GetStorageAdapterDescriptor (BYREF wszPath AS WSTRING = "//./Phy
    IF bRes = FALSE THEN RETURN(NULL, GetLastError)
    ' // Allocate the device descriptor
    DIM pDesc AS PSTORAGE_ADAPTER_DESCRIPTOR = cast(PSTORAGE_ADAPTER_DESCRIPTOR, Allocate(header.Size))
+   IF pDesc = NULL THEN RETURN (NULL, ERROR_NOT_ENOUGH_MEMORY)
    ' // Second call: Get the descriptor
    bRes = DeviceIoControl(hDevice, IOCTL_STORAGE_QUERY_PROPERTY, @query, sizeof(query), _
                           pDesc, header.Size, @bytesReturned, NULL)
-   IF bRes = FALSE THEN RETURN(NULL, GetLastError)
+   IF bRes = FALSE THEN
+      DIM dwErr AS DWORD = GetLastError
+      Deallocate(pDesc)
+      RETURN (NULL, dwErr)
+   END IF
    RETURN (pDesc, 0)
 END FUNCTION
 ' ========================================================================================
