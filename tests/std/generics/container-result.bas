@@ -461,7 +461,7 @@ declare function Parse( byref s as string ) as ParseResult
 	scope
 		dim r as Result( of Counted, Counted )
 		assert_( r.IsOk( ) = false )
-		assert_( madeCounted = 2 )           '' both fields, default-constructed
+		assert_( madeCounted = 1 )           '' a sum type: the live Fail's E alone
 		assert_( r.Failure( ).v = 0 )
 	end scope
 

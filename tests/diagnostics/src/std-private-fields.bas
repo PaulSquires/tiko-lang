@@ -4,5 +4,5 @@
 dim a as containers.Array( of long )
 a.num = 50
 dim r as outcome.Result( of long, string ) = outcome.Ok( of long, string )( 1 )
-r.ok = false
+r.__tko_tag = 0
 print a.Count( ), a.Data( ) = 0

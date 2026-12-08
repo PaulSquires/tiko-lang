@@ -689,3 +689,91 @@ private function InferPtrInst_ _
     if MergeInferred_( c, got, cast( Tko.TypeId, iargs[at_] ) ) = false then return -1
     return 1
 end function
+
+'' TARGET TYPING (sum types; claude-docs docs/tiko-comparison/SUMTYPES-0.2.0.md section 4.2). A
+'' 'return' records its value as the target, with the procedure's result type; a typed 'dim'
+'' records its initialiser (resolve.tiko). 'return None( )' in a function returning
+'' 'Optional( of ustring )': None's own arguments say nothing of T, and its result type
+'' 'Optional( of T )' read against the target's 'Optional<ustring>' does. Every type parameter
+'' must appear bare among the result's arguments, and the target must be an instance of the
+'' same generic, or this declines and the arguments infer (or TKO0809). THE TARGET ANSWERS FIRST:
+'' 'return Some( "ada" )' there is Some( of ustring ), its argument converted, where the argument
+'' alone says string and the result would not convert -- a declaration's type decides.
+sub ReturnTarget_( byref c as Ctx, byval v as Tko.NodeId )
+    c.targetNode = v
+    c.targetType = Tko.TYPE_NONE
+    dim as Tko.Symbol ptr ps = c.syms->SymbolAt( c.currentProc )
+    if ps <> nullptr then c.targetType = ps->type_
+end sub
+
+function TargetTypeArgs_ _
+    ( byref c as Ctx, byval callId as Tko.NodeId, byval gn as Tko.NodeId, _
+      byref outT as containers.Array( of uint32 ) ) as boolean
+    if (callId <> c.targetNode) orelse (c.targetType = Tko.TYPE_NONE) then return false
+    dim as Tko.StmtPayload ptr gp = StmtOf( c, gn )
+    if (gp->a = Tko.NODE_NONE) orelse (gp->c = Tko.NODE_NONE) then return false
+    if c.ast->Kind( gp->a ) <> Tko.N_TYPEREF then return false
+    if (c.ast->NodeAt( gp->a )->flags and (Tko.NF_PTR or Tko.NF_PROC_TYPE or Tko.NF_ARRAY)) <> 0 then return false
+    dim as Tko.StmtPayload ptr rp = StmtOf( c, gp->a )
+    dim as containers.Array( of uint32 ) iargs
+    if InstArgsOf_( c, c.targetType, iargs ) = false then return false
+    if SameGeneric_( c, c.targetType, rp->name ) = false then return false
+    if iargs.Count <> rp->count then return false
+    dim as Tko.ListPayload ptr gl = c.ast->ListOf( gp->c )
+    dim as containers.Array( of uint32 ) got
+    for g as int32 = 0 to gl->count - 1
+        dim as Tko.NodeId gnm = c.ast->ChildAt( gl->first, g )
+        if c.ast->Kind( gnm ) <> Tko.N_IDENT then return false
+        dim as Tko.InternId want = IdentNameOf( c, gnm )
+        dim as int32 at_ = -1
+        for j as int32 = 0 to rp->count - 1
+            dim as Tko.NodeId an = c.ast->ChildAt( rp->first, j )
+            if c.ast->Kind( an ) <> Tko.N_TYPEREF then continue for
+            if (c.ast->NodeAt( an )->flags and (Tko.NF_PTR or Tko.NF_PROC_TYPE or Tko.NF_ARRAY)) <> 0 then continue for
+            if StmtOf( c, an )->name = want then at_ = j : exit for
+        next
+        if at_ < 0 then return false
+        got.Push( iargs[at_] )
+    next
+    outT.Clear( )
+    for g as int32 = 0 to got.Count - 1
+        outT.Push( got[g] )
+    next
+    return true
+end function
+
+'' ...AND A BARE NAME: 'return None', 'dim as Optional( of int64 ) o = None'. A generic procedure
+'' of no parameters named without '( )' is the call FB makes of any such name; bound to the
+'' template it has no code (TKO0738 downstream), so it is bound to the instantiation the target
+'' asks for.
+sub TargetBareIdent_( byref c as Ctx, byval id as Tko.NodeId )
+    dim as Tko.SymbolId gsid = c.info->RefOf( id )
+    dim as Tko.Symbol ptr gs = c.syms->SymbolAt( gsid )
+    if gs = nullptr then exit sub
+    if gs->kind <> cast( uint8, Tko.SYM_PROC ) then exit sub
+    if (gs->flags and Tko.SYMF_GENERIC_INST) <> 0 then exit sub
+    dim as Tko.NodeId gn = cast( Tko.NodeId, gs->payload )
+    if (gn = Tko.NODE_NONE) orelse (c.ast->Kind( gn ) <> Tko.N_PROC) then exit sub
+    dim as Tko.StmtPayload ptr gp = StmtOf( c, gn )
+    if ((gp->extra and Tko.PF_GENERIC_PROC) = 0) orelse (gp->count <> 0) then exit sub
+    dim as containers.Array( of uint32 ) argTypes
+    if TargetTypeArgs_( c, id, gn, argTypes ) = false then exit sub
+    dim as Tko.SymbolId inst = InstantiateProcAt_( c, gn, gsid, gs->name, argTypes, id )
+    if inst = Tko.SYMBOL_NONE then exit sub
+    '' THE DEFINITION, once the deferred pass has made it: a symbol of the same name in the same
+    '' scope that carries the body. A call node reaches it through its own typing; a bare name
+    '' reads the symbol it is bound to (lowering's LowerBareProcCall_), so it is bound to that.
+    dim as Tko.Symbol ptr isym = c.syms->SymbolAt( inst )
+    if isym = nullptr then exit sub
+    dim as Tko.SymScope ptr hs = c.syms->ScopeAt( isym->parent )
+    if hs <> nullptr then
+        dim as Tko.SymbolId f = hs->firstSym
+        while f <> Tko.SYMBOL_NONE
+            dim as Tko.Symbol ptr fs = c.syms->SymbolAt( f )
+            if fs = nullptr then exit while
+            if (fs->name = isym->name) andalso (fs->payload <> 0) andalso (fs->type_ <> Tko.TYPE_NONE) then inst = f : exit while
+            f = fs->nextInScope
+        wend
+    end if
+    c.info->SetRef( id, inst )
+end sub

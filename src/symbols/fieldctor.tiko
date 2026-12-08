@@ -18,6 +18,7 @@ sub CheckFieldDefaultCtor_( byref c as Ctx )
         '' The inheritance BASE is a field too, and its own rule -- fbc's 186 and 188 -- is
         '' CheckBaseHasDefaultCtor_'s: 'extends NeedsArg' is not reported twice.
         if s->name = c.baseName then continue for
+        if left( c.names->Spelling( s->name ), 8 ) = "__tko_sv" then continue for   '' a sum's payload (sumdecl.tiko)
         if s->type_ = TYPE_NONE then continue for
         '' A bitfield's payload is its WIDTH, not a node -- the kind check is what says so. A
         '' generic INSTANCE's field has none (payload 0) and is placed by its own loc; so do

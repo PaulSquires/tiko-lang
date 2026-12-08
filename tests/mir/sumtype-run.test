@@ -1,0 +1,36 @@
+'' SUM TYPES: an 'enum' whose members carry fields (claude-docs docs/tiko-comparison/SUMTYPES-0.2.0.md).
+'' Construction qualified, unqualified and payload-less, the default (the first variant), 'match'
+'' with guards and nesting, 'x = Variant', copy/assign/move with structors balanced (live 0), a
+'' generic sum with 'match this' in a member, a tuple of sums, a sum inside a sum, and
+'' target typing ('return Nothing_', 'dim ... = Nothing_') and a bare 'return Empty'. Each expected
+'' line checked by hand: sizeof 32 = an 8-byte tag slot and the widest payload (a ustring, 24).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/sumtype-run.bas -o tests/mir/sumtyperun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/sumtyperun.exe
+'' RUN: tests/mir/sumtyperun.exe
+'' EXPECT-RUN-OUT:  32
+'' EXPECT-RUN-OUT:  18.75 6-1 0 0
+'' EXPECT-RUN-OUT: round
+'' EXPECT-RUN-OUT:  2 x 3
+'' EXPECT-RUN-OUT: label hi
+'' EXPECT-RUN-OUT: empty
+'' EXPECT-RUN-OUT: square 4
+'' EXPECT-RUN-OUT: true          false         true          true
+'' EXPECT-RUN-OUT: label hi
+'' EXPECT-RUN-OUT: label hi
+'' EXPECT-RUN-OUT: round
+'' EXPECT-RUN-OUT: v 5
+'' EXPECT-RUN-OUT: live inside 2
+'' EXPECT-RUN-OUT: live after 0
+'' EXPECT-RUN-OUT: true          false
+'' EXPECT-RUN-OUT: ada alone
+'' EXPECT-RUN-OUT:  32
+'' EXPECT-RUN-OUT: good 7
+'' EXPECT-RUN-OUT: bad no
+'' EXPECT-RUN-OUT:  7
+'' EXPECT-RUN-OUT: -1
+'' EXPECT-RUN-OUT: -2
+'' EXPECT-RUN-OUT:  1 x 2
+'' EXPECT-RUN-OUT: empty

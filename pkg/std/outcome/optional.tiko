@@ -14,10 +14,19 @@
 '' It also removes the out-parameter form -- 'TryGet( key, byref out )' exists
 '' only because there was no way to return "a long, or nothing".
 ''
-'' LIBRARY ONLY.  No compiler change, and deliberately no sum type underneath:
-'' this is a T plus a flag, not a tagged union.  There is no '?' operator, no
-'' must-use diagnostic, and ignoring an Optional stays a convention rather than
-'' an error.  What it buys is that the absence is IN THE TYPE and has a name.
+'' A SUM TYPE (claude-docs SUMTYPES-0.2.0.md): 'enum Optional( of T )' with the
+'' variants None and Some( value as T ), so 'match' takes it apart and an empty
+'' Optional holds no T at all:
+''
+''     match FindUser( 7 )
+''         case Some( nm ) : print "found "; nm      '' nm exists only here
+''         case None       : print "none"
+''     end match
+''
+'' The member API is the one Optional always had, and so are Some( x ) and
+'' None( of T )( ) -- the sum's own variant constructors now.  A tiko older than
+'' sum types (the pinned seed, which builds pkg/) gets the T-plus-a-flag type
+'' below '#else', unchanged.  There is no '?' operator and no must-use diagnostic.
 ''
 '' NO MEMBER MAY CONSTRAIN T.  Every member body of a generic is replayed for
 '' every instantiation whether or not it is ever called -- there is no lazy
@@ -28,10 +37,10 @@
 '' and no ToString.  Anything needing more is a free procedure.
 ''
 '' A DEFAULT-CONSTRUCTED OPTIONAL IS EMPTY.  'dim o as Optional( of long )' has
-'' no value; there is no separate "uninitialised" state to get wrong.  The
-'' stored T is still default-constructed, because a field must be -- so an
-'' Optional( of T ) costs a T plus a boolean whether or not it is engaged, and
-'' T's default constructor runs.  That is the price of not using a union.
+'' no value; there is no separate "uninitialised" state to get wrong.  None is
+'' the FIRST variant for exactly that.  An empty Optional constructs no T (the
+'' flag form below '#else' still default-constructs one), and moving out of one
+'' leaves None behind.
 ''
 '' EMPTY ACCESS RAISES.  Value( ) on an empty Optional raises the runtime error
 '' FB_RTERROR_ILLEGALFUNCTIONCALL, so it is catchable by 'on error'.  With no
@@ -40,9 +49,10 @@
 '' line, which is the intended outcome: reading a value that is not there is a
 '' bug at the call site, not a recoverable condition.  The compiler warns where
 '' it can see the call is not covered by a HasValue( ) check (TKO1150).
-'' It still has to return a reference to something afterwards; it returns the
-'' stored slot, which is always a real default-constructed T.  ValueOr( ) is the
-'' branch-free alternative and never raises.
+'' It still has to return a reference to something afterwards: under an 'on error'
+'' that resumes, the Optional becomes Some( a default T ) and that is returned.
+'' ValueOr( ) is the branch-free alternative and never raises; 'match' is the
+'' form that cannot raise at all.
 ''
 '' NOT ITERABLE.  No GetIterator( ), so 'for each' over an Optional is a
 '' compile error rather than a zero-or-one loop.  A maybe-value is not a
@@ -75,6 +85,85 @@ declare function tkoOutcomeThrow_ alias "fb_ErrorThrowMsg" _
 declare function tkoOutcomeSetFuncName_ alias "fb_ErrorSetFuncName" ( byval fun_name as zstring ptr ) as zstring ptr
 end extern
 #endif
+
+#ifdef __TIKO_SUMTYPES__
+
+public enum Optional( of T )
+    None                                        '' first: a dim'd Optional is empty
+    Some( value as T )
+    declare const function HasValue( ) as boolean   '' const: a const Optional can ask
+    #ifdef __TIKO_CALLER_LOCATION__
+    declare function Value( byval callerLine_ as long = __CALLER_LINE__, byval callerFile_ as zstring ptr = __CALLER_FILE__ ) byref as T
+    #else
+    declare function Value( ) byref as T
+    #endif
+    declare function ValueOr( byref dflt as T ) byref as T
+    declare sub Clear( )
+    '' Holds v from now on, as Some( v ) does.
+    declare sub Assign( byref v as T )
+end enum
+
+sub Optional( of T ).Assign( byref v as T )
+    if this.__tko_is_some( ) then
+        this.__tko_sv.__tko_sv1.value = v
+        exit sub
+    end if
+    this.__tko_drop( )
+    this.__tko_init( 1 )
+    this.__tko_sv.__tko_sv1.value = v
+end sub
+
+function Optional( of T ).HasValue( ) as boolean
+    return this.__tko_is_some( )
+end function
+
+'' Raises 'illegal function call' when empty.  'error' does not end the procedure:
+'' with a resuming 'on error' handler control comes back here, and a BYREF result
+'' must refer to something.  An empty Optional holds no T, so it becomes Some( a
+'' default T ) and returns that -- never a static blank, which FreeBASIC builds
+'' lazily and never destroys.
+#ifdef __TIKO_CALLER_LOCATION__
+function Optional( of T ).Value( byval callerLine_ as long, byval callerFile_ as zstring ptr ) byref as T
+    if( this.__tko_is_some( ) = FALSE ) then
+        tkoOutcomeSetFuncName_( 0 )
+        tkoOutcomeThrow_( FB.FB_RTERROR_ILLEGALFUNCTIONCALL, callerLine_, callerFile_, _
+                          @"Value( ) of an empty Optional", 0, 0 )
+        this.__tko_drop( )
+        this.__tko_init( 1 )
+    end if
+    return this.__tko_pos1_some( )
+end function
+#else
+function Optional( of T ).Value( ) byref as T
+    if( this.__tko_is_some( ) = FALSE ) then
+        error( FB.FB_RTERROR_ILLEGALFUNCTIONCALL )  '' qualified: the body is replayed at the instantiation
+        this.__tko_drop( )
+        this.__tko_init( 1 )
+    end if
+    return this.__tko_pos1_some( )
+end function
+#endif
+
+'' Never raises.  Returns BYREF, so the result aliases either the stored value
+'' or the caller's default -- passing a temporary as dflt gives a reference that
+'' dies at the end of the statement, the same hazard as any byref return.
+function Optional( of T ).ValueOr( byref dflt as T ) byref as T
+    if( this.__tko_is_some( ) = FALSE ) then
+        return dflt
+    end if
+    return this.__tko_pos1_some( )
+end function
+
+'' Drops the value -- a T holding a resource releases it now -- and becomes None.
+sub Optional( of T ).Clear( )
+    this.__tko_drop( )
+    this.__tko_init( 0 )
+end sub
+
+'' Some( x ) and None( of T )( ) are the sum's own variant constructors: 'Some( 3 )'
+'' infers T from the argument, so it binds INTEGER, not LONG -- write 'Some( 3L )'.
+
+#else   '' a tiko without sum types: T plus a flag
 
 public type Optional( of T )
     private:
@@ -182,3 +271,4 @@ public function None( of T )( ) as Optional( of T )
     return r
 end function
 
+#endif

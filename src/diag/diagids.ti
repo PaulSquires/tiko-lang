@@ -33,6 +33,7 @@
 ''     1280-1289   'visitfields' and 'visitvalue' (RFC 0020)
 ''     1290-1299   static members defined by their type (ADR 0021)
 ''     1310-1319   procedure pointers and the methods they are taken from
+''     1320-1329   sum types: an 'enum' whose members carry fields (parser/sumdecl.tiko)
 ''
 '' FORMAT STRINGS use %0, %1, %2 for the arguments passed to Report( ). A '%' that is
 '' not followed by a digit is literal.
@@ -1307,6 +1308,13 @@
     '' A lambda converted to a DELEGATE with a 'byref' capture (claude-docs CLOSURES-0.2.0.md section 4.3):
     '' a delegate exists to be stored, and the capture is an address into a frame -- symbols/semdelegate.tiko.
     DIAG( TKO1311, SEV_WARNING, "a delegate keeps '%0', captured byref, as an address into the frame that owns it; it dangles once that frame returns" )
+    '' 1320-1329: sum types, an 'enum' whose members carry fields (claude-docs SUMTYPES-0.2.0.md) --
+    '' declared in parser/sumdecl.tiko, taken apart by 'match' in symbols/semmatch.tiko.
+    DIAG( TKO1320, SEV_ERROR,   "sum type '%0': %1" )
+    DIAG( TKO1321, SEV_ERROR,   "'%0' is not a variant of '%1'" )
+    DIAG( TKO1322, SEV_ERROR,   "the variant '%0' has %1 fields, and the pattern names %2" )
+    '' A bare name inside a pattern BINDS (RFC-0001), so 'Wrap( None )' takes any Optional; the test is 'Wrap( None( ) )'.
+    DIAG( TKO1323, SEV_ERROR,   "'%0' here would bind any '%1', not test for its variant '%0': write '%0( )' for the variant, or another name to bind" )
 
 #endmacro
 

@@ -1,0 +1,12 @@
+'' 'return MkU' and 'function = MkU' -- a paren-less call out of a function whose UDT result has a
+'' copy constructor copied the procedure's code bytes into the result (master printed
+'' 1447122753 for 7). Found by sum types: every sum has a copy constructor, so 'return Dot' was
+'' garbage. Expected: the parenthesised form's values, and nothing left alive.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/parenless-udt-return-run.bas -o tests/mir/parenlessudtreturnrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/parenlessudtreturnrun.exe
+'' RUN: tests/mir/parenlessudtreturnrun.exe
+'' EXPECT-RUN-OUT:  7s             7s            7s
+'' EXPECT-RUN-OUT: live 0

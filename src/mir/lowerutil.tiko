@@ -843,3 +843,13 @@ function PickCtorAt _
     if own <> Tko.SYMBOL_NONE then AuditCoercion( c, n, site, Tko.COER_CTOR, own, toT )
     return own
 end function
+
+'' A SUM'S PAYLOAD STORAGE (parser/sumdecl.tiko): the union field '__tko_sv' that holds every
+'' variant of an 'enum' with payloads, overlapping, and that union's own fields. Only the sum's own
+'' structors know which variant is live -- they construct, copy and destroy it by its tag -- so no
+'' implicit walk (lowerimpl.tiko) constructs, copies or destroys it.
+function IsSumStoreField_( byref c as Ctx, byval f as Tko.Symbol ptr ) as boolean
+    if f = nullptr then return false
+    if f->kind <> cast( uint8, Tko.SYM_FIELD ) then return false
+    return left( c.names->Spelling( f->name ), 8 ) = "__tko_sv"
+end function

@@ -507,7 +507,7 @@ declare function FindFirstEven( byval a as long, byval b as long, byval c as lon
 	scope
 		dim o as Optional( of Counted )
 		assert_( o.HasValue( ) = false )
-		assert_( madeCounted = 1 )           '' the field, default-constructed
+		assert_( madeCounted = 0 )           '' a sum type: an empty Optional holds no T
 		o.Clear( )
 		assert_( o.HasValue( ) = false )
 	end scope

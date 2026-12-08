@@ -108,6 +108,11 @@ type Ctx
     '' HOW DEEP INSTANTIATION HAS GONE -- see InstDepthOk_ in generic.tiko. 'instDepth' is fbc's
     '' counted depth and 'instChain' the real one; each queued entry keeps its chain.
     as int32                  instDepth, instChain, maxInstDepth
+    '' TARGET TYPING (sum types, genericinfer.tiko TargetTypeArgs_): the expression a 'return' or a
+    '' typed 'dim' initialises, and the type it is to have. A generic call that is that expression
+    '' and whose own arguments cannot supply every type argument takes them from the type.
+    as Tko.NodeId             targetNode
+    as Tko.TypeId             targetType
     as containers.Array( of uint32 )  pendInstChain, pendProcChain
     '' ...and each queued entry's instantiation frame, for the TKO0903 chain (T16,
     '' instframe.tiko); curInstFrame is the TYPE instantiation being drained, or 0.
@@ -252,6 +257,13 @@ declare function InstArgsOf_ _
     ( byref c as Ctx, byval t as Tko.TypeId, byref outv as containers.Array( of uint32 ) ) as boolean
 declare function SameGeneric_ _
     ( byref c as Ctx, byval argT as Tko.TypeId, byval want as Tko.InternId ) as boolean
+declare sub ReturnTarget_( byref c as Ctx, byval v as Tko.NodeId )   '' genericinfer.tiko: target typing
+declare sub TargetBareIdent_( byref c as Ctx, byval id as Tko.NodeId )
+'' generic.tiko -- a generic procedure's instantiation at these type arguments.
+declare function InstantiateProcAt_ _
+    ( byref c as Ctx, byval gn as Tko.NodeId, byval gsid as Tko.SymbolId, _
+      byval gname as Tko.InternId, byref argTypes as containers.Array( of uint32 ), _
+      byval at_ as Tko.NodeId = Tko.NODE_NONE ) as Tko.SymbolId
 declare sub NoteConstraints_ _
     ( byref c as Ctx, byval plist as Tko.NodeId, byval home as Tko.ScopeId, _
       byref argTypes as containers.Array( of uint32 ), byval at_ as Tko.NodeId, byval gname as Tko.InternId )

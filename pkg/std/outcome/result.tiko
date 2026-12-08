@@ -15,23 +15,30 @@
 '' Result says "nothing is here, AND this is why".  Use Optional when absence
 '' needs no explanation -- a lookup that missed -- and Result when it does.
 ''
-'' LIBRARY ONLY.  No compiler change, and deliberately no sum type underneath:
-'' this is a T and an E and a flag, not a tagged union.  There is no '?'
-'' operator and no must-use diagnostic, so IGNORING A RESULT STAYS A CONVENTION
-'' rather than an error.  That is the honest limit of a library-only version:
-'' what it buys is that the failure has a type and a name, not that you are
-'' forced to look at it.
+'' A SUM TYPE (claude-docs SUMTYPES-0.2.0.md): 'enum Result( of T, E )' with the
+'' variants Fail( reason as E ) and Ok( value as T ), so 'match' takes it apart:
+''
+''     match ParsePort( s )
+''         case Ok( port )  : print "port"; port
+''         case Fail( why ) : print "error: "; why
+''     end match
+''
+'' The member API is the one Result always had, and so are Ok( of T, E )( v ) and
+'' Fail( of T, E )( e ) -- the sum's own variant constructors now.  A tiko older
+'' than sum types (the pinned seed, which builds pkg/) gets the T-and-E-and-a-flag
+'' type below '#else', unchanged.  There is no '?' operator and no must-use
+'' diagnostic, so IGNORING A RESULT STAYS A CONVENTION rather than an error.
 ''
 '' A DEFAULT-CONSTRUCTED RESULT IS A FAILURE.  'dim r as Result( of long,
-'' string )' is failed, carrying a default-constructed E.  There is no third
+'' string )' is failed, carrying a default-constructed E -- Fail is the FIRST
+'' variant for exactly that.  There is no third
 '' state, and the choice of which of the two states to default to is not
 '' arbitrary: a Result that nobody has set must not read as success, or every
 '' forgotten assignment becomes a silent Ok.
 ''
-'' BOTH SLOTS ALWAYS EXIST.  A Result is a T plus an E plus a boolean, so both
-'' default constructors run and the size is the sum, not the maximum.  That is
-'' the price of not having sum types in the language, and it means BOTH T and E
-'' must be default-constructible.
+'' ONE SLOT EXISTS AT A TIME.  A Result holds a T or an E, never both: its size is
+'' the larger of the two plus a tag (Result( of int64, ustring ) is 32 bytes; the
+'' flag form below '#else' is 40), and only E must be default-constructible.
 ''
 '' NO MEMBER MAY CONSTRAIN T OR E.  Every member body of a generic is replayed
 '' for every instantiation whether or not it is ever called -- there is no lazy
@@ -49,7 +56,7 @@
 ''
 '' T AND E MAY BE THE SAME TYPE.  Result( of string, string ) is legal and is a
 '' normal thing to want -- a parsed word or a message saying why not.  The two
-'' slots stay distinct because they are separate fields, not a union.
+'' variants stay distinct by their tag, not by their types.
 
 
 '' For FB_RTERROR_ILLEGALFUNCTIONCALL.  fberror.bi is a 37-line enum which
@@ -60,6 +67,105 @@ using FB
 
 '' The caller's line and file in the raise: optional.tiko declares the runtime's thrower for
 '' the whole module, and says how.
+
+#ifdef __TIKO_SUMTYPES__
+
+public enum Result( of T, E )
+    Fail( reason as E )                         '' first: an unset Result is a failure
+    Ok( value as T )
+    declare const function IsOk( ) as boolean   '' const: a const Result can ask
+    #ifdef __TIKO_CALLER_LOCATION__
+    declare function Value( byval callerLine_ as long = __CALLER_LINE__, byval callerFile_ as zstring ptr = __CALLER_FILE__ ) byref as T
+    declare function Failure( byval callerLine_ as long = __CALLER_LINE__, byval callerFile_ as zstring ptr = __CALLER_FILE__ ) byref as E
+    #else
+    declare function Value( ) byref as T
+    declare function Failure( ) byref as E
+    #endif
+    declare function ValueOr( byref dflt as T ) byref as T
+    '' Becomes a success holding v, or a failure holding f, as Ok( ) and Fail( ) build.
+    declare sub AssignOk( byref v as T )
+    declare sub AssignFail( byref f as E )
+end enum
+
+sub Result( of T, E ).AssignOk( byref v as T )
+    if this.__tko_is_ok( ) = FALSE then
+        this.__tko_drop( )
+        this.__tko_init( 1 )
+    end if
+    this.__tko_sv.__tko_sv1.value = v
+end sub
+
+sub Result( of T, E ).AssignFail( byref f as E )
+    if this.__tko_is_fail( ) = FALSE then
+        this.__tko_drop( )
+        this.__tko_init( 0 )
+    end if
+    this.__tko_sv.__tko_sv0.reason = f
+end sub
+
+function Result( of T, E ).IsOk( ) as boolean
+    return this.__tko_is_ok( )
+end function
+
+'' Raises when the Result is the other variant.  'error' does not end the procedure:
+'' with a resuming 'on error' handler control comes back here, and a BYREF result
+'' must refer to something -- so the Result becomes that variant, default-built, and
+'' returns it (never a static blank, which FreeBASIC builds lazily and never destroys).
+#ifdef __TIKO_CALLER_LOCATION__
+function Result( of T, E ).Value( byval callerLine_ as long, byval callerFile_ as zstring ptr ) byref as T
+    if( this.__tko_is_ok( ) = FALSE ) then
+        tkoOutcomeSetFuncName_( 0 )
+        tkoOutcomeThrow_( FB.FB_RTERROR_ILLEGALFUNCTIONCALL, callerLine_, callerFile_, _
+                          @"Value( ) of a failed Result", 0, 0 )
+        this.__tko_drop( )
+        this.__tko_init( 1 )
+    end if
+    return this.__tko_pos1_ok( )
+end function
+
+function Result( of T, E ).Failure( byval callerLine_ as long, byval callerFile_ as zstring ptr ) byref as E
+    if( this.__tko_is_fail( ) = FALSE ) then
+        tkoOutcomeSetFuncName_( 0 )
+        tkoOutcomeThrow_( FB.FB_RTERROR_ILLEGALFUNCTIONCALL, callerLine_, callerFile_, _
+                          @"Failure( ) of a successful Result", 0, 0 )
+        this.__tko_drop( )
+        this.__tko_init( 0 )
+    end if
+    return this.__tko_pos1_fail( )
+end function
+#else
+function Result( of T, E ).Value( ) byref as T
+    if( this.__tko_is_ok( ) = FALSE ) then
+        error( FB.FB_RTERROR_ILLEGALFUNCTIONCALL )  '' qualified: the body is replayed at the instantiation
+        this.__tko_drop( )
+        this.__tko_init( 1 )
+    end if
+    return this.__tko_pos1_ok( )
+end function
+
+function Result( of T, E ).Failure( ) byref as E
+    if( this.__tko_is_fail( ) = FALSE ) then
+        error( FB.FB_RTERROR_ILLEGALFUNCTIONCALL )
+        this.__tko_drop( )
+        this.__tko_init( 0 )
+    end if
+    return this.__tko_pos1_fail( )
+end function
+#endif
+
+'' Never raises.  Returns BYREF, so the result aliases either the stored value
+'' or the caller's default.  There is no FailureOr( ).
+function Result( of T, E ).ValueOr( byref dflt as T ) byref as T
+    if( this.__tko_is_ok( ) = FALSE ) then
+        return dflt
+    end if
+    return this.__tko_pos1_ok( )
+end function
+
+'' Ok( of T, E )( v ) and Fail( of T, E )( e ) are the sum's own variant constructors.
+'' Both type arguments are written out: each mentions just one of T and E.
+
+#else   '' a tiko without sum types: T and E and a flag
 
 public type Result( of T, E )
     private:
@@ -205,3 +311,4 @@ public function Fail( of T, E )( byref f as E ) as Result( of T, E )
     return r
 end function
 
+#endif

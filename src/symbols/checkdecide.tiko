@@ -621,3 +621,64 @@ function ConcatWidestStr _
     if ConcatHasUString_( c, v ) then w = types.Builtin( Tko.TY_USTRING )
     return w
 end function
+
+'' ------------------------------------------------------------------ SUM TYPES
+''
+'' What Check does for sum types (parser/sumdecl.tiko; claude-docs SUMTYPES-0.2.0.md).
+''
+'' A sum is an ordinary UDT by the time Check sees it, with a member '__tko_is_<v>( ) as boolean' per
+'' variant. Two questions need it here:
+''
+''   'x = Empty', 'x = Shape.Empty', '( x ) = ( None )' -- a sum has no '=' (equality is not implicit
+''       for it, as for any UDT), so a comparison whose left side is a sum and whose right side NAMES
+''       one of its variants is that variant's tag test. It is how 'match' tests a top-level
+''       'case Empty' (parser/match.tiko emits '( m ) = ( Empty )', as for an enum member), and it is
+''       there for any code that wants the one-variant test. The right side is never evaluated --
+''       'None' alone is a generic procedure with no type arguments, which would be an error -- and
+''       the node becomes the member '( x ).__tko_is_empty', called without parentheses.
+''
+''   '( m ).__tko_is_<name>' over a UDT that is NOT a sum: TRUE (tuplenames.tiko MatchIsTrue_). 'match'
+''       emits the tag test for every 'Name( ... )' pattern, because the parser cannot tell a
+''       variant's pattern from a UDT's; a UDT's pattern tests only its fields.
+
+'' The folded name 'e' names, through parentheses and a qualification: 'Empty', 'Shape.Empty',
+'' '( NS.Shape.Empty )'. The ident node holding the last segment, or NODE_NONE.
+private function SumVariantName_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.NodeId
+    for guard as int32 = 0 to 15
+        select case c.ast->Kind( e )
+        case Tko.N_PAREN
+            dim as Tko.ListPayload ptr lp = c.ast->ListOf( e )      '' a LIST node (check.tiko)
+            if lp->count <> 1 then return Tko.NODE_NONE
+            e = cast( Tko.NodeId, c.ast->ChildSlot( lp->first ) )
+        case Tko.N_MEMBER
+            e = c.ast->BinaryOf( e )->rhs
+        case Tko.N_IDENT
+            return e
+        case else
+            return Tko.NODE_NONE
+        end select
+    next
+    return Tko.NODE_NONE
+end function
+
+'' 'sum = Variant' becomes '( sum ).__tko_is_variant'; true with 't' its type when it did.
+private function SumTagTest_( byref c as Ctx, byval id as Tko.NodeId, byval bp as Tko.BinaryPayload ptr, _
+                              byval lt as Tko.TypeId, byref t as Tko.TypeId ) as boolean
+    if cast( Tko.TokenKind, bp->op ) <> Tko.TK_EQ then return false
+    if lt = Tko.TYPE_NONE then return false
+    dim as Tko.TypeId u = c.types->Unqualify( lt )
+    if c.types->Kind( u ) = Tko.TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
+    if c.types->Kind( u ) <> Tko.TK_UDT then return false
+    dim as Tko.NodeId vn = SumVariantName_( c, bp->rhs )
+    if vn = Tko.NODE_NONE then return false
+    dim as Tko.IdentPayload ptr ip = c.ast->IdentOf( vn )
+    dim as Tko.InternId isNm = c.names->Fold( c.names->GetString( "__tko_is_" & _
+                                  c.names->Spelling( c.names->Fold( ip->name ) ) ) )
+    if FieldOf_( c, u, isNm ) = Tko.SYMBOL_NONE then return false
+    ip->name = isNm
+    bp->rhs = vn
+    bp->op = cast( uint16, Tko.TK_DOT )
+    c.ast->SetKind( id, Tko.N_MEMBER )
+    t = TypeOf_( c, id )
+    return true
+end function
