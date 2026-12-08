@@ -1,6 +1,11 @@
-'' resolveinfo.tiko -- SemanticInfo, the per-node side tables. Moved out of resolve.tiko at
-'' the 1500-line cap, included from it in the same place, inside namespace Tko; nothing
-'' about the code changed in the move.
+'' resolveinfo.tiko -- SemanticInfo, the per-node side tables (declared in resolve.ti). Moved
+'' out of resolve.tiko at the 1500-line cap as a fragment, and made a unit of its own when the
+'' coercion record arrived (resolve.tiko's closure was at its lint ceiling).
+
+#import "std/containers"
+#include once "symbols/resolve.ti"
+
+namespace Tko
 
 '' -------------------------------------------------------------- side tables
 
@@ -13,6 +18,9 @@ sub SemanticInfo.Resize( byval nodeCount as int32 )
         this.ambiguous.Push( 0 )
         this.instFrame.Push( 0 )
         this.decision.Push( 0 )
+        this.coerKind.Push( 0 )
+        this.coerTo.Push( 0 )
+        this.coerVia.Push( 0 )
         this.unbound.Push( 0 )
     wend
 end sub
@@ -88,6 +96,31 @@ function SemanticInfo.DecisionOf( byval n as NodeId ) as SymbolId
     return cast( SymbolId, this.decision[cast( int32, n )] )
 end function
 
+'' Not counted in 'version': a coercion is recorded after the unit is typed (checkcoerce.tiko),
+'' and changes nothing Check's "this node is untyped" memo depends on.
+sub SemanticInfo.SetCoercion( byval n as NodeId, byval k as CoercionKind, byval toT as TypeId, byval via as SymbolId )
+    dim as int32 i = cast( int32, n )
+    if (i <= 0) orelse (i >= this.coerKind.Count) then exit sub
+    this.coerKind[i] = cast( uint8, k )
+    this.coerTo[i] = cast( uint32, toT )
+    this.coerVia[i] = cast( uint32, via )
+end sub
+
+function SemanticInfo.CoercionKindOf( byval n as NodeId ) as CoercionKind
+    if cast( int32, n ) >= this.coerKind.Count then return COER_NONE
+    return cast( CoercionKind, this.coerKind[cast( int32, n )] )
+end function
+
+function SemanticInfo.CoercionToOf( byval n as NodeId ) as TypeId
+    if cast( int32, n ) >= this.coerTo.Count then return TYPE_NONE
+    return cast( TypeId, this.coerTo[cast( int32, n )] )
+end function
+
+function SemanticInfo.CoercionViaOf( byval n as NodeId ) as SymbolId
+    if cast( int32, n ) >= this.coerVia.Count then return SYMBOL_NONE
+    return cast( SymbolId, this.coerVia[cast( int32, n )] )
+end function
+
 sub SemanticInfo.SetUnbound( byval n as NodeId, byval on_ as boolean )
     if cast( int32, n ) < this.unbound.Count then
         this.unbound[cast( int32, n )] = iif( on_, 1, 0 )
@@ -98,3 +131,5 @@ function SemanticInfo.UnboundOverload( byval n as NodeId ) as boolean
     if cast( int32, n ) >= this.unbound.Count then return false
     return (this.unbound[cast( int32, n )] <> 0)
 end function
+
+end namespace

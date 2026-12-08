@@ -193,6 +193,9 @@ private sub DecideProcAddr_( byref c as Ctx, byval v as Tko.NodeId, byval wantT 
             next
             if ok then
                 c.info->SetDecision( fnE, cur )
+                '' ...AND ON THE VALUE, as a coercion into the target's signature: lowering, holding
+                '' the value's node, reads it there (lowerprocptr.tiko ProcAddrForWanted_).
+                c.info->SetCoercion( v, Tko.COER_PROCADDR, wantT, cur )
                 if c.ast->Kind( v ) = Tko.N_ADDROF then
                     if c.info->TypeOf_( v ) = ProcTypeOfSymbol_( c, first_ ) then c.info->SetType( v, ProcTypeOfSymbol_( c, cur ) )
                 end if
@@ -435,20 +438,7 @@ end sub
 
 '' Does UDT 'at' declare an 'operator cast' yielding 'pt' itself?
 private function UdtCastsTo_( byref c as Ctx, byval at as Tko.TypeId, byval pt as Tko.TypeId ) as boolean
-    dim as Tko.SymbolId cur = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, at, "cast" )
-    dim as int32 guard = 0
-    while (cur <> Tko.SYMBOL_NONE) andalso (guard < 4096)
-        guard += 1
-        dim as Tko.Symbol ptr cs = c.syms->SymbolAt( cur )
-        if cs = nullptr then exit while
-        dim as Tko.TypeId rt = c.types->Unqualify( cs->type_ )
-        if rt <> Tko.TYPE_NONE then
-            if c.types->Kind( rt ) = Tko.TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
-            if rt = pt then return true
-        end if
-        cur = cs->nextOverload
-    wend
-    return false
+    return (Tko.Check.UdtCastSymTo( *c.syms, *c.types, *c.names, at, pt ) <> Tko.SYMBOL_NONE)   '' checkcoerce.tiko
 end function
 
 '' One argument 'a' for a parameter of UDT 'pt': TKO0660 when two of pt's constructors take it
@@ -612,3 +602,22 @@ private sub DecideByrefNumArgs_( byref c as Ctx )
         next
     next
 end sub
+
+'' A STRING CONCATENATION'S WIDEST TERM, for the coercion record (checkcoerce.tiko, a unit of its
+'' own): WSTRING or USTRING when a term is one -- ResolveCall_'s rule for an overload, and
+'' DecideCtorCall_'s for 'T( a & b )' -- else nothing. Through Check's own context, which those
+'' two helpers need.
+function ConcatWidestStr _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref diags as Tko.DiagnosticEngine, _
+      byval v as Tko.NodeId ) as Tko.TypeId
+
+    dim as Stats st
+    dim as Ctx c
+    c.ast = @ast : c.syms = @syms : c.types = @types : c.names = @names
+    c.info = @info : c.diags = @diags : c.st = @st
+    dim as Tko.TypeId w = Tko.TYPE_NONE
+    if ConcatHasWideStr_( c, v ) then w = types.Builtin( Tko.TY_WSTRING )
+    if ConcatHasUString_( c, v ) then w = types.Builtin( Tko.TY_USTRING )
+    return w
+end function

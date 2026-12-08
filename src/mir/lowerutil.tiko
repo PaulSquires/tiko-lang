@@ -732,26 +732,113 @@ private function AuditName_( byref c as Ctx, byval s as Tko.SymbolId ) as string
     return c.names->Spelling( sp->name ) & "@" & ln
 end function
 
-sub AuditPick( byref c as Ctx, byval n as Tko.NodeId, byref site as string, _
-    byval lowered as Tko.SymbolId, byval recorded as Tko.SymbolId )
-
-    if lowered = recorded then exit sub
-    dim as string dest = environ( "TIKO_PICK_AUDIT" )
-    if dest = "" then exit sub
-    dim as string where_ = "?"
-    if (c.srcMgr <> nullptr) andalso (n <> Tko.NODE_NONE) then
-        dim as Tko.DecodedLoc d = c.srcMgr->Decode( c.ast->Loc( n ) )
-        where_ = c.srcMgr->PathOf( d.file ) & ":" & d.lineNo
-    end if
+'' ONE WRITE PER LINE, newline included: parallel compiles append to one file, and a separate
+'' newline write let their lines interleave.
+private sub AuditWrite_( byref dest as string, byref line_ as string )
     dim as int32 eh = freefile
     if dest = "1" then
         open err for output as #eh
     elseif open( dest for append as #eh ) <> 0 then
         exit sub
     end if
-    '' ONE WRITE PER LINE, newline included: parallel compiles append to one file, and a
-    '' separate newline write let their lines interleave.
-    print #eh, "pick-audit: " & where_ & " " & site & " lowered=" & AuditName_( c, lowered ) & _
-               " recorded=" & AuditName_( c, recorded ) & chr( 10 );
+    print #eh, line_ & chr( 10 );
     close #eh
 end sub
+
+private function AuditWhere_( byref c as Ctx, byval n as Tko.NodeId ) as string
+    if (c.srcMgr = nullptr) orelse (n = Tko.NODE_NONE) then return "?"
+    dim as Tko.DecodedLoc d = c.srcMgr->Decode( c.ast->Loc( n ) )
+    return c.srcMgr->PathOf( d.file ) & ":" & d.lineNo
+end function
+
+sub AuditPick( byref c as Ctx, byval n as Tko.NodeId, byref site as string, _
+    byval lowered as Tko.SymbolId, byval recorded as Tko.SymbolId )
+
+    if lowered = recorded then exit sub
+    dim as string dest = environ( "TIKO_PICK_AUDIT" )
+    if dest = "" then exit sub
+    dim as string where_ = AuditWhere_( c, n )
+    AuditWrite_( dest, "pick-audit: " & where_ & " " & site & " lowered=" & AuditName_( c, lowered ) & _
+                       " recorded=" & AuditName_( c, recorded ) )
+end sub
+
+'' THE COERCION AUDIT (roadmap item 2, docs/tiko-comparison/DECISIONS-0.2.0.md): a lowering site that
+'' converts a value calls this with what it did -- the kind, the constructor or cast, the type it
+'' converted to -- and Check's record for the same value (SemanticInfo.CoercionKindOf) is set
+'' beside it. Under TIKO_PICK_AUDIT a difference, or a value with NO record, is reported as
+''     coerce-audit: <file>:<line> <site> lowered=<kind>:<name>@<line> recorded=<kind>:<name>@<line>
+'' with ' to=' added when only the target type differs. Agreement costs three comparisons.
+private function CoerKindName_( byval k as Tko.CoercionKind ) as string
+    select case k
+    case Tko.COER_SAME : return "same"
+    case Tko.COER_BASE : return "base"
+    case Tko.COER_CTOR : return "ctor"
+    case Tko.COER_CAST : return "cast"
+    case Tko.COER_PROCADDR : return "procaddr"
+    end select
+    return "none"
+end function
+
+'' The UDT a coercion lands in, as Check records it: no qualifier, a reference seen through.
+private function CoerTarget_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.TypeId
+    if t = Tko.TYPE_NONE then return t
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return t
+end function
+
+sub AuditCoercion( byref c as Ctx, byval n as Tko.NodeId, byref site as string, _
+    byval kind as Tko.CoercionKind, byval lowered as Tko.SymbolId, byval toT as Tko.TypeId )
+
+    dim as Tko.CoercionKind rk = c.info->CoercionKindOf( n )
+    dim as Tko.TypeId want = iif( kind = Tko.COER_PROCADDR, toT, CoerTarget_( c, toT ) )
+    dim as boolean sameTo = (c.info->CoercionToOf( n ) = want)
+    if (rk = kind) andalso (c.info->CoercionViaOf( n ) = lowered) andalso sameTo then exit sub
+    dim as string dest = environ( "TIKO_PICK_AUDIT" )
+    if dest = "" then exit sub
+    dim as string ln = "coerce-audit: " & AuditWhere_( c, n ) & " " & site & _
+        " lowered=" & CoerKindName_( kind ) & ":" & AuditName_( c, lowered ) & _
+        " recorded=" & CoerKindName_( rk ) & ":" & AuditName_( c, c.info->CoercionViaOf( n ) )
+    if (rk <> Tko.COER_NONE) andalso (sameTo = false) then ln &= " to=differs"
+    AuditWrite_( dest, ln )
+end sub
+
+'' THE CONSTRUCTOR CHECK'S RECORD RUNS to build a 'toT' from value 'n': a conversion's, or the copy
+'' a same-type or derived value takes (COER_SAME / COER_BASE carry it). None for any other record,
+'' a record into another type, or no record.
+private function RecordedCtor_( byref c as Ctx, byval n as Tko.NodeId, byval toT as Tko.TypeId ) as Tko.SymbolId
+    if c.info->CoercionToOf( n ) <> CoerTarget_( c, toT ) then return Tko.SYMBOL_NONE
+    select case c.info->CoercionKindOf( n )
+    case Tko.COER_CTOR, Tko.COER_SAME, Tko.COER_BASE
+        return c.info->CoercionViaOf( n )
+    end select
+    return Tko.SYMBOL_NONE
+end function
+
+'' Did Check record a coercion of value 'n' into 'toT' at all?
+function HasCoercionInto_( byref c as Ctx, byval n as Tko.NodeId, byval toT as Tko.TypeId ) as boolean
+    if c.info->CoercionKindOf( n ) = Tko.COER_NONE then return false
+    return (c.info->CoercionToOf( n ) = CoerTarget_( c, toT ))
+end function
+
+'' THE CONSTRUCTOR THAT CONVERTS VALUE 'n' INTO UDT 'toT', for a site that builds the converted
+'' temporary: CHECK'S, read from its record (RecordedCtor_) -- none when it recorded a cast or no
+'' constructor. Only a value Check left unrecorded (an untyped one, a context its sweep does not
+'' visit) is still costed here, by PickCtor over the types lowering derived; under TIKO_PICK_AUDIT
+'' that is reported, and a recorded value is costed too and any difference reported.
+function PickCtorAt _
+    ( byref c as Ctx, byval n as Tko.NodeId, byval toT as Tko.TypeId, byref site as string, _
+      byval ctors as Tko.SymbolId, byref argT as containers.Array( of uint32 ) ) as Tko.SymbolId
+
+    if HasCoercionInto_( c, n, toT ) then
+        dim as Tko.SymbolId rec = RecordedCtor_( c, n, toT )
+        if environ( "TIKO_PICK_AUDIT" ) <> "" then
+            dim as Tko.SymbolId own = PickCtor( c, ctors, argT )
+            if own <> rec then AuditCoercion( c, n, site, Tko.COER_CTOR, own, toT )
+        end if
+        return rec
+    end if
+    dim as Tko.SymbolId own = PickCtor( c, ctors, argT )
+    if own <> Tko.SYMBOL_NONE then AuditCoercion( c, n, site, Tko.COER_CTOR, own, toT )
+    return own
+end function

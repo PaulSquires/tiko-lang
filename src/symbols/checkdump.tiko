@@ -103,7 +103,29 @@ function DumpDecisions _
                 " -> " & names.Spelling( sp->name ) & "@" & dl.lineNo & chr( 10 )
         n_ += 1
     next
-    return outp & "decisions: " & n_ & chr( 10 )
+    outp &= "decisions: " & n_ & chr( 10 )
+    '' ...AND EACH VALUE'S COERCION (roadmap item 2): 'line:col KIND coerce KIND -> name@declline'.
+    dim as int32 m_ = 0
+    for i as int32 = 1 to ast.Count( )
+        dim as Tko.NodeId n = cast( Tko.NodeId, i )
+        dim as Tko.CoercionKind k = info.CoercionKindOf( n )
+        if k = Tko.COER_NONE then continue for
+        dim as string kn
+        select case k
+        case Tko.COER_SAME : kn = "same"
+        case Tko.COER_BASE : kn = "base"
+        case Tko.COER_CTOR : kn = "ctor"
+        case Tko.COER_CAST : kn = "cast"
+        case Tko.COER_PROCADDR : kn = "procaddr"
+        end select
+        dim as Tko.DecodedLoc at = src.Decode( ast.Loc( n ) )
+        outp &= at.lineNo & ":" & at.column & " " & Tko.NodeKindName( ast.Kind( n ) ) & " coerce " & kn
+        dim as Tko.Symbol ptr vp = syms.SymbolAt( info.CoercionViaOf( n ) )
+        if vp <> nullptr then outp &= " -> " & names.Spelling( vp->name ) & "@" & src.Decode( vp->loc ).lineNo
+        outp &= chr( 10 )
+        m_ += 1
+    next
+    return outp & "coercions: " & m_ & chr( 10 )
 end function
 
 end namespace

@@ -579,34 +579,8 @@ declare function WideIifArm_ _
 '' DOES THIS LITERAL CONTAIN A UNICODE ESCAPE? Only an ESCAPED literal can: '"'+BS+'u41"'
 '' is four ordinary characters and '$"'+BS+'u41"' is too.
 function LitHasUnicodeEscape_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
-    if e = Tko.NODE_NONE then return false
-    '' A NAMED CONSTANT IS ITS INITIALISER: 'const W = !"bcd\u0065"' is 'WSTRING * 5' to fbc, and
-    '' 's = W' stored the characters of the spelling (wstring/len.bas). WideLitUnits_'s rule.
-    if (c.ast->Kind( e ) = Tko.N_IDENT) orelse (c.ast->Kind( e ) = Tko.N_MEMBER) then
-        dim as Tko.Symbol ptr ucs = c.syms->SymbolAt( c.info->RefOf( e ) )
-        if (ucs = nullptr) orelse (ucs->kind <> cast( uint8, Tko.SYM_CONSTANT )) orelse ((ucs->flags and Tko.SYMF_BUILTIN) <> 0) orelse (ucs->payload = 0) then return false
-        if c.ast->Kind( cast( Tko.NodeId, ucs->payload ) ) <> Tko.N_VAR_ITEM then return false
-        return LitHasUnicodeEscape_( c, StmtOf( c, cast( Tko.NodeId, ucs->payload ) )->b )
-    end if
-    if c.ast->Kind( e ) <> Tko.N_STRING_LIT then return false
-    dim as Tko.LiteralPayload ptr lp = _
-        c.ast->LiteralOf( e )
-    if lp->strKind <> cast( uint8, Tko.STRK_ESCAPED ) then return false
-    if lp->strLength < 2 then return false
-    dim as Tko.SourceFile ptr f = c.srcMgr->FileAt( cast( Tko.FileId, lp->strFile ) )
-    if f = nullptr then return false
-    if (lp->strOffset + lp->strLength) > f->text.Count then return false
-    '' PAIR BY PAIR, so the 'u' after an escaped backslash is text -- see lowerstr.tiko.
-    dim as int32 k = 0
-    while k < lp->strLength - 1
-        if f->text[lp->strOffset + k] = 92 then
-            dim as uint8 nx = f->text[lp->strOffset + k + 1]
-            if (nx = asc( "u" )) orelse (nx = asc( "U" )) then return true
-            k += 1
-        end if
-        k += 1
-    wend
-    return false
+    if (e = Tko.NODE_NONE) orelse (c.srcMgr = nullptr) then return false
+    return Tko.Check.LitHasUnicodeEscape( *c.ast, *c.syms, *c.info, *c.srcMgr, e )   '' structpick.tiko, shared with Check
 end function
 
 '' wstr( cmp )' declined outright -- 52 statements in one corpus file, all of them the

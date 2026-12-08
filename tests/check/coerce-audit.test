@@ -1,0 +1,17 @@
+'' The coercion audit: with Check's record for line 38 dropped (TIKO_TEST_UNRECORD_LINE), lowering
+'' falls back to costing the constructor itself -- the same double one, so the program is unchanged
+'' -- and TIKO_PICK_AUDIT reports the unrecorded value. Without the drop the audit prints nothing:
+'' Check's records and lowering's own picks agree over the gate corpus (roadmap item 2).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/check/src/coerce-record.bas -o tests/check/coerceaudit.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PICK_AUDIT=1
+'' ENV: TIKO_TEST_UNRECORD_LINE=38
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: coerce-record.bas:38 init-ctor lowered=ctor:__ctor@6 recorded=none:(none)
+'' EXPECT-NOT: coerce-record.bas:39
+'' RUN: tests/check/coerceaudit.exe
+'' EXPECT-RUN-OUT: take 1
+'' EXPECT-RUN-OUT: takeRef 41
+'' EXPECT-RUN-OUT: sum 201
+'' EXPECT-RUN-OUT: 1             11            1             2
