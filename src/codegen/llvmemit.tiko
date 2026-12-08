@@ -203,27 +203,6 @@ private function ValType( byref e as EmitCtx, byref v as MirValue ) as string
     return "void"
 end function
 
-'' AN INTEGER CONSTANT IS NOT A POINTER. MIR carries a null pointer as the number 0 --
-'' at its level a pointer IS an integer -- and LLVM will not take one: 'store ptr 0' is
-'' rejected with "integer constant must have integer type". A zero is 'null'; anything
-'' else is a genuine address literal and needs the conversion spelled out.
-private function IntAsPtr( byval n as int64 ) as string
-    if n = 0 then return "null"
-    return "inttoptr (i64 " & str( n ) & " to ptr)"
-end function
-
-'' Does this rendered constant read as a plain integer? A folded temp carries TEXT,
-'' not a kind, so this is the only way to tell one from a float or an expression.
-private function IsIntegerText_( byref t as string ) as boolean
-    if len( t ) = 0 then return false
-    for i as int32 = 0 to len( t ) - 1
-        dim as uint8 ch = t[i]
-        if (i = 0) andalso ((ch = 45) orelse (ch = 43)) then continue for
-        if (ch < 48) orelse (ch > 57) then return false
-    next
-    return true
-end function
-
 private function ValStr( byref e as EmitCtx, byref v as MirValue ) as string
     select case v.kind
     case MV_TEMP
@@ -344,18 +323,6 @@ private sub Line( byref e as EmitCtx, byref t as string )
     end if
     e.outp += "  " & t & chr( 10 )
 end sub
-
-'' THE WIDTH OF AN LLVM INTEGER TYPE, 0 for anything else.
-private function IntTypeBits_( byref ty as string ) as int32
-    select case ty
-    case "i8"  : return 8
-    case "i16" : return 16
-    case "i32" : return 32
-    case "i64" : return 64
-    case "i128" : return 128
-    end select
-    return 0
-end function
 
 '' FLOAT TO INTEGER AS x86 CONVERTS IT. fptosi and fptoui are POISON for a value out of
 '' range and for NaN, so at -O2 'clng( 1e20 )' and 'cuint( -1.0 )' printed register

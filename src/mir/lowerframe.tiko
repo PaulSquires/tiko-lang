@@ -1,0 +1,83 @@
+'' lowerframe.tiko -- a procedure's entry and exit bookkeeping for a runtime abort.
+''
+'' MOVED OUT OF lowerproc.tiko, which is at its 1500-line limit, so the two procedure
+'' lowerings (a user SUB/FUNCTION and the implicit main) share one copy of it. What runs
+'' at entry is BeginProcFrame_; what every exit owes is EndProcFrame_.
+''
+'' -exx NAMES THE PROCEDURE IN A RUNTIME ABORT, and without this the slot was empty:
+'' fbc says 'at line 4 of oob.bas::TOUCHIT()' where this said 'of oob.bas()'.
+'' lowerboundchk.tiko records why it was left alone -- setting the name at module
+'' level only is the cheap half and makes every check inside a SUB report
+'' {MODLEVEL}, a name that is wrong rather than missing -- and says the save/restore
+'' pair belongs with the procedure lowering. This is that pair.
+''
+'' SAVE AND RESTORE, because the name is GLOBAL STATE. fbc keeps the previous value
+'' in a local and puts it back on the way out; setting without restoring would leave
+'' a returned-from procedure's name in place for everything after it, which is the
+'' same 'wrong rather than missing' failure from the other direction.
+''
+'' -exx ONLY. Measured across the whole family: '-e', '-ex' and no flag at all emit
+'' none of this, and only '-exx' does.
+''
+'' AN EMPTY NAME AT MODULE LEVEL, and that is fbc's OUTPUT rather than its
+'' source. fbc emits 'fb_ErrorSetFuncName( "{MODLEVEL}" )' there and then aborts
+'' with 'of oob3.bas::()' -- the marker is suppressed somewhere in its runtime,
+'' and tiko-rt has no such marker to suppress. The empty string reproduces what
+'' fbc PRINTS, which is what a program sees; emitting the marker made this one
+'' say 'oob3.bas::{MODLEVEL}()'. The '::' is still there, because it appears
+'' whenever a name has been set at all -- so setting nothing is a third answer
+'' and matches neither.
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowerstr.ti"
+#include once "mir/lowerframe.ti"
+
+namespace Tko.Mir
+
+sub BeginProcFrame_ _
+    ( byref c as Ctx, byref fr as ProcFrame, byval loc as Tko.NodeId, _
+      byref funName as string )
+
+    fr.names = ((c.errFlags and 256) <> 0)   '' -elocation, in -exx
+    if fr.names then
+        dim as Tko.DecodedLoc pfd = c.srcMgr->Decode( c.ast->Loc( loc ) )
+        dim as containers.Array( of uint32 ) ma
+        dim as MirValue mv = LowerTextAddr( c, c.srcMgr->PathOf( pfd.file ) )
+        ma.Push( cast( uint32, mv.kind ) ) : ma.Push( cast( uint32, mv.id ) )
+        fr.savedMod = EmitRtl( c, RTL_ERROR_SET_MOD_NAME, ma )
+        dim as containers.Array( of uint32 ) fa
+        dim as MirValue fv = LowerTextAddr( c, funName )
+        fa.Push( cast( uint32, fv.kind ) ) : fa.Push( cast( uint32, fv.id ) )
+        fr.savedFun = EmitRtl( c, RTL_ERROR_SET_FUNC_NAME, fa )
+    end if
+end sub
+
+'' THE RESTORE GOES BEFORE EVERY 'ret', because this IR has no single exit: a
+'' 'return' terminates whatever block it is in, so there is no one epilogue to
+'' append to the way fbc's single goto label gives it one.
+''
+'' A block's terminator is NOT in its instruction list -- see MirBlock -- so
+'' emitting into the block appends AFTER the returned value is already computed and
+'' BEFORE the ret itself, which is exactly where these belong.
+''
+'' Reverse order, as fbc restores them: the function name, then the module name.
+sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
+    if fr.names = false then return
+    dim as int32 savedCurBlk = c.curBlock
+    for bi as int32 = 0 to c.f->blocks.Count - 1
+        if c.f->blocks[bi].term <> cast( uint8, MTERM_RET ) then continue for
+        c.curBlock = bi
+        dim as containers.Array( of uint32 ) ra
+        ra.Push( cast( uint32, fr.savedFun.kind ) )
+        ra.Push( cast( uint32, fr.savedFun.id ) )
+        EmitRtl( c, RTL_ERROR_SET_FUNC_NAME, ra )
+        dim as containers.Array( of uint32 ) rb
+        rb.Push( cast( uint32, fr.savedMod.kind ) )
+        rb.Push( cast( uint32, fr.savedMod.id ) )
+        EmitRtl( c, RTL_ERROR_SET_MOD_NAME, rb )
+    next
+    c.curBlock = savedCurBlk
+end sub
+
+end namespace

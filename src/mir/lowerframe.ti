@@ -1,0 +1,32 @@
+'' lowerframe.ti -- a procedure's entry and exit bookkeeping for a runtime abort.
+''
+'' lowerframe.tiko defines these; lowerproc.tiko calls them for a user procedure and
+'' for the implicit main alike.
+
+#ifndef __TKO_LOWERFRAME_BI__
+#define __TKO_LOWERFRAME_BI__
+
+#include once "mir/lowerctx.ti"
+
+namespace Tko.Mir
+
+    '' What a procedure's entry emitted, for its exits to undo.
+    type ProcFrame
+        '' -elocation: the module and procedure names were set, and these hold the
+        '' values they replaced.
+        as boolean  names
+        as MirValue savedMod
+        as MirValue savedFun
+    end type
+
+    '' At entry: 'loc' is the node whose file names the module, 'funName' the name the
+    '' runtime prints after '::' ("" at module level -- see lowerframe.tiko).
+    declare sub BeginProcFrame_ _
+        ( byref c as Ctx, byref fr as ProcFrame, byval loc as Tko.NodeId, _
+          byref funName as string )
+    '' Before every 'ret' the body has: the undo of BeginProcFrame_.
+    declare sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
+
+end namespace
+
+#endif
