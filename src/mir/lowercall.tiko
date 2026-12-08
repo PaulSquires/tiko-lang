@@ -187,8 +187,7 @@ private function PathEntryCallee_( byref c as Ctx, byval callee as Tko.SymbolId 
     dim as Tko.NodeId pn = cast( Tko.NodeId, sym->payload )
     if pn = Tko.NODE_NONE then return false
     if c.ast->Kind( pn ) <> Tko.N_PROC then return false
-    dim as Tko.StmtPayload ptr sp = _
-        c.ast->StmtOf( pn )
+    dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( pn )
     if sp->aliasName = 0 then return false
     select case LowerSpelling_( c.ix, *c.names, sp->aliasName )
     case "fb_filekill", "fb_mkdir", "fb_rmdir", "fb_chdir", "fb_dir", "fb_dir64", _
@@ -246,8 +245,9 @@ private function LowerCallPartsBody_ _
     '' So the node's SHAPE decides here, not whether a symbol was bound: an N_CALL
     '' whose own type is a procedure is a value to call, never a name.
     dim as boolean exprCallee = false
+    '' ...AND AN ELEMENT: 'fns[ 0 ]( 5 )' binds the N_INDEX to its UDT's 'operator []', the element is the callee.
     if callee <> Tko.SYMBOL_NONE then
-        if c.ast->Kind( calleeNode ) = Tko.N_CALL then
+        if (c.ast->Kind( calleeNode ) = Tko.N_CALL) orelse (c.ast->Kind( calleeNode ) = Tko.N_INDEX) then
             dim as Tko.TypeId ct2 = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
             if c.types->Kind( ct2 ) = Tko.TK_REFERENCE then ct2 = c.types->Inner( ct2 )
             if c.types->Kind( ct2 ) = Tko.TK_POINTER then ct2 = c.types->Inner( ct2 )
@@ -308,8 +308,8 @@ private function LowerCallPartsBody_ _
         if c.types->Kind( eT ) = Tko.TK_POINTER then eT = c.types->Inner( eT )
         if c.types->Kind( eT ) = Tko.TK_PROC then calleeSigT = eT
     end if
-    if (exprCallee = false) andalso (cs->kind <> cast( uint8, Tko.SYM_PROC )) then
-        dim as Tko.TypeId ct = cs->type_
+    if (exprCallee = false) andalso ((cs->kind <> cast( uint8, Tko.SYM_PROC )) orelse (c.ast->Kind( calleeNode ) = Tko.N_INDEX)) then
+        dim as Tko.TypeId ct = iif( c.ast->Kind( calleeNode ) = Tko.N_INDEX, c.types->Unqualify( c.info->TypeOf_( calleeNode ) ), cs->type_ )
         if ct <> Tko.TYPE_NONE then
             if c.types->Kind( ct ) = Tko.TK_REFERENCE then ct = c.types->Inner( ct )
             if c.types->Kind( ct ) = Tko.TK_POINTER then ct = c.types->Inner( ct )

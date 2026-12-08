@@ -1,0 +1,19 @@
+'' Calling a closure, or a procedure pointer, straight out of a containers.Array element:
+'' 'fns[ 0 ]( 5 )'. The N_INDEX is bound to the Array's 'operator []', and '( 5 )' was
+'' resolved against that -- 'print fns[ 0 ]( 5 )' was TKO0871 "has no printable form".
+#import "std/containers"
+dim as int32 k = 3
+var times = function[ byval k ]( byval x as int32 ) as int32 : return x * k : end function
+dim as containers.Array( of typeof( times ) ) fns
+fns.Push( times )
+print fns[ 0 ]( 5 )
+dim as int32 r = fns[ 0 ]( 7 ) + 1
+print r
+var say = sub[ byval k ]( byval x as int32 ) : print "say"; x * k : end sub
+dim as containers.Array( of typeof( say ) ) subs
+subs.Push( say )
+subs[ 0 ]( 2 )
+function dbl( byval x as int32 ) as int32 : return x * 2 : end function
+dim as containers.Array( of function( byval as int32 ) as int32 ) pf
+pf.Push( @dbl )
+print pf[ 0 ]( 21 )
