@@ -1,0 +1,28 @@
+'' -eoverflow traps SIGNED overflow only. Everything here keeps wrapping, as without it --
+'' and an overflow that does trap reaches an ON ERROR handler like any runtime error.
+dim as ulong h = 4294967295
+h = h * 33 + 7                       '' a ulong hash: unsigned, wraps
+print "hash"; h
+dim as integer big = 9223372036854775807
+dim as long w = clng( big )          '' an explicit conversion: wraps
+print "clng"; w
+dim as ushort u = h                  '' into an unsigned type: wraps
+print "ushort"; u
+dim as long last_
+for i as long = 2147483640 to 2147483647 step 4   '' the FOR step: wraps
+    last_ = i
+    if i < 0 then exit for
+next
+print "for"; last_
+
+sub caught( )
+    on error goto handler
+    dim as long l = 2147483647
+    l += 1
+    print "not reached"
+    exit sub
+handler:
+    print "caught"
+end sub
+caught( )
+print "end"

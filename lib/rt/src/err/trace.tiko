@@ -1,0 +1,126 @@
+'' trace.tiko -- -etrace: the chain of procedures a runtime error happened in. TIKO'S OWN;
+'' fbc has no such member.
+''
+'' THE COMPILER BUILDS THE CHAIN, not an unwinder. Under -etrace every procedure keeps a
+'' TKORT_FRAME on its own stack -- its name, its file, the line it is at -- and links it in
+'' at entry with tko_FramePush and out before each 'ret' with tko_FramePop (the compiler's
+'' mir/lowerframe.tiko). The head is in the thread's error context, so the chain is per
+'' thread. A frame from code built without -etrace, or from C, is simply not there.
+''
+'' WHY NOT UNWIND. A Windows build's debug information is DWARF inside the PE, which
+'' dbghelp cannot read, so file and line would need a DWARF reader here or llvm-symbolizer on
+'' the machine the program runs on. The chain needs neither, works the same on every target,
+'' and costs only -etrace builds anything.
+''
+'' CAPTURED WHEN THE PROGRAM DIES, PRINTED AS IT EXITS. hDie (err/throw.tiko) and fb_Assert
+'' call tkort_TraceCapture while every frame is still on the stack; fb_hRtExit prints the
+'' text after the abort message, by which time the error context itself has been freed. The
+'' capture allocates nothing -- the signal handler's path reaches it too (TK-004).
+''
+'' ON ERROR'S longjmp SKIPS EVERY POP between the throw and the handler. fb_ErrorJmpBuf
+'' records the head when ON ERROR arms the jump, and fb_ErrorJmpGo puts it back before
+'' jumping (err/throw.tiko), so the handler's procedure is the head again.
+
+#include once "inc/descriptors.ti"
+#include once "inc/fmt.ti"
+
+'' The compiler's layout (mir/lowerframe.tiko writes it at these offsets): 40 bytes.
+type TKORT_FRAME
+	as TKORT_FRAME ptr prev        '' 0
+	as zstring ptr     fun_name    '' 8: "" at module level
+	as zstring ptr     mod_name    '' 16
+	as int32           line_num    '' 24
+	as any ptr         ctx         '' 32: tko_FramePush's FB_ERRORCTX, so the pop needs no TLS
+end type
+
+const FB_TLSKEY_ERROR as int32 = 0
+const TKORT_TRACE_SIZE = 4096
+const TKORT_TRACE_MAX = 64   '' frames written; past it, a count of the rest
+
+extern "rtlib"
+	declare function fb_TlsGetCtx alias "fb_TlsGetCtx" _
+		( byval idx as int32, byval length as uinteger, byval dtor as any ptr ) as any ptr
+end extern
+extern "c"   '' NON-FBCALL: internal to tiko-rt.
+	declare function tkort_TlsPeekCtx alias "tkort_TlsPeekCtx" ( byval index_ as int32 ) as any ptr
+end extern
+
+'' The text fb_hRtExit prints; empty until a capture.
+dim shared as uint8 tkort_trace(0 to TKORT_TRACE_SIZE - 1)
+
+private function hCtx( ) as FB_ERRORCTX ptr
+	return cptr( FB_ERRORCTX ptr, _
+		fb_TlsGetCtx( FB_TLSKEY_ERROR, sizeof( FB_ERRORCTX ), nullptr ) )
+end function
+
+extern "rtlib"
+
+'' Entry: this procedure's record becomes the head.
+sub tkort_FramePush alias "tko_FramePush" ( byval f as TKORT_FRAME ptr )
+	dim as FB_ERRORCTX ptr ctx = hCtx( )
+	f->prev = cptr( TKORT_FRAME ptr, ctx->frame_top )
+	f->ctx = ctx
+	ctx->frame_top = f
+end sub
+
+'' Before each 'ret': the caller's is the head again. The context push found is in the
+'' record, the same thread's -- one TLS lookup per call, not two (under -mt on Windows each
+'' is GetLastError, TlsGetValue and SetLastError).
+sub tkort_FramePop alias "tko_FramePop" ( byval f as TKORT_FRAME ptr )
+	cptr( FB_ERRORCTX ptr, f->ctx )->frame_top = f->prev
+end sub
+
+end extern
+
+extern "c"   '' NON-FBCALL: internal to tiko-rt, for err/throw.tiko, error/assert.tiko and init/rtinit.tiko.
+
+'' THE CHAIN AS TEXT, into tkort_trace; nothing when this thread has no frames.
+sub tkort_TraceCapture alias "tkort_TraceCapture" ( )
+	tkort_trace(0) = 0
+	dim as FB_ERRORCTX ptr ctx = cptr( FB_ERRORCTX ptr, tkort_TlsPeekCtx( FB_TLSKEY_ERROR ) )
+	if( ctx = nullptr ) then exit sub
+	dim as TKORT_FRAME ptr f = cptr( TKORT_FRAME ptr, ctx->frame_top )
+	if( f = nullptr ) then exit sub
+
+	dim as zstring ptr t = cptr( zstring ptr, @tkort_trace(0) )
+	dim as integer pos_ = 0
+	pos_ += tkrt_snprintf( t + pos_, TKORT_TRACE_SIZE - pos_, _
+	                       @!"Stack trace (most recent call first):\n" )
+	dim as int32 n = 0
+	while( f <> nullptr )
+		if( n < TKORT_TRACE_MAX ) then
+			dim as zstring ptr fn = f->fun_name
+			dim as zstring ptr mn = f->mod_name
+			if( mn = nullptr ) then mn = @"?"
+			if( (fn = nullptr) orelse (fn[0] = 0) ) then
+				pos_ += tkrt_snprintf( t + pos_, TKORT_TRACE_SIZE - pos_, _
+				                       @!"  (module level) at line %d of %s\n", f->line_num, mn )
+			else
+				pos_ += tkrt_snprintf( t + pos_, TKORT_TRACE_SIZE - pos_, _
+				                       @!"  %s() at line %d of %s\n", fn, f->line_num, mn )
+			end if
+			'' snprintf answers what it WOULD have written: past the end, stop writing.
+			if( pos_ >= TKORT_TRACE_SIZE - 1 ) then
+				pos_ = TKORT_TRACE_SIZE - 1
+				exit while
+			end if
+		end if
+		n += 1
+		f = f->prev
+	wend
+	if( (n > TKORT_TRACE_MAX) andalso (pos_ < TKORT_TRACE_SIZE - 1) ) then
+		pos_ += tkrt_snprintf( t + pos_, TKORT_TRACE_SIZE - pos_, _
+		                       @!"  ... %d more\n", n - TKORT_TRACE_MAX )
+	end if
+	if( pos_ < TKORT_TRACE_SIZE - 1 ) then
+		tkrt_snprintf( t + pos_, TKORT_TRACE_SIZE - pos_, @!"\n" )
+	end if
+	tkort_trace(TKORT_TRACE_SIZE - 1) = 0
+end sub
+
+'' What fb_hRtExit prints after the abort message, or "" -- never null.
+function tkort_TraceText alias "tkort_TraceText" ( ) as zstring ptr
+	return cptr( zstring ptr, @tkort_trace(0) )
+end function
+
+end extern

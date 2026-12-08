@@ -331,9 +331,10 @@ included, so the project builds the same whatever directory the command is typed
 ### Profiles
 
 The `debug` in `out/debug` is the **profile**: a named set of compiler options. `tiko build`
-uses `debug`, which is `-g -exx -O0`, a checked build, and so does `tiko run`. `--profile release`
+uses `debug`, which is `-g -exx -O0 -eoverflow -etrace`, a checked build that also stops signed
+overflow and traces the calls behind a runtime error (Chapter 18), and so does `tiko run`. `--profile release`
 builds with `-O2` instead, into `out/release`, and the program above then prints
-`release build`. Both are built in, and so is `asan`, `-g -exx -O1 -fsanitize=address`, for
+`release build`. Both are built in, and so is `asan`, the debug checks at `-O1` with `-fsanitize=address`, for
 finding memory errors (Chapter 19). A fourth, `none`, adds nothing at all: `tiko build --profile
 none --options "-O2"` builds with exactly the options given, into `out/none` — the way tkEdit
 builds a project with the build configuration you chose (Chapter 2). A `[profile.name]` table
@@ -346,7 +347,8 @@ options  = ["-mt"]
 ```
 
 `inherits` starts from another profile; `opt` sets the optimiser level (`0` to `3`, or `"s"` for size), `errors` the
-checks (`"e"`, `"ex"`, `"exx"` or `""`), `debug` whether `-g` is given, and `options` adds the
+checks (`"e"`, `"ex"`, `"exx"` or `""`), `debug` whether `-g` is given, `overflow` and `trace`
+whether `-eoverflow` and `-etrace` are, and `options` adds the
 rest. Each profile has its own directory under `out`, so a debug build and a release build of the
 same project sit side by side.
 

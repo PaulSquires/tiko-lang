@@ -919,6 +919,7 @@ private sub LowerAssign _
     '' THE DESTINATION TYPE IS PASSED, not just its MirType. A boolean and a byte are
     '' both MT_I8, and 'x = v' means a COMPARISON when x is a boolean and a truncation
     '' when it is a byte -- CoerceTy cannot tell them apart without this.
+    EmitNarrowCheck_( c, value, val, c.info->TypeOf_( value ), c.info->TypeOf_( target ) )   '' -eoverflow
     val = CoerceTy( c, val, LowerType( c.info->TypeOf_( target ), *c.types ), _
                     c.info->TypeOf_( value ), c.info->TypeOf_( target ) )
     '' ...AND THROUGH A CONVERSION-FREE CAST, TO THE OPERAND'S. 'cast( LPARAM, pItem ) = lPrm'

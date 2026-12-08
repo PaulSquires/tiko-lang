@@ -973,7 +973,7 @@ private function LowerCallPartsBody_ _
                     '' 'pt' went in the srcTid slot, so CoerceTy never saw a BOOLEAN
                     '' destination and narrowing to a boolean TRUNCATED: 'foo( 256 )'
                     '' over a 'byval as boolean' passed FALSE, 256 and 0xFF being 0.
-                    a = CoerceTy( c, a, pmt, c.info->TypeOf_( argNode ), pt )
+                    EmitNarrowCheck_( c, argNode, a, c.info->TypeOf_( argNode ), pt ) : a = CoerceTy( c, a, pmt, c.info->TypeOf_( argNode ), pt )   '' -eoverflow
                 end if
             elseif (pt = Tko.TYPE_NONE) andalso (a.kind <> cast( uint8, MV_NONE )) then
                 '' DEFAULT ARGUMENT PROMOTION. An argument past the named parameters

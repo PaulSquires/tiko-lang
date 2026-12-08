@@ -282,6 +282,43 @@ information and `__FB_DEBUG__` — so `__FB_ERR__` is 224 with `-g` alone and 20
 dereference. Use it while developing and testing, and decide deliberately whether a release
 build keeps it.
 
+### Overflow and stack traces
+
+Two more checks are tiko's own, outside `-exx` and `__FB_ERR__`, so a program built with `-exx`
+behaves exactly as under FreeBASIC.
+
+**`-eoverflow`** stops the program with runtime error 20, *integer overflow*, where signed integer
+arithmetic would wrap. FreeBASIC computes `int32 + int32` as `integer`, so the sum itself never
+overflows; storing it back into the `int32` does, and that store is what is checked — an
+assignment, an initialiser, `+=` and its kin, an argument, a `return`. Unsigned arithmetic and the
+explicit conversions (`clng`, `cast`) keep wrapping, because a hash or a checksum wraps on purpose, and
+so does the toolchain's own code — `std`'s `AddWrapping` is `a + b` by design:
+
+```text
+dim as int32 n = 2147483647
+n += 1                      '' -eoverflow: runtime error 20 here
+```
+
+**`-etrace`** prints, under the message of an error no handler takes, the procedure calls that led
+to it, most recent first, each at the line it had reached:
+
+```text
+Aborting due to runtime error 6 (out of bounds array access) at line 5 of demo.tiko::INNER(), 
+'ARR' accessed with invalid index = 5, must be between 0 and 3
+
+Stack trace (most recent call first):
+  INNER() at line 5 of demo.tiko
+  OUTER() at line 9 of demo.tiko
+  (module level) at line 12 of demo.tiko
+```
+
+`tiko build`, `tiko run` and `tiko test` add both under their default `debug` profile (Chapter 31).
+
+```admonish warning title="Status in this version"
+`-eoverflow` and `-etrace` arrive after tiko 0.2.0, the version this book is checked against: its
+`debug` profile is `-g -exx -O0`, and it refuses both options.
+```
+
 ## Assertions
 
 An **assertion** states something that must be true, and stops the program if it is not. tiko has
@@ -346,6 +383,8 @@ An assertion is for a mistake in the program — a caller passing 0 where the do
 - **An error that leaves a procedure for an outer handler skips that procedure's destructors and
   `defer`s.** tiko has no `resume`.
 - `-e`, `-ex` and `-exx` add runtime checks; `__FB_ERR__` says which were used.
+- `-eoverflow` stops signed integer overflow (runtime error 20); `-etrace` prints the calls that led
+  to a runtime error. Neither changes `__FB_ERR__`.
 - `#assert` checks constants at compile time (`TKO0604`); `assert` checks at run time under `-g`.
 
 ## Exercises

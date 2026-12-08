@@ -1,0 +1,184 @@
+'' lowerovf.tiko -- -eoverflow: signed integer overflow is runtime error 20.
+''
+'' TIKO'S OWN CHECK. fbc has none: its integer arithmetic wraps under every -e option, and
+'' so does tiko's without this flag. That is why it is a flag of its own and not a part of
+'' -exx -- -exx and __FB_ERR__ stay fbc's -- and why the debug and asan build profiles are
+'' what turn it on (build/plan.tiko).
+''
+'' SIGNED ONLY (the author's decision, 2026-12-08). Unsigned arithmetic, and a store into
+'' an unsigned type, keep wrapping: 'h = h * 33 + c' over a ulong hash is a FreeBASIC idiom,
+'' and trapping it would make the check something to turn off rather than something to
+'' leave on. An EXPLICIT conversion -- clng( ), cbyte( ), cast( ) -- says the truncation is
+'' meant and is not checked; neither is a FOR loop's step (its last increment runs past
+'' the limit by design), a bitfield (masked by definition) or pointer arithmetic.
+''
+'' TWO PLACES, because of FreeBASIC's promotion. 'long + long' is an INTEGER -- both are
+'' widened and the 64-bit sum is truncated on the store, as fbc's own C shows:
+''
+''     *(int32*)&R$0 = (int32)((int64)*(int32*)&A$0 + (int64)*(int32*)&B$0);
+''
+'' so a 32-bit overflow never shows in the add, which is 64-bit and fine. It shows in the
+'' TRUNCATION: EmitNarrowCheck_ is that half. EmitOverflowCheck_ is the operation itself,
+'' which can only overflow at 64 bits -- or at the width an operation is done in where the
+'' promotion leaves it narrower.
+''
+'' THE TRAP IS AN ERROR STATEMENT'S: fb_ErrorThrowEx( 20, line, file, 0, 0 ) through the
+'' same indirect jump LowerError makes (lowerintr.tiko), so an ON ERROR handler catches it
+'' and ERR is 20. The message is tiko-rt's (err/throw.tiko).
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowerexpr.ti"
+#include once "mir/lowerovf.ti"
+
+namespace Tko.Mir
+
+const OVF_ERRNUM_ = 20   '' FB_RTERROR_OVERFLOW, lib/rt/src/inc/rterror.ti
+
+private function IntBits_( byval t as MirType ) as int32
+    select case t
+    case MT_I8  : return 8
+    case MT_I16 : return 16
+    case MT_I32 : return 32
+    case MT_I64 : return 64
+    end select
+    return 0   '' i128 is left alone: its multiply would need compiler-rt's __muloti4
+end function
+
+'' A temp this block made with M_CONST: a literal the source shows. Not checked -- what
+'' it does is visible where it is written. A constant from another block is not seen
+'' here and is checked; LLVM folds the test either way.
+private function IsConstTemp_( byref c as Ctx, byref v as MirValue ) as boolean
+    if v.kind = cast( uint8, MV_CONST_INT ) then return true
+    if v.kind <> cast( uint8, MV_TEMP ) then return false
+    dim as MirBlock ptr bk = @c.f->blocks[c.curBlock]
+    for i as int32 = bk->insts.Count - 1 to 0 step -1
+        if bk->insts[i].result = v.id then return (bk->insts[i].op = cast( uint16, M_CONST ))
+    next
+    return false
+end function
+
+'' 'failed' nonzero: runtime error 20 at id's line. Blocks in creation order, the throw
+'' first, for the reason EmitErrorJump_ gives (lowerboundchk.tiko).
+private sub ThrowOverflow_( byref c as Ctx, byval id as Tko.NodeId, byref failed as MirValue )
+    dim as int32 throwB = NewBlock( c, "ovferr" )
+    dim as int32 contB = NewBlock( c, "ovfok" )
+    Terminate( c, MTERM_CONDBR, throwB, contB, failed )
+    c.curBlock = throwB
+
+    dim as Tko.DecodedLoc d = c.srcMgr->Decode( c.ast->Loc( id ) )
+    dim as string fname = ""
+    dim as Tko.SourceFile ptr sf = c.srcMgr->FileAt( d.file )
+    if sf <> nullptr then fname = c.names->Spelling( sf->displayPath )
+    if sf <> nullptr then
+        if sf->isVirtual andalso (d.shownName <> Tko.INTERN_NONE) then fname = c.srcMgr->ShownPathOf( d )
+    end if
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( OVF_ERRNUM_ )
+    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( cast( uint32, d.lineNo ) )
+    args.Push( cast( uint32, MV_GLOBAL ) )
+    args.Push( cast( uint32, c.m->AddStringLiteral( fname, *c.names ) ) )
+    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
+    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
+    dim as MirValue jr = EmitRtl( c, RTL_ERROR_THROW, args )
+    if jr.kind = cast( uint8, MV_NONE ) then
+        Terminate( c, MTERM_UNREACHABLE, -1, -1, NoVal( ) )
+    else
+        c.errIndirectBlocks.Push( cast( uint32, c.curBlock ) )
+        Terminate( c, MTERM_INDIRECTBR, -1, -1, jr )
+    end if
+    c.curBlock = contB
+end sub
+
+'' THE OPERATION. LLVM's llvm.s<op>.with.overflow answers it exactly at the operation's
+'' own width (llvmemit.tiko); the value itself is still the plain add, sub or mul the
+'' caller emits next, so a program that does not overflow computes what it always did.
+sub EmitOverflowCheck_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval op as MirOp, byval ty as MirType, _
+      byref a as MirValue, byref b as MirValue, byval resT as Tko.TypeId )
+
+    if (c.tikoChecks and 1) = 0 then return
+    dim as MirOp ov = M_NONE
+    select case op
+    case M_ADD : ov = M_SADD_OVF
+    case M_SUB : ov = M_SSUB_OVF
+    case M_MUL : ov = M_SMUL_OVF
+    case else  : return
+    end select
+    if IntBits_( ty ) = 0 then return
+    if resT = Tko.TYPE_NONE then return
+    if IsUnsignedType( c, resT ) orelse IsBooleanType( c, resT ) then return
+    if (cast( MirType, a.ty ) <> ty) orelse (cast( MirType, b.ty ) <> ty) then return
+    if IsConstTemp_( c, a ) andalso IsConstTemp_( c, b ) then return
+
+    dim as MirInst oi
+    oi.op = cast( uint16, ov )
+    oi.ty = cast( uint8, MT_I8 )
+    oi.a = a
+    oi.b = b
+    dim as MirValue f = Emit( c, oi )
+    if f.kind = cast( uint8, MV_NONE ) then return
+    ThrowOverflow_( c, id, f )
+end sub
+
+'' THE TRUNCATION. Into byte, short or long -- the signed types narrower than the value --
+'' and only from an integer: a float's conversion is its own (EmitFloatToInt_), a boolean
+'' is 0 or 1, and a same-width store (ulong into long) reinterprets rather than narrows.
+''
+'' A SIGNED source fits when truncating and sign-extending it back gives it again; an
+'' UNSIGNED one when it is no more than the target's maximum. The one round trip would
+'' pass a ulong 4294967295 into a short, whose low sixteen bits sign-extend to the same
+'' all-ones value.
+sub EmitNarrowCheck_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byref v as MirValue, _
+      byval srcT as Tko.TypeId, byval dstT as Tko.TypeId )
+
+    if (c.tikoChecks and 1) = 0 then return
+    if (srcT = Tko.TYPE_NONE) orelse (dstT = Tko.TYPE_NONE) then return
+    if v.kind = cast( uint8, MV_NONE ) then return
+    dim as Tko.TypeId du = c.types->Unqualify( dstT )
+    dim as MirType dmt = MT_VOID
+    if du = c.types->Builtin( Tko.TY_BYTE ) then dmt = MT_I8
+    if du = c.types->Builtin( Tko.TY_SHORT ) then dmt = MT_I16
+    if du = c.types->Builtin( Tko.TY_LONG ) then dmt = MT_I32
+    if dmt = MT_VOID then return
+    dim as MirType smt = cast( MirType, v.ty )
+    dim as int32 sw = IntBits_( smt )
+    if sw <= IntBits_( dmt ) then return
+    if IsBooleanType( c, srcT ) then return
+    if c.types->Kind( c.types->Unqualify( srcT ) ) = Tko.TK_POINTER then return
+    if IsConstTemp_( c, v ) then return
+
+    dim as MirValue failed
+    if IsUnsignedType( c, srcT ) then
+        dim as MirInst gt
+        gt.op = cast( uint16, M_ICMP_UGT )
+        gt.ty = cast( uint8, MT_I8 )
+        gt.a = v
+        gt.b = ConstInt( c, (1ll shl (IntBits_( dmt ) - 1)) - 1, smt )
+        failed = Emit( c, gt )
+    else
+        dim as MirInst tr
+        tr.op = cast( uint16, M_TRUNC )
+        tr.ty = cast( uint8, dmt )
+        tr.a = v
+        dim as MirValue tv = Emit( c, tr )
+        if tv.kind = cast( uint8, MV_NONE ) then return
+        dim as MirInst sx
+        sx.op = cast( uint16, M_SEXT )
+        sx.ty = cast( uint8, smt )
+        sx.a = tv
+        dim as MirValue back = Emit( c, sx )
+        if back.kind = cast( uint8, MV_NONE ) then return
+        dim as MirInst ne_
+        ne_.op = cast( uint16, M_ICMP_NE )
+        ne_.ty = cast( uint8, MT_I8 )
+        ne_.a = back
+        ne_.b = v
+        failed = Emit( c, ne_ )
+    end if
+    if failed.kind = cast( uint8, MV_NONE ) then return
+    ThrowOverflow_( c, id, failed )
+end sub
+
+end namespace

@@ -43,6 +43,7 @@ extern "c"   '' NON-FBCALL: src/c/errjmp.c's two entry points, plain C.
 	'' Defined below, after hCtx: the thrower calls them and sits between.
 	declare sub fb_ErrorJmpGo alias "fb_ErrorJmpGo" ( )
 	declare sub fb_ErrorJmpDisarm alias "fb_ErrorJmpDisarm" ( )
+	declare sub tkort_TraceCapture alias "tkort_TraceCapture" ( )   '' err/trace.tiko
 end extern
 
 
@@ -77,6 +78,7 @@ private function hErrMessage( byval n as int32 ) as zstring ptr
 	case 17 : return @"end of file"
 	case 18 : return @"array not dimensioned"
 	case 19 : return @"wrong number of dimensions"
+	case 20 : return @"integer overflow"   '' tiko's own (-eoverflow), past fbc's 19
 	end select
 	return @""
 end function
@@ -138,6 +140,7 @@ private sub hDie( byval err_num as int32, byval line_num as int32, _
                   byval msg as zstring ptr )
 
 	dim as zstring ptr em = hFormat( err_num, line_num, mod_name, fun_name, msg )
+	tkort_TraceCapture( )   '' -etrace's chain, while its frames are still on the stack
 
 	'' Published, not printed -- fb_hRtExit shows it on the way out.
 	TKORT_CTX_ERRMSG() = em
@@ -243,6 +246,7 @@ function fb_ErrorJmpBuf alias "fb_ErrorJmpBuf" ( ) as any ptr
 	dim as uinteger a = cast( uinteger, @ctx->jmp_raw(0) )
 	a = (a + 15) and (not cast( uinteger, 15 ))
 	ctx->jmp_armed = 1
+	ctx->jmp_frame = ctx->frame_top   '' -etrace: the handler's procedure heads the chain again
 	return cast( any ptr, a )
 end function
 
@@ -257,6 +261,7 @@ sub fb_ErrorJmpGo alias "fb_ErrorJmpGo" ( )
 	if( ctx->jmp_armed = 0 ) then return
 	dim as uinteger a = cast( uinteger, @ctx->jmp_raw(0) )
 	a = (a + 15) and (not cast( uinteger, 15 ))
+	ctx->frame_top = ctx->jmp_frame   '' every frame the jump skips is popped (err/trace.tiko)
 	fb_ErrorJmpGoAt( cast( any ptr, a ) )
 end sub
 

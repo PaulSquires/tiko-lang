@@ -35,6 +35,27 @@ program where a wrong answer costs more than speed buys, ship checked. The
 parts of `-exx` are available one at a time as `-earray`, `-enullptr` and
 `-elocation`.
 
+Two more checks are tiko's own. `-eoverflow` stops the program with runtime
+error 20, *integer overflow*, where signed arithmetic would wrap: an `int32`
+holding 2147483647 that is given `+= 1`. Unsigned arithmetic and explicit
+conversions such as `clng` keep wrapping. `-etrace` prints, under the message,
+the calls that led to the error:
+
+```text
+Stack trace (most recent call first):
+  TOTAL() at line 8 of checked.tiko
+  (module level) at line 14 of checked.tiko
+```
+
+The `debug` [profile](profiles.md) turns both on. Neither is part of `-exx`,
+so a program built with `-exx` alone behaves as under FreeBASIC.
+
+````admonish warning title="Status in this version"
+`-eoverflow` and `-etrace` arrive after tiko 0.2.0, the version these examples
+are checked against: it refuses both options, and its `debug` profile is
+`-g -exx -O0`.
+````
+
 [Arrays](../arrays/index.md) and [Error Handling](../errors/index.md) say more
 about the errors themselves.
 

@@ -1,0 +1,12 @@
+'' -eoverflow stops at the toolchain's pkg/: std wraps on purpose (AddWrapping is 'a + b',
+'' MulChecked multiplies and then tests), and a debug build compiles std with its options.
+#import "std/numeric"
+#import "std/outcome"
+using numeric, outcome
+dim as int64 big = 9223372036854775807
+print AddWrapping( big, 1ll )
+print MulChecked( big, 2ll ).HasValue( )
+print MulSaturating( big, 3ll )
+print "program's own:"
+dim as int64 r = big + 1
+print r

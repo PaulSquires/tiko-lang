@@ -125,6 +125,7 @@ extern "c"   '' NON-FBCALL: libc, and fbc's own internals, all declared plain.
 	declare sub tkrt_AllocateMainFBThread alias "fb_AllocateMainFBThread" ( )
 	declare sub tkrt_TlsFreeCtxTb alias "fb_TlsFreeCtxTb" ( )
 	declare sub tkrt_DevScrnEnd alias "fb_DevScrnEnd" ( byval handle as FB_FILE ptr )
+	declare function tkort_TraceText alias "tkort_TraceText" ( ) as zstring ptr   '' err/trace.tiko
 
 	#ifdef ENABLE_MT
 		'' ONLY IN libfbmt.a -- there is no single-threaded definition anywhere,
@@ -224,6 +225,18 @@ sub tkort_hRtExit alias "fb_hRtExit" ( )
 	dim as any ptr msg = TKORT_CTX_ERRMSG()
 	if( msg <> nullptr ) then
 		crt_fputs( cptr( zstring ptr, msg ), stderr )
+		'' ...and -etrace's chain under it, captured when the program died (err/trace.tiko).
+		'' After a blank line: the abort message ends with one, an assert's with a newline only.
+		dim as zstring ptr tr = tkort_TraceText( )
+		if( tr[0] <> 0 ) then
+			dim as zstring ptr m = cptr( zstring ptr, msg )
+			dim as integer n = 0
+			while( m[n] <> 0 )
+				n += 1
+			wend
+			if( (n < 2) orelse (m[n - 2] <> 10) ) then crt_fputs( @!"\n", stderr )
+			crt_fputs( tr, stderr )
+		end if
 	end if
 
 end sub

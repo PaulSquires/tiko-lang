@@ -1,0 +1,13 @@
+'' RUN: -etrace on the signal path -- a null write is runtime error 12 with no line of its own,
+'' and the chain names the procedure and line it happened at.
+'' TEST: cli
+'' ARGS: -e -etrace -target windows-x86_64 tests/codegen/src/trace-signal.tiko -o tests/codegen/tracesignal.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/tracesignal.exe
+'' EXPECT-RUN-EXIT: 12
+'' EXPECT-RUN-OUT: crash
+'' EXPECT-RUN-OUT: Aborting due to runtime error 12 ("segmentation violation" signal)
+'' EXPECT-RUN-OUT: CRASH() at line 5 of
+'' EXPECT-RUN-OUT: CALLS() at line 8 of
+'' EXPECT-RUN-OUT: (module level) at line 10 of

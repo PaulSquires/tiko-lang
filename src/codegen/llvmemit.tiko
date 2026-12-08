@@ -203,27 +203,6 @@ private function ValType( byref e as EmitCtx, byref v as MirValue ) as string
     return "void"
 end function
 
-'' AN INTEGER CONSTANT IS NOT A POINTER. MIR carries a null pointer as the number 0 --
-'' at its level a pointer IS an integer -- and LLVM will not take one: 'store ptr 0' is
-'' rejected with "integer constant must have integer type". A zero is 'null'; anything
-'' else is a genuine address literal and needs the conversion spelled out.
-private function IntAsPtr( byval n as int64 ) as string
-    if n = 0 then return "null"
-    return "inttoptr (i64 " & str( n ) & " to ptr)"
-end function
-
-'' Does this rendered constant read as a plain integer? A folded temp carries TEXT,
-'' not a kind, so this is the only way to tell one from a float or an expression.
-private function IsIntegerText_( byref t as string ) as boolean
-    if len( t ) = 0 then return false
-    for i as int32 = 0 to len( t ) - 1
-        dim as uint8 ch = t[i]
-        if (i = 0) andalso ((ch = 45) orelse (ch = 43)) then continue for
-        if (ch < 48) orelse (ch > 57) then return false
-    next
-    return true
-end function
-
 private function ValStr( byref e as EmitCtx, byref v as MirValue ) as string
     select case v.kind
     case MV_TEMP
@@ -344,18 +323,6 @@ private sub Line( byref e as EmitCtx, byref t as string )
     end if
     e.outp += "  " & t & chr( 10 )
 end sub
-
-'' THE WIDTH OF AN LLVM INTEGER TYPE, 0 for anything else.
-private function IntTypeBits_( byref ty as string ) as int32
-    select case ty
-    case "i8"  : return 8
-    case "i16" : return 16
-    case "i32" : return 32
-    case "i64" : return 64
-    case "i128" : return 128
-    end select
-    return 0
-end function
 
 '' FLOAT TO INTEGER AS x86 CONVERTS IT. fptosi and fptoui are POISON for a value out of
 '' range and for NaN, so at -O2 'clng( 1e20 )' and 'cuint( -1.0 )' printed register
@@ -725,6 +692,15 @@ private sub EmitInst( byref e as EmitCtx, byref ins as MirInst )
             end if
         end if
         Line( e, res & " = " & o & " " & ty & " " & ValStr( e, ins.a ) & ", " & cnt )
+
+    '' -eoverflow's question, answered by LLVM at the operands' own width: only the flag is
+    '' kept, widened as a comparison's is. The value is the plain operation beside it.
+    case M_SADD_OVF, M_SSUB_OVF, M_SMUL_OVF
+        dim as string ot = ValType( e, ins.a )
+        dim as string fn = "llvm." & iif( op = M_SADD_OVF, "sadd", iif( op = M_SSUB_OVF, "ssub", "smul" ) ) & ".with.overflow." & ot
+        Line( e, res & ".o = call {" & ot & ", i1} @" & fn & "(" & ot & " " & ValStr( e, ins.a ) & ", " & ot & " " & ValStr( e, ins.b ) & ")" )
+        Line( e, res & ".f = extractvalue {" & ot & ", i1} " & res & ".o, 1" )
+        Line( e, res & " = zext i1 " & res & ".f to " & ty )
 
     '' NEGATION IS A SUBTRACTION FROM ZERO on an integer and its own instruction on a
     '' float, where 'fsub 0.0, x' is NOT the same thing: it gets -0.0 wrong.
@@ -1339,6 +1315,13 @@ private function IntrinsicDecls _
         r += "declare void @llvm.va_copy(ptr, ptr) nounwind" & chr( 10 )
     end if
     if Called_( called, "llvm.trap" ) then r += "declare void @llvm.trap() cold noreturn nounwind" & chr( 10 )
+    dim as string ovk( ... ) = { "sadd", "ssub", "smul" }   '' -eoverflow's, at each integer width
+    for i as int32 = lbound( ovk ) to ubound( ovk )
+        for j as int32 = lbound( ints ) to ubound( ints )
+            dim as string n = "llvm." & ovk( i ) & ".with.overflow." & ints( j )
+            if Called_( called, n ) then r += "declare {" & ints( j ) & ", i1} @" & n & "(" & ints( j ) & ", " & ints( j ) & ") nounwind" & chr( 10 )
+        next
+    next
 
     '' The four libm functions with no intrinsic. Declared with their real signatures
     '' so that LLVM does not invent one from the call.

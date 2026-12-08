@@ -1,0 +1,10 @@
+'' RUN: -eoverflow on the operation itself -- a 64-bit multiply that does not fit, inside a
+'' function, is runtime error 20 at the multiply's line.
+'' TEST: cli
+'' ARGS: -eoverflow -target windows-x86_64 tests/codegen/src/overflow-mul.tiko -o tests/codegen/ovfmul.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ovfmul.exe
+'' EXPECT-RUN-EXIT: 20
+'' EXPECT-RUN-OUT: 4611686018427387904
+'' EXPECT-RUN-OUT: Aborting due to runtime error 20 (integer overflow) at line 3 of

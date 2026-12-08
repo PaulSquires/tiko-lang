@@ -271,7 +271,7 @@ private function OptionLines_( byref ctx as Tko.CompilerContext ) as string
          " O=" & o->optLevel & iif( o->optSize, "s", "" ) & " mt=" & iif( Tko.LinkThreadSafe( ctx ), 1, 0 ) & _
          " w=" & iif( o->warningsAsErrors, 1, 0 ) & " maxinstdepth=" & o->maxInstDepth & _
          " pic=" & iif( o->pic orelse (o->outKind = Tko.OUT_DLL), 1, 0 ) & _
-         " asan=" & iif( o->sanitizeAddress, 1, 0 ) & nl
+         " asan=" & iif( o->sanitizeAddress, 1, 0 ) & " tc=" & o->tikoChecks & nl
     '' ...pic= because clang compiles a module's IR with -fPIC under '-pic' or '-dll' on
     '' ELF (CompileIr): an object cached by a program build is PIE code, and a shared
     '' library given it is refused by ld. Keyed on both, so neither reuses the other's.

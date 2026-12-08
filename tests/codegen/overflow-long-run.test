@@ -1,0 +1,10 @@
+'' RUN: -eoverflow -- 'l += 1' at the top of a long is runtime error 20 with its line: the
+'' INTEGER sum is fine, the narrowing back into the long is what overflows.
+'' TEST: cli
+'' ARGS: -eoverflow -target windows-x86_64 tests/codegen/src/overflow-long.tiko -o tests/codegen/ovflong.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ovflong.exe
+'' EXPECT-RUN-EXIT: 20
+'' EXPECT-RUN-OUT: before
+'' EXPECT-RUN-OUT: Aborting due to runtime error 20 (integer overflow) at line 5 of

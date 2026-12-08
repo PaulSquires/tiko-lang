@@ -1,0 +1,10 @@
+'' -etrace without -exx: a crash through a null pointer is a signal, whose abort message has no
+'' line at all -- the chain gives it one.
+sub crash( byval p as integer ptr )
+    print "crash"
+    *p = 5
+end sub
+sub calls( )
+    crash( 0 )
+end sub
+calls( )

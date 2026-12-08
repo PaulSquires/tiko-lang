@@ -190,6 +190,13 @@ namespace Tko.Mir
         OP( M_VA_ARG,     "va.arg",     1, true  )
         OP( M_VA_END,     "va.end",     1, false )
         OP( M_VA_COPY,    "va.copy",    2, false )
+        '' -eoverflow (lowerovf.tiko): WOULD THIS SIGNED OPERATION OVERFLOW? 'a' and 'b' at one
+        '' integer type; the result is 1 or 0, at the instruction's type. LLVM's
+        '' llvm.s{add,sub,mul}.with.overflow, of which only the flag is used: the value is the
+        '' plain add, sub or mul emitted beside it. Last, so every older opcode keeps its number.
+        OP( M_SADD_OVF,   "sadd.ovf",   2, true  )
+        OP( M_SSUB_OVF,   "ssub.ovf",   2, true  )
+        OP( M_SMUL_OVF,   "smul.ovf",   2, true  )
     #endmacro
 
     enum MirOp

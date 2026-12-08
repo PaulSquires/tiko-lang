@@ -110,7 +110,7 @@ A subcommand is the first word on the command line. It builds a project from its
 | `-edebug` | define __FB_DEBUG__ as -1 (one part of -g) |
 | `-edebuginfo` | emit debug information alone (one part of -g) |
 | `-eunwind` | unwind information (one part of -e; always emitted) |
-| `-O‹level›` | optimisation level 0-3, or `s` for size (which also links the size-optimised runtime) |
+| `-O‹level›` | optimisation level 0-3, or s for size |
 | `-mt` | link the thread-safe runtime |
 | `-pic` | position-independent code, for a Unix shared library (Linux only) |
 | `-m ‹name›` | which module owns main; the others become module constructors |
@@ -192,4 +192,4 @@ A subcommand is the first word on the command line. It builds a project from its
 | `--build-only-unit ‹n›` | internal to 'tiko build': compile root n alone into the cache, and link nothing |
 | `--bootstrap-subset-check` | reject constructs outside the self-hosting subset |
 
-<!-- 110 options, generated 2026-12-01 from src/driver/options.ti at a0eaa44ce -->
+<!-- 110 options, generated 2026-12-08 from src/driver/options.ti at a0eaa44ce -->

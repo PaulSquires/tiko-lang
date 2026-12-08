@@ -63,6 +63,7 @@ constructor DriverOptions( )
     this.debugInfo = false
     this.threadSafe = false
     this.sanitizeAddress = false
+    this.tikoChecks = 0
     this.guiSubsystem = false
     this.stackSize = 2097152
     this.optLevel = 0
@@ -547,7 +548,7 @@ private function SourceOptionOk_ _
          Tko.OPT_ERRCHK, Tko.OPT_ERRCHKX, Tko.OPT_ERRCHKXX, Tko.OPT_DEBUG, _
          Tko.OPT_EARRAY, Tko.OPT_ENULLPTR, Tko.OPT_ELOCATION, Tko.OPT_EARRAYDIMS, _
          Tko.OPT_EASSERT, Tko.OPT_EDEBUG, Tko.OPT_EDEBUGINFO, Tko.OPT_EUNWIND, _
-         Tko.OPT_OPTLEVEL, Tko.OPT_MT, Tko.OPT_PIC, Tko.OPT_MAINMOD, Tko.OPT_SANITIZE, _
+         Tko.OPT_EOVERFLOW, Tko.OPT_ETRACE, Tko.OPT_OPTLEVEL, Tko.OPT_MT, Tko.OPT_PIC, Tko.OPT_MAINMOD, Tko.OPT_SANITIZE, _
          Tko.OPT_TARGET, Tko.OPT_M64, Tko.OPT_M32, Tko.OPT_SUBSYS, Tko.OPT_STACK, _
          Tko.OPT_WERROR, Tko.OPT_WNO, Tko.OPT_WLEVEL, Tko.OPT_MAXERR, Tko.OPT_MAXINSTDEPTH, _
          Tko.OPT_COLOR, Tko.OPT_DIAGFMT, _
@@ -792,6 +793,8 @@ function Parse _
         case Tko.OPT_ELOCATION   : opts.errFlags or= 256
         case Tko.OPT_EUNWIND     : opts.errFlags or= 512
         case Tko.OPT_EARRAYDIMS  : opts.errFlags or= 1024
+        case Tko.OPT_EOVERFLOW   : opts.tikoChecks or= 1   '' tiko's own: not __FB_ERR__ bits
+        case Tko.OPT_ETRACE      : opts.tikoChecks or= 2
         case Tko.OPT_MT       : opts.threadSafe = true
 
         case Tko.OPT_OPTLEVEL
