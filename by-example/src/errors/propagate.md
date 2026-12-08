@@ -34,9 +34,45 @@ runtime error from `error n`, which jumps to a handler and, on the way out of
 a procedure, skips its cleanup; see [Error numbers and
 handlers](handlers.md).
 
+### The same with `?`
+
+`ParseEndpoint` passes `ParsePort`'s failure up unchanged, and four of its
+lines say only that. The postfix `?` says it in one character:
+
+```tiko
+    dim ep as Endpoint
+    ep.host = left( text, colon - 1 )
+    ep.port = ParsePort( mid( text, colon + 1 ) )?
+    return outcome.Ok( of Endpoint, ustring )( ep )
+```
+
+With that change the program prints the same three lines. `x?` is the value
+inside `x` when there is one; when there is not, the function returns at once,
+with `x`'s failure as its own, or `None` for an `Optional`. It is an ordinary
+`return`, so `defer`s and destructors run.
+
+The value types may differ, as `int32` and `Endpoint` do here. The failure
+travels as it is: the same failure type, or one the function's failure type
+has a constructor for. `LoadSetting` keeps its four lines, because it adds the
+key to the failure, and `?` adds nothing.
+
+| Refused | When |
+|---|---|
+| `TKO1330` | `?` on anything but an `Optional` or a `Result` |
+| `TKO1331` | `?` in a `sub`, a constructor, module-level code, or a function returning something else |
+| `TKO1332` | an `Optional`'s `?` in a function returning a `Result`, or the reverse |
+| `TKO1333` | a failure the function's failure type cannot be built from |
+
+```admonish warning title="Status in this version"
+The postfix `?` arrives after tiko 0.2.0, the version these examples are
+checked against, which reads `ParsePort( ... )?` as a syntax error.
+```
+
 ### Activities
 
 1. Make `ParseEndpoint` refuse an empty host, and check that `LoadSetting`
    adds its context to the new failure without any change of its own.
 2. Change the loop to stop at the first failing setting, as a configuration
    loader that must not run with a half-read file would.
+3. Use `?` in `LoadSetting` as well. Which part of the output changes, and
+   why?

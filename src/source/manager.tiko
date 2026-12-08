@@ -62,6 +62,24 @@ function SourceManager.IsBuiltin( byval loc as SourceLoc ) as boolean
     return (f->displayPath = this.builtinName)
 end function
 
+sub SourceManager.SetStrict( byval id as FileId )
+    dim as SourceFile ptr f = this.FileAt( id )
+    if f = nullptr then return
+    f->isStrict = true
+    this.anyStrict = true
+end sub
+
+function SourceManager.IsStrictLoc( byval loc as SourceLoc ) as boolean
+    if (this.anyStrict = false) orelse (loc = LOC_NONE) then return false
+    dim as FileId fid = FILE_NONE
+    this.LocOffset( loc, fid )
+    dim as SourceFile ptr f = this.FileAt( fid )
+    if f = nullptr then return false
+    if (f->originFile <> FILE_NONE) andalso (f->isStrict = false) then f = this.FileAt( f->originFile )
+    if f = nullptr then return false
+    return f->isStrict
+end function
+
 function SourceManager.PathOf( byval id as FileId ) as string
     dim as SourceFile ptr f = this.FileAt( id )
     if f = nullptr then return "<none>"

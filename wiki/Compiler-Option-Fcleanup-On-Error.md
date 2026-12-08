@@ -49,6 +49,7 @@ Without a handler, the same cleanups run and the program then aborts with the me
 
 ## Remarks
 
+- A [strict file](Category-Strict)'s procedures behave as if compiled with this option, whatever the command line says.
 - The choice is per procedure: a procedure compiled without the option (a library, FreeBASIC code) is passed over as before, and the ones compiled with it around it still clean up.
 - An error raised by a cleanup while they run ends the program at once, with that error, as C++'s `terminate` does.
 - A hardware fault the runtime turns into an error (a null pointer read without [`-exx`](Compiler-Option-Exx), a division by zero) runs no cleanup: memory may be corrupt.
@@ -64,6 +65,7 @@ Without a handler, the same cleanups run and the program then aborts with the me
 ### See also
 
 - [Error Propagation](Category-Error-Propagation)
+- [Strict Files](Category-Strict)
 - [Error Handling](Error-Handling)
 - [Compiler Option: -etrace](Compiler-Option-Etrace)
 - [Defer](Category-Defer)

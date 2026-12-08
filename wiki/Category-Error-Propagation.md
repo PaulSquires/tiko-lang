@@ -80,7 +80,7 @@ Save( "a" )?                                             ' propagate it
 discard Save( "a" )                                      ' drop it, on purpose
 ```
 
-`discard` is a contextual word: a program with its own procedure called `discard` keeps it, and inside a type with a `Discard` method the word is that method. A warning that must not appear at all is switched off with `-Wno-TKO1151`.
+`discard` is a contextual word: a program with its own procedure called `discard` keeps it, and inside a type with a `Discard` method the word is that method. A warning that must not appear at all is switched off with `-Wno-TKO1151`. In a [strict file](Category-Strict) TKO1151 is an error, and `-Wno-TKO1151` does not silence it.
 
 ### `mustuse` Types
 
@@ -94,7 +94,7 @@ end type
 
 ## Runtime Errors
 
-A runtime error -- `error 5`, an array bounds check, `Value( )` of an empty `Optional` -- leaves through [`On Error`](On-Error) or ends the program, and by default no destructor or `defer` of the procedures it leaves runs, as in FreeBASIC. [`-fcleanup-on-error`](Compiler-Option-Fcleanup-On-Error) changes that for the code it compiles.
+A runtime error -- `error 5`, an array bounds check, `Value( )` of an empty `Optional` -- leaves through [`On Error`](On-Error) or ends the program, and by default no destructor or `defer` of the procedures it leaves runs, as in FreeBASIC. [`-fcleanup-on-error`](Compiler-Option-Fcleanup-On-Error) changes that for the code it compiles, and so does [`#strict`](Category-Strict) for the file it is written in.
 
 ## Differences from FreeBASIC
 
@@ -106,4 +106,5 @@ A runtime error -- `error 5`, an array bounds check, `Value( )` of an empty `Opt
 - [Optional](Category-Optional)
 - [Sum Types](Category-Sum-Types)
 - [Compiler Option: -fcleanup-on-error](Compiler-Option-Fcleanup-On-Error)
+- [Strict Files](Category-Strict)
 - [Error Handling](Error-Handling)

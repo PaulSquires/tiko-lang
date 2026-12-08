@@ -248,6 +248,7 @@
 - [Building](building/index.md)
   - [Options in the source](building/cmdline.md)
   - [Checked builds](building/checked.md)
+  - [Strict files](building/strict.md)
   - [Separate compilation](building/separate.md)
   - [Static libraries](building/libraries.md)
   - [Projects](building/projects.md)

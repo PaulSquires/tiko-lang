@@ -37,6 +37,35 @@ that can be created with no arguments.
 Within that rule `E` can be any type. A `ustring` is enough to tell a person what went wrong;
 a type with a code field lets a program branch on the reason.
 
+### A result nobody checks
+
+A `Result` used as a statement is a failure nobody hears about, and the
+compiler says so:
+
+```tiko
+ParsePort( "80x" )                      '' the failure is lost
+discard ParsePort( "8080" )             '' lost on purpose: no warning
+print ParsePort( "443" ).ValueOr( 0 )
+```
+
+```text
+save.tiko(13,1): warning TKO1151: the 'result( of int32, ustring )' that 'parseport( )' returns is discarded: check it, propagate it with '?', or write 'discard parseport( ... )'
+     |
+  13 | ParsePort( "80x" )                      '' the failure is lost
+     | ^
+```
+
+The same holds for an `Optional`. `discard` in front of a call says the loss
+is intended. A type of your own asks for the same treatment with `mustuse`:
+after `type ParseError mustuse`, every function returning a `ParseError` warns
+when its result is dropped. `-Wno-TKO1151` switches the warning off, except in
+a [strict file](../building/strict.md), where it is an error.
+
+```admonish warning title="Status in this version"
+`TKO1151`, `discard` and `mustuse` arrive after tiko 0.2.0, which compiles the
+first line above without a word and refuses the second.
+```
+
 ### Activities
 
 1. Give `ParsePort` a fourth failure: a port below 1024 is "reserved".

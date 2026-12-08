@@ -245,6 +245,17 @@ sub CheckOverridePromise _
         if kept.Contains( cast( uint32, id ) ) then continue for
         diags.Report( TKO0621, PointRange( ast.Loc( id ) ), names.Spelling( sp->name ) )
     next
+    '' ...AND THE PROMISE NOT MADE: a declaration that filled an inherited slot without saying
+    '' 'override' (fbc accepts it). TKO1343 exists only in a '#strict' file -- the engine drops it
+    '' anywhere else. A destructor needs no 'override': every type has one.
+    for i as int32 = 0 to store.overrode.Count - 1
+        dim as NodeId id = cast( NodeId, store.overrode[i] )
+        if ast.Kind( id ) <> N_PROC then continue for
+        dim as StmtPayload ptr sp = ast.StmtOf( id )
+        if (sp->extra and PF_OVERRIDE) <> 0 then continue for
+        if cast( TokenKind, sp->op ) = KW_DESTRUCTOR then continue for
+        diags.Report( TKO1343, PointRange( ast.Loc( id ) ), names.Spelling( sp->name ) )
+    next
 end sub
 
 '' ...AND A MATCH THAT IS NOT COMPATIBLE. The builder recorded WHY while matching; each

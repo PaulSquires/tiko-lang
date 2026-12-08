@@ -145,7 +145,7 @@ saved.Remove( token )            ' by the token Add returned: delegates have no 
 | a delegate into a procedure pointer | `TKO1009: 'delegate ...' does not convert to '... ptr'` |
 | two delegates compared | `TKO0720: no operator = compares this type` |
 | `@obj.Method` into a procedure pointer | `TKO1310` |
-| a lambda capturing a procedure's variable byref, converted | warning `TKO1311` |
+| a lambda capturing a procedure's variable byref, converted | warning `TKO1311` (an error in a [strict file](Category-Strict)) |
 | an empty delegate called, `-exx` | runtime error 7 |
 
 ## Implementation
