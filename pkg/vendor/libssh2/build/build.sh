@@ -132,6 +132,19 @@ EOF
     llvm-ar rcs "$W/ssh2.a" "$W"/o-static/*.o >> "$LOG" 2>&1 || fail "the archive"
     llvm-lib /out:"$(winpath "$W/done/libssh2_windows_x86_64.a")" "$(winpath "$W/ssh2.a")" \
         "$(winpath "$OSSL/lib/libcrypto.lib")" >> "$LOG" 2>&1 || fail "the merged archive"
+    # NO DEBUG INFO IN THE ARCHIVE. OpenSSL's VC targets compile /Zi, which clang-cl turns into
+    # CodeView inside every object -- 36.0 MB with it, 14.6 MB without
+    # (2026-12-08). A tiko program built without -g links byte-identical without it (measured).
+    # .llvm_addrsig GOES WITH IT: llvm-objcopy renumbers the symbols but not that section's
+    # indices into them, and lld-link with ICF then fails "invalid symbol index in addrsig section"
+    # (2026-12-08, libcurl.dll over libssh2's archive). Without it lld treats every symbol of the
+    # object as address-significant -- less folding, never a wrong one. tiko links /OPT:NOICF and
+    # never reads the section.
+    llvm-objcopy --strip-debug --remove-section=.llvm_addrsig "$W/done/libssh2_windows_x86_64.a" \
+        >> "$LOG" 2>&1 || fail "stripping the archive"
+    if llvm-objdump -h "$W/done/libssh2_windows_x86_64.a" | grep -q '\.debug\$'; then
+        echo "libssh2: libssh2_windows_x86_64.a still carries debug sections" >&2; exit 1
+    fi
 elif [ "$HOST" = macos ]; then
     # Apple's clang and ld64 (never bare 'clang': Homebrew's LLVM may be on PATH), arm64, macOS
     # 13.0 -- tiko's floor. OpenSSL's Configure line is vendor/libpq's for this host (RFC-0004

@@ -135,6 +135,19 @@ if [ "$HOST" = windows ]; then
     fi
     llvm-lib /out:"$(winpath "$W/done/libcurl_windows_x86_64.a")" "$(winpath "$W/st/lib/libcurl.lib")" \
         "$(winpath "$SSH2_A")" >> "$LOG" 2>&1 || fail "the merged archive"
+    # NO DEBUG INFO IN THE ARCHIVE. vendor/libssh2's archive is stripped already; this
+    # catches anything curl's own build adds. Before either strip: 38.0 MB, after: 16.6 MB
+    # (2026-12-08). A tiko program built without -g links byte-identical without it (measured).
+    # .llvm_addrsig GOES WITH IT: llvm-objcopy renumbers the symbols but not that section's
+    # indices into them, and lld-link with ICF then fails "invalid symbol index in addrsig section"
+    # (2026-12-08, libcurl.dll over libssh2's archive). Without it lld treats every symbol of the
+    # object as address-significant -- less folding, never a wrong one. tiko links /OPT:NOICF and
+    # never reads the section.
+    llvm-objcopy --strip-debug --remove-section=.llvm_addrsig "$W/done/libcurl_windows_x86_64.a" \
+        >> "$LOG" 2>&1 || fail "stripping the archive"
+    if llvm-objdump -h "$W/done/libcurl_windows_x86_64.a" | grep -q '\.debug\$'; then
+        echo "libcurl: libcurl_windows_x86_64.a still carries debug sections" >&2; exit 1
+    fi
 elif [ "$HOST" = macos ]; then
     # Apple's clang and ld64, arm64, macOS 13.0; OpenSSL's Configure line is vendor/libpq's and
     # vendor/libssh2's for this host (RFC-0004 FT-12), so libssl's libcrypto references resolve in
