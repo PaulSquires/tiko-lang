@@ -1304,6 +1304,9 @@
     '' pointer cannot carry the object -- symbols/methodassign.tiko. %1 is the method's type; %2 says, for
     '' a non-static method, that the object becomes the first argument.
     DIAG( TKO1310, SEV_ERROR,   "cannot take the address of method '%0' through an object: a procedure pointer does not carry the object; write 'procptr( %1.%0 )'%2" )
+    '' A lambda converted to a DELEGATE with a 'byref' capture (claude-docs CLOSURES-0.2.0.md section 4.3):
+    '' a delegate exists to be stored, and the capture is an address into a frame -- symbols/semdelegate.tiko.
+    DIAG( TKO1311, SEV_WARNING, "a delegate keeps '%0', captured byref, as an address into the frame that owns it; it dangles once that frame returns" )
 
 #endmacro
 

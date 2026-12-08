@@ -795,6 +795,57 @@ sub TypeContext.SetInterface( byval t as TypeId )
     this.types[cast( int32, t )].flags or= TF_INTERFACE
 end sub
 
+'' A CONST delegate is still one, as a const interface is.
+function TypeContext.IsDelegate( byval t as TypeId ) as boolean
+    if (t = TYPE_NONE) orelse (cast( int32, t ) >= this.types.Count) then return false
+    dim as TypeId u = this.Unqualify( t )
+    if (u = TYPE_NONE) orelse (cast( int32, u ) >= this.types.Count) then return false
+    return (this.types[cast( int32, u )].flags and TF_DELEGATE) <> 0
+end function
+
+function TypeContext.DelegateSig( byval t as TypeId ) as TypeId
+    if this.IsDelegate( t ) = false then return TYPE_NONE
+    return this.types[cast( int32, this.Unqualify( t ) )].inner
+end function
+
+sub TypeContext.SetDelegate( byval t as TypeId, byval sig as TypeId )
+    if (t = TYPE_NONE) orelse (cast( int32, t ) >= this.types.Count) then return
+    this.types[cast( int32, t )].flags or= TF_DELEGATE
+    this.types[cast( int32, t )].inner = sig
+end sub
+
+function TypeContext.CallableSig( byval t as TypeId ) as TypeId
+    dim as TypeId sig = this.DelegateSig( t )
+    if sig <> TYPE_NONE then return sig
+    return t
+end function
+
+function TypeContext.ClosureSig( byval t as TypeId ) as TypeId
+    if (t = TYPE_NONE) orelse (cast( int32, t ) >= this.types.Count) then return TYPE_NONE
+    dim as TypeId u = this.Unqualify( t )
+    if (u = TYPE_NONE) orelse (cast( int32, u ) >= this.types.Count) then return TYPE_NONE
+    if (this.types[cast( int32, u )].flags and TF_CLOSURE) = 0 then return TYPE_NONE
+    return this.types[cast( int32, u )].inner
+end function
+
+'' ...ON EVERY QUALIFIED COPY TOO: (Un)Qualify find a UDT's variants by name and EXACT flags, so a
+'' 'const' copy made before this would otherwise stop unqualifying to the type itself.
+sub TypeContext.SetClosureSig( byval t as TypeId, byval sig as TypeId )
+    if (t = TYPE_NONE) orelse (cast( int32, t ) >= this.types.Count) then return
+    dim as TypeInfo ptr src = @this.types[cast( int32, t )]
+    dim as TypeId i = this.byName.Lookup( TypeKey_( src->kind, src->name, src->declScope, 0 ) )
+    while i <> TYPE_NONE
+        dim as TypeInfo ptr c2 = @this.types[cast( int32, i )]
+        if (c2->kind = src->kind) andalso (c2->name = src->name) andalso (c2->declScope = src->declScope) then
+            c2->flags or= TF_CLOSURE
+            c2->inner = sig
+        end if
+        i = this.byName.After( i )
+    wend
+    src->flags or= TF_CLOSURE
+    src->inner = sig
+end sub
+
 function TypeContext.ElemCount( byval t as TypeId ) as int32
     if (t = TYPE_NONE) orelse (cast( int32, t ) >= this.types.Count) then return 0
     return this.types[cast( int32, t )].elems
@@ -1049,6 +1100,8 @@ function TypeContext.Name( byval t as TypeId ) as string
         if isSub then return prefix & "sub( " & ps & " )"
         return prefix & "function( " & ps & " ) as " & this.Name( rt )
     case TK_UDT, TK_ENUM, TK_TYPEDEF, TK_FORWARD
+        '' A DELEGATE reads as it is written: 'delegate function( as long ) as long'.
+        if (this.types[cast( int32, t )].flags and TF_DELEGATE) <> 0 then return prefix & "delegate " & this.Name( this.Inner( this.Inner( t ) ) )
         dim as InternId nm = this.types[cast( int32, t )].name
         if (this.names <> nullptr) andalso (nm <> INTERN_NONE) then
             '' A GENERIC INSTANCE IS NAMED BY ITS KEY, 'orderedmapiterator<6,6>' -- the argument

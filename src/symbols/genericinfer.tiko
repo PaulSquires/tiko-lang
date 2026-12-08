@@ -68,6 +68,105 @@ function ProcPtrTypeOfName_ _
     return c.types->Pointer_( c.types->ProcType( ret, ps, false, (pp->extra and Tko.PF_PASCAL) <> 0 ) )
 end function
 
+'' A LAMBDA PASSED FOR A 'delegate function( ... ) as U' PARAMETER (claude-docs CLOSURES-0.2.0.md
+'' section 5.6): type parameter 'want' read off the lambda's DECLARED parameter and result types
+'' wherever the delegate's signature names it bare -- matching, not lambda type inference. 1 when
+'' 'dtr' is a delegate type-ref (whatever was learnt merged into 'got'), -1 when two answers
+'' disagree, 0 when it is not a delegate at all.
+private function DlgBareName_( byref c as Ctx, byval tr as Tko.NodeId ) as Tko.InternId
+    if (tr = Tko.NODE_NONE) orelse (c.ast->Kind( tr ) <> Tko.N_TYPEREF) then return 0
+    if (c.ast->Flags( tr ) and (Tko.NF_PTR or Tko.NF_PROC_TYPE or Tko.NF_ARRAY)) <> 0 then return 0
+    if StmtOf( c, tr )->count > 0 then return 0
+    return StmtOf( c, tr )->name
+end function
+
+private function DlgMerge_( byref c as Ctx, byref got as Tko.TypeId, byval t as Tko.TypeId ) as boolean
+    if t = Tko.TYPE_NONE then return true
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if got = Tko.TYPE_NONE then got = t
+    return (got = t)
+end function
+
+function InferDelegateArg_ _
+    ( byref c as Ctx, byval dtr as Tko.NodeId, byval argNode as Tko.NodeId, _
+      byval want as Tko.InternId, byval scope_ as Tko.ScopeId, byref got as Tko.TypeId ) as int32
+
+    if (dtr = Tko.NODE_NONE) orelse (c.ast->Kind( dtr ) <> Tko.N_TYPEREF) then return 0
+    if (c.ast->Flags( dtr ) and Tko.NF_PROC_TYPE) = 0 then return 0
+    dim as Tko.StmtPayload ptr dp = StmtOf( c, dtr )
+    if (dp->extra and Tko.PF_DELEGATE) = 0 then return 0
+    '' THE LAMBDA'S OWN DECLARATION: a capturing one's invoke (its receiver first), or the
+    '' procedure a non-capturing one is '@' over.
+    dim as Tko.NodeId a = argNode
+    while (a <> Tko.NODE_NONE) andalso (c.ast->Kind( a ) = Tko.N_PAREN)
+        dim as Tko.ListPayload ptr lp = ListOf( c, a )
+        if lp->count <> 1 then return 1
+        a = cast( Tko.NodeId, c.ast->ChildSlot( lp->first ) )
+    wend
+    if a = Tko.NODE_NONE then return 1
+    dim as Tko.NodeId ln = Tko.NODE_NONE
+    dim as int32 skip = 0
+    if c.ast->Kind( a ) = Tko.N_CLOSURE then
+        ln = StmtOf( c, a )->a
+        skip = 1
+    elseif c.ast->Kind( a ) = Tko.N_ADDROF then
+        dim as Tko.NodeId op = c.ast->UnaryOf( a )->operand
+        if (op <> Tko.NODE_NONE) andalso (c.ast->Kind( op ) = Tko.N_IDENT) then
+            dim as Tko.Symbol ptr sy = c.syms->SymbolAt( c.syms->Lookup( scope_, IdentNameOf( c, op ) ) )
+            if sy <> nullptr then
+                if (sy->kind = cast( uint8, Tko.SYM_PROC )) andalso (sy->nextOverload = Tko.SYMBOL_NONE) then ln = cast( Tko.NodeId, sy->payload )
+            end if
+        end if
+    end if
+    if (ln = Tko.NODE_NONE) orelse (c.ast->Kind( ln ) <> Tko.N_PROC) then return 1
+    dim as Tko.StmtPayload ptr lpp = StmtOf( c, ln )
+    if (lpp->extra and Tko.PF_GENERIC_PROC) <> 0 then return 1
+    if DlgBareName_( c, dp->a ) = want then
+        if lpp->a = Tko.NODE_NONE then return 1
+        if DlgMerge_( c, got, ResolveTypeRef( c, lpp->a, scope_ ) ) = false then return -1
+    end if
+    dim as int32 li = 0
+    for i as int32 = 0 to dp->count - 1
+        dim as Tko.NodeId dprm = c.ast->ChildAt( dp->first, i )
+        if c.ast->Kind( dprm ) <> Tko.N_PARAM then continue for
+        '' The lambda's parameter in the same position, past its receiver.
+        dim as Tko.NodeId lprm = Tko.NODE_NONE
+        while li < lpp->count
+            dim as Tko.NodeId cand = c.ast->ChildAt( lpp->first, li )
+            li += 1
+            if c.ast->Kind( cand ) <> Tko.N_PARAM then continue while
+            if skip > 0 then
+                skip -= 1
+                continue while
+            end if
+            lprm = cand
+            exit while
+        wend
+        if lprm = Tko.NODE_NONE then return 1
+        if DlgBareName_( c, StmtOf( c, dprm )->a ) <> want then continue for
+        if StmtOf( c, lprm )->a = Tko.NODE_NONE then continue for
+        if DlgMerge_( c, got, ResolveTypeRef( c, StmtOf( c, lprm )->a, scope_ ) ) = false then return -1
+    next
+    return 1
+end function
+
+'' ...over every parameter of the generic 'gp' and argument of the call 'cl': the type the lambdas
+'' agree 'want' is, or TYPE_NONE. Their answer wins over the other arguments', which then convert:
+'' 'Apply( 4, function( byval v as long ) ... )' is T = long, not the literal's integer.
+function DelegateAnswer_ _
+    ( byref c as Ctx, byval gp as Tko.StmtPayload ptr, byval cl as Tko.ListPayload ptr, _
+      byval want as Tko.InternId, byval scope_ as Tko.ScopeId ) as Tko.TypeId
+    dim as Tko.TypeId got = Tko.TYPE_NONE
+    for k as int32 = 0 to gp->count - 1
+        if k >= cl->count then exit for
+        dim as Tko.NodeId prm = c.ast->ChildAt( gp->first, k )
+        if c.ast->Kind( prm ) <> Tko.N_PARAM then continue for
+        if InferDelegateArg_( c, StmtOf( c, prm )->a, c.ast->ChildAt( cl->first, k ), want, scope_, got ) < 0 then return Tko.TYPE_NONE
+    next
+    return got
+end function
+
 function InferArgType_ _
     ( byref c as Ctx, byval a as Tko.NodeId, byval scope_ as Tko.ScopeId ) as Tko.TypeId
 

@@ -1,0 +1,182 @@
+#module "events"
+'' std/events -- events: lists of DELEGATE handlers, added, removed and raised
+''
+''     #import "std/events"
+''
+''     dim as events.Event1( of ustring ) saved
+''     dim as int32 token = saved.Add( sub( byref p as ustring ) : print "saved "; p : end sub )
+''     saved.Add( @auditLog.OnSaved )          '' a bound method: auditLog is borrowed, not kept
+''     saved.Raise( "report.pdf" )             '' calls both, in the order they were added
+''     saved.Remove( token )
+''
+'' Event0, Event1( of A ) and Event2( of A, B ) take handlers of no, one and two arguments,
+'' each passed BYREF: 'delegate sub( )', 'delegate sub( byref a as A )' and
+'' 'delegate sub( byref a as A, byref b as B )'. A handler is any delegate of that type -- a
+'' procedure, a lambda, a capturing lambda, a bound method.
+''
+'' REMOVE TAKES THE TOKEN ADD RETURNED, because delegates have no equality: two lambdas with
+'' equal captures are not meaningfully the same handler. A token is never reused by its event.
+''
+'' RAISE CALLS A SNAPSHOT: a handler may Add or Remove handlers of the same event while it is
+'' being raised, and that changes the next Raise, not this one.
+''
+'' A BOUND METHOD BORROWS ITS OBJECT and a 'byref' capture its variable: remove the handler
+'' before the object or the frame goes (the compiler warns for a byref capture, TKO1311).
+
+#import "std/containers"
+
+public type Event0
+    private:
+    as containers.Array( of delegate sub( ) ) hs
+    as containers.Array( of int32 ) toks
+    as int32 last_
+
+    public:
+    '' Adds h, last in the order Raise calls; returns the token Remove takes.
+    declare function Add( byval h as delegate sub( ) ) as int32
+    '' Removes the handler Add returned 'token' for: FALSE when there is none.
+    declare function Remove( byval token as int32 ) as boolean
+    '' Calls every handler, in the order added.
+    declare sub Raise( )
+    declare const function Count( ) as int32
+    declare sub Clear( )
+end type
+
+function Event0.Add( byval h as delegate sub( ) ) as int32
+    this.last_ += 1
+    this.hs.Push( h )
+    this.toks.Push( this.last_ )
+    return this.last_
+end function
+
+function Event0.Remove( byval token as int32 ) as boolean
+    for i as int32 = 0 to this.toks.Count( ) - 1
+        if( this.toks[ i ] = token ) then
+            this.toks.Remove( i )
+            this.hs.Remove( i )
+            return TRUE
+        end if
+    next
+    return FALSE
+end function
+
+sub Event0.Raise( )
+    dim as containers.Array( of delegate sub( ) ) snap = this.hs
+    for i as int32 = 0 to snap.Count( ) - 1
+        dim as delegate sub( ) h = snap[ i ]
+        h( )
+    next
+end sub
+
+function Event0.Count( ) as int32
+    return this.hs.Count( )
+end function
+
+sub Event0.Clear( )
+    this.hs.Clear( )
+    this.toks.Clear( )
+end sub
+
+public type Event1( of A )
+    private:
+    as containers.Array( of delegate sub( byref a as A ) ) hs
+    as containers.Array( of int32 ) toks
+    as int32 last_
+
+    public:
+    '' Adds h, last in the order Raise calls; returns the token Remove takes.
+    declare function Add( byval h as delegate sub( byref a as A ) ) as int32
+    '' Removes the handler Add returned 'token' for: FALSE when there is none.
+    declare function Remove( byval token as int32 ) as boolean
+    '' Calls every handler, in the order added.
+    declare sub Raise( byref a as A )
+    declare const function Count( ) as int32
+    declare sub Clear( )
+end type
+
+function Event1( of A ).Add( byval h as delegate sub( byref a as A ) ) as int32
+    this.last_ += 1
+    this.hs.Push( h )
+    this.toks.Push( this.last_ )
+    return this.last_
+end function
+
+function Event1( of A ).Remove( byval token as int32 ) as boolean
+    for i as int32 = 0 to this.toks.Count( ) - 1
+        if( this.toks[ i ] = token ) then
+            this.toks.Remove( i )
+            this.hs.Remove( i )
+            return TRUE
+        end if
+    next
+    return FALSE
+end function
+
+sub Event1( of A ).Raise( byref a as A )
+    dim as containers.Array( of delegate sub( byref a as A ) ) snap = this.hs
+    for i as int32 = 0 to snap.Count( ) - 1
+        dim as delegate sub( byref a as A ) h = snap[ i ]
+        h( a )
+    next
+end sub
+
+function Event1( of A ).Count( ) as int32
+    return this.hs.Count( )
+end function
+
+sub Event1( of A ).Clear( )
+    this.hs.Clear( )
+    this.toks.Clear( )
+end sub
+
+public type Event2( of A, B )
+    private:
+    as containers.Array( of delegate sub( byref a as A, byref b as B ) ) hs
+    as containers.Array( of int32 ) toks
+    as int32 last_
+
+    public:
+    '' Adds h, last in the order Raise calls; returns the token Remove takes.
+    declare function Add( byval h as delegate sub( byref a as A, byref b as B ) ) as int32
+    '' Removes the handler Add returned 'token' for: FALSE when there is none.
+    declare function Remove( byval token as int32 ) as boolean
+    '' Calls every handler, in the order added.
+    declare sub Raise( byref a as A, byref b as B )
+    declare const function Count( ) as int32
+    declare sub Clear( )
+end type
+
+function Event2( of A, B ).Add( byval h as delegate sub( byref a as A, byref b as B ) ) as int32
+    this.last_ += 1
+    this.hs.Push( h )
+    this.toks.Push( this.last_ )
+    return this.last_
+end function
+
+function Event2( of A, B ).Remove( byval token as int32 ) as boolean
+    for i as int32 = 0 to this.toks.Count( ) - 1
+        if( this.toks[ i ] = token ) then
+            this.toks.Remove( i )
+            this.hs.Remove( i )
+            return TRUE
+        end if
+    next
+    return FALSE
+end function
+
+sub Event2( of A, B ).Raise( byref a as A, byref b as B )
+    dim as containers.Array( of delegate sub( byref a as A, byref b as B ) ) snap = this.hs
+    for i as int32 = 0 to snap.Count( ) - 1
+        dim as delegate sub( byref a as A, byref b as B ) h = snap[ i ]
+        h( a, b )
+    next
+end sub
+
+function Event2( of A, B ).Count( ) as int32
+    return this.hs.Count( )
+end function
+
+sub Event2( of A, B ).Clear( )
+    this.hs.Clear( )
+    this.toks.Clear( )
+end sub

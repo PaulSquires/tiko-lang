@@ -64,6 +64,10 @@ declare function TextMemberJudged_ ( byref c as Ctx, byval id as NodeId, byval b
 declare function IfaceDeleteRefused_ ( byref c as Ctx, byval v as NodeId, byval u as TypeId ) as boolean   '' semiface.tiko
 declare sub CheckIfaceForeign_ ( byref c as Ctx )   '' semiface.tiko
 declare sub ApplyIfaceWraps_ ( byref c as Ctx )   '' semiface.tiko
+declare sub WrapConvCast_ ( byref c as Ctx, byval v as NodeId, byval t as TypeId )   '' semiface.tiko: 'v' becomes 'cast( t, v )' after the walk
+declare function DelegateConvJudged_ ( byref c as Ctx, byval at as NodeId, byval lt as TypeId, byval rt as TypeId ) as boolean   '' semdelegate.tiko
+declare function MethodAddrThroughObject_ ( byref c as Ctx, byval n as NodeId, byref s as Symbol ptr, byref ps as Symbol ptr ) as NodeId   '' methodassign.tiko
+declare function DelegateCompareJudged_ ( byref c as Ctx, byval id as NodeId, byref opnm as string, byval lt as TypeId, byval rt as TypeId ) as boolean   '' semdelegate.tiko
 declare sub JudgeConversion_ _
     ( byref c as Ctx, byval at as NodeId, byval lt as TypeId, byval rt as TypeId, _
       byval byAssign as boolean )

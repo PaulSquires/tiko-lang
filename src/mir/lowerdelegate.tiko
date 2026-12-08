@@ -1,0 +1,381 @@
+'' lowerdelegate.tiko -- DELEGATE values (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md).
+''
+'' A DELEGATE IS THREE WORDS, { invoke, env, drop } (symbols/delegate.ti):
+''
+''   a procedure, a procedure pointer, a lambda    { the procedure, null, null }
+''   a capturing lambda                            { its __fbinvoke, the heap closure, its drop }
+''   an object bound to a method                   { the method, the object, null }
+''
+'' A CALL passes 'env' as parameter zero when it is not null -- that is a closure's own
+'' '__fbinvoke( byref self, ... )', and a method's 'this' -- and calls 'invoke' with the
+'' arguments alone when it is: one branch, and no adapter thunk per signature.
+''
+'' COPY, ASSIGNMENT AND DESTRUCTION are the runtime's, through the type's implicit structors
+'' (lib/rt/src/oop/delegate.tiko): a shared count in front of the heap closure, and 'drop'
+'' -- one per closure type, emitted here -- destroying the closure and freeing the block at
+'' zero.
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowercall.ti"
+#include once "mir/lowerstruct.ti"
+#include once "mir/lowerexpr.ti"
+#include once "mir/lowerstore.ti"
+#include once "symbols/delegate.ti"
+
+namespace Tko.Mir
+
+sub DelegateStructorBody_ _
+    ( byref c as Ctx, byval kind_ as int32, byref selfv as MirValue, byref rhs as MirValue )
+
+    dim as containers.Array( of uint32 ) da
+    da.Push( cast( uint32, selfv.kind ) ) : da.Push( cast( uint32, selfv.id ) )
+    if kind_ >= 2 then
+        da.Push( cast( uint32, rhs.kind ) ) : da.Push( cast( uint32, rhs.id ) )
+    end if
+    select case kind_
+    case 0 : EmitRtl( c, RTL_DLG_RELEASE, da )
+    case 1 : EmitRtl( c, RTL_DLG_INIT, da )
+    case 2 : EmitRtl( c, RTL_DLG_ASSIGN, da )
+    case else : EmitRtl( c, RTL_DLG_COPY, da )
+    end select
+end sub
+
+private function DlgVal_( byval kind as int32, byval ty as MirType, byval id as int32 ) as MirValue
+    dim as MirValue v
+    v.kind = cast( uint8, kind )
+    v.ty = cast( uint8, ty )
+    v.id = id
+    return v
+end function
+
+private function DlgAddrPlus_( byref c as Ctx, byref addr as MirValue, byval off as int32 ) as MirValue
+    if off = 0 then return addr
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FIELD_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.a = addr
+    fa.imm = off
+    return Emit( c, fa )
+end function
+
+'' THE '__fbinvoke' OF A CLOSURE TYPE, as its module-level symbol (lowercall.tiko's
+'' ClosureInvokeSym_, which is private there).
+private function DlgInvokeSym_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.SymbolId
+    dim as Tko.TypeId u = c.types->Unqualify( t )
+    if c.types->Kind( u ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+    dim as Tko.Symbol ptr ts = c.syms->SymbolAt( c.syms->LookupLocalTyped( _
+        cast( Tko.ScopeId, c.types->DeclScopeOf( u ) ), c.types->NameOf( u ), true ) )
+    if (ts = nullptr) orelse (ts->inner = Tko.SCOPE_NONE) then return Tko.SYMBOL_NONE
+    dim as Tko.Symbol ptr isy = c.syms->SymbolAt( c.syms->LookupLocal( ts->inner, _
+        c.names->Fold( c.names->GetString( "__fbinvoke" ) ) ) )
+    if isy = nullptr then return Tko.SYMBOL_NONE
+    return cast( Tko.SymbolId, isy->payload )
+end function
+
+'' THE DROP PROCEDURE OF A CLOSURE TYPE: 'drop( env )' destroys the closure object and frees
+'' its heap block -- the runtime calls it when the last delegate sharing it goes. One per
+'' closure type, INTERNAL: a closure type is its unit's own, and two units' closures may
+'' share a name.
+private function DropFuncOf_( byref c as Ctx, byval ct as Tko.TypeId ) as MirValue
+    dim as string nm = "__tko_dlgdrop." & c.names->Spelling( c.types->NameOf( ct ) )
+    dim as Tko.InternId id = c.names->GetString( nm )
+    dim as int32 fidx = c.m->OldestFunctionNamed( id )
+    if fidx < 0 then
+        dim as MirFunction ptr f = c.m->AddFunction( id, MT_VOID )
+        f->isDefinition = true
+        f->isPrivate = true
+        f->AddParam( MT_PTR )
+        fidx = c.m->functions.Count - 1
+        dim as MirFunction ptr savedF = c.f
+        dim as int32 savedB = c.curBlock
+        c.f = f
+        c.st->functions += 1
+        c.curBlock = NewBlock( c, "entry" )
+        dim as MirValue env = DlgVal_( MV_PARAM, MT_PTR, 0 )
+        if TypeNeedsDtor_( c, ct ) then CallImplicitDtor_( c, ct, env )
+        dim as containers.Array( of uint32 ) a
+        a.Push( cast( uint32, env.kind ) ) : a.Push( cast( uint32, env.id ) )
+        EmitRtl( c, RTL_DLG_FREE, a )
+        Terminate( c, MTERM_RET, -1, -1, NoVal( ) )
+        c.f = savedF
+        c.curBlock = savedB
+    end if
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FUNC_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.callee = cast( uint32, fidx )
+    return Emit( c, fa )
+end function
+
+'' A closure object in a NEW heap block: built there for a lambda written in place, copied there
+'' from a closure variable. The block's address -- the delegate's env -- or nothing.
+private function ClosureIntoHeap_( byref c as Ctx, byval arg as Tko.NodeId, byval ct as Tko.TypeId ) as MirValue
+    dim as int32 sz = SizeOfType( c, ct )
+    if sz <= 0 then return NoVal( )
+    dim as containers.Array( of uint32 ) a
+    dim as MirValue szv = ConstInt( c, sz, MT_I64 )
+    a.Push( cast( uint32, szv.kind ) ) : a.Push( cast( uint32, szv.id ) )
+    dim as MirValue env = EmitRtl( c, RTL_DLG_ALLOC, a )
+    if env.kind = cast( uint8, MV_NONE ) then return env
+    if c.ast->Kind( arg ) = Tko.N_CLOSURE then
+        dim as MirValue built
+        if LowerClosureAddr_( c, arg, built, @env ) = false then return NoVal( )
+        return env
+    end if
+    dim as MirValue src = LowerAddr( c, arg )
+    if src.kind = cast( uint8, MV_NONE ) then return src
+    if NeedsLetBody_( c, ct ) then
+        CallImplicitCopy_( c, ct, env, src )
+    else
+        StoreThrough( c, env, LowerExprLoad( c, src, MT_AGG, sz ) )
+    end if
+    return env
+end function
+
+'' '@obj.Method' BOUND (COER_DLG_BOUND): env is the object's address -- borrowed, not owned -- and
+'' invoke the method, a virtual one read from the object's table NOW. The object cannot change
+'' type, so that is the method a call would reach (CLOSURES-0.2.0.md section 4.4).
+private function DlgBound_( byref c as Ctx, byval arg as Tko.NodeId, byref inv as MirValue, byref env as MirValue ) as boolean
+    dim as Tko.NodeId m = arg
+    for guard as int32 = 0 to 15
+        select case c.ast->Kind( m )
+        case Tko.N_ADDROF : m = c.ast->UnaryOf( m )->operand
+        case Tko.N_PAREN, Tko.N_CALL                      '' '( b.M )', 'procptr( b.M )'
+            dim as Tko.ListPayload ptr lp = c.ast->ListOf( m )
+            if lp->count < 1 then return false
+            m = cast( Tko.NodeId, c.ast->ChildSlot( lp->first ) )
+        case else : exit for
+        end select
+    next
+    if c.ast->Kind( m ) <> Tko.N_MEMBER then return false
+    dim as Tko.SymbolId callee = c.info->RefOf( m )
+    if callee = Tko.SYMBOL_NONE then callee = c.info->RefOf( c.ast->BinaryOf( m )->rhs )
+    env = ReceiverOf( c, m, callee )
+    if env.kind = cast( uint8, MV_NONE ) then return false
+    dim as int32 vslot = VirtualSlotOf_( c, m, callee )
+    if vslot >= 0 then
+        inv = VirtualCalleeOf_( c, env, vslot )
+    else
+        inv = FuncAddrOf( c, callee )
+    end if
+    return (inv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' 'cast( D, v )' INTO A DELEGATE, as Sem wrote it (symbols/semdelegate.tiko) and Check recorded
+'' the kind on the cast (COER_DLG_*). The value is a fresh delegate in a temporary: it OWNS its
+'' reference, which the destination takes over.
+function LowerDelegateConv_ _
+    ( byref c as Ctx, byval castNode as Tko.NodeId, byval arg as Tko.NodeId, _
+      byval toT as Tko.TypeId, byref outv as MirValue, byval wantAddr as boolean ) as boolean
+
+    if c.types->IsDelegate( toT ) = false then return false
+    dim as Tko.CoercionKind k = c.info->CoercionKindOf( castNode )
+    dim as MirValue inv, env, drp
+    dim as MirValue z = ConstInt( c, 0, MT_PTR )
+    select case k
+    case Tko.COER_DLG_NULL
+        inv = z : env = z : drp = z
+    case Tko.COER_DLG_PROC
+        inv = LowerExpr( c, arg )
+        if inv.kind = cast( uint8, MV_NONE ) then return false
+        inv = Coerce( c, inv, MT_PTR, false )
+        env = z : drp = z
+    case Tko.COER_DLG_BOUND
+        if DlgBound_( c, arg, inv, env ) = false then return false
+        drp = z
+    case Tko.COER_DLG_CLOSURE
+        dim as Tko.TypeId ct = c.types->Unqualify( c.info->TypeOf_( arg ) )
+        if c.types->Kind( ct ) = Tko.TK_REFERENCE then ct = c.types->Unqualify( c.types->Inner( ct ) )
+        dim as Tko.SymbolId isym = DlgInvokeSym_( c, ct )
+        if isym = Tko.SYMBOL_NONE then return false
+        env = ClosureIntoHeap_( c, arg, ct )
+        if env.kind = cast( uint8, MV_NONE ) then return false
+        inv = FuncAddrOf( c, isym )
+        drp = DropFuncOf_( c, ct )
+    case else
+        return false
+    end select
+    if (inv.kind = cast( uint8, MV_NONE )) orelse (drp.kind = cast( uint8, MV_NONE )) then return false
+    dim as int32 slot = NewTempLocal( c, MT_AGG, Tko.Delegates.DLG_SIZE )
+    if slot < 0 then return false
+    dim as MirValue addr = DlgVal_( MV_LOCAL, MT_PTR, slot )
+    StoreThrough( c, addr, inv )
+    StoreThrough( c, DlgAddrPlus_( c, addr, Tko.Delegates.DLG_ENV ), env )
+    StoreThrough( c, DlgAddrPlus_( c, addr, Tko.Delegates.DLG_DROP ), drp )
+    if wantAddr then
+        outv = addr
+        c.udtTemps.Push( cast( uint32, slot ) )
+        c.udtTempTypes.Push( cast( uint32, c.types->Unqualify( toT ) ) )
+        return true
+    end if
+    outv = LowerExprLoad( c, addr, MT_AGG, Tko.Delegates.DLG_SIZE )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' THE ADDRESS OF 'cast( D, v )' -- an argument, a receiver -- for LowerAddr: the fresh delegate in
+'' a statement temporary, destroyed with the statement.
+function DelegateConvTemp_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    if c.ast->Kind( id ) <> Tko.N_CALL then return false
+    select case c.info->CoercionKindOf( id )
+    case Tko.COER_DLG_PROC, Tko.COER_DLG_CLOSURE, Tko.COER_DLG_NULL, Tko.COER_DLG_BOUND
+    case else : return false
+    end select
+    dim as Tko.ListPayload ptr cp = c.ast->ListOf( id )
+    if cp->count <> 2 then return false
+    return LowerDelegateConv_( c, id, c.ast->ChildAt( cp->first, 1 ), c.info->TypeOf_( id ), outv, true )
+end function
+
+function LowerDelegateAssign_ _
+    ( byref c as Ctx, byval target as Tko.NodeId, byval value as Tko.NodeId, _
+      byval atl as Tko.TypeId ) as boolean
+
+    if (atl = Tko.TYPE_NONE) orelse (c.types->IsDelegate( atl ) = false) then return false
+    if (value = Tko.NODE_NONE) orelse (c.ast->Kind( value ) <> Tko.N_CALL) then return false
+    select case c.info->CoercionKindOf( value )
+    case Tko.COER_DLG_PROC, Tko.COER_DLG_CLOSURE, Tko.COER_DLG_NULL, Tko.COER_DLG_BOUND
+    case else : return false
+    end select
+    dim as Tko.ListPayload ptr cp = c.ast->ListOf( value )
+    if cp->count <> 2 then return false
+    dim as MirValue da = LowerAddr( c, target )
+    if da.kind = cast( uint8, MV_NONE ) then return false
+    '' THE NEW VALUE FIRST: a closure capturing the target 'byval' copies it before it goes.
+    dim as MirValue v
+    if LowerDelegateConv_( c, value, c.ast->ChildAt( cp->first, 1 ), atl, v ) = false then return false
+    CallImplicitDtor_( c, c.types->Unqualify( atl ), da )
+    StoreThrough( c, da, v )
+    return true
+end function
+
+'' A CALLEE OF DELEGATE TYPE is lowered to the delegate's ADDRESS -- the three words are read
+'' off it by LowerDelegateCall_ -- and anything else to its value, as before.
+function LowerCalleeValue_( byref c as Ctx, byval calleeNode as Tko.NodeId ) as MirValue
+    dim as Tko.TypeId t = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->IsDelegate( t ) = false then return LowerExpr( c, calleeNode )
+    dim as MirValue a = LowerAddr( c, calleeNode )
+    if a.kind <> cast( uint8, MV_NONE ) then return a
+    '' AN RVALUE -- 'MakeAdder( 3 )( 4 )' -- in a temporary.
+    dim as MirValue v = LowerExpr( c, calleeNode )
+    if v.kind = cast( uint8, MV_NONE ) then return v
+    dim as int32 slot = NewTempLocal( c, MT_AGG, Tko.Delegates.DLG_SIZE )
+    a = DlgVal_( MV_LOCAL, MT_PTR, slot )
+    StoreThrough( c, a, v )
+    return a
+end function
+
+'' THE CALL ITSELF, 'ic' built as for a procedure pointer with 'ic.a' the delegate's address
+'' (LowerCalleeValue_). 'env' null: 'invoke( args )'; otherwise 'invoke( env, args )' -- env
+'' after the sret slot, where a closure's '__fbinvoke' and a method's 'this' both are.
+function LowerDelegateCall_ _
+    ( byref c as Ctx, byref ic as MirInst, byval calleeNode as Tko.NodeId, _
+      byval hasSret as boolean ) as MirValue
+
+    dim as Tko.TypeId t = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->IsDelegate( t ) = false then return Emit( c, ic )
+    dim as Tko.TypeId sigT = c.types->Inner( c.types->DelegateSig( t ) )
+    dim as Tko.TypeId rt = c.types->Inner( sigT )
+    dim as MirValue addr = ic.a
+    dim as MirValue env = LowerExprLoad( c, DlgAddrPlus_( c, addr, Tko.Delegates.DLG_ENV ), MT_PTR )
+    ic.a = LowerExprLoad( c, addr, MT_PTR )
+    '' AN EMPTY DELEGATE, under -exx: runtime error 7 at the caller's line, as a null dereference.
+    if (c.errFlags and 16) <> 0 then EmitNullCheck_( c, calleeNode, ic.a )
+    dim as int32 rsz = 0
+    if ic.ty = cast( uint8, MT_AGG ) then
+        rsz = SizeOfType( c, rt )
+        ic.imm = rsz
+    end if
+
+    '' THE SAME ARGUMENTS WITH 'env' IN FRONT, against the signature with an 'any ptr' in front.
+    dim as Tko.TypeIdVec2 ps
+    ps.Push( cast( uint32, c.types->Pointer_( c.types->Builtin( Tko.TY_ANY ) ) ) )
+    for i as int32 = 0 to c.types->ProcParamCount( sigT ) - 1
+        ps.Push( cast( uint32, c.types->ProcParam( sigT, i ) ) )
+    next
+    dim as Tko.TypeId sigE = c.types->ProcType( rt, ps, c.types->IsVariadic( sigT ), _
+        c.types->IsPascal( sigT ), c.types->IsTypedVariadic( sigT ) )
+    dim as MirInst ie = ic
+    ie.callee = cast( uint32, PtrCallSigIndex_( c, sigE ) + 1 )
+    ie.first = c.m->argPool.Count \ 2
+    ie.count = ic.count + 1
+    dim as int32 k = 0
+    if hasSret then
+        c.m->argPool.Push( c.m->argPool[ic.first * 2] )
+        c.m->argPool.Push( c.m->argPool[ic.first * 2 + 1] )
+        k = 1
+    end if
+    c.m->argPool.Push( cast( uint32, env.kind ) ) : c.m->argPool.Push( cast( uint32, env.id ) )
+    for i as int32 = ic.first + k to ic.first + ic.count - 1
+        c.m->argPool.Push( c.m->argPool[i * 2] )
+        c.m->argPool.Push( c.m->argPool[i * 2 + 1] )
+    next
+
+    dim as MirInst nz
+    nz.op = cast( uint16, M_ICMP_EQ )
+    nz.ty = cast( uint8, MT_I8 )
+    nz.a = env
+    nz.b = ConstInt( c, 0, MT_PTR )
+    dim as MirValue isNull = Emit( c, nz )
+    dim as MirValue res
+    if ic.ty <> cast( uint8, MT_VOID ) then
+        res = DlgVal_( MV_LOCAL, MT_PTR, NewTempLocal( c, cast( MirType, ic.ty ), rsz ) )
+    end if
+    dim as int32 bFn = NewBlock( c, "dlgfn" )
+    dim as int32 bEnv = NewBlock( c, "dlgenv" )
+    dim as int32 bJoin = NewBlock( c, "dlgjoin" )
+    Terminate( c, MTERM_CONDBR, bFn, bEnv, isNull )
+    c.curBlock = bFn
+    dim as MirValue r1 = Emit( c, ic )
+    if res.kind <> cast( uint8, MV_NONE ) then StoreThrough( c, res, r1 )
+    Terminate( c, MTERM_BR, bJoin, -1, NoVal( ) )
+    c.curBlock = bEnv
+    dim as MirValue r2 = Emit( c, ie )
+    if res.kind <> cast( uint8, MV_NONE ) then StoreThrough( c, res, r2 )
+    Terminate( c, MTERM_BR, bJoin, -1, NoVal( ) )
+    c.curBlock = bJoin
+    if res.kind = cast( uint8, MV_NONE ) then return r1
+    return LowerExprLoad( c, res, cast( MirType, ic.ty ), rsz )
+end function
+
+'' THE INVOKE WORD OF A DELEGATE-TYPED EXPRESSION -- null for the empty delegate -- or nothing.
+private function DlgInvokeWord_( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
+    dim as Tko.TypeId t = c.types->Unqualify( c.info->TypeOf_( e ) )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->IsDelegate( t ) = false then return NoVal( )
+    dim as MirValue a = LowerCalleeValue_( c, e )
+    if a.kind = cast( uint8, MV_NONE ) then return a
+    return LowerExprLoad( c, a, MT_PTR )
+end function
+
+function LowerDelegateCompare_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval bp as Tko.BinaryPayload ptr, _
+      byval tk as Tko.TokenKind, byval mt as MirType, byref outv as MirValue ) as boolean
+    dim as MirValue w = DlgInvokeWord_( c, bp->lhs )
+    if w.kind = cast( uint8, MV_NONE ) then w = DlgInvokeWord_( c, bp->rhs )
+    if w.kind = cast( uint8, MV_NONE ) then return false
+    dim as MirType rty = iif( (mt = MT_VOID) orelse (mt = MT_AGG), MT_I32, mt )
+    dim as MirInst ci
+    ci.op = cast( uint16, iif( tk = Tko.TK_EQ, M_ICMP_EQ, M_ICMP_NE ) )
+    ci.ty = cast( uint8, rty )
+    ci.a = w
+    ci.b = ConstInt( c, 0, MT_PTR )
+    outv = Emit( c, ci )
+    '' FreeBASIC's true is -1: negated unless the branch takes the comparison raw (Ctx.rawCmpNode).
+    if id <> c.rawCmpNode then
+        dim as MirInst ng
+        ng.op = cast( uint16, M_NEG )
+        ng.ty = cast( uint8, rty )
+        ng.a = outv
+        outv = Emit( c, ng )
+    end if
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+function DelegateTruth_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
+    outv = DlgInvokeWord_( c, e )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+end namespace

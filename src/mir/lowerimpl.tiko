@@ -82,6 +82,7 @@ end function
 '' array's descriptor built, a nested constructor run, a vptr stored?
 private function TypeNeedsInitWalk_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if t = Tko.TYPE_NONE then return false
+    if c.types->IsDelegate( t ) then return true   '' its structors are the runtime's
     if IsStringType( c, t ) then return true
     if c.types->IsDynArray( t ) then return true
     if c.types->Kind( t ) = Tko.TK_ARRAY then
@@ -152,6 +153,7 @@ end function
 '' user constructor needs a constructor and no destructor either.
 private function TypeNeedsDtorWalk_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if t = Tko.TYPE_NONE then return false
+    if c.types->IsDelegate( t ) then return true
     if IsObjectT_( c, t ) then return false
     if IsStringType( c, t ) then return true
     if c.types->IsDynArray( t ) then return true
@@ -226,6 +228,7 @@ end function
 '' the field scan.
 function NeedsCtorBody_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if t = Tko.TYPE_NONE then return false
+    if c.types->IsDelegate( t ) then return true
     if IsObjectT_( c, t ) then return false
     if c.types->Kind( t ) <> Tko.TK_UDT then return false
     if c.vts <> nullptr then
@@ -236,6 +239,7 @@ end function
 
 function NeedsDtorBody_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if t = Tko.TYPE_NONE then return false
+    if c.types->IsDelegate( t ) then return true
     if IsObjectT_( c, t ) then return false
     if c.types->Kind( t ) <> Tko.TK_UDT then return false
     return AnyFieldNeeds_( c, t, true )
@@ -1314,7 +1318,10 @@ private sub EmitOneImplicit_ _
     rhs.ty = cast( uint8, MT_PTR )
     rhs.id = 1
 
+    '' A DELEGATE'S STRUCTORS ARE THE RUNTIME'S (lowerdelegate.tiko); nothing else is in it.
+    if c.types->IsDelegate( t ) then DelegateStructorBody_( c, kind_, selfv, rhs ) : kind_ = -1
     select case kind_
+    case -1
     case 1
         EmitCtorPrologue_( c, t, selfv )
     case 0

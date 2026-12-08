@@ -109,6 +109,7 @@ private function CompleteClosureFields_( byref c as Ctx ) as int32
             c.syms->LookupLocalTyped( Tko.SCOPE_GLOBAL, sp->name, true ) )
         if ts = nullptr then continue for
         if ts->inner = Tko.SCOPE_NONE then continue for
+        Tko.Delegates.NoteClosureSig( *c.ast, *c.syms, *c.types, *c.names, *c.info, ts )   '' what delegate takes it
         for k as int32 = 0 to sp->count - 1
             dim as Tko.NodeId cn = c.ast->ChildAt( sp->first, k )
             if c.ast->Kind( cn ) <> Tko.N_IDENT then continue for

@@ -1,0 +1,34 @@
+'' A delegate shared by eight goroutines under -mt: each copies and releases it a thousand times,
+'' so the closure's count is raised and lowered from several threads at once (atomic under -mt,
+'' lib/rt/src/oop/delegate.tiko).
+#import "std/tasks"
+using tasks
+
+type IntFn as delegate function( byval x as int32 ) as int32
+
+sub Worker( byval f as IntFn, byval done as SendChan( of int32 ) )
+    dim as int32 s = 0
+    for i as int32 = 1 to 1000
+        dim as IntFn g = f
+        s += g( 1 )
+    next
+    done.Send( s )
+end sub
+
+sub Run_( )
+    dim as string tag = "k"
+    dim as int32 k = 2
+    dim as IntFn f = function[ byval k, byval tag ]( byval x as int32 ) as int32 : return x + k + len( tag ) - 1 : end function
+    dim done as Channel( of int32 ) = Channel( of int32 )( 8 )
+    for t as int32 = 1 to 8
+        spawn Worker( f, done )
+    next
+    dim as int32 total = 0, r
+    for t as int32 = 1 to 8
+        done.Receive( r )
+        total += r
+    next
+    print "total"; total
+end sub
+
+Run_( )

@@ -189,9 +189,9 @@ function TypeRef( byref p as Tko.ParserState ) as Tko.NodeId
         end if
     end if
 
-    '' A procedure type: 'sub|function [cdecl|stdcall|pascal] ( params ) [as T]'.
-    '' This is what 'as function cdecl ( ) as long = NULL' needs, and it appears
-    '' throughout real headers as a callback parameter.
+    '' A procedure type: 'sub|function [cdecl|stdcall|pascal] ( params ) [as T]', as 'as function
+    '' cdecl ( ) as long = NULL' needs -- real headers' callback parameters are written so.
+    if AcceptDelegateKw( p ) then sp.extra or= Tko.PF_DELEGATE   '' 'delegate sub( ... )': delegatekw.tiko
     dim as Tko.TokenKind pk = Peek( p )
     if (pk = Tko.KW_SUB) orelse (pk = Tko.KW_FUNCTION) then
         Advance( p )

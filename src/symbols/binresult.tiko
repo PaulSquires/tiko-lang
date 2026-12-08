@@ -35,6 +35,8 @@ function BinaryResult _
     '' an INTEGER, as a pointer comparison does (docs/tiko-interfaces §8.2). Which pairs may is
     '' Sem's question (semiface.tiko IfaceCompareJudged_).
     if ((op = Tko.TK_EQ) orelse (op = Tko.TK_NE)) andalso (types.IsInterface( lhs ) orelse types.IsInterface( rhs )) then return types.Builtin( Tko.TY_INTEGER )
+    '' ...AND A DELEGATE AND 'nullptr': empty or not (symbols/semdelegate.tiko DelegateCompareJudged_).
+    if ((op = Tko.TK_EQ) orelse (op = Tko.TK_NE)) andalso (types.IsDelegate( lhs ) orelse types.IsDelegate( rhs )) then return types.Builtin( Tko.TY_INTEGER )
 
     '' '&' is FreeBASIC's concatenation operator and is ALWAYS a string, whatever it
     '' is handed -- 'long & long' is STRING. It converts rather than rejecting, so it

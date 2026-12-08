@@ -1,0 +1,9 @@
+'' DELEGATES ACROSS GOROUTINES (claude-docs CLOSURES-0.2.0.md section 4.3, "Threads"): one capturing
+'' delegate passed to eight 'spawn's and copied a thousand times in each. 8 * 1000 * 3 = 24000.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -mt tests/mir/src/delegate-mt-run.tiko -o tests/mir/delegatemtrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/delegatemtrun.exe
+'' RUN: tests/mir/delegatemtrun.exe
+'' EXPECT-RUN-OUT: total 24000

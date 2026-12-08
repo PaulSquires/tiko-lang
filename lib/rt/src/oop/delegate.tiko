@@ -1,0 +1,109 @@
+'' oop/delegate.tiko -- the run-time half of 'delegate sub/function' (tiko's own; fbc has none).
+'' Design: claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md §4.3.
+''
+'' A DELEGATE IS THREE WORDS, { invoke, env, drop }, laid out by the compiler
+'' (symbols/resolvedelegate.tiko). 'drop' is null when the delegate does not own 'env' -- a
+'' plain procedure (env null) or a bound object (env the object, borrowed) -- and is the
+'' closure type's drop procedure when it does: env then points into a HEAP BLOCK this file
+'' allocates, TKORT_DLG_HDR bytes of header (the refcount) in front of the closure object.
+''
+'' COPIES SHARE THE CLOSURE: a copy increments the count, a destruction decrements it, and the
+'' last one calls 'drop', which destroys the closure object and frees the block
+'' (tko_DelegateFree). Atomic in the -mt build, as std/memory's SharedPtr is.
+''
+'' The compiler calls these from a delegate type's implicit structors (mir/lowerimpl.tiko),
+'' so a delegate in a field, an array or a container is copied and destroyed like any UDT.
+
+#include once "../sys/sys.ti"
+
+type TKORT_DELEGATE
+	as any ptr invoke
+	as any ptr env
+	as sub( byval env as any ptr ) drop_
+end type
+
+'' 16, not 4: the closure object after it keeps the allocator's alignment.
+const TKORT_DLG_HDR = 16
+
+#ifdef ENABLE_MT
+extern "rtlib"
+	declare function tkrt_DlgFetchAdd alias "fb_AtomicFetchAddLong" _
+		( byval p as int32 ptr, byval v as int32 ) as int32
+end extern
+#endif
+
+private function RcOf_( byval env as any ptr ) as int32 ptr
+	return cast( int32 ptr, cast( uint8 ptr, env ) - TKORT_DLG_HDR )
+end function
+
+private sub Retain_( byval d as TKORT_DELEGATE ptr )
+	if( d->drop_ = nullptr ) then return
+#ifdef ENABLE_MT
+	tkrt_DlgFetchAdd( RcOf_( d->env ), 1 )
+#else
+	*RcOf_( d->env ) += 1
+#endif
+end sub
+
+private sub Release_( byval d as TKORT_DELEGATE ptr )
+	if( d->drop_ = nullptr ) then return
+	dim as int32 was
+#ifdef ENABLE_MT
+	was = tkrt_DlgFetchAdd( RcOf_( d->env ), -1 )
+#else
+	was = *RcOf_( d->env )
+	*RcOf_( d->env ) = was - 1
+#endif
+	if( was = 1 ) then d->drop_( d->env )
+end sub
+
+extern "rtlib"
+	'' The empty delegate.
+	sub tkort_DelegateInit alias "tko_DelegateInit" ( byval d as TKORT_DELEGATE ptr )
+		d->invoke = nullptr
+		d->env = nullptr
+		d->drop_ = nullptr
+	end sub
+
+	'' A destructor, and 'f = nullptr': drop this reference and leave the delegate empty.
+	sub tkort_DelegateRelease alias "tko_DelegateRelease" ( byval d as TKORT_DELEGATE ptr )
+		Release_( d )
+		d->invoke = nullptr
+		d->env = nullptr
+		d->drop_ = nullptr
+	end sub
+
+	'' A copy constructor: 'd' is raw storage.
+	sub tkort_DelegateCopy alias "tko_DelegateCopy" _
+		( byval d as TKORT_DELEGATE ptr, byval s as TKORT_DELEGATE ptr )
+		d->invoke = s->invoke
+		d->env = s->env
+		d->drop_ = s->drop_
+		Retain_( d )
+	end sub
+
+	'' 'operator let': the source is retained BEFORE the old value is released, so 'f = f'
+	'' and an 'f' that holds the last reference to what 's' lives in are both safe.
+	sub tkort_DelegateAssign alias "tko_DelegateAssign" _
+		( byval d as TKORT_DELEGATE ptr, byval s as TKORT_DELEGATE ptr )
+		dim as TKORT_DELEGATE t = *s
+		Retain_( @t )
+		Release_( d )
+		*d = t
+	end sub
+
+	'' A heap block for a closure object of 'size' bytes, zeroed, its count at 1; the
+	'' closure's address is returned.
+	function tkort_DelegateAlloc alias "tko_DelegateAlloc" ( byval size as integer ) as any ptr
+		dim as uint8 ptr b = calloc( 1, cast( size_t, size + TKORT_DLG_HDR ) )
+		if( b = nullptr ) then return nullptr
+		*cast( int32 ptr, b ) = 1
+		return b + TKORT_DLG_HDR
+	end function
+
+	'' ...and its release, from a closure type's drop procedure once the object is destroyed.
+	sub tkort_DelegateFree alias "tko_DelegateFree" ( byval env as any ptr )
+		if( env = nullptr ) then return
+		free( cast( uint8 ptr, env ) - TKORT_DLG_HDR )
+	end sub
+end extern

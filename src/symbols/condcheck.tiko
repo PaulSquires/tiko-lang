@@ -24,7 +24,7 @@ private function CondBadType_ ( byref c as Ctx, byval e as NodeId ) as TypeId
         return TYPE_NONE
     end if
     if c.types->Kind( u ) <> TK_UDT then return TYPE_NONE
-    if TupleLike_( c, u ) then return TYPE_NONE
+    if TupleLike_( c, u ) orelse c.types->IsDelegate( u ) then return TYPE_NONE   '' a delegate: empty or not
     if c.types->BaseOf( u ) <> TYPE_NONE then return TYPE_NONE
     if Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, u, TYPE_NONE ) <> SYMBOL_NONE then return TYPE_NONE
     if Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, u, TYPE_NONE ) <> SYMBOL_NONE then return TYPE_NONE

@@ -307,7 +307,7 @@ sub CheckCalledExpr_ ( byref c as Ctx, byval id as NodeId )
         ct = c.types->Unqualify( ct )
         if c.types->Kind( ct ) = TK_REFERENCE then ct = c.types->Unqualify( c.types->Inner( ct ) )
         '' The same unwrapping Check applies when it types a call through a pointer.
-        dim as TypeId pt = ct
+        dim as TypeId pt = c.types->CallableSig( ct )   '' a delegate: its signature
         if c.types->Kind( pt ) = TK_POINTER then pt = c.types->Unqualify( c.types->Inner( pt ) )
         if c.types->Kind( pt ) = TK_PROC then return
         if Slices.IsSpanIndexCallee( *c.ast, *c.syms, *c.types, *c.info, tgt ) then return    '' 'v(i)' over a span (RFC-0003)

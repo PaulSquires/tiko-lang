@@ -248,7 +248,7 @@ private function LowerCallPartsBody_ _
     '' ...AND AN ELEMENT: 'fns[ 0 ]( 5 )' binds the N_INDEX to 'operator []', 'ca( 0 )( 5 )' the N_CALL to the array.
     if callee <> Tko.SYMBOL_NONE then
         if (c.ast->Kind( calleeNode ) = Tko.N_CALL) orelse (c.ast->Kind( calleeNode ) = Tko.N_INDEX) then
-            dim as Tko.TypeId ct2 = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
+            dim as Tko.TypeId ct2 = c.types->CallableSig( c.types->Unqualify( c.info->TypeOf_( calleeNode ) ) )
             if c.types->Kind( ct2 ) = Tko.TK_REFERENCE then ct2 = c.types->Inner( ct2 )
             if c.types->Kind( ct2 ) = Tko.TK_POINTER then ct2 = c.types->Inner( ct2 )
             if c.types->Kind( ct2 ) = Tko.TK_PROC then
@@ -258,7 +258,7 @@ private function LowerCallPartsBody_ _
         end if
     end if
     if callee = Tko.SYMBOL_NONE then
-        dim as Tko.TypeId et = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
+        dim as Tko.TypeId et = c.types->CallableSig( c.types->Unqualify( c.info->TypeOf_( calleeNode ) ) )
         if c.types->Kind( et ) = Tko.TK_REFERENCE then et = c.types->Inner( et )
         if c.types->Kind( et ) = Tko.TK_POINTER then et = c.types->Inner( et )
         exprCallee = (c.types->Kind( et ) = Tko.TK_PROC)
@@ -303,7 +303,7 @@ private function LowerCallPartsBody_ _
     dim as MirValue closureSelf
     dim as int32 pbase = 0
     if exprCallee then
-        dim as Tko.TypeId eT = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
+        dim as Tko.TypeId eT = c.types->CallableSig( c.types->Unqualify( c.info->TypeOf_( calleeNode ) ) )
         if c.types->Kind( eT ) = Tko.TK_REFERENCE then eT = c.types->Inner( eT )
         if c.types->Kind( eT ) = Tko.TK_POINTER then eT = c.types->Inner( eT )
         if c.types->Kind( eT ) = Tko.TK_PROC then calleeSigT = eT
@@ -311,6 +311,7 @@ private function LowerCallPartsBody_ _
     if (exprCallee = false) andalso ((cs->kind <> cast( uint8, Tko.SYM_PROC )) orelse (c.ast->Kind( calleeNode ) = Tko.N_INDEX)) then
         dim as Tko.TypeId ct = iif( (c.ast->Kind( calleeNode ) = Tko.N_INDEX) orelse (c.ast->Kind( calleeNode ) = Tko.N_CALL), c.types->Unqualify( c.info->TypeOf_( calleeNode ) ), cs->type_ )
         if ct <> Tko.TYPE_NONE then
+            ct = c.types->CallableSig( c.types->Unqualify( ct ) )   '' a delegate: its signature
             if c.types->Kind( ct ) = Tko.TK_REFERENCE then ct = c.types->Inner( ct )
             if c.types->Kind( ct ) = Tko.TK_POINTER then ct = c.types->Inner( ct )
             viaPointer = (c.types->Kind( ct ) = Tko.TK_PROC)
@@ -1202,7 +1203,7 @@ private function LowerCallPartsBody_ _
         '' the call sitting right there. A DIRECT call gets its type from the callee's
         '' symbol; an indirect one has no symbol, and the pointee is where it lives.
         if callTy = MT_VOID then
-            dim as Tko.TypeId ft = c.info->TypeOf_( calleeNode )
+            dim as Tko.TypeId ft = c.types->CallableSig( c.types->Unqualify( c.info->TypeOf_( calleeNode ) ) )
             if ft <> Tko.TYPE_NONE then
                 if c.types->Kind( ft ) = Tko.TK_POINTER then ft = c.types->Inner( ft )
                 if ft <> Tko.TYPE_NONE then
@@ -1213,7 +1214,7 @@ private function LowerCallPartsBody_ _
             end if
         end if
 
-        dim as MirValue fp = LowerExpr( c, calleeNode )
+        dim as MirValue fp = LowerCalleeValue_( c, calleeNode )   '' a delegate's ADDRESS
         if fp.kind = cast( uint8, MV_NONE ) then return CallFailed_( c, v, __LINE__ )
         dim as MirInst ic
         ic.op = cast( uint16, M_CALL_IND )
@@ -1221,15 +1222,14 @@ private function LowerCallPartsBody_ _
         ic.a = Coerce( c, fp, MT_PTR )
         ic.first = first
         ic.count = n
-        '' ...and the same for a call THROUGH A PROCEDURE POINTER. See the virtual
-        '' path above.
+        '' ...and the same for a call THROUGH A PROCEDURE POINTER: see the virtual path.
         if (callTy = MT_AGG) andalso (cs <> nullptr) then
             ic.imm = SizeOfType( c, cs->type_ )
         end if
         '' ON EVERY CALL THROUGH A POINTER, not only one returning an aggregate -- see
         '' PtrCallSigIndex_ in lowersig.tiko for what its absence did to the arguments.
         ic.callee = cast( uint32, PtrCallSigIndex_( c, calleeSigT ) + 1 )
-        dim as MirValue iv = Emit( c, ic )
+        dim as MirValue iv = LowerDelegateCall_( c, ic, calleeNode, sretTmp.kind <> cast( uint8, MV_NONE ) )
         CopyBackUStrArgs_( c, ustrBackNode, ustrBackSlot )
         CopyBackUStrArgs_( c, ustrBackNode, ustrBackSlot )
     DeleteStrArgTemps_( c, strTemps, strTempTypes, byrefDecl )
