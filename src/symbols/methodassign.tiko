@@ -94,6 +94,79 @@ sub CheckMethodAssigns_ ( byref c as Ctx )
     next
 end sub
 
+'' THE ADDRESS OF A METHOD TAKEN THROUGH AN OBJECT -- '@b.Clicked', '@pb->Clicked', '@this.Clicked',
+'' '@( b.Clicked )', 'procptr( b.Clicked )'. Measured on fbc 1.10.1, 2026-12-08: each is error 17
+'' (24 for 'procptr( b.M )' and for a function's '@b.F'), over a sub, a function, a static method and
+'' an overloaded one alike. '@Btn.Clicked', 'procptr( Btn.Clicked )' and a bare '@Clicked' inside a
+'' method are fine; so are '@b.R' over a BYREF function and '@b.BP' over a byref property getter,
+'' which are the address of the answer. tiko took the method's code address and dropped the object:
+'' 'dim as sub( ) h = @b.Clicked : h( )' ran Clicked on a garbage THIS (only warning TKO0830).
+private function MethodAddrOperand_ ( byref c as Ctx, byval n as NodeId ) as NodeId
+    if n = NODE_NONE then return NODE_NONE
+    select case c.ast->Kind( n )
+    case N_ADDROF
+        n = c.ast->UnaryOf( n )->operand
+    case N_CALL
+        dim as ListPayload ptr cp = c.ast->ListOf( n )
+        if (cp->target = NODE_NONE) orelse (cp->count < 1) then return NODE_NONE
+        if c.ast->Kind( cp->target ) <> N_IDENT then return NODE_NONE
+        if lcase( c.names->Spelling( c.ast->IdentOf( cp->target )->name ) ) <> "procptr" then return NODE_NONE
+        n = cast( NodeId, c.ast->ChildSlot( cp->first ) )
+    case else
+        return NODE_NONE
+    end select
+    for guard as int32 = 0 to 15
+        if n = NODE_NONE then return NODE_NONE
+        if c.ast->Kind( n ) <> N_PAREN then exit for
+        dim as ListPayload ptr pp = c.ast->ListOf( n )
+        if pp->count <> 1 then return NODE_NONE
+        n = cast( NodeId, c.ast->ChildSlot( pp->first ) )
+    next
+    if (n = NODE_NONE) orelse (c.ast->Kind( n ) <> N_MEMBER) then return NODE_NONE
+    return n
+end function
+
+sub CheckMethodAddrs_ ( byref c as Ctx )
+    dim as int32 total = c.ast->Count( )
+    for n as int32 = 1 to total - 1
+        dim as NodeId tgt = MethodAddrOperand_( c, cast( NodeId, n ) )
+        if tgt = NODE_NONE then continue for
+        '' A TYPE OR NAMESPACE QUALIFIER names no object.
+        dim as NodeId lhs = c.ast->BinaryOf( tgt )->lhs
+        dim as Symbol ptr ls = c.syms->SymbolAt( c.info->RefOf( lhs ) )
+        if ls <> nullptr then
+            select case cast( SymbolKind, ls->kind )
+            case SYM_UDT, SYM_NAMESPACE, SYM_TYPEDEF, SYM_ENUM
+                continue for
+            end select
+        end if
+        '' ...and an object is something with a value. A 'with' block's '.M' has no left side and
+        '' is one: fbc's 17 as well.
+        if (lhs <> NODE_NONE) andalso (c.info->TypeOf_( lhs ) = TYPE_NONE) then continue for
+        dim as SymbolId sid = c.info->RefOf( tgt )
+        if sid = SYMBOL_NONE then sid = c.info->RefOf( c.ast->BinaryOf( tgt )->rhs )
+        dim as Symbol ptr s = c.syms->SymbolAt( sid )
+        if s = nullptr then continue for
+        if s->kind <> cast( uint8, SYM_PROC ) then continue for
+        dim as NodeId pn = cast( NodeId, s->payload )
+        if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then continue for
+        select case cast( TokenKind, c.ast->StmtOf( pn )->op )
+        case KW_SUB, KW_FUNCTION
+        case else : continue for   '' a property: its getter's answer, or TKO0830's
+        end select
+        if ByrefParenless_( c, sid ) then continue for
+        dim as SymScope ptr psc = c.syms->ScopeAt( s->parent )
+        if (psc = nullptr) orelse (psc->kind <> cast( uint8, SCOPEK_TYPE )) then continue for
+        dim as Symbol ptr ps = c.syms->SymbolAt( psc->owner )
+        if ps = nullptr then continue for
+        dim as NodeId rn = c.ast->BinaryOf( tgt )->rhs
+        if rn = NODE_NONE then rn = tgt
+        dim as string how = ", whose first argument is then the object"
+        if (c.ast->StmtOf( pn )->extra and PF_STATIC) <> 0 then how = ""
+        c.diags->Report( TKO1310, PointRange( c.ast->Loc( rn ) ), c.names->Spelling( s->name ), c.names->Spelling( ps->name ), how )
+    next
+end sub
+
 '' ASSIGNING A PROPERTY THAT HAS NO SETTER OF THAT SHAPE. Measured on fbc-modern 1.20,
 '' 2026-10-31, over a type with getters 'G( ) as long' and 'IG( byval i ) as long' and setters
 '' 'S( byval v )' and 'Q( byval i, byval v )': 'x.G = 5', 'x.S( 1 ) = 5', 'x.IG( 1 ) = 5',

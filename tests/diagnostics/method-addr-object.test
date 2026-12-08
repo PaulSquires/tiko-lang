@@ -1,0 +1,17 @@
+'' TKO1310, fbc's 17 (24 for 'procptr( b.M )' and a function's '@b.F'): '@b.Clicked' through
+'' '.', '->', parentheses, 'this' and 'procptr', over a sub, a static sub and a function, is
+'' refused. tiko took the code address and dropped the object, so calling the pointer ran the
+'' method on a garbage THIS. '@Btn.M', 'procptr( Btn.M )', a bare '@M' inside a method and a
+'' byref property's '@b.BP' stay accepted, as fbc 1.10.1 accepts them. See
+'' symbols/methodassign.tiko.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/method-addr-object.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: method-addr-object.bas(18,30): error TKO1310
+'' EXPECT-OUT: method-addr-object.bas(24,24): error TKO1310
+'' EXPECT-OUT: method-addr-object.bas(25,26): error TKO1310
+'' EXPECT-OUT: method-addr-object.bas(26,26): error TKO1310
+'' EXPECT-OUT: method-addr-object.bas(27,32): error TKO1310
+'' EXPECT-OUT: method-addr-object.bas(28,24): error TKO1310
+'' EXPECT-OUT: method-addr-object.bas(29,24): error TKO1310
+'' EXPECT-MAX-DIAG: 7

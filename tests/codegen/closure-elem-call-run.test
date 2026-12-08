@@ -1,0 +1,19 @@
+'' RUN: 'fns[ 0 ]( 5 )' calls the closure (or procedure pointer) a containers.Array element
+'' holds -- as a value, in an expression and as a statement. It was TKO0871. So does
+'' 'ca( 0 )( 10 )' over a fixed, two-dimensional, dynamic and field array (TKO0994, TKO0658).
+'' See the source.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/closure-elem-call.tiko -o tests/codegen/closureelemcall.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/closureelemcall.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  15
+'' EXPECT-RUN-OUT:  22
+'' EXPECT-RUN-OUT: say 6
+'' EXPECT-RUN-OUT:  42
+'' EXPECT-RUN-OUT:  30
+'' EXPECT-RUN-OUT: say 12
+'' EXPECT-RUN-OUT:  6
+'' EXPECT-RUN-OUT:  12
+'' EXPECT-RUN-OUT:  15

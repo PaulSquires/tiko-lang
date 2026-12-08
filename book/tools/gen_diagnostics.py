@@ -40,6 +40,7 @@ RANGES = [
     (1280, 1289, "Field iteration"),
     (1290, 1299, "Static members"),
     (1300, 1309, "String interpolation"),
+    (1310, 1319, "Procedure pointers"),
 ]
 
 

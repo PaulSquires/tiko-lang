@@ -32,6 +32,7 @@
 ''     1274-1279   'move( )' and 'nomove' (RFC 0018)
 ''     1280-1289   'visitfields' and 'visitvalue' (RFC 0020)
 ''     1290-1299   static members defined by their type (ADR 0021)
+''     1310-1319   procedure pointers and the methods they are taken from
 ''
 '' FORMAT STRINGS use %0, %1, %2 for the arguments passed to Report( ). A '%' that is
 '' not followed by a digit is literal.
@@ -1299,6 +1300,10 @@
     DIAG( TKO1307, SEV_ERROR,   "interpolated string: '{' has no '}' before the end of the literal" )
     DIAG( TKO1308, SEV_ERROR,   "interpolated string: a hole cannot be only a literal; for a brace in the text (a regular expression's '{3}'), write '{{3}}', or use ""..."", which has no holes" )
     DIAG( TKO1309, SEV_ERROR,   "interpolated string: the alignment %0" )
+    '' fbc's 17 (24 for 'procptr( b.M )') for '@b.M', '@pb->M', '@this.M' over a method: a procedure
+    '' pointer cannot carry the object -- symbols/methodassign.tiko. %1 is the method's type; %2 says, for
+    '' a non-static method, that the object becomes the first argument.
+    DIAG( TKO1310, SEV_ERROR,   "cannot take the address of method '%0' through an object: a procedure pointer does not carry the object; write 'procptr( %1.%0 )'%2" )
 
 #endmacro
 
