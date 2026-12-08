@@ -754,7 +754,9 @@ function LowerExpr _
         ins.ty = cast( uint8, mt )
         ins.a = x
         select case cast( Tko.TokenKind, up->op )
-        case Tko.TK_MINUS : ins.op = cast( uint16, M_NEG )
+        case Tko.TK_MINUS
+            ins.op = cast( uint16, M_NEG )
+            if (IsFloatTy( mt ) = false) andalso ((c.tikoChecks and 1) <> 0) then EmitOverflowCheck_( c, id, M_SUB, mt, ConstInt( c, 0, mt ), x, ft )   '' '-x' is '0 - x'
         case Tko.TK_PLUS  : return x
         case Tko.KW_NOT
             '' 'NOT' OVER A BOOLEAN IS A LOGICAL NEGATION, not a bitwise one.
@@ -1349,6 +1351,7 @@ function LowerExpr _
         end if
         ins.a = l
         ins.b = r
+        EmitOverflowCheck_( c, id, op, cast( MirType, ins.ty ), l, r, ft )   '' -eoverflow (lowerovf.tiko)
         dim as MirValue res = Emit( c, ins )
 
         '' TWO BOOLEANS UNDER XOR ANSWER IN THE LOW BIT, as EmitImpEqv_'s imp and eqv do. A boolean

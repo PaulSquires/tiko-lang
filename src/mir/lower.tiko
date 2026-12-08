@@ -312,6 +312,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
                     '' was dropped (TKO0994). fbc copies the object, as for 'return this'.
                     dim as Tko.TypeId rdst = Tko.TYPE_NONE
                     if cast( MirType, c.resultTy ) = MT_AGG then rdst = c.resultType
+                    EmitNarrowCheck_( c, resE, rval, c.info->TypeOf_( resE ), c.resultType )   '' -eoverflow
                     rs.b = CoerceTy( c, rval, cast( MirType, c.resultTy ), c.info->TypeOf_( resE ), rdst )
                     Emit( c, rs )
                 end if
@@ -855,6 +856,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
             if rv.kind <> cast( uint8, MV_NONE ) then
                 dim as MirType rmt = cast( MirType, c.resultTy )
                 if (rmt <> MT_VOID) andalso (rmt <> MT_AGG) then
+                    EmitNarrowCheck_( c, retE, rv, c.info->TypeOf_( retE ), c.resultType )   '' -eoverflow
                     rv = CoerceTy( c, rv, rmt, c.info->TypeOf_( retE ), c.resultType )
                 end if
             end if

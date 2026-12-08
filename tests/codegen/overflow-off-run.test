@@ -1,0 +1,8 @@
+'' RUN: without -eoverflow the same 'l += 1' wraps, as fbc's does under every -e option.
+'' TEST: cli
+'' ARGS: -exx -target windows-x86_64 tests/codegen/src/overflow-long.tiko -o tests/codegen/ovfoff.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ovfoff.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: after-2147483648

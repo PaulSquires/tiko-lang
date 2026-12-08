@@ -1,0 +1,27 @@
+'' lowerovf.ti -- -eoverflow: signed integer overflow as runtime error 20.
+''
+'' lowerovf.tiko defines these. Each emits nothing unless -eoverflow is on (Ctx.tikoChecks
+'' bit 1), so a call site needs no test of its own.
+
+#ifndef __TKO_LOWEROVF_BI__
+#define __TKO_LOWEROVF_BI__
+
+#include once "mir/lowerctx.ti"
+
+namespace Tko.Mir
+
+    '' Before 'a op b' is emitted at type 'ty': op M_ADD, M_SUB or M_MUL (a negation is
+    '' '0 - x'), resT the result's frontend type, id the node whose line an abort names.
+    declare sub EmitOverflowCheck_ _
+        ( byref c as Ctx, byval id as Tko.NodeId, byval op as MirOp, byval ty as MirType, _
+          byref a as MirValue, byref b as MirValue, byval resT as Tko.TypeId )
+
+    '' Before v, of frontend type srcT, is converted IMPLICITLY to dstT: an assignment, an
+    '' initialiser, a compound assignment's store, a by-value argument, a result.
+    declare sub EmitNarrowCheck_ _
+        ( byref c as Ctx, byval id as Tko.NodeId, byref v as MirValue, _
+          byval srcT as Tko.TypeId, byval dstT as Tko.TypeId )
+
+end namespace
+
+#endif

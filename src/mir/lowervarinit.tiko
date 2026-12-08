@@ -710,6 +710,7 @@ sub LowerVarItem_ _
             '' dstT is the DECLARED type, already in hand -- and CoerceTy needs
             '' it: 'dim as boolean b = i' is a comparison and 'dim as byte b = t'
             '' a negate, and both are MT_I8 to the slot.
+            EmitNarrowCheck_( c, initE, val, c.info->TypeOf_( initE ), dstT )   '' -eoverflow
             val = CoerceTy( c, val, cast( MirType, c.f->locals[slot].ty ), _
                             c.info->TypeOf_( initE ), dstT )
             dim as MirValue addr

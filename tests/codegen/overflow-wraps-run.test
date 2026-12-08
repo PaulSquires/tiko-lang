@@ -1,0 +1,14 @@
+'' RUN: -eoverflow traps signed overflow only -- an unsigned hash, clng( ), a store into an
+'' unsigned type and a FOR step all keep wrapping -- and its runtime error 20 reaches ON ERROR.
+'' TEST: cli
+'' ARGS: -eoverflow -ex -target windows-x86_64 tests/codegen/src/overflow-wraps.tiko -o tests/codegen/ovfwraps.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ovfwraps.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: hash4294967270
+'' EXPECT-RUN-OUT: clng-1
+'' EXPECT-RUN-OUT: ushort65510
+'' EXPECT-RUN-OUT: for-2147483648
+'' EXPECT-RUN-OUT: caught
+'' EXPECT-RUN-OUT: end

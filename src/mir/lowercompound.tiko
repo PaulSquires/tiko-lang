@@ -204,6 +204,7 @@ function LowerCompoundAssign _
         bi.ty = cast( uint8, wt )
         bi.a = cur
         bi.b = rhs
+        EmitOverflowCheck_( c, target, mop, wt, cur, rhs, rt )   '' -eoverflow (lowerovf.tiko)
         res = Emit( c, bi )
     end if
     if res.kind = cast( uint8, MV_NONE ) then return false
@@ -211,7 +212,10 @@ function LowerCompoundAssign _
     '' THE RESULT CONVERTS AS AN ASSIGNMENT'S VALUE DOES -- rounded, unsigned, normalised
     '' into a boolean ('bo and= 2' is true). A boolean result is already 0 or 1.
     dim as MirValue sv = res
-    if IsBooleanType( c, rt ) = false then sv = CoerceTy( c, res, mt, rt, tt )
+    if IsBooleanType( c, rt ) = false then
+        if smt = mt then EmitNarrowCheck_( c, target, res, rt, tt )   '' -eoverflow: 'l += 1' at the top of a long
+        sv = CoerceTy( c, res, mt, rt, tt )
+    end if
     dim as MirInst st
     st.op = cast( uint16, M_STORE )
     st.ty = cast( uint8, MT_VOID )
