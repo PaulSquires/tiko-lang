@@ -1,0 +1,14 @@
+'' RUN: -etrace after ON ERROR -- the handler's procedure heads the chain again (fb_ErrorJmpGo
+'' restores it), so the next error's trace is BOOM, GUARDED, module level, with no INNER.
+'' TEST: cli
+'' ARGS: -exx -eoverflow -etrace -target windows-x86_64 tests/codegen/src/trace-onerror.tiko -o tests/codegen/traceonerror.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/traceonerror.exe
+'' EXPECT-RUN-EXIT: 7
+'' EXPECT-RUN-OUT: err 1823
+'' EXPECT-RUN-OUT: handled
+'' EXPECT-RUN-OUT: Stack trace (most recent call first):
+'' EXPECT-RUN-OUT: BOOM() at line 12 of
+'' EXPECT-RUN-OUT: GUARDED() at line 22 of
+'' EXPECT-RUN-OUT: (module level) at line 25 of

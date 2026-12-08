@@ -27,6 +27,14 @@
 '' say 'oob3.bas::{MODLEVEL}()'. The '::' is still there, because it appears
 '' whenever a name has been set at all -- so setting nothing is a third answer
 '' and matches neither.
+''
+'' -etrace (tiko's own; fbc has nothing like it) KEEPS A RECORD ON THE PROCEDURE'S STACK --
+'' lib/rt/src/err/trace.tiko's TKORT_FRAME, 32 bytes: the previous record, the procedure's
+'' name, its file, the line it is at -- linked into the thread's chain by tko_FramePush at
+'' entry and out by tko_FramePop before every 'ret'. Every statement stores its line and file
+'' into it (FrameLine_), so when the program dies the runtime prints each frame with the line
+'' it had reached: the call's line in a caller, the failing statement's in the last one.
+'' The file is stored with the line, so a statement from an #include names its own file.
 
 #import "std/containers"
 #include once "mir/lowerctx.ti"
@@ -35,9 +43,81 @@
 
 namespace Tko.Mir
 
+'' The file an abort names for a node: its display path, or a module generic's #line file --
+'' what LowerError writes (lowerintr.tiko).
+''
+'' lineNo is 0 for a statement in a VIRTUAL buffer with no #line behind it -- the text a macro
+'' such as assert( ) pastes -- whose 'line 1 of <paste>' would replace a real line with none.
+private function FileText_( byref c as Ctx, byval id as Tko.NodeId, byref lineNo as int32 ) as string
+    dim as Tko.DecodedLoc d = c.srcMgr->Decode( c.ast->Loc( id ) )
+    lineNo = d.lineNo
+    dim as string fname = ""
+    dim as Tko.SourceFile ptr sf = c.srcMgr->FileAt( d.file )
+    if sf <> nullptr then fname = c.names->Spelling( sf->displayPath )
+    if sf <> nullptr then
+        if sf->isVirtual then
+            if d.shownName <> Tko.INTERN_NONE then fname = c.srcMgr->ShownPathOf( d ) else lineNo = 0
+        end if
+    end if
+    return fname
+end function
+
+'' One field of the record: base + off <- v.
+private sub StoreField_( byref c as Ctx, byval slot as int32, byval off as int32, byref v as MirValue )
+    dim as MirValue base_
+    base_.kind = cast( uint8, MV_LOCAL )
+    base_.ty = cast( uint8, MT_PTR )
+    base_.id = slot
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FIELD_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.a = base_
+    fa.imm = off
+    dim as MirValue addr = Emit( c, fa )
+    if addr.kind = cast( uint8, MV_NONE ) then return
+    dim as MirInst st
+    st.op = cast( uint16, M_STORE )
+    st.ty = cast( uint8, MT_VOID )
+    st.a = addr
+    st.b = v
+    Emit( c, st )
+end sub
+
+private sub FrameCall_( byref c as Ctx, byval r as RtlId, byval slot as int32 )
+    dim as containers.Array( of uint32 ) a
+    a.Push( cast( uint32, MV_LOCAL ) ) : a.Push( cast( uint32, slot ) )
+    EmitRtl( c, r, a )
+end sub
+
+sub FrameLine_( byref c as Ctx, byval id as Tko.NodeId )
+    if (c.frameFn = nullptr) orelse (c.frameFn <> c.f) then return
+    if c.curBlock < 0 then return
+    select case c.ast->Kind( id )
+    case Tko.N_BLOCK, Tko.N_LABEL : return
+    end select
+    dim as int32 ln = 0
+    dim as string fname = FileText_( c, id, ln )
+    if ln <= 0 then return
+    StoreField_( c, c.frameSlot, 16, LowerTextAddr( c, fname ) )
+    StoreField_( c, c.frameSlot, 24, ConstInt( c, ln, MT_I32 ) )
+end sub
+
 sub BeginProcFrame_ _
     ( byref c as Ctx, byref fr as ProcFrame, byval loc as Tko.NodeId, _
       byref funName as string )
+
+    fr.traced = ((c.tikoChecks and 2) <> 0)   '' -etrace
+    if fr.traced then
+        fr.savedSlot = c.frameSlot : fr.savedFn = c.frameFn
+        fr.slot = NewTempLocal( c, MT_AGG, 32 )
+        dim as int32 ln = 0
+        dim as string fname = FileText_( c, loc, ln )
+        StoreField_( c, fr.slot, 8, LowerTextAddr( c, funName ) )
+        StoreField_( c, fr.slot, 16, LowerTextAddr( c, fname ) )
+        StoreField_( c, fr.slot, 24, ConstInt( c, ln, MT_I32 ) )
+        FrameCall_( c, RTL_FRAME_PUSH, fr.slot )
+        c.frameSlot = fr.slot : c.frameFn = c.f
+    end if
 
     fr.names = ((c.errFlags and 256) <> 0)   '' -elocation, in -exx
     if fr.names then
@@ -63,6 +143,21 @@ end sub
 ''
 '' Reverse order, as fbc restores them: the function name, then the module name.
 sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
+    '' -etrace's pop, before every 'ret' -- and in a LAST block still open, which the repair
+    '' after this turns into one: a missing pop leaves the chain pointing into a dead frame.
+    if fr.traced then
+        dim as int32 savedBlk = c.curBlock
+        dim as int32 nb = c.f->blocks.Count
+        for bi as int32 = 0 to nb - 1
+            dim as uint8 tm = c.f->blocks[bi].term
+            if (tm = cast( uint8, MTERM_RET )) orelse ((bi = nb - 1) andalso (tm = cast( uint8, MTERM_NONE ))) then
+                c.curBlock = bi
+                FrameCall_( c, RTL_FRAME_POP, fr.slot )
+            end if
+        next
+        c.curBlock = savedBlk
+        c.frameSlot = fr.savedSlot : c.frameFn = fr.savedFn
+    end if
     if fr.names = false then return
     dim as int32 savedCurBlk = c.curBlock
     for bi as int32 = 0 to c.f->blocks.Count - 1

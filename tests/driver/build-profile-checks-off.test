@@ -1,0 +1,11 @@
+'' A PROFILE'S overflow = false (2026-12-08): [profile.quiet] inherits 'debug' but drops
+'' -eoverflow; the LONG wraps as fbc's does.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bpq/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bpq
+'' COPY: tests/driver/src/build-checks => build/.bpq/pkg
+'' ARGS: build -target windows-x86_64 --manifest build/.bpq/pkg --profile quiet
+'' EXPECT-EXIT: 0
+'' RUN: build/.bpq/pkg/out/quiet/app.exe
+'' EXPECT-RUN-OUT: -2147483648

@@ -1,0 +1,25 @@
+'' -etrace across ON ERROR's jump: INNER's frame is skipped by the longjmp, never popped, and
+'' must not appear when a later error is traced from inside the handler's procedure.
+'' __FB_ERR__ stays fbc's: -eoverflow and -etrace are not errFlags bits.
+print "err"; __FB_ERR__
+
+sub inner( )
+    error 5
+end sub
+
+sub boom( )
+    dim as integer ptr p = 0
+    print *p
+end sub
+
+sub guarded( )
+    on error goto h
+    inner( )
+    exit sub
+h:
+    on error goto 0
+    print "handled"
+    boom( )
+end sub
+
+guarded( )

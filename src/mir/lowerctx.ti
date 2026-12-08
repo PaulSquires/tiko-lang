@@ -93,6 +93,10 @@ type Ctx
     as int32                 errFlags     '' Options.errFlags: which runtime checks to emit
     '' Options.tikoChecks: 1 -eoverflow (lowerovf.tiko), 2 -etrace (lowerframe.tiko).
     as int32                 tikoChecks
+    '' -etrace: the frame record of the procedure being lowered, -1 for none, and the function
+    '' it belongs to -- each statement stores its line there (lowerframe.tiko FrameLine_).
+    as int32                 frameSlot
+    as MirFunction ptr       frameFn
     '' TIKO_TEST_DECLINE_LINE: the source line whose statements lowering declines ON PURPOSE, 0
     '' for none -- the decline path's own tests need a statement nothing else declines now.
     as int32                 testDeclineLine

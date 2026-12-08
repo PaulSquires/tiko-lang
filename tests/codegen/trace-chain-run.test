@@ -1,0 +1,14 @@
+'' RUN: -etrace -- a runtime error three calls deep prints the chain under the abort message,
+'' most recent first, each frame at the line it had reached.
+'' TEST: cli
+'' ARGS: -exx -etrace -target windows-x86_64 tests/codegen/src/trace-chain.tiko -o tests/codegen/tracechain.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/tracechain.exe
+'' EXPECT-RUN-EXIT: 6
+'' EXPECT-RUN-OUT: Aborting due to runtime error 6 (out of bounds array access) at line 6 of
+'' EXPECT-RUN-OUT: Stack trace (most recent call first):
+'' EXPECT-RUN-OUT: INNER() at line 6 of
+'' EXPECT-RUN-OUT: MIDDLE() at line 11 of
+'' EXPECT-RUN-OUT: OUTER() at line 15 of
+'' EXPECT-RUN-OUT: (module level) at line 20 of

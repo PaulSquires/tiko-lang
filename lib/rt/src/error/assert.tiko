@@ -29,6 +29,7 @@ extern "c"   '' NON-FBCALL: fb_unicode.h declares the converter plainly.
 	declare function tkrt_ConvToA alias "fb_wstr_ConvToA" _
 		( byval dst as zstring ptr, byval dst_chars as integer, _
 		  byval src as wstring ptr ) as integer
+	declare sub tkort_TraceCapture alias "tkort_TraceCapture" ( )   '' err/trace.tiko
 end extern
 
 const TKORT_ASSERT_BUFSIZE = 1024
@@ -55,6 +56,7 @@ sub tkort_Assert alias "fb_Assert" _
 	(@__fb_errmsg)[FB_ERRMSG_SIZE - 1] = 0
 
 	TKORT_CTX_ERRMSG() = @__fb_errmsg
+	tkort_TraceCapture( )   '' -etrace's chain, printed after the message
 
 	tkrt_End( 1 )
 

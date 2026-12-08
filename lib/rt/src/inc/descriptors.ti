@@ -136,6 +136,10 @@ type FB_ERRORCTX field = 1
 	'' because this type is 'field = 1' and setjmp saves xmm registers.
 	as int32          jmp_armed
 	as uint8         jmp_raw(0 to 527)
+	'' TIKO'S OWN, AFTER EVERYTHING fbc HAS (err/trace.tiko): the head of -etrace's chain of
+	'' procedure frames, and the head as it was when ON ERROR armed the jump above.
+	as any ptr       frame_top
+	as any ptr       jmp_frame
 end type
 
 '' ================================================================== macros

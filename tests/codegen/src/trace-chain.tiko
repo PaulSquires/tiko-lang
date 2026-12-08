@@ -1,0 +1,21 @@
+'' -etrace: an out-of-bounds write three calls deep prints each procedure with the line it
+'' had reached -- the failing statement's in the last, the call's in the others.
+dim shared as integer arr(0 to 3)
+
+sub inner( byval i as integer )
+    arr(i) = 1
+end sub
+
+sub middle( byval i as integer )
+    dim as integer j = i + 1
+    inner( j )
+end sub
+
+function outer( byval i as integer ) as integer
+    middle( i )
+    return 0
+end function
+
+print "start"
+outer( 5 )
+print "not reached"
