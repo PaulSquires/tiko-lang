@@ -17,12 +17,15 @@ namespace Tko.Mir
         as boolean  names
         as MirValue savedMod
         as MirValue savedFun
-        '' -etrace: the procedure's frame record (a 32-byte slot, linked into the thread's
+        '' -etrace: the procedure's frame record (a 40-byte slot, linked into the thread's
         '' chain), and the Ctx.frameSlot/frameFn it displaced, put back at the end.
         as boolean  traced
         as int32    slot
         as int32    savedSlot
         as MirFunction ptr savedFn
+        '' Ctx.tikoChecks as the procedure found it: -eoverflow is off for the toolchain's
+        '' own code (FrontUnit.ovfExemptDir), and back on after it.
+        as int32    savedChecks
     end type
 
     '' At entry: 'loc' is the node whose file names the module, 'funName' the name the

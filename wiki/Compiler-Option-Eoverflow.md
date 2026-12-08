@@ -44,6 +44,7 @@ Each check is one instruction after the operation and a branch that is never tak
 
 ## Remarks
 
+- **The toolchain's own modules are not checked.** A program built with `-eoverflow` compiles the `std` (and `sys`, vendor) modules it imports with its options, but code under the toolchain's `pkg/` keeps wrapping: `std/numeric`'s `AddWrapping` is `a + b` on purpose, and `MulChecked` multiplies and then tests the result. The checks are for the program's own code; a library of yours built from source is checked like the rest of the program.
 - `-eoverflow` is not part of [`-exx`](Compiler-Option-Exx), and does not change [`__FB_ERR__`](Fb-Err): a program built with `-exx` behaves exactly as under FreeBASIC.
 - It is part of the module and unit cache keys, so nothing compiled without it is reused.
 

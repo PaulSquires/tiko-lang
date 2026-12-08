@@ -41,7 +41,7 @@ The trace is printed for every way the runtime stops a program with a message: a
 
 **How it works.** Each procedure, and the module-level code, keeps a small record on its own stack -- its name, its file, the line it has reached -- linked to its caller's. Every statement stores its line; the runtime walks the records when it stops the program. Nothing is read from debug information, so `-g` is not needed and an optimised build traces the same way. A thread has a chain of its own.
 
-The cost is two runtime calls per procedure call and one store per statement. `tiko build`'s `debug` and `asan` profiles add `-etrace`; `release` does not, and `trace = false` in a `[profile.<name>]` table turns it off (see [tiko build](Category-Tiko-Build#profiles)).
+The cost is two runtime calls per procedure call and two stores per statement. A loop of nothing but calls to a one-line function runs about a third slower than under `-exx` alone; code that is mostly calls to tiny procedures can take two to four times as long. `tiko build`'s `debug` and `asan` profiles add `-etrace`; `release` does not, and `trace = false` in a `[profile.<name>]` table turns it off (see [tiko build](Category-Tiko-Build#profiles)).
 
 ## Remarks
 

@@ -291,7 +291,8 @@ behaves exactly as under FreeBASIC.
 arithmetic would wrap. FreeBASIC computes `int32 + int32` as `integer`, so the sum itself never
 overflows; storing it back into the `int32` does, and that store is what is checked — an
 assignment, an initialiser, `+=` and its kin, an argument, a `return`. Unsigned arithmetic and the
-explicit conversions (`clng`, `cast`) keep wrapping, because a hash or a checksum wraps on purpose:
+explicit conversions (`clng`, `cast`) keep wrapping, because a hash or a checksum wraps on purpose, and
+so does the toolchain's own code — `std`'s `AddWrapping` is `a + b` by design:
 
 ```text
 dim as int32 n = 2147483647

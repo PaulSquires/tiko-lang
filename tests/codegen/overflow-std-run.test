@@ -1,0 +1,14 @@
+'' RUN: -eoverflow -- std's deliberate wraps (AddWrapping, MulChecked, MulSaturating) wrap and
+'' answer as they should; the program's own 'big + 1' is still runtime error 20.
+'' TEST: cli
+'' ARGS: -eoverflow -etrace -target windows-x86_64 tests/codegen/src/overflow-std.tiko -o tests/codegen/overflowstd.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/overflowstd.exe
+'' EXPECT-RUN-EXIT: 20
+'' EXPECT-RUN-OUT: -9223372036854775808
+'' EXPECT-RUN-OUT: false
+'' EXPECT-RUN-OUT:  9223372036854775807
+'' EXPECT-RUN-OUT: program's own:
+'' EXPECT-RUN-OUT: integer overflow) at line 11
+'' EXPECT-RUN-OUT: (module level) at line 11 of

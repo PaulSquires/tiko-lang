@@ -29,8 +29,8 @@
 '' and matches neither.
 ''
 '' -etrace (tiko's own; fbc has nothing like it) KEEPS A RECORD ON THE PROCEDURE'S STACK --
-'' lib/rt/src/err/trace.tiko's TKORT_FRAME, 32 bytes: the previous record, the procedure's
-'' name, its file, the line it is at -- linked into the thread's chain by tko_FramePush at
+'' lib/rt/src/err/trace.tiko's TKORT_FRAME, 40 bytes: the previous record, the procedure's
+'' name, its file, the line it is at, and the error context tko_FramePush found -- linked into the thread's chain by tko_FramePush at
 '' entry and out by tko_FramePop before every 'ret'. Every statement stores its line and file
 '' into it (FrameLine_), so when the program dies the runtime prints each frame with the line
 '' it had reached: the call's line in a caller, the failing statement's in the last one.
@@ -60,6 +60,27 @@ private function FileText_( byref c as Ctx, byval id as Tko.NodeId, byref lineNo
         end if
     end if
     return fname
+end function
+
+'' -eoverflow STOPS AT THE TOOLCHAIN'S OWN CODE. A 'debug' build compiles the std modules it
+'' imports with its own options, and std wraps on purpose: AddWrapping is 'a + b', MulChecked
+'' multiplies and then tests the quotient, a hash mixes. The checks are for the program's
+'' code, as a debug build's are in languages whose standard library ships compiled. A
+'' procedure from a #macro has a virtual file: its #line file is the one that counts.
+private function InExemptDir_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+    if len( c.ovfExemptDir ) = 0 then return false
+    dim as Tko.DecodedLoc d = c.srcMgr->Decode( c.ast->Loc( id ) )
+    dim as Tko.SourceFile ptr sf = c.srcMgr->FileAt( d.file )
+    if sf = nullptr then return false
+    dim as string p = c.names->Spelling( sf->path )
+    if sf->isVirtual then
+        if d.shownName = Tko.INTERN_NONE then return false
+        p = c.srcMgr->ShownPathOf( d )
+    end if
+    for i as int32 = 0 to len( p ) - 1
+        if p[i] = 92 then p[i] = 47
+    next
+    return lcase( left( p, len( c.ovfExemptDir ) ) ) = lcase( c.ovfExemptDir )
 end function
 
 '' One field of the record: base + off <- v.
@@ -106,10 +127,13 @@ sub BeginProcFrame_ _
     ( byref c as Ctx, byref fr as ProcFrame, byval loc as Tko.NodeId, _
       byref funName as string )
 
+    fr.savedChecks = c.tikoChecks
+    if ((c.tikoChecks and 1) <> 0) andalso InExemptDir_( c, loc ) then c.tikoChecks and= not 1
+
     fr.traced = ((c.tikoChecks and 2) <> 0)   '' -etrace
     if fr.traced then
         fr.savedSlot = c.frameSlot : fr.savedFn = c.frameFn
-        fr.slot = NewTempLocal( c, MT_AGG, 32 )
+        fr.slot = NewTempLocal( c, MT_AGG, 40 )
         dim as int32 ln = 0
         dim as string fname = FileText_( c, loc, ln )
         StoreField_( c, fr.slot, 8, LowerTextAddr( c, funName ) )
@@ -143,6 +167,7 @@ end sub
 ''
 '' Reverse order, as fbc restores them: the function name, then the module name.
 sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
+    c.tikoChecks = fr.savedChecks
     '' -etrace's pop, before every 'ret' -- and in a LAST block still open, which the repair
     '' after this turns into one: a missing pop leaves the chain pointing into a dead frame.
     if fr.traced then

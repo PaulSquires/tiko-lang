@@ -404,6 +404,8 @@ function CompileUnit _
     dim as Tko.FrontUnit fu
     fu.ast = @ast : fu.root = root : fu.syms = @syms : fu.types = @ctx.types : fu.names = @ctx.names
     fu.diags = @ctx.diags : fu.src = @ctx.sources : fu.info = @info : fu.errFlags = ctx.options.errFlags : fu.tikoChecks = ctx.options.tikoChecks
+    if (fu.tikoChecks and 1) <> 0 then fu.ovfExemptDir = Tko.Modules.ToolchainPkgDir( ctx )
+    if len( fu.ovfExemptDir ) > 0 andalso right( fu.ovfExemptDir, 1 ) <> "/" then fu.ovfExemptDir &= "/"
     if ctx.scan <> nullptr then
         '' THE EDITOR SCAN: the front end to Check, harvested -- no layout, no code.
         Tko.Scan.RunUnit( ctx, ast, root, syms, info, p, pr, scanMacros )

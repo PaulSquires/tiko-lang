@@ -24,12 +24,13 @@
 #include once "inc/descriptors.ti"
 #include once "inc/fmt.ti"
 
-'' The compiler's layout (mir/lowerframe.tiko writes it at these offsets): 32 bytes.
+'' The compiler's layout (mir/lowerframe.tiko writes it at these offsets): 40 bytes.
 type TKORT_FRAME
 	as TKORT_FRAME ptr prev        '' 0
 	as zstring ptr     fun_name    '' 8: "" at module level
 	as zstring ptr     mod_name    '' 16
 	as int32           line_num    '' 24
+	as any ptr         ctx         '' 32: tko_FramePush's FB_ERRORCTX, so the pop needs no TLS
 end type
 
 const FB_TLSKEY_ERROR as int32 = 0
@@ -58,13 +59,15 @@ extern "rtlib"
 sub tkort_FramePush alias "tko_FramePush" ( byval f as TKORT_FRAME ptr )
 	dim as FB_ERRORCTX ptr ctx = hCtx( )
 	f->prev = cptr( TKORT_FRAME ptr, ctx->frame_top )
+	f->ctx = ctx
 	ctx->frame_top = f
 end sub
 
-'' Before each 'ret': the caller's is the head again.
+'' Before each 'ret': the caller's is the head again. The context push found is in the
+'' record, the same thread's -- one TLS lookup per call, not two (under -mt on Windows each
+'' is GetLastError, TlsGetValue and SetLastError).
 sub tkort_FramePop alias "tko_FramePop" ( byval f as TKORT_FRAME ptr )
-	dim as FB_ERRORCTX ptr ctx = hCtx( )
-	ctx->frame_top = f->prev
+	cptr( FB_ERRORCTX ptr, f->ctx )->frame_top = f->prev
 end sub
 
 end extern
