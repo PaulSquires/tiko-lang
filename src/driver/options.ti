@@ -128,6 +128,10 @@ namespace Tko
     OPT( OPT_EDEBUG,      "-edebug",      OPTK_FLAG, OPTCAT_OUTPUT, "", "define __FB_DEBUG__ as -1 (one part of -g)" )
     OPT( OPT_EDEBUGINFO,  "-edebuginfo",  OPTK_FLAG, OPTCAT_OUTPUT, "", "emit debug information alone (one part of -g)" )
     OPT( OPT_EUNWIND,     "-eunwind",     OPTK_FLAG, OPTCAT_OUTPUT, "", "unwind information (one part of -e; always emitted)" )
+    '' tiko's own checks, NOT parts of -exx: fbc has neither, and -exx and __FB_ERR__ stay fbc's.
+    '' The debug and asan build profiles turn both on (build/plan.tiko).
+    OPT( OPT_EOVERFLOW,   "-eoverflow",   OPTK_FLAG, OPTCAT_OUTPUT, "", "signed integer overflow is runtime error 20: + - * and negation, and an implicit narrowing into byte/short/long" )
+    OPT( OPT_ETRACE,      "-etrace",      OPTK_FLAG, OPTCAT_OUTPUT, "", "a runtime error or a crash prints the chain of procedures that led to it, with each one's line" )
     OPT( OPT_OPTLEVEL,  "-O",         OPTK_JOINED,OPTCAT_OUTPUT,  "level",    "optimisation level 0-3, or s for size" )
     OPT( OPT_MT,        "-mt",        OPTK_FLAG,  OPTCAT_OUTPUT,  "",         "link the thread-safe runtime" )
     '' fbc's '-pic'. '-dll' implies it on Linux; this asks for it without one -- a '-c' or
@@ -325,6 +329,8 @@ namespace Tko
         as boolean threadSafe    '' -mt as WRITTEN; the link's answer is LinkThreadSafe( ctx )
         '' -fsanitize=address. Not an errFlags bit: errFlags is __FB_ERR__, which fbc defines.
         as boolean sanitizeAddress
+        '' tiko's own checks, for the same reason not errFlags bits: 1 -eoverflow, 2 -etrace.
+        as int32   tikoChecks
         as boolean guiSubsystem  '' -s gui; console (false) is fbc's default too
         as int64   stackSize     '' -t, in BYTES: a Windows link's stack reserve and commit; 2 MB default
         as int32    optLevel

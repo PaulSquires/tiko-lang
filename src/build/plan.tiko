@@ -97,9 +97,10 @@ private sub SplitLf_( byref v as string, byref outv as Tko.StrVec )
     wend
 end sub
 
-'' THE BUILT-IN PROFILES: debug (-g -exx -O0), release (-O2), and asan (-g -exx -O1 with
-'' -fsanitize=address): the debug build's checks plus AddressSanitizer's, at -O1 so it runs at a
-'' usable speed. A manifest's [profile.<name>] of the same name adds to it, as for the other two.
+'' THE BUILT-IN PROFILES: debug (-g -exx -O0 -eoverflow -etrace), release (-O2), and asan
+'' (-g -exx -O1 -eoverflow -etrace with -fsanitize=address): the debug build's checks plus
+'' AddressSanitizer's, at -O1 so it runs at a usable speed. 'overflow' and 'trace' are
+'' booleans a manifest's [profile.<name>] may set to turn tiko's own two checks on or off. A manifest's [profile.<name>] of the same name adds to it, as for the other two.
 '' And none (2026-12-01, for tkEdit): no flags at all, so --options alone says how the build is
 '' made. It is accepted, not listed: ProfileNames and 'tiko metadata' leave it out.
 private function Builtin_( byref n as string ) as boolean
@@ -170,14 +171,14 @@ function ProfileFlags _
     loop
 
     '' ...APPLIED ANCESTOR FIRST: a built-in's own values, then the manifest's keys for it.
-    dim as int32 dbg = -1, asan = 0
+    dim as int32 dbg = -1, asan = 0, ovf = 0, trc = 0
     dim as string opt = ""   '' the -O value: "0".."3", "s" (size), or "" for none
     dim as string errs = chr( 1 ), opts = chr( 1 )
     for i as int32 = chain.Count - 1 to 0 step -1
         dim as string pn = chain[i]
-        if pn = "debug" then dbg = 1 : errs = "exx" : opt = "0"
-        if pn = "release" then dbg = 0 : errs = "" : opt = "2"
-        if pn = "asan" then dbg = 1 : errs = "exx" : opt = "1" : asan = 1
+        if pn = "debug" then dbg = 1 : errs = "exx" : opt = "0" : ovf = 1 : trc = 1
+        if pn = "release" then dbg = 0 : errs = "" : opt = "2" : ovf = 0 : trc = 0
+        if pn = "asan" then dbg = 1 : errs = "exx" : opt = "1" : asan = 1 : ovf = 1 : trc = 1
         for k as int32 = 0 to m.prfName.Count - 1
             if m.prfName[k] <> pn then continue for
             select case m.prfKey[k]
@@ -185,6 +186,8 @@ function ProfileFlags _
             case "opt"     : opt = m.prfVal[k]
             case "errors"  : errs = m.prfVal[k]
             case "options" : opts = m.prfVal[k]
+            case "overflow" : ovf = iif( m.prfVal[k] = "true", 1, 0 )
+            case "trace"    : trc = iif( m.prfVal[k] = "true", 1, 0 )
             end select
         next
     next
@@ -192,6 +195,8 @@ function ProfileFlags _
     if (errs <> chr( 1 )) andalso (len( errs ) > 0) then flags.Push( "-" & errs )
     if len( opt ) > 0 then flags.Push( "-O" & opt )
     if asan = 1 then flags.Push( "-fsanitize=address" )
+    if ovf = 1 then flags.Push( "-eoverflow" )
+    if trc = 1 then flags.Push( "-etrace" )
     if opts <> chr( 1 ) then
         dim as Tko.StrVec mo
         SplitLf_( opts, mo )
