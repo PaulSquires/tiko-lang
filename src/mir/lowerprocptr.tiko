@@ -57,11 +57,15 @@ function ProcAddrForWanted_ _
     if s = nullptr then return false
     if s->kind <> cast( uint8, Tko.SYM_PROC ) then return false
     if s->nextOverload = Tko.SYMBOL_NONE then return false
-    '' WHICH OVERLOAD IS CHECK'S, recorded on 'f' (checkdecide.tiko DecideProcAddr_) by the same
-    '' signature rule ProcPickByType_ applies -- and '@f' is typed by it, where Check used to
-    '' type it from the overload Resolve bound (overload re-pick refactor, Phase 1). None
-    '' recorded is no match: the address is the bound overload's, as before.
-    dim as Tko.SymbolId pick = c.info->DecisionOf( fnE )
+    '' WHICH OVERLOAD IS CHECK'S, recorded on the VALUE as its coercion into the target's
+    '' signature (checkdecide.tiko DecideProcAddr_, COER_PROCADDR) by the same rule
+    '' ProcPickByType_ applies -- and '@f' is typed by it, where Check used to type it from the
+    '' overload Resolve bound (overload re-pick refactor, Phase 1). None recorded is no match:
+    '' the address is the bound overload's, as before. The same pick is also on 'f' itself,
+    '' where lowerstore.tiko reads it; the audit says if the two ever part.
+    dim as Tko.SymbolId pick = Tko.SYMBOL_NONE
+    if c.info->CoercionKindOf( id ) = Tko.COER_PROCADDR then pick = c.info->CoercionViaOf( id )
+    AuditPick( c, id, "procaddr", c.info->DecisionOf( fnE ), pick )
     if pick = Tko.SYMBOL_NONE then return false
     outv = FuncAddrOf( c, pick )
     return (outv.kind <> cast( uint8, MV_NONE ))

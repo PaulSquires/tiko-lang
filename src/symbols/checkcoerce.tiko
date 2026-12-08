@@ -1,0 +1,359 @@
+'' checkcoerce.tiko -- THE COERCION RECORD: how each value becomes the type its context wants,
+'' decided once, by Check, and read by lowering (REPORT-0.2.0 roadmap item 2; the contract a new
+'' construct follows is docs/tiko-comparison/DECISIONS-0.2.0.md). Run at the end of Check's walk
+'' (checkwalk.tiko), once the whole unit is typed. A unit of its own, not a fragment of check.tiko
+'' (lint rule 14): what it needs of Check is public -- the structor resolver (structpick.tiko),
+'' LitHasUnicodeEscape, and ConcatWidestStr (checkdecide.tiko) -- and it reads only types Check
+'' has already recorded.
+
+#import "std/containers"
+#include once "symbols/check.ti"
+
+namespace Tko.Check
+
+type CoerCtx
+    as Tko.AstArena ptr         ast
+    as Tko.SymbolTable ptr      syms
+    as Tko.TypeContext ptr      types
+    as Tko.Interner ptr         names
+    as Tko.SemanticInfo ptr     info
+    as Tko.DiagnosticEngine ptr diags
+    as Tko.SourceManager ptr    src
+end type
+
+'' UDT 'at''s 'operator cast' yielding 'pt' itself, or nothing. Public: checkdecide.tiko's
+'' UdtCastsTo_ asks it too.
+function UdtCastSymTo _
+    ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+      byval at as Tko.TypeId, byval pt as Tko.TypeId ) as Tko.SymbolId
+
+    dim as Tko.SymbolId cur = StructorNamed( syms, types, names, at, "cast" )
+    dim as int32 guard = 0
+    while (cur <> Tko.SYMBOL_NONE) andalso (guard < 4096)
+        guard += 1
+        dim as Tko.Symbol ptr cs = syms.SymbolAt( cur )
+        if cs = nullptr then exit while
+        dim as Tko.TypeId rt = types.Unqualify( cs->type_ )
+        if rt <> Tko.TYPE_NONE then
+            if types.Kind( rt ) = Tko.TK_REFERENCE then rt = types.Unqualify( types.Inner( rt ) )
+            if rt = pt then return cur
+        end if
+        cur = cs->nextOverload
+    wend
+    return Tko.SYMBOL_NONE
+end function
+
+'' A procedure symbol's N_PARAM number 'idx', or nothing.
+private function CoerParam_( byref c as CoerCtx, byval proc_ as Tko.SymbolId, byval idx as int32 ) as Tko.NodeId
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( proc_ )
+    if s = nullptr then return Tko.NODE_NONE
+    dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+    if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) then return Tko.NODE_NONE
+    dim as Tko.StmtPayload ptr pp = c.ast->StmtOf( pn )
+    dim as int32 seen = 0
+    for i as int32 = 0 to pp->count - 1
+        dim as Tko.NodeId prm = c.ast->ChildAt( pp->first, i )
+        if c.ast->Kind( prm ) <> Tko.N_PARAM then continue for
+        if seen = idx then return prm
+        seen += 1
+    next
+    return Tko.NODE_NONE
+end function
+
+private function CoerParamType_( byref c as CoerCtx, byval proc_ as Tko.SymbolId, byval idx as int32 ) as Tko.TypeId
+    dim as Tko.NodeId prm = CoerParam_( c, proc_, idx )
+    if prm = Tko.NODE_NONE then return Tko.TYPE_NONE
+    return c.info->TypeOf_( c.ast->StmtOf( prm )->a )
+end function
+
+private function CoerParamByref_( byref c as CoerCtx, byval proc_ as Tko.SymbolId, byval idx as int32 ) as boolean
+    dim as Tko.NodeId prm = CoerParam_( c, proc_, idx )
+    if prm = Tko.NODE_NONE then return false
+    return ((c.ast->Flags( prm ) and Tko.NF_BYREF) <> 0)
+end function
+
+'' Does this procedure take a 'this' -- a non-static member of a TYPE? (checkdecide.tiko's rule.)
+private function CoerHasReceiver_( byref c as CoerCtx, byval sid as Tko.SymbolId ) as boolean
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if s = nullptr then return false
+    dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+    if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) then return false
+    if (c.ast->StmtOf( pn )->extra and Tko.PF_STATIC) <> 0 then return false
+    dim as Tko.SymScope ptr osc = c.syms->ScopeAt( s->parent )
+    return (osc <> nullptr) andalso (osc->kind = cast( uint8, Tko.SCOPEK_TYPE ))
+end function
+
+'' ------------------------------------------------------------ coercions (roadmap item 2)
+''
+'' HOW A VALUE BECOMES THE UDT ITS CONTEXT WANTS, decided here once and recorded on the value
+'' (SemanticInfo.SetCoercion, resolve.ti CoercionKind) -- the constructor that converts it, or
+'' its own 'operator cast', or nothing to do. Lowering held the only copy of this choice: each
+'' site that builds a converted temporary costed the constructors again from a type it derived
+'' itself (mir/lowercallarg.tiko UdtConvTemp_, mir/lowerctor.tiko LowerConvCtorInit_). It now
+'' reads this record (mir/lowerutil.tiko PickCtorAt), and under TIKO_PICK_AUDIT reports where
+'' its own answer would have differed, or where nothing was recorded for a value it converted.
+'' docs/tiko-comparison/DECISIONS-0.2.0.md is the contract a new construct follows.
+
+'' THE TYPE A VALUE CONVERTS FROM, as a constructor set is costed against it -- lowering's
+'' CtorArgTypeOf_ rule, so both cost the same type: a literal with a unicode escape is a wide
+'' string whatever Check typed it (fbc: '!"A"' is 'WSTRING * 2'), and a STRING concatenation
+'' the widest of its terms (DecideCtorCall_'s rule for 'T( a & b )'). A user operator is a call,
+'' not a concatenation, and keeps its result type.
+private function CoerceSourceType_( byref c as CoerCtx, byval v as Tko.NodeId ) as Tko.TypeId
+    if c.src <> nullptr then
+        if Tko.Check.LitHasUnicodeEscape( *c.ast, *c.syms, *c.info, *c.src, v ) then
+            return c.types->ArrayOf( c.types->Builtin( Tko.TY_WSTRING ), 1, 1 )
+        end if
+    end if
+    dim as Tko.TypeId at = c.info->TypeOf_( v )
+    if at = Tko.TYPE_NONE then return at
+    if (c.ast->Kind( v ) = Tko.N_BINARY) andalso (c.info->RefOf( v ) = Tko.SYMBOL_NONE) then
+        if c.types->Kind( at ) = Tko.TK_BUILTIN then
+            if c.types->BuiltinOf( at ) = Tko.TY_STRING then
+                dim as Tko.TypeId w = ConcatWidestStr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.diags, v )   '' checkdecide.tiko
+                if w <> Tko.TYPE_NONE then at = w
+            end if
+        end if
+    end if
+    return at
+end function
+
+'' THE CONSTRUCTOR OF UDT 'pt' THAT TAKES A VALUE OF TYPE 'at', by the shared resolver over the
+'' source's own type (qualifiers kept: a 'const' argument costs as lowering costed it), then the
+'' lone scalar one -- lowering's PickCtor rule, so the two cannot drift apart.
+private function CoercionCtor_( byref c as CoerCtx, byval pt as Tko.TypeId, byval at as Tko.TypeId ) as Tko.SymbolId
+    dim as Tko.SymbolId first_ = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, pt, "__ctor" )
+    if first_ = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
+    dim as containers.Array( of uint32 ) argT
+    argT.Push( cast( uint32, at ) )
+    dim as Tko.SymbolId pick = Tko.Check.PickStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, first_, argT )
+    if pick = Tko.SYMBOL_NONE then pick = Tko.Check.LoneScalarStructor( *c.ast, *c.syms, *c.types, *c.info, first_, argT )
+    return pick
+end function
+
+'' EVERY TYPE BELOW IS READ, NOT COMPUTED (SemanticInfo.TypeOf_, as lowering reads it): Check's
+'' TypeOf_ would type an untyped operand again and report its error a second time.
+
+'' ONE VALUE 'v' INTO TARGET TYPE 'wantT'. Only a UDT target is decided here; any other is a
+'' builtin conversion lowering derives from the two types alone. Nothing is recorded for a value
+'' Check left untyped (an 'iif', 'wstr( x )'), or for a parenthesised list, which is BUILT as the
+'' target type rather than converted to it (lowering's BareTypeLiteralArg_).
+private sub DecideUdtCoercion_ _
+    ( byref c as CoerCtx, byval v as Tko.NodeId, byval wantT as Tko.TypeId, byval byrefTarget as boolean = false )
+    if (v = Tko.NODE_NONE) orelse (wantT = Tko.TYPE_NONE) then exit sub
+    if c.info->CoercionKindOf( v ) <> Tko.COER_NONE then exit sub   '' '@f' already, by its signature
+    dim as Tko.TypeId pt = c.types->Unqualify( wantT )
+    if c.types->Kind( pt ) = Tko.TK_REFERENCE then pt = c.types->Unqualify( c.types->Inner( pt ) )
+    if c.types->Kind( pt ) <> Tko.TK_UDT then exit sub
+    if c.ast->Kind( v ) = Tko.N_TUPLE then exit sub
+    dim as Tko.TypeId at = CoerceSourceType_( c, v )
+    if at = Tko.TYPE_NONE then exit sub
+    dim as Tko.TypeId au = c.types->Unqualify( at )
+    if c.types->Kind( au ) = Tko.TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
+    '' THE SAME TYPE, OR A DERIVED ONE, is no conversion -- but where a new object is built from
+    '' it ('return w' into a base, a type with no implicit copy) a constructor runs, and 'via' is
+    '' the one the shared resolver takes for it: the copy constructor, or none (a bitwise copy).
+    dim as Tko.CoercionKind same_ = Tko.COER_NONE
+    if au = pt then
+        same_ = Tko.COER_SAME
+    elseif (c.types->Kind( au ) = Tko.TK_UDT) andalso (c.types->BaseDistance( au, pt ) >= 0) then
+        same_ = Tko.COER_BASE
+    end if
+    if same_ <> Tko.COER_NONE then
+        c.info->SetCoercion( v, same_, pt, CoercionCtor_( c, pt, at ) )
+        exit sub
+    end if
+    '' A BYREF TARGET TAKES THE SOURCE'S CAST even beside a converting constructor: measured by
+    '' structs/udt-init-ops-1.bas ('s2( v )' over 'byref u as TU', a TV casting to TU and a TU
+    '' built from TV), and lowering's UdtCastValue_ table (mir/lowercallarg.tiko).
+    if byrefTarget andalso (c.types->Kind( au ) = Tko.TK_UDT) then
+        dim as Tko.SymbolId bcs = UdtCastSymTo( *c.syms, *c.types, *c.names, au, pt )
+        if bcs <> Tko.SYMBOL_NONE then
+            c.info->SetCoercion( v, Tko.COER_CAST, pt, bcs )
+            exit sub
+        end if
+    end if
+    dim as Tko.SymbolId pick = CoercionCtor_( c, pt, at )
+    if pick <> Tko.SYMBOL_NONE then
+        c.info->SetCoercion( v, Tko.COER_CTOR, pt, pick )
+        exit sub
+    end if
+    '' ...OR THE SOURCE'S OWN CAST to the target itself, when no constructor takes it.
+    if c.types->Kind( au ) = Tko.TK_UDT then
+        dim as Tko.SymbolId cs = UdtCastSymTo( *c.syms, *c.types, *c.names, au, pt )
+        if cs <> Tko.SYMBOL_NONE then c.info->SetCoercion( v, Tko.COER_CAST, pt, cs )
+    end if
+end sub
+
+'' A CALL'S ARGUMENTS against its procedure's parameters, counted as DecideCtorConvArgs_ counts
+'' them: an array parameter takes no conversion, and a typed variadic pack is left to lowering.
+private sub DecideArgCoercions_ _
+    ( byref c as CoerCtx, byval callee as Tko.SymbolId, byval first_ as int32, byval count as int32 )
+
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( callee )
+    if s = nullptr then exit sub
+    if s->kind <> cast( uint8, Tko.SYM_PROC ) then exit sub
+    dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+    if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) then exit sub
+    dim as Tko.StmtPayload ptr pp = c.ast->StmtOf( pn )
+    if (pp->extra and Tko.PF_GENERIC_PROC) <> 0 then exit sub
+    dim as int32 ai = 0
+    for k as int32 = 0 to pp->count - 1
+        dim as Tko.NodeId prm = c.ast->ChildAt( pp->first, k )
+        if c.ast->Kind( prm ) <> Tko.N_PARAM then continue for
+        if ai >= count then exit for
+        dim as Tko.NodeId a = c.ast->ChildAt( first_, ai )
+        ai += 1
+        if (c.ast->Flags( prm ) and Tko.NF_VARIADIC) <> 0 then exit for
+        if c.ast->StmtOf( prm )->op = cast( uint16, Tko.TK_ELLIPSIS ) then exit for
+        if (c.ast->Flags( prm ) and Tko.NF_ARRAY) <> 0 then continue for
+        dim as Tko.NodeId pta = c.ast->StmtOf( prm )->a
+        if pta = Tko.NODE_NONE then continue for
+        DecideUdtCoercion_( c, a, c.info->TypeOf_( pta ), (c.ast->Flags( prm ) and Tko.NF_BYREF) <> 0 )
+    next
+end sub
+
+'' A USER OPERATOR'S OPERANDS are its arguments: both for a global one, the right one alone for a
+'' member, whose left operand is the object it is called on.
+private sub DecideOperandCoercions_( byref c as CoerCtx, byval n as Tko.NodeId )
+    dim as Tko.SymbolId op = c.info->RefOf( n )
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( op )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC )) then exit sub
+    dim as Tko.BinaryPayload ptr bp = c.ast->BinaryOf( n )
+    dim as int32 k = 0
+    if CoerHasReceiver_( c, op ) = false then
+        DecideUdtCoercion_( c, bp->lhs, CoerParamType_( c, op, 0 ), CoerParamByref_( c, op, 0 ) )
+        k = 1
+    end if
+    DecideUdtCoercion_( c, bp->rhs, CoerParamType_( c, op, k ), CoerParamByref_( c, op, k ) )
+end sub
+
+'' EACH ELEMENT OF A BRACE LIST given to an ARRAY: the element type, through nested lists. A UDT
+'' given a brace list is a field list, not a conversion, and is left alone.
+private sub DecideBraceCoercions_( byref c as CoerCtx, byval init_ as Tko.NodeId, byval et as Tko.TypeId )
+    dim as Tko.ListPayload ptr lp = c.ast->ListOf( init_ )
+    for k as int32 = 0 to lp->count - 1
+        dim as Tko.NodeId e = c.ast->ChildAt( lp->first, k )
+        if e = Tko.NODE_NONE then continue for
+        if c.ast->Kind( e ) = Tko.N_INITIALIZER then
+            DecideBraceCoercions_( c, e, et )
+        else
+            DecideUdtCoercion_( c, e, et )
+        end if
+    next
+end sub
+
+'' THE RESULT TYPE OF THE PROCEDURE A STATEMENT IS IN, through its scope chain, or nothing.
+private function EnclosingResultType_( byref c as CoerCtx, byval n as Tko.NodeId ) as Tko.TypeId
+    dim as Tko.ScopeId sc = c.info->ScopeOf( n )
+    dim as int32 guard = 0
+    while (sc <> Tko.SCOPE_NONE) andalso (guard < 1024)
+        guard += 1
+        dim as Tko.SymScope ptr sp = c.syms->ScopeAt( sc )
+        if sp = nullptr then exit while
+        if sp->kind = cast( uint8, Tko.SCOPEK_PROC ) then
+            dim as Tko.Symbol ptr ps = c.syms->SymbolAt( sp->owner )
+            if ps = nullptr then return Tko.TYPE_NONE
+            return ps->type_
+        end if
+        sc = sp->parent
+    wend
+    return Tko.TYPE_NONE
+end function
+
+'' EVERY VALUE GIVEN A UDT TARGET: a declarator's initialiser (the variable's type, found as
+'' DecideProcAddrs_ finds it) and a call's arguments, written with parentheses or without. Run
+'' once the whole unit is typed, after DecideProcAddrs_, whose '@f' records it leaves alone.
+sub DecideCoercions _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref diags as Tko.DiagnosticEngine, _
+      byval src as Tko.SourceManager ptr )
+
+    dim as CoerCtx c
+    c.ast = @ast : c.syms = @syms : c.types = @types : c.names = @names
+    c.info = @info : c.diags = @diags : c.src = src
+    for i as int32 = 1 to c.ast->Count( )
+        dim as Tko.NodeId n = cast( Tko.NodeId, i )
+        select case c.ast->Kind( n )
+        case Tko.N_VAR
+            dim as Tko.StmtPayload ptr vp = c.ast->StmtOf( n )
+            for k as int32 = 0 to vp->count - 1
+                dim as Tko.NodeId item = c.ast->ChildAt( vp->first, k )
+                if c.ast->Kind( item ) <> Tko.N_VAR_ITEM then continue for
+                dim as Tko.StmtPayload ptr ip = c.ast->StmtOf( item )
+                if ip->b = Tko.NODE_NONE then continue for
+                if (c.ast->Flags( item ) and Tko.NF_QUALIFIED) <> 0 then continue for
+                dim as Tko.Symbol ptr vs = c.syms->SymbolAt( c.syms->LookupLocalTyped( c.info->ScopeOf( n ), ip->name, false ) )
+                if vs = nullptr then continue for
+                dim as Tko.TypeId vt = c.types->Unqualify( vs->type_ )
+                if (c.ast->Kind( ip->b ) = Tko.N_INITIALIZER) andalso (c.types->Kind( vt ) = Tko.TK_ARRAY) then
+                    dim as int32 guard = 0
+                    while (c.types->Kind( vt ) = Tko.TK_ARRAY) andalso (guard < 64)
+                        guard += 1
+                        vt = c.types->Unqualify( c.types->Inner( vt ) )
+                    wend
+                    DecideBraceCoercions_( c, ip->b, vt )
+                else
+                    DecideUdtCoercion_( c, ip->b, vs->type_ )
+                end if
+            next
+        case Tko.N_FOR
+            '' THE COUNTER'S START, LIMIT AND STEP, each into the counter's type (lowerfor.tiko).
+            dim as Tko.StmtPayload ptr fp = c.ast->StmtOf( n )
+            if fp->a <> Tko.NODE_NONE then
+                dim as Tko.TypeId ct = c.info->TypeOf_( fp->a )
+                for k as int32 = 0 to iif( fp->count < 3, fp->count, 3 ) - 1
+                    DecideUdtCoercion_( c, c.ast->ChildAt( fp->first, k ), ct )
+                next
+            end if
+        case Tko.N_RETURN
+            dim as Tko.StmtPayload ptr rp = c.ast->StmtOf( n )
+            if rp->a <> Tko.NODE_NONE then DecideUdtCoercion_( c, rp->a, EnclosingResultType_( c, n ) )
+        case Tko.N_PARAM
+            '' A DEFAULT ARGUMENT is converted where the call omits it (param-byval.bas 'x as UDT = 3344').
+            dim as Tko.StmtPayload ptr pp = c.ast->StmtOf( n )
+            if (pp->a <> Tko.NODE_NONE) andalso (pp->b <> Tko.NODE_NONE) then
+                DecideUdtCoercion_( c, pp->b, c.info->TypeOf_( pp->a ), (c.ast->Flags( n ) and Tko.NF_BYREF) <> 0 )
+            end if
+        case Tko.N_BINARY
+            if c.info->RefOf( n ) <> Tko.SYMBOL_NONE then DecideOperandCoercions_( c, n )
+        case Tko.N_AMBIGUOUS
+            if c.info->AmbiguousOf( n ) = Tko.AMB_ASSIGN then
+                '' 'x = v' into a UDT: the constructor a 'let'-less type converts v through.
+                dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( n )
+                if (sp->a <> Tko.NODE_NONE) andalso (sp->b <> Tko.NODE_NONE) then DecideUdtCoercion_( c, sp->b, c.info->TypeOf_( sp->a ) )
+            elseif c.info->AmbiguousOf( n ) = Tko.AMB_RESULT then
+                '' 'function = v' / 'f = v': into the procedure's result type.
+                dim as Tko.StmtPayload ptr rsp = c.ast->StmtOf( n )
+                if rsp->b <> Tko.NODE_NONE then DecideUdtCoercion_( c, rsp->b, EnclosingResultType_( c, n ) )
+            elseif c.info->AmbiguousOf( n ) = Tko.AMB_CALL then
+                dim as Tko.StmtPayload ptr ap = c.ast->StmtOf( n )
+                if ap->a <> Tko.NODE_NONE then
+                    dim as Tko.Symbol ptr acs = c.syms->SymbolAt( c.info->RefOf( ap->a ) )
+                    if (acs <> nullptr) andalso (acs->kind = cast( uint8, Tko.SYM_PROC )) then
+                        DecideArgCoercions_( c, c.info->RefOf( ap->a ), ap->first, ap->count )
+                    end if
+                end if
+            end if
+        case Tko.N_CALL
+            dim as Tko.ListPayload ptr lp = c.ast->ListOf( n )
+            if (lp->target <> Tko.NODE_NONE) andalso (lp->count > 0) then
+                dim as Tko.SymbolId cal = c.info->RefOf( n )
+                if cal = Tko.SYMBOL_NONE then cal = c.info->RefOf( lp->target )
+                DecideArgCoercions_( c, cal, lp->first, lp->count )
+            end if
+        end select
+    next
+    '' TIKO_TEST_UNRECORD_LINE=n DROPS EVERY RECORD ON SOURCE LINE n, so a test can show lowering's
+    '' fallback for an unrecorded value, and the audit reporting it (tests/check/coerce-audit.test).
+    dim as int32 skipLine = valint( environ( "TIKO_TEST_UNRECORD_LINE" ) )
+    if (skipLine > 0) andalso (c.src <> nullptr) then
+        for i as int32 = 1 to c.ast->Count( )
+            dim as Tko.NodeId n = cast( Tko.NodeId, i )
+            if c.info->CoercionKindOf( n ) = Tko.COER_NONE then continue for
+            if c.src->Decode( c.ast->Loc( n ) ).lineNo = skipLine then c.info->SetCoercion( n, Tko.COER_NONE, Tko.TYPE_NONE, Tko.SYMBOL_NONE )
+        next
+    end if
+end sub
+
+end namespace

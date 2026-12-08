@@ -1,0 +1,18 @@
+'' Check's coercion record (REPORT-0.2.0 roadmap item 2, docs/tiko-comparison/DECISIONS-0.2.0.md): for each
+'' value given a UDT target -- an initialiser, an argument, a default argument, a 'return', a brace
+'' element, a user operator's operand -- the conversion Check chose, which lowering reads instead of
+'' choosing again; and '@f' into a procedure-pointer target. --dump-decisions lists them.
+'' TEST: cli
+'' ARGS: --dump-decisions tests/check/src/coerce-record.bas
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: 38:14 N_FLOAT_LIT coerce ctor -> __ctor@6
+'' EXPECT-OUT: 39:7 N_INT_LIT coerce ctor -> __ctor@5
+'' EXPECT-OUT: 30:26 N_FLOAT_LIT coerce ctor -> __ctor@6
+'' EXPECT-OUT: 32:12 N_INT_LIT coerce ctor -> __ctor@5
+'' EXPECT-OUT: 35:12 N_IDENT coerce base -> __ctor@7
+'' EXPECT-OUT: 41:10 N_IDENT coerce cast -> cast@24
+'' EXPECT-OUT: 43:28 N_INT_LIT coerce ctor -> __ctor@5
+'' EXPECT-OUT: 43:31 N_FLOAT_LIT coerce ctor -> __ctor@6
+'' EXPECT-OUT: 44:18 N_INT_LIT coerce ctor -> __ctor@5
+'' EXPECT-OUT: 49:36 N_ADDROF coerce procaddr -> f@48
+'' EXPECT-OUT: coercions: 13

@@ -1092,4 +1092,41 @@ function StringSameWidth _
     return false
 end function
 
+'' DOES THIS LITERAL CONTAIN A UNICODE ESCAPE? Only an ESCAPED literal can: '"'+BS+'u41"'
+'' is four ordinary characters and '$"'+BS+'u41"' is too. Moved here from lowering
+'' (mir/lowerwstr.tiko LitHasUnicodeEscape_, which now asks this) so Check costs a
+'' constructor against the same type lowering does (roadmap item 2).
+function LitHasUnicodeEscape _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, _
+      byref src as Tko.SourceManager, byval e as Tko.NodeId ) as boolean
+
+    if e = Tko.NODE_NONE then return false
+    '' A NAMED CONSTANT IS ITS INITIALISER: 'const W = !"bcd\u0065"' is 'WSTRING * 5' to fbc, and
+    '' 's = W' stored the characters of the spelling (wstring/len.bas). WideLitUnits_'s rule.
+    if (ast.Kind( e ) = Tko.N_IDENT) orelse (ast.Kind( e ) = Tko.N_MEMBER) then
+        dim as Tko.Symbol ptr ucs = syms.SymbolAt( info.RefOf( e ) )
+        if (ucs = nullptr) orelse (ucs->kind <> cast( uint8, Tko.SYM_CONSTANT )) orelse ((ucs->flags and Tko.SYMF_BUILTIN) <> 0) orelse (ucs->payload = 0) then return false
+        if ast.Kind( cast( Tko.NodeId, ucs->payload ) ) <> Tko.N_VAR_ITEM then return false
+        return LitHasUnicodeEscape( ast, syms, info, src, ast.StmtOf( cast( Tko.NodeId, ucs->payload ) )->b )
+    end if
+    if ast.Kind( e ) <> Tko.N_STRING_LIT then return false
+    dim as Tko.LiteralPayload ptr lp = ast.LiteralOf( e )
+    if lp->strKind <> cast( uint8, Tko.STRK_ESCAPED ) then return false
+    if lp->strLength < 2 then return false
+    dim as Tko.SourceFile ptr f = src.FileAt( cast( Tko.FileId, lp->strFile ) )
+    if f = nullptr then return false
+    if (lp->strOffset + lp->strLength) > f->text.Count then return false
+    '' PAIR BY PAIR, so the 'u' after an escaped backslash is text -- see mir/lowerstr.tiko.
+    dim as int32 k = 0
+    while k < lp->strLength - 1
+        if f->text[lp->strOffset + k] = 92 then
+            dim as uint8 nx = f->text[lp->strOffset + k + 1]
+            if (nx = asc( "u" )) orelse (nx = asc( "U" )) then return true
+            k += 1
+        end if
+        k += 1
+    wend
+    return false
+end function
+
 end namespace

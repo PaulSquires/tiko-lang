@@ -38,6 +38,23 @@ namespace Tko
     type TypeIdVec3 as containers.Array( of uint32 )
     type ByteVec   as containers.Array( of uint8 )
 
+    '' HOW A VALUE BECOMES THE TYPE ITS CONTEXT WANTS, as Check decided it (REPORT-0.2.0
+    '' roadmap item 2, "Check decides, MIR follows"; docs/tiko-comparison/DECISIONS-0.2.0.md). Recorded
+    '' on the VALUE's node -- an initialiser, an argument -- with the type it was converted TO,
+    '' so lowering, holding that node and that type, reads the choice instead of making it
+    '' again. COER_NONE is "nothing recorded": lowering keeps its own path, and under
+    '' TIKO_PICK_AUDIT says so (mir/lowerutil.tiko AuditCoercion), which is how coverage is
+    '' measured. A new construct whose value converts (a closure into a callable, a payload
+    '' into a sum type) adds its kind HERE and is recorded by Check, never chosen in mir.
+    enum CoercionKind
+        COER_NONE = 0
+        COER_SAME           '' already the target type: a copy, no conversion
+        COER_BASE           '' a derived object, passed as its base subobject
+        COER_CTOR           '' the target type's converting constructor: via
+        COER_CAST           '' the source type's 'operator cast' to the target: via
+        COER_PROCADDR       '' '@f' of an overload set: via is the overload the target signature names
+    end enum
+
     '' Per-node annotations. Dense arrays indexed by NodeId: the AST is contiguous, so
     '' this is cheaper and simpler than a map.
     type SemanticInfo
@@ -58,6 +75,13 @@ namespace Tko
         '' refSymbol, which is what the node NAMES (scan.tiko counts its reads and writes),
         '' so lowering reads the choice instead of making it again (audit Phase 4).
         as SymIdVec   decision
+        '' NodeId -> the COERCION CHECK CHOSE FOR A VALUE (CoercionKind above): its kind, the
+        '' type it converts to, and the constructor, cast or overload that does it. Apart from
+        '' 'decision', which records operator and overload picks on nodes that are no value
+        '' being converted; a node may carry both.
+        as ByteVec    coerKind
+        as TypeIdVec3 coerTo
+        as SymIdVec   coerVia
         '' NodeId -> 1 for a CALL CHECK SCORED AGAINST AN OVERLOAD SET AND COULD NOT BIND -- no
         '' candidate, or a tie -- with nothing reported (a UDT argument it would not judge). Its
         '' refSymbol is still the name's, the FIRST overload declared, which lowering ran: a
@@ -77,6 +101,10 @@ namespace Tko
         declare function InstFrameOf( byval n as NodeId ) as int32
         declare sub SetDecision( byval n as NodeId, byval s as SymbolId )
         declare function DecisionOf( byval n as NodeId ) as SymbolId
+        declare sub SetCoercion( byval n as NodeId, byval k as CoercionKind, byval toT as TypeId, byval via as SymbolId )
+        declare function CoercionKindOf( byval n as NodeId ) as CoercionKind
+        declare function CoercionToOf( byval n as NodeId ) as TypeId
+        declare function CoercionViaOf( byval n as NodeId ) as SymbolId
         declare sub SetUnbound( byval n as NodeId, byval on_ as boolean )
         declare function UnboundOverload( byval n as NodeId ) as boolean
     end type

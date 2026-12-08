@@ -290,6 +290,28 @@ namespace Tko.Check
           byref names as Tko.Interner, byref info as Tko.SemanticInfo, _
           byval first_ as Tko.SymbolId, byref argT as containers.Array( of uint32 ), _
           byval tiesOut as int32 ptr = nullptr ) as Tko.SymbolId
+    '' Does literal 'e' -- or the named constant it is -- contain a unicode escape? Such a
+    '' literal is WIDE whatever its context (fbc: '!"A"' is 'WSTRING * 2'), so a
+    '' constructor set is costed against a wide string for it. One rule, for Check's coercion
+    '' record (checkdecide.tiko) and lowering's own string paths (mir/lowerwstr.tiko).
+    '' THE COERCION RECORD (checkcoerce.tiko, roadmap item 2): how each value given a UDT target
+    '' converts, recorded on the value (SemanticInfo.SetCoercion) for lowering to read. Run by
+    '' Check's walk once the unit is typed.
+    declare sub DecideCoercions _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref diags as Tko.DiagnosticEngine, _
+          byval src as Tko.SourceManager ptr )
+    declare function UdtCastSymTo _
+        ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+          byval at as Tko.TypeId, byval pt as Tko.TypeId ) as Tko.SymbolId
+    '' A string concatenation's widest term (WSTRING or USTRING) or nothing -- checkdecide.tiko.
+    declare function ConcatWidestStr _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref diags as Tko.DiagnosticEngine, _
+          byval v as Tko.NodeId ) as Tko.TypeId
+    declare function LitHasUnicodeEscape _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, _
+          byref src as Tko.SourceManager, byval e as Tko.NodeId ) as boolean
     declare function LoneScalarStructor _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
           byref info as Tko.SemanticInfo, byval first_ as Tko.SymbolId, _

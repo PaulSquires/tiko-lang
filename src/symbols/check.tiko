@@ -16,6 +16,7 @@ type Ctx
     as Tko.Interner ptr         names
     as Tko.DiagnosticEngine ptr diags
     as Tko.SemanticInfo ptr     info
+    as Tko.SourceManager ptr    src     '' a literal's spelling (structpick.tiko LitHasUnicodeEscape)
     as Stats ptr                st
     '' How deep the CONST-initialiser chain is. 'const A = B' takes its type from B,
     '' so a circular pair would recurse until the stack ran out; a compiler must not
@@ -1465,9 +1466,7 @@ end function
 '' only Check can type -- split out at the 1500-line cap and INCLUDED here, inside
 '' the same namespace. Nothing moved changed in the move.
 #include once "symbols/checkinfer.tiko"
-
 #include once "symbols/checkeach.tiko"
-
 #include once "symbols/checkwalk.tiko"
 
 function Run( byref u as Tko.FrontUnit, byref st as Stats ) as int32
@@ -1479,6 +1478,7 @@ function Run( byref u as Tko.FrontUnit, byref st as Stats ) as int32
     c.names = u.names
     c.diags = u.diags
     c.info = u.info
+    c.src = u.src
     c.st = @st
     '' TWICE, AND THE FIRST ONE IS THE POINT. A variable declared 'as typeof( EXPR )'
     '' gets its type here and nowhere else -- Resolve handles only the bare-name form --
