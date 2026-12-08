@@ -894,9 +894,9 @@ private function TypeOfUncached_ _
         end if
 
     case Tko.N_BINARY
-        dim as Tko.BinaryPayload ptr bp = _
-            c.ast->BinaryOf( id )
+        dim as Tko.BinaryPayload ptr bp = c.ast->BinaryOf( id )
         dim as Tko.TypeId lt = TypeOf_( c, bp->lhs )
+        if SumTagTest_( c, id, bp, lt, t ) then exit select     '' 'sum = Variant' -- checkdecide.tiko
         dim as Tko.TypeId rt = TypeOf_( c, bp->rhs )
         dim as Tko.TokenKind op = cast( Tko.TokenKind, bp->op )
 
@@ -1009,8 +1009,7 @@ private function TypeOfUncached_ _
             end if
         end if
 
-        dim as Tko.BinaryPayload ptr mp = _
-            c.ast->BinaryOf( id )
+        dim as Tko.BinaryPayload ptr mp = c.ast->BinaryOf( id )
         dim as Tko.TypeId bt = TypeOf_( c, mp->lhs )
         '' 'p->f' and 'p.f' on a pointer both reach through it, and CONST is
         '' transparent on the way: 'byref x as const T' and 'byval p as const T ptr'

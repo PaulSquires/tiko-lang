@@ -46,6 +46,7 @@ RANGES = [
     (1290, 1299, "Static members defined by their type"),
     (1300, 1309, "String interpolation"),
     (1310, 1319, "Procedure pointers and delegates"),
+    (1320, 1329, "Sum types"),
 ]
 
 

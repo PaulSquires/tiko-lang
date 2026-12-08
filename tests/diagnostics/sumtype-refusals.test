@@ -1,0 +1,19 @@
+'' SUM TYPES (claude-docs docs/tiko-comparison/SUMTYPES-0.2.0.md): what a declaration (TKO1320)
+'' and a 'match' over one refuse -- a missed variant (TKO1250), an arm that can never run
+'' (TKO1251), a name that is no variant (TKO1321), the wrong field count (TKO1322), and a nested
+'' bare variant name, which would bind rather than test (TKO1323; the TKO0945 beside it is the
+'' local such a bind would declare, clashing with the unqualified constructor 'Empty').
+'' TEST: cli
+'' ARGS: check tests/diagnostics/src/sumtype-refusals.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: sumtype-refusals.bas(10,8): error TKO1320: sum type 'bad1': a variant's field is 'name as Type', with no 'byval' or 'byref'
+'' EXPECT-OUT: sumtype-refusals.bas(14,6): error TKO1320: sum type 'bad2': the variant 'c' has '( )' and no fields; write it without the parentheses
+'' EXPECT-OUT: sumtype-refusals.bas(19,19): error TKO1320: sum type 'bad3': the variant 'e' has two fields named 'p'
+'' EXPECT-OUT: sumtype-refusals.bas(23,5): error TKO1320: sum type 'local': a sum type is declared at module or namespace level, not inside a procedure or a type
+'' EXPECT-OUT: sumtype-refusals.bas(47,9): error TKO0945: 'empty' is already a constant or procedure of the enclosing scope, which no local may share
+'' EXPECT-OUT: sumtype-refusals.bas(29,12): error TKO1250: 'match' is not exhaustive: empty is not handled
+'' EXPECT-OUT: sumtype-refusals.bas(37,14): error TKO1321: 'circle' is not a variant of 'shape'
+'' EXPECT-OUT: sumtype-refusals.bas(38,14): error TKO1322: the variant 'shape.rect' has 2 fields, and the pattern names 1
+'' EXPECT-OUT: sumtype-refusals.bas(43,9): warning TKO1251: this 'match' arm can never run: the arms above it cover every value it matches
+'' EXPECT-OUT: sumtype-refusals.bas(47,9): error TKO1323: 'empty' here would bind any 'shape', not test for its variant 'empty': write 'empty( )' for the variant, or another name to bind
+'' EXPECT-OUT: sumtype-refusals.bas(48,9): warning TKO1251: this 'match' arm can never run: the arms above it cover every value it matches

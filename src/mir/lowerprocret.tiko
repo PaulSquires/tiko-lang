@@ -258,7 +258,10 @@ private function SretCopyResult_ _
     dim as int32 tmark = c.udtTemps.Count   '' what the value registers -- see below
     if isThis then
         if ThisObjectAddr_( c, valueE, vt, src ) = false then return false
-    else
+    elseif LowerBareProcCall_( c, valueE, MT_PTR, src ) = false then
+        '' ...not 'return MkU', a PAREN-LESS CALL: LowerAddr answers the PROCEDURE'S address, and
+        '' its code bytes were copied into the result (garbage out of 'return Dot' over a sum
+        '' type). The call's result, as 'return MkU( )' takes it.
         src = LowerAddr( c, valueE )
     end if
     if src.kind = cast( uint8, MV_NONE ) then return false
@@ -386,7 +389,10 @@ function SretAssignResult_ _
     if vt <> c.types->Unqualify( rt ) then return false
     if isThis then
         if ThisObjectAddr_( c, valueE, vt, src ) = false then return false
-    else
+    elseif LowerBareProcCall_( c, valueE, MT_PTR, src ) = false then
+        '' ...not 'return MkU', a PAREN-LESS CALL: LowerAddr answers the PROCEDURE'S address, and
+        '' its code bytes were copied into the result (garbage out of 'return Dot' over a sum
+        '' type). The call's result, as 'return MkU( )' takes it.
         src = LowerAddr( c, valueE )
     end if
     if src.kind = cast( uint8, MV_NONE ) then return false

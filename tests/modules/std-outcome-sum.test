@@ -1,0 +1,18 @@
+'' std/outcome on sum types (claude-docs docs/tiko-comparison/SUMTYPES-0.2.0.md): Optional and
+'' Result are sums -- 32 bytes each here (Result was 40) -- that 'match' takes apart, and whose
+'' member API (IsOk, Failure, HasValue, Value, ValueOr, Assign, Clear) is unchanged; 'return None',
+'' 'Ok( n )' and 'Fail( "x" )' take their type arguments from the result (target typing). Each
+'' expected line checked by hand.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -i toolchains/tiko-windows/inc tests/modules/src/stdfacade/outcome-sum.bas -o tests/modules/stdoutcomesum.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/modules/stdoutcomesum.exe
+'' EXPECT-RUN-OUT:  32             32
+'' EXPECT-RUN-OUT: fail odd false
+'' EXPECT-RUN-OUT: some ada
+'' EXPECT-RUN-OUT: ok 3 true
+'' EXPECT-RUN-OUT: none
+'' EXPECT-RUN-OUT: false         false          9
+'' EXPECT-RUN-OUT: true           4            big
+'' EXPECT-RUN-OUT: false

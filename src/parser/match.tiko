@@ -540,15 +540,27 @@ private sub Span_( byref p as ParserState, byref v as Tko.TokenVec, byval s as i
     next
 end sub
 
+private function Nm_( byref p as ParserState, byref s as string ) as Tko.InternId
+    return p.names->Fold( p.names->GetString( s ) )
+end function
+
+'' The subject [s, e): a bare 'this' is '*@this', as 'this' is typed as the owner's pointer and
+'' 'var x = this' would copy the pointer, not the value.
+private sub Subject_( byref p as ParserState, byref v as Tko.TokenVec, byval s as int32, byval e as int32 )
+    if e = s + 1 then
+        dim as Tko.Token t = p.toks->At( s )
+        if (t.kind = cast( uint16, Tko.TK_IDENT )) andalso (t.ident = Nm_( p, "this" )) then
+            T_( v, Tko.TK_STAR, t.loc ) : T_( v, Tko.TK_AT, t.loc )
+        end if
+    end if
+    Span_( p, v, s, e )
+end sub
+
 private sub Append_( byref v as Tko.TokenVec, byref w as Tko.TokenVec )
     for i as int32 = 0 to w.Count - 1
         v.Push( w[i] )
     next
 end sub
-
-private function Nm_( byref p as ParserState, byref s as string ) as Tko.InternId
-    return p.names->Fold( p.names->GetString( s ) )
-end function
 
 '' '( a ) andalso ( b )' -- 'acc' grows by 'one'; either may be empty (true).
 private sub AndInto_( byref acc as Tko.TokenVec, byref one as Tko.TokenVec, byval at as Tko.SourceLoc )
@@ -559,14 +571,28 @@ private sub AndInto_( byref acc as Tko.TokenVec, byref one as Tko.TokenVec, byva
     T_( acc, Tko.TK_RPAREN, at )
 end sub
 
-'' The member path of child 'k' (1-based): '._k' in a tuple, '.__tko_pos<k>' in a UDT.
+'' The member path of child 'k' (1-based): '._k' in a tuple, '.__tko_pos<k>_<name>' in a UDT
+'' pattern 'Name( ... )'. Over a UDT Check reads '__tko_pos<k>' and ignores the name
+'' (symbols/tuplenames.tiko); over a SUM it is the k-th field of the variant 'name', a member the
+'' sum declares (parser/sumdecl.tiko). The parser cannot tell the two apart: it has no types.
 private sub ChildPath_( byref p as ParserState, byref path as Tko.TokenVec, byval tuple_ as boolean, _
-                        byval k as int32, byval at as Tko.SourceLoc, byref out_ as Tko.TokenVec )
+                        byval k as int32, byval at as Tko.SourceLoc, byref out_ as Tko.TokenVec, _
+                        byval vname as string = "" )
     out_.SetCount( 0 )
     Append_( out_, path )
     T_( out_, Tko.TK_DOT, at )
-    T_( out_, Tko.TK_IDENT, at, Nm_( p, iif( tuple_, "_", "__tko_pos" ) & str( k ) ) )
+    if tuple_ then
+        T_( out_, Tko.TK_IDENT, at, Nm_( p, "_" & str( k ) ) )
+    else
+        T_( out_, Tko.TK_IDENT, at, Nm_( p, "__tko_pos" & str( k ) & "_" & vname ) )
+    end if
 end sub
+
+'' A UDT pattern's name, its last segment folded: 'circle' in 'Shape.Circle( r )'.
+private function PatName_( byref p as ParserState, byref m as MatchPat_ ) as string
+    if m.kind <> MPK_UDT then return ""
+    return NameText_( p, m.e - 1 )
+end function
 
 '' The test a pattern makes of 'path'; empty when it always holds.
 private sub Test_( byref p as ParserState, byref ctx as MatchCtx_, byval pi as int32, _
@@ -587,9 +613,18 @@ private sub Test_( byref p as ParserState, byref ctx as MatchCtx_, byval pi as i
         T_( out_, Tko.TK_LE, at )
         T_( out_, Tko.TK_LPAREN, at ) : Span_( p, out_, m.s2, m.e2 ) : T_( out_, Tko.TK_RPAREN, at )
     case MPK_TUPLE, MPK_UDT
+        dim as string vn = PatName_( p, m )
+        if m.kind = MPK_UDT then
+            '' '( path ).__tko_is_<name>' -- the variant's tag test over a sum; over a UDT Check
+            '' answers TRUE (check.tiko MatchIsTrue_), the fields being all a UDT pattern tests.
+            dim as Tko.TokenVec tt
+            T_( tt, Tko.TK_LPAREN, at ) : Append_( tt, path ) : T_( tt, Tko.TK_RPAREN, at )
+            T_( tt, Tko.TK_DOT, at ) : T_( tt, Tko.TK_IDENT, at, Nm_( p, "__tko_is_" & vn ) )
+            AndInto_( out_, tt, at )
+        end if
         for i as int32 = 0 to m.nkid - 1
             dim as Tko.TokenVec cp, one
-            ChildPath_( p, path, m.kind = MPK_TUPLE, i + 1, at, cp )
+            ChildPath_( p, path, m.kind = MPK_TUPLE, i + 1, at, cp, vn )
             Test_( p, ctx, ctx.kids[m.kid0 + i], cp, one )
             AndInto_( out_, one, at )
         next
@@ -617,9 +652,10 @@ private sub Binds_( byref p as ParserState, byref ctx as MatchCtx_, byval pi as 
     dim as MatchPat_ m = ctx.pats[pi]
     dim as Tko.SourceLoc at = m.loc
     if (m.kind = MPK_TUPLE) orelse (m.kind = MPK_UDT) then
+        dim as string vn = PatName_( p, m )
         for i as int32 = 0 to m.nkid - 1
             dim as Tko.TokenVec cp
-            ChildPath_( p, path, m.kind = MPK_TUPLE, i + 1, at, cp )
+            ChildPath_( p, path, m.kind = MPK_TUPLE, i + 1, at, cp, vn )
             Binds_( p, ctx, ctx.kids[m.kid0 + i], cp, out_ )
         next
         exit sub
@@ -861,7 +897,7 @@ private sub RewriteStmt_( byref p as ParserState, byref ctx as MatchCtx_, byval 
     dim as Tko.TokenVec v
     T_( v, Tko.KW_SCOPE, at, 0, true ) : T_( v, Tko.TK_EOL, at )
     T_( v, Tko.KW_VAR, at, 0, true ) : T_( v, Tko.TK_IDENT, at, ctx.subj ) : T_( v, Tko.TK_EQ, at )
-    Span_( p, v, s0 + 1, j ) : T_( v, Tko.TK_EOL, at )
+    Subject_( p, v, s0 + 1, j ) : T_( v, Tko.TK_EOL, at )
     if guarded then
         T_( v, Tko.KW_DIM, at, 0, true ) : T_( v, Tko.KW_AS, at ) : T_( v, Tko.KW_LONG, at )
         T_( v, Tko.TK_IDENT, at, done_ ) : T_( v, Tko.TK_EOL, at )
@@ -987,7 +1023,7 @@ private function RewriteExpr_( byref p as ParserState, byref ctx as MatchCtx_, b
     '' var __tko_mN = <subject> :
     dim as Tko.TokenVec hoist
     T_( hoist, Tko.KW_VAR, at, 0, true ) : T_( hoist, Tko.TK_IDENT, at, ctx.subj ) : T_( hoist, Tko.TK_EQ, at )
-    Span_( p, hoist, mi + 1, j ) : T_( hoist, Tko.TK_EOL, at ) : hoist[hoist.Count - 1].flags or= Tko.TF_COLON
+    Subject_( p, hoist, mi + 1, j ) : T_( hoist, Tko.TK_EOL, at ) : hoist[hoist.Count - 1].flags or= Tko.TF_COLON
 
     '' iif( test, ( value ), iif( ... ( last ) ) )
     dim as Tko.TokenVec v
@@ -1052,6 +1088,7 @@ end function
 '' whole; every 'match' expression in the statement's own tokens is rewritten in place, its
 '' subject's copy hoisted before the statement, left to right and outermost first.
 sub MatchRewrite( byref p as ParserState )
+    SumRewrite( p )                             '' sumdecl.tiko: an 'enum' with payloads becomes a UDT first
     if p.matchNm = 0 then p.matchNm = Nm_( p, "match" )
     dim as Tko.InternId nm = p.matchNm
     dim as int32 s0 = p.pos

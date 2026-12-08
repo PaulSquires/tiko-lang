@@ -168,6 +168,8 @@ private function MatchPosField_( byref c as Ctx, byval bt as Tko.TypeId, byval r
         if f = nullptr then exit while
         if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso ((f->flags and Tko.SYMF_STATIC) = 0) andalso _
            ((f->flags and Tko.SYMF_SUPERSEDED) = 0) andalso (f->name <> baseNm) then
+            '' A sum's '__tko_pos<k>_<variant>' are its members; a miss names no variant (TKO1321).
+            if (n = 0) andalso (c.names->Spelling( f->name ) = "__tko_tag") then return Tko.SYMBOL_NONE
             n += 1
             if n = want then
                 ip->name = f->name
@@ -179,11 +181,27 @@ private function MatchPosField_( byref c as Ctx, byval bt as Tko.TypeId, byval r
     return Tko.SYMBOL_NONE
 end function
 
+'' SUM TYPES (checkdecide.tiko): 'match' emits '( m ).__tko_is_<name>' for every 'Name( ... )' pattern,
+'' the variant's tag test over a sum. Over a UDT that is not one it is TRUE: the pattern tests fields.
+private function MatchIsTrue_( byref c as Ctx, byval bt as Tko.TypeId, byval rhs as Tko.NodeId ) as Tko.SymbolId
+    if c.ast->Kind( rhs ) <> Tko.N_IDENT then return Tko.SYMBOL_NONE
+    dim as Tko.IdentPayload ptr ip = c.ast->IdentOf( rhs )
+    if left( c.names->Spelling( c.names->Fold( ip->name ) ), 9 ) <> "__tko_is_" then return Tko.SYMBOL_NONE
+    if c.types->Kind( c.types->Unqualify( bt ) ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+    dim as Tko.InternId tn = c.names->Fold( c.names->GetString( "true" ) )
+    dim as Tko.SymbolId ts = c.syms->LookupLocal( Tko.SCOPE_GLOBAL, tn )
+    if ts = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
+    ip->name = tn
+    return ts
+end function
+
 private function TupleNamedField_ _
     ( byref c as Ctx, byval bt as Tko.TypeId, byval lhs as Tko.NodeId, _
       byval rhs as Tko.NodeId ) as Tko.SymbolId
 
     dim as Tko.SymbolId mpf = MatchPosField_( c, bt, rhs )
+    if mpf <> Tko.SYMBOL_NONE then return mpf
+    mpf = MatchIsTrue_( c, bt, rhs )                '' a UDT pattern's tag test -- checkdecide.tiko
     if mpf <> Tko.SYMBOL_NONE then return mpf
     if TnIsTuple_( c, bt ) = false then return Tko.SYMBOL_NONE
     if c.ast->Kind( rhs ) <> Tko.N_IDENT then return Tko.SYMBOL_NONE

@@ -131,7 +131,7 @@ private function TypeNeedsInitWalk_( byref c as Ctx, byval t as Tko.TypeId ) as 
         guard += 1
         dim as Tko.Symbol ptr f = c.syms->SymbolAt( cur )
         if f = nullptr then exit while
-        if f->kind = cast( uint8, Tko.SYM_FIELD ) then
+        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (IsSumStoreField_( c, f ) = false) then
             '' A DECLARED '= value' IS ITSELF WORK, whatever the field's type says.
             '' Without this an all-scalar UDT answered "nothing to initialise" and no
             '' constructor was synthesised at all, so there was no prologue for the
@@ -176,7 +176,7 @@ private function TypeNeedsDtorWalk_( byref c as Ctx, byval t as Tko.TypeId ) as 
         guard += 1
         dim as Tko.Symbol ptr f = c.syms->SymbolAt( cur )
         if f = nullptr then exit while
-        if f->kind = cast( uint8, Tko.SYM_FIELD ) then
+        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (IsSumStoreField_( c, f ) = false) then
             if f->type_ <> t then
                 if TypeNeedsDtor_( c, f->type_ ) then return true
             end if
@@ -201,7 +201,7 @@ private function AnyFieldNeeds_ _
         guard += 1
         dim as Tko.Symbol ptr f = c.syms->SymbolAt( cur )
         if f = nullptr then exit while
-        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (f->type_ <> t) then
+        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (f->type_ <> t) andalso (IsSumStoreField_( c, f ) = false) then
             if forDtor then
                 if TypeNeedsDtor_( c, f->type_ ) then return true
             else
@@ -264,7 +264,8 @@ private sub FieldsInOrder_ _
         '' THE BASE IS NOT A FIELD HERE. It is constructed by its own call, before
         '' everything else, and treating it as an ordinary member would run its
         '' initialisation twice.
-        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (f->name <> c.vts->baseName) then
+        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (f->name <> c.vts->baseName) andalso _
+           (IsSumStoreField_( c, f ) = false) then
             outv.Push( cast( uint32, cur ) )
         end if
         cur = f->nextInScope

@@ -387,6 +387,7 @@ private sub WalkExpr _
             end if
             NoteUnbound_( c, id, scope_ )
         end if
+        if id = c.targetNode then TargetBareIdent_( c, id )   '' 'return None' -- genericinfer.tiko
 
     case Tko.N_UNARY, Tko.N_ADDROF, Tko.N_DEREF
         WalkExpr( c, c.ast->UnaryAt( cast( int32, n->data ) )->operand, scope_ )
@@ -1131,7 +1132,7 @@ sub WalkStmt _
             if CollInit_( c, id, item, t, revisit, here, sp, ip ) = false then
                 if revisit = false then InitTooMany_( c, t, ip->b, ip->name, here )
             end if
-            WalkStmt( c, ip->b, here )
+            c.targetNode = ip->b : c.targetType = t : WalkStmt( c, ip->b, here )   '' target typing: genericinfer.tiko
             '' ...AND THE BOUNDS. 'dim a( 1 to n )' sizes its array at RUN TIME, and
             '' the bounds are ordinary expressions exactly as a REDIM's are -- which
             '' the branch above walks for precisely this reason. Here they were only
@@ -1437,6 +1438,7 @@ sub WalkStmt _
     '' Everything else: recurse through the general slots.
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
     if sp = nullptr then return
+    if k = Tko.N_RETURN then ReturnTarget_( c, sp->a )      '' target typing: genericinfer.tiko
     WalkStmt( c, sp->a, here )
     '' ...BUT A TYPE'S '( of T, E )' LIST DECLARES ITS PARAMETERS, as undeclared.tiko already
     '' knows: walked as expressions, each name bound to whatever the scope had -- a module's

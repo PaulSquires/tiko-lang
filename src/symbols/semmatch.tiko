@@ -11,7 +11,8 @@
 ''   - a binding that hides a constant or enum member (1256, a warning);
 ''   - EXHAUSTIVENESS (1250) and REACHABILITY (1251, a warning), by Maranget's usefulness check over
 ''     the patterns' constructors: boolean (TRUE, FALSE), a named enum (its members' VALUES -- two
-''     may share one), a tuple or UDT (one constructor, its elements or fields), and everything else
+''     may share one), a tuple or UDT (one constructor, its elements or fields), a SUM (one
+''     constructor per variant, each with its own fields -- parser/sumdecl.tiko), and everything else
 ''     open, covered only by a wildcard. A guarded arm covers nothing. A value that is not TRUE /
 ''     FALSE or an enum member is OPAQUE: it covers nothing either, and never makes a later arm
 ''     unreachable.
@@ -38,12 +39,14 @@ enum MShapeKind_
     MSK_BOOL
     MSK_ENUM
     MSK_PROD
+    MSK_SUM                         '' a sum type: its variants, in vnames / vk0 / vnk
 end enum
 
 type MShape_
     as int32 kind
     as TypeId t
-    as int32 k0, nk                 '' ENUM: its values in evals / enames; PROD: child shapes in skids
+    as int32 k0, nk                 '' ENUM: its values in evals / enames; PROD: child shapes in skids;
+                                    '' SUM: its variants in vnames / vk0 / vnk
     as ScopeId inner                '' ENUM: the members' scope
     as boolean tuple_
 end type
@@ -68,6 +71,8 @@ end type
 type MCtx_
     as containers.Array( of MShape_ ) shapes
     as containers.Array( of int32 ) skids
+    as StrVec vnames                '' a SUM's variants: name, and child shapes skids[vk0 .. vk0 + vnk)
+    as containers.Array( of int32 ) vk0, vnk
     as containers.Array( of int64 ) evals
     as StrVec enames
     as containers.Array( of MPat_ ) pats
@@ -96,7 +101,86 @@ private function TypeSym_( byref c as Ctx, byval t as TypeId ) as Symbol ptr
     return c.syms->SymbolAt( ts )
 end function
 
-private function ShapeOf_( byref c as Ctx, byref mc as MCtx_, byval t0 as TypeId ) as int32
+declare function ShapeOf_( byref c as Ctx, byref mc as MCtx_, byval t0 as TypeId ) as int32
+
+private function FieldNamed_( byref c as Ctx, byval sc as ScopeId, byref nm as string ) as Symbol ptr
+    dim as InternId fn = c.names->Fold( c.names->GetString( nm ) )
+    dim as SymbolId fid = c.syms->ScopeAt( sc )->firstSym
+    while fid <> SYMBOL_NONE
+        dim as Symbol ptr f = c.syms->SymbolAt( fid )
+        if f = nullptr then exit while
+        if (f->kind = cast( uint8, SYM_FIELD )) andalso (f->name = fn) then return f
+        fid = f->nextInScope
+    wend
+    return nullptr
+end function
+
+'' A SUM (parser/sumdecl.tiko): a UDT whose first field is '__tko_tag'. Its variants are its
+'' '__tko_is_<v>' members in declaration order -- the tag's values -- and variant k's fields are
+'' those of the payload type '__tko_sv<k>' in its storage union '__tko_sv'.
+private function SumShape_( byref c as Ctx, byref mc as MCtx_, byval me as int32, byval us as Symbol ptr ) as boolean
+    dim as Symbol ptr f0 = c.syms->SymbolAt( c.syms->ScopeAt( us->inner )->firstSym )
+    if f0 = nullptr then return false
+    if (f0->kind <> cast( uint8, SYM_FIELD )) orelse (c.names->Spelling( f0->name ) <> "__tko_tag") then return false
+    dim as Symbol ptr stf = FieldNamed_( c, us->inner, "__tko_sv" )
+    dim as Symbol ptr ss = nullptr
+    if stf <> nullptr then ss = TypeSym_( c, Core_( c, stf->type_ ) )
+    dim as StrVec nms
+    dim as containers.Array( of TypeId ) fts
+    dim as containers.Array( of int32 ) cnt
+    dim as SymbolId fid = c.syms->ScopeAt( us->inner )->firstSym
+    while fid <> SYMBOL_NONE
+        dim as Symbol ptr f = c.syms->SymbolAt( fid )
+        if f = nullptr then exit while
+        dim as string sp = c.names->Spelling( f->name )
+        if (f->kind <> cast( uint8, SYM_FIELD )) andalso (left( sp, 9 ) = "__tko_is_") then
+            dim as int32 n = 0
+            dim as Symbol ptr pf = nullptr
+            if (ss <> nullptr) andalso (ss->inner <> SCOPE_NONE) then pf = FieldNamed_( c, ss->inner, "__tko_sv" & str( nms.Count ) )
+            if pf <> nullptr then
+                dim as Symbol ptr ps = TypeSym_( c, Core_( c, pf->type_ ) )
+                if (ps <> nullptr) andalso (ps->inner <> SCOPE_NONE) then
+                    dim as SymbolId gid = c.syms->ScopeAt( ps->inner )->firstSym
+                    while gid <> SYMBOL_NONE
+                        dim as Symbol ptr g = c.syms->SymbolAt( gid )
+                        if g = nullptr then exit while
+                        if (g->kind = cast( uint8, SYM_FIELD )) andalso ((g->flags and SYMF_STATIC) = 0) then
+                            fts.Push( g->type_ )
+                            n += 1
+                        end if
+                        gid = g->nextInScope
+                    wend
+                end if
+            end if
+            nms.Push( mid( sp, 10 ) )
+            cnt.Push( n )
+        end if
+        fid = f->nextInScope
+    wend
+    if nms.Count = 0 then return false
+    '' The children first -- they may push shapes and variants of their own -- then this sum's,
+    '' contiguous.
+    dim as containers.Array( of int32 ) ks
+    for i as int32 = 0 to fts.Count - 1
+        ks.Push( ShapeOf_( c, mc, fts[i] ) )
+    next
+    dim as int32 kpos = mc.skids.Count
+    for i as int32 = 0 to ks.Count - 1
+        mc.skids.Push( ks[i] )
+    next
+    mc.shapes[me].kind = MSK_SUM
+    mc.shapes[me].k0 = mc.vnames.Count
+    mc.shapes[me].nk = nms.Count
+    for v as int32 = 0 to nms.Count - 1
+        mc.vnames.Push( nms[v] )
+        mc.vk0.Push( kpos )
+        mc.vnk.Push( cnt[v] )
+        kpos += cnt[v]
+    next
+    return true
+end function
+
+function ShapeOf_( byref c as Ctx, byref mc as MCtx_, byval t0 as TypeId ) as int32
     dim as TypeId t = Core_( c, t0 )
     for i as int32 = 0 to mc.shapes.Count - 1
         if mc.shapes[i].t = t then return i
@@ -139,6 +223,7 @@ private function ShapeOf_( byref c as Ctx, byref mc as MCtx_, byval t0 as TypeId
     case TK_UDT
         dim as Symbol ptr us = TypeSym_( c, t )
         if (us = nullptr) orelse (us->inner = SCOPE_NONE) then return me
+        if SumShape_( c, mc, me, us ) then return me
         dim as InternId baseNm = c.names->Fold( c.names->GetString( "base" ) )
         dim as containers.Array( of TypeId ) fts
         dim as SymbolId fid = c.syms->ScopeAt( us->inner )->firstSym
@@ -169,7 +254,7 @@ end function
 private function Ctors_( byref mc as MCtx_, byval sh as int32 ) as int32
     select case mc.shapes[sh].kind
     case MSK_BOOL : return 2
-    case MSK_ENUM : return mc.shapes[sh].nk
+    case MSK_ENUM, MSK_SUM : return mc.shapes[sh].nk
     case MSK_PROD : return 1
     end select
     return 0
@@ -179,13 +264,22 @@ private function CtorAt_( byref mc as MCtx_, byval sh as int32, byval i as int32
     select case mc.shapes[sh].kind
     case MSK_BOOL : return i
     case MSK_ENUM : return mc.evals[mc.shapes[sh].k0 + i]
+    case MSK_SUM  : return i
     end select
     return 0
 end function
 
-private function Arity_( byref mc as MCtx_, byval sh as int32 ) as int32
+'' How many children constructor 'ctor' of 'sh' has: a product's fields, a variant's fields.
+private function Arity_( byref mc as MCtx_, byval sh as int32, byval ctor as int64 = 0 ) as int32
     if mc.shapes[sh].kind = MSK_PROD then return mc.shapes[sh].nk
+    if mc.shapes[sh].kind = MSK_SUM then return mc.vnk[mc.shapes[sh].k0 + cast( int32, ctor )]
     return 0
+end function
+
+'' The shape of child 'i' of constructor 'ctor' of 'sh'.
+private function KidShape_( byref mc as MCtx_, byval sh as int32, byval ctor as int64, byval i as int32 ) as int32
+    if mc.shapes[sh].kind = MSK_SUM then return mc.skids[mc.vk0[mc.shapes[sh].k0 + cast( int32, ctor )] + i]
+    return mc.skids[mc.shapes[sh].k0 + i]
 end function
 
 '' --------------------------------------------------------------- the record's text
@@ -252,23 +346,65 @@ private function LastSeg_( byref s as string ) as string
     return Tko.Text.LowerAscii( mid( s, instrrev( s, "." ) + 1 ) )
 end function
 
+'' A type's name without its type arguments: 'optional' for 'optional( of int32 )'.
+private function BaseName_( byref s as string ) as string
+    dim as int32 lp = instr( s, "(" )
+    if lp = 0 then return LastSeg_( s )
+    return LastSeg_( rtrim( left( s, lp - 1 ) ) )
+end function
+
+private function VariantIx_( byref mc as MCtx_, byval sh as int32, byref nm as string ) as int32
+    for i as int32 = 0 to mc.shapes[sh].nk - 1
+        if mc.vnames[mc.shapes[sh].k0 + i] = nm then return i
+    next
+    return -1
+end function
+
 declare function Conv_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos as int32, _
                         byval sh as int32 ) as int32
 
 '' '(' pat ',' ... ')' -- each against its child shape; sh < 0 reads them and judges nothing.
 private sub ConvKids_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos as int32, _
-                       byval sh as int32, byref out_ as containers.Array( of int32 ) )
+                       byval sh as int32, byref out_ as containers.Array( of int32 ), byval ctor as int64 = 0 )
     pos += 1                                            '' '('
     dim as int32 i = 0
     while (pos <= len( s )) andalso (mid( s, pos, 1 ) <> ")")
         dim as int32 ksh = -1
-        if (sh >= 0) andalso (i < mc.shapes[sh].nk) then ksh = mc.skids[mc.shapes[sh].k0 + i]
+        if (sh >= 0) andalso (i < Arity_( mc, sh, ctor )) then ksh = KidShape_( mc, sh, ctor, i )
         out_.Push( Conv_( c, mc, s, pos, ksh ) )
         i += 1
         if mid( s, pos, 1 ) = "," then pos += 1
     wend
     pos += 1                                            '' ')'
 end sub
+
+'' 'Name( p, ... )' over a sum: the variant 'Name', its fields against the variant's.
+private function ConvVariant_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos as int32, _
+                               byval sh as int32, byref nm as string, byval at as SourceLoc ) as int32
+    dim as containers.Array( of int32 ) ks
+    dim as int32 vi = VariantIx_( mc, sh, LastSeg_( nm ) )
+    if vi < 0 then
+        c.diags->Report( TKO1321, PointRange( at ), nm, c.types->Name( mc.shapes[sh].t ) )
+        mc.bad = true
+        ConvKids_( c, mc, s, pos, -1, ks )
+        return mc.wild
+    end if
+    ConvKids_( c, mc, s, pos, sh, ks, vi )
+    dim as int32 a = Arity_( mc, sh, vi )
+    if ks.Count <> a then
+        c.diags->Report( TKO1322, PointRange( at ), c.types->Name( mc.shapes[sh].t ) & "." & _
+                         mc.vnames[mc.shapes[sh].k0 + vi], str( a ), str( ks.Count ) )
+        mc.bad = true
+        return mc.wild
+    end if
+    dim as int32 pi = NewPat_( mc, MPC, vi )
+    mc.pats[pi].k0 = mc.pkids.Count
+    mc.pats[pi].nk = ks.Count
+    for i as int32 = 0 to ks.Count - 1
+        mc.pkids.Push( ks[i] )
+    next
+    return pi
+end function
 
 '' One encoded pattern at 'pos', judged against shape 'sh' (-1: read it, judge nothing).
 function Conv_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos as int32, _
@@ -282,7 +418,14 @@ function Conv_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos 
         return mc.wild
     case "B"
         dim as string bn = Upto_( s, pos, "~" )
-        if sh >= 0 then Shadow_( c, mc, bn )
+        if sh >= 0 then
+            Shadow_( c, mc, bn )
+            if mc.shapes[sh].kind = MSK_SUM then
+                if VariantIx_( mc, sh, Tko.Text.LowerAscii( bn ) ) >= 0 then
+                    c.diags->Report( TKO1323, PointRange( mc.armLoc ), bn, c.types->Name( t ) )
+                end if
+            end if
+        end if
         return mc.wild
     case "V"
         dim as string text = Upto_( s, pos, "~" )
@@ -293,6 +436,10 @@ function Conv_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos 
         elseif mc.shapes[sh].kind = MSK_ENUM then
             dim as int64 v
             if EnumValue_( c, mc, sh, text, v ) then return NewPat_( mc, MPC, v )
+        elseif mc.shapes[sh].kind = MSK_SUM then
+            '' 'case Empty' -- the variant's tag (checkdecide.tiko); its fields, if any, are wildcards.
+            dim as int32 vi = VariantIx_( mc, sh, LastSeg_( text ) )
+            if vi >= 0 then return NewPat_( mc, MPC, vi )
         end if
         return NewPat_( mc, MPX )
     case "R"
@@ -335,6 +482,9 @@ function Conv_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos 
             at = cast( SourceLoc, valuint( Upto_( s, pos, "~" ) ) )
         end if
         dim as int32 ksh = -1
+        if (ch = "U") andalso (sh >= 0) then
+            if mc.shapes[sh].kind = MSK_SUM then return ConvVariant_( c, mc, s, pos, sh, nm, at )
+        end if
         if sh >= 0 then
             dim as boolean fits = (mc.shapes[sh].kind = MSK_PROD)
             if fits then
@@ -342,7 +492,7 @@ function Conv_( byref c as Ctx, byref mc as MCtx_, byref s as string, byref pos 
                     fits = mc.shapes[sh].tuple_
                 else
                     fits = (mc.shapes[sh].tuple_ = false) andalso _
-                           (LastSeg_( nm ) = LastSeg_( c.names->Spelling( c.types->NameOf( t ) ) ))
+                           (LastSeg_( nm ) = BaseName_( c.names->Spelling( c.types->NameOf( t ) ) ))
                 end if
             end if
             if t = TYPE_NONE then
@@ -393,7 +543,7 @@ private function SpecRow_( byref mc as MCtx_, byref q as containers.Array( of in
                            byref out_ as containers.Array( of int32 ) ) as boolean
     out_.SetCount( 0 )
     dim as MPat_ h = mc.pats[q[0]]
-    dim as int32 a = Arity_( mc, sh )
+    dim as int32 a = Arity_( mc, sh, ctor )
     if (h.kind = MPC) then
         if (mc.shapes[sh].kind <> MSK_PROD) andalso (h.ctor <> ctor) then return false
         for i as int32 = 0 to h.nk - 1
@@ -416,7 +566,7 @@ private function SpecRow_( byref mc as MCtx_, byref q as containers.Array( of in
 end function
 
 private sub Spec_( byref mc as MCtx_, byref m as MMat_, byval sh as int32, byval ctor as int64, byref out_ as MMat_ )
-    out_.w = Arity_( mc, sh ) + m.w - 1
+    out_.w = Arity_( mc, sh, ctor ) + m.w - 1
     out_.h = 0
     out_.cells.SetCount( 0 )
     dim as containers.Array( of int32 ) r, s
@@ -465,13 +615,11 @@ private function Complete_( byref mc as MCtx_, byref m as MMat_, byval sh as int
 end function
 
 private sub Cols_( byref mc as MCtx_, byref cols as containers.Array( of int32 ), byval sh as int32, _
-                   byref out_ as containers.Array( of int32 ) )
+                   byval ctor as int64, byref out_ as containers.Array( of int32 ) )
     out_.SetCount( 0 )
-    if mc.shapes[sh].kind = MSK_PROD then
-        for i as int32 = 0 to mc.shapes[sh].nk - 1
-            out_.Push( mc.skids[mc.shapes[sh].k0 + i] )
-        next
-    end if
+    for i as int32 = 0 to Arity_( mc, sh, ctor ) - 1
+        out_.Push( KidShape_( mc, sh, ctor, i ) )
+    next
     for i as int32 = 1 to cols.Count - 1
         out_.Push( cols[i] )
     next
@@ -486,8 +634,8 @@ private function Useful_( byref mc as MCtx_, byref m as MMat_, byref q as contai
     dim as int32 sh = cols[0]
     dim as MPat_ h = mc.pats[q[0]]
     dim as containers.Array( of int32 ) c2
-    Cols_( mc, cols, sh, c2 )
     if h.kind = MPC then
+        Cols_( mc, cols, sh, h.ctor, c2 )
         dim as MMat_ sm
         dim as containers.Array( of int32 ) sq
         Spec_( mc, m, sh, h.ctor, sm )
@@ -497,6 +645,7 @@ private function Useful_( byref mc as MCtx_, byref m as MMat_, byref q as contai
     if Complete_( mc, m, sh ) then
         for k as int32 = 0 to Ctors_( mc, sh ) - 1
             dim as int64 cv = CtorAt_( mc, sh, k )
+            Cols_( mc, cols, sh, cv, c2 )
             dim as MMat_ sm
             dim as containers.Array( of int32 ) sq
             Spec_( mc, m, sh, cv, sm )
@@ -534,6 +683,17 @@ private function Render_( byref c as Ctx, byref mc as MCtx_, byval sh as int32, 
         next
         if mc.shapes[sh].tuple_ then return "(" & r & ")"
         return c.types->Name( mc.shapes[sh].t ) & "( " & r & " )"
+    case MSK_SUM
+        dim as int32 vi = mc.shapes[sh].k0 + cast( int32, ctor )
+        dim as int32 a = mc.vnk[vi]
+        if a = 0 then return mc.vnames[vi]
+        if kids.Count - k0 < a then return mc.vnames[vi] & "( ... )"
+        dim as string r
+        for i as int32 = 0 to a - 1
+            if i > 0 then r &= ", "
+            r &= kids[k0 + i]
+        next
+        return mc.vnames[vi] & "( " & r & " )"
     end select
     return "any"
 end function
@@ -546,12 +706,12 @@ private function Missing_( byref c as Ctx, byref mc as MCtx_, byref m as MMat_, 
     if cols.Count = 0 then return (m.h = 0)
     if depth > 64 then return false
     dim as int32 sh = cols[0]
-    dim as int32 a = Arity_( mc, sh )
     if Complete_( mc, m, sh ) then
         dim as containers.Array( of int32 ) c2
-        Cols_( mc, cols, sh, c2 )
         for k as int32 = 0 to Ctors_( mc, sh ) - 1
             dim as int64 cv = CtorAt_( mc, sh, k )
+            dim as int32 a = Arity_( mc, sh, cv )
+            Cols_( mc, cols, sh, cv, c2 )
             dim as MMat_ sm
             Spec_( mc, m, sh, cv, sm )
             dim as StrVec sub_
@@ -576,7 +736,7 @@ private function Missing_( byref c as Ctx, byref mc as MCtx_, byref m as MMat_, 
     '' The head: a constructor no row names, when the shape has a finite set; 'any' otherwise.
     dim as string head = "any"
     dim as int32 n = Ctors_( mc, sh )
-    if (mc.shapes[sh].kind = MSK_BOOL) orelse (mc.shapes[sh].kind = MSK_ENUM) then
+    if (mc.shapes[sh].kind = MSK_BOOL) orelse (mc.shapes[sh].kind = MSK_ENUM) orelse (mc.shapes[sh].kind = MSK_SUM) then
         for k as int32 = 0 to n - 1
             dim as int64 cv = CtorAt_( mc, sh, k )
             dim as boolean got = false

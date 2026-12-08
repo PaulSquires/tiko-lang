@@ -591,11 +591,7 @@ end function
 '' with two mangled names, and the call binds to the one it asked for.
 ''
 '' Returns the instantiated symbol, or SYMBOL_NONE when this is not a generic call at
-'' all -- which is every ordinary call, so it must be cheap to say no.
-declare function InstantiateProcAt_ _
-    ( byref c as Ctx, byval gn as Tko.NodeId, byval gsid as Tko.SymbolId, _
-      byval gname as Tko.InternId, byref argTypes as containers.Array( of uint32 ), _
-      byval at_ as Tko.NodeId = Tko.NODE_NONE ) as Tko.SymbolId
+'' all -- which is every ordinary call, so it must be cheap to say no. Declared in resolvectx.ti.
 
 
 #include once "symbols/genericset.tiko"
@@ -741,7 +737,7 @@ function InstantiateGenericProc_ _
             argTypes.Push( cast( uint32, at ) )
         next
     else
-        if InferProcTypeArgs_( c, callId, gn, scope_, argTypes ) = false then
+        if (TargetTypeArgs_( c, callId, gn, argTypes ) = false) andalso (InferProcTypeArgs_( c, callId, gn, scope_, argTypes ) = false) then
             return Tko.SYMBOL_NONE
         end if
         taCount = cast( int32, argTypes.Count )

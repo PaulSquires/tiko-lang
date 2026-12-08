@@ -132,6 +132,13 @@ PATCHES = {
     "generics/container-set.bas": [("type Counted\n", "type Counted extends containers.Hashable\n"),
                                    (_SET_KEY_OLD, _SET_KEY_NEW), (_SET_HASH_OLD, _SET_HASH_NEW)],
     "chrono/zones.bas": [('#include once "fbcunit.bi"', _DT_KERNEL)],
+    # STD'S OPTIONAL AND RESULT ARE SUM TYPES (__TIKO_SUMTYPES__): only the LIVE variant's payload
+    # exists, so an empty Optional constructs no T and an unset Result only its E. fb/optional.bi
+    # and fb/result.bi construct every slot, and the originals count that.
+    "generics/container-optional.bas": [("assert_( madeCounted = 1 )           '' the field, default-constructed",
+                                         "assert_( madeCounted = 0 )           '' a sum type: an empty Optional holds no T")],
+    "generics/container-result.bas": [("assert_( madeCounted = 2 )           '' both fields, default-constructed",
+                                       "assert_( madeCounted = 1 )           '' a sum type: the live Fail's E alone")],
 }
 # file -> [(regex, replacement)], applied after PATCHES; each must match at least once.
 #

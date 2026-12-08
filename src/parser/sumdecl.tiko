@@ -1,0 +1,603 @@
+'' sumdecl.tiko -- SUM TYPES: an 'enum' whose members carry fields (claude-docs SUMTYPES-0.2.0.md).
+''
+''     enum Shape                                  public enum Optional( of T )
+''         Circle( r as float64 )                      None
+''         Rect( w as float64, h as float64 )          Some( value as T )
+''         Empty                                       declare const function HasValue( ) as boolean
+''     end enum                                    end enum
+''
+'' An enum with at least one member followed by '(' is a SUM: a value that is exactly one of its
+'' variants, holding only that variant's fields. Without one it is an FB enum and nothing here
+'' touches it. 'Name(' after an enum member is a syntax error in FB, so no valid program changes.
+''
+'' REWRITTEN IN THE TOKEN BUFFER, before the parser reads it, as parser/match.tiko and
+'' parser/propblock.tiko rewrite their constructs: into an ordinary UDT, its structors and its
+'' variant constructors, so Collect, Resolve, generics, layout, moves and lowering see only what they
+'' already handle. For 'Shape' above:
+''
+''     type __tko_shape_circle                     '' one payload type per variant with fields
+''         as float64 r
+''         declare destructor( )                   '' so __tko_drop can call it by name
+''     end type
+''     union __tko_shape_u                         '' every payload, overlapping
+''         __tko_sv0 as __tko_shape_circle
+''         __tko_sv1 as __tko_shape_rect
+''     end union
+''     type Shape
+''         as ubyte __tko_tag                      '' which variant is live; ushort past 256
+''         as __tko_shape_u __tko_sv
+''         declare constructor( )                  '' the FIRST variant, default fields
+''         declare constructor( byref as const Shape ) / operator let / destructor
+''         __tko_init( k ) / __tko_drop( ) / __tko_copy( r )   '' by the tag
+''         __tko_is_<v>( )                         '' the tag test 'match' emits
+''         __tko_pos<j>_<v>( ) byref               '' field j of variant v, for 'match' bindings
+''         static <V>( fields ) as Shape           '' Shape.Circle( 1.0 )
+''     end type
+''     function Circle( ... ) as Shape             '' unqualified, unless 'enum Shape explicit'
+''
+'' THE PAYLOAD STORAGE IS RAW: the union's fields, named '__tko_sv...', are skipped by every implicit
+'' constructor, copy and destructor walk (mir/lowerimpl.tiko IsSumStoreField_) and by the union and
+'' field-constructor checks (symbols/unionmember.tiko, fieldctor.tiko) -- only the sum's own
+'' structors know which variant is live. A move is the bitwise move every UDT has, and leaves the
+'' source in its default state: the first variant.
+''
+'' The text is generated, lexed and spliced; the user's own tokens -- each field's type, each
+'' 'declare' line -- are spliced back in unchanged, so a diagnostic in them points at what was
+'' written. Everything generated carries the 'enum' keyword's location.
+
+#import "std/containers"
+#include once "parser/parser.ti"
+#include once "support/text.ti"
+
+namespace Tko.Parse
+
+type SumField_
+    as string nm                '' the field's folded spelling
+    as int32 t0, t1             '' its type's tokens
+end type
+
+type SumVar_
+    as string nm                '' folded spelling
+    as boolean kwName           '' a keyword-class name ('Circle'): qualified only, no free constructor
+    as int32 f0, nf             '' fields, in SumCtx_.fields
+    as Tko.SourceLoc loc
+end type
+
+type SumCtx_
+    as string nm                '' the sum's folded spelling
+    as string gp                '' '( of t, e )' or ''
+    as string vis               '' 'public ' / 'private ' / ''
+    as boolean explicit_
+    as containers.Array( of SumField_ ) fields
+    as containers.Array( of SumVar_ ) vars
+    as containers.Array( of int32 ) decl0, decl1   '' the 'declare' lines, verbatim
+    as containers.Array( of int32 ) q0, q1         '' placeholder spans
+    as Tko.SourceLoc at
+    as boolean bad
+end type
+
+private function K_( byref p as ParserState, byval i as int32 ) as Tko.TokenKind
+    if HasTok( p, i ) = false then return Tko.TK_EOF
+    return cast( Tko.TokenKind, p.toks->At( i ).kind )
+end function
+
+private function Loc_( byref p as ParserState, byval i as int32 ) as Tko.SourceLoc
+    if HasTok( p, i ) = false then return Tko.LOC_NONE
+    return p.toks->At( i ).loc
+end function
+
+'' A NAME: an identifier, or an intrinsic word a program may use for its own ('Point').
+private function NameTok_( byref p as ParserState, byval i as int32 ) as boolean
+    dim as Tko.TokenKind k = K_( p, i )
+    if k = Tko.TK_IDENT then return true
+    if Tko.IsKeywordKind( k ) = false then return false
+    return Tko.KeywordClassOf( k ) = Tko.KWCLASS_INTRINSIC
+end function
+
+private function NameText_( byref p as ParserState, byval i as int32 ) as string
+    dim as Tko.TokenKind k = K_( p, i )
+    if k = Tko.TK_IDENT then return p.names->Spelling( p.names->Fold( p.toks->At( i ).ident ) )
+    return Tko.Text.LowerAscii( Tko.TokenKindText( k ) )
+end function
+
+private function Opens_( byval k as Tko.TokenKind ) as boolean
+    return (k = Tko.TK_LPAREN) orelse (k = Tko.TK_LBRACKET) orelse (k = Tko.TK_LBRACE)
+end function
+
+private function Closes_( byval k as Tko.TokenKind ) as boolean
+    return (k = Tko.TK_RPAREN) orelse (k = Tko.TK_RBRACKET) orelse (k = Tko.TK_RBRACE)
+end function
+
+private sub Err_( byref p as ParserState, byref ctx as SumCtx_, byval at as Tko.SourceLoc, byref why as string )
+    ctx.bad = true
+    if p.silent then exit sub
+    p.diags->Report( Tko.TKO1320, Tko.PointRange( at ), ctx.nm, why )
+end sub
+
+'' The end of the statement starting at 'i': its EOL (a newline or a ':'), brackets counted.
+private function StmtEnd_( byref p as ParserState, byval i as int32 ) as int32
+    dim as int32 depth = 0
+    dim as int32 q = i
+    do
+        dim as Tko.TokenKind k = K_( p, q )
+        if k = Tko.TK_EOF then return q
+        if Opens_( k ) then depth += 1
+        if Closes_( k ) then depth -= 1
+        if (k = Tko.TK_EOL) andalso (depth <= 0) then return q
+        q += 1
+    loop
+end function
+
+'' The token closing the bracket opened at 'o', on its line; -1 when there is none.
+private function CloseOf_( byref p as ParserState, byval o as int32 ) as int32
+    dim as int32 depth = 0
+    dim as int32 q = o
+    do
+        dim as Tko.TokenKind k = K_( p, q )
+        if (k = Tko.TK_EOF) orelse (k = Tko.TK_EOL) then return -1
+        if Opens_( k ) then depth += 1
+        if Closes_( k ) then
+            depth -= 1
+            if depth = 0 then return q
+        end if
+        q += 1
+    loop
+end function
+
+'' ------------------------------------------------------------------ recognising one
+
+'' Is the statement at s0 '[public|private] enum Name [( of ... )] [explicit]' whose body has a
+'' member written 'Name('? The 'enum' token, or -1. 'e' is the 'end' of 'end enum'.
+private function SumHead_( byref p as ParserState, byval s0 as int32, byref e as int32 ) as int32
+    dim as int32 i = s0
+    if (K_( p, i ) = Tko.KW_PUBLIC) orelse (K_( p, i ) = Tko.KW_PRIVATE) then i += 1
+    if K_( p, i ) <> Tko.KW_ENUM then return -1
+    if NameTok_( p, i + 1 ) = false then return -1
+    dim as int32 h = StmtEnd_( p, i )
+    dim as int32 q = h + 1
+    dim as boolean payload = false
+    do
+        dim as Tko.TokenKind k = K_( p, q )
+        if k = Tko.TK_EOF then return -1
+        if k = Tko.TK_EOL then
+            q += 1
+            continue do
+        end if
+        if k = Tko.KW_END then
+            if K_( p, q + 1 ) <> Tko.KW_ENUM then return -1
+            e = q
+            exit do
+        end if
+        if NameTok_( p, q ) andalso (K_( p, q + 1 ) = Tko.TK_LPAREN) then payload = true
+        q = StmtEnd_( p, q ) + 1
+    loop
+    if payload = false then return -1
+    return i
+end function
+
+'' '( of t, e )', re-spelled; '' when the tokens are not that shape.
+private function GenericText_( byref p as ParserState, byval o as int32, byval c as int32 ) as string
+    dim as string r = "("
+    for q as int32 = o + 1 to c - 1
+        select case K_( p, q )
+        case Tko.TK_IDENT : r &= " " & NameText_( p, q )
+        case Tko.TK_COMMA : r &= ","
+        case else : return ""
+        end select
+    next
+    if left( r, 4 ) <> "( of" then return ""
+    return r & " )"
+end function
+
+'' 'name as Type, name as Type' between o and c.
+private sub ParseFields_( byref p as ParserState, byref ctx as SumCtx_, byref v as SumVar_, _
+                          byval o as int32, byval c as int32 )
+    v.f0 = ctx.fields.Count
+    v.nf = 0
+    dim as int32 q = o + 1
+    if q = c then
+        Err_( p, ctx, Loc_( p, o ), "the variant '" & v.nm & "' has '( )' and no fields; write it without the parentheses" )
+        exit sub
+    end if
+    do while q < c
+        if (K_( p, q ) = Tko.KW_BYVAL) orelse (K_( p, q ) = Tko.KW_BYREF) then
+            Err_( p, ctx, Loc_( p, q ), "a variant's field is 'name as Type', with no 'byval' or 'byref'" )
+            exit sub
+        end if
+        if (NameTok_( p, q ) = false) orelse (K_( p, q + 1 ) <> Tko.KW_AS) then
+            Err_( p, ctx, Loc_( p, q ), "a variant's field is written 'name as Type'" )
+            exit sub
+        end if
+        dim as SumField_ f
+        f.nm = NameText_( p, q )
+        f.t0 = q + 2
+        dim as int32 r = f.t0
+        dim as int32 depth = 0
+        do while r < c
+            dim as Tko.TokenKind k = K_( p, r )
+            if Opens_( k ) then depth += 1
+            if Closes_( k ) then depth -= 1
+            if (k = Tko.TK_COMMA) andalso (depth = 0) then exit do
+            r += 1
+        loop
+        f.t1 = r
+        if f.t1 = f.t0 then
+            Err_( p, ctx, Loc_( p, q ), "the field '" & f.nm & "' has no type after 'as'" )
+            exit sub
+        end if
+        for i as int32 = v.f0 to ctx.fields.Count - 1
+            if ctx.fields[i].nm = f.nm then
+                Err_( p, ctx, Loc_( p, q ), "the variant '" & v.nm & "' has two fields named '" & f.nm & "'" )
+                exit sub
+            end if
+        next
+        ctx.fields.Push( f )
+        v.nf += 1
+        q = r + 1
+    loop
+end sub
+
+'' The body between the header's EOL 'h' and 'end enum' at 'e'.
+private sub ParseBody_( byref p as ParserState, byref ctx as SumCtx_, byval h as int32, byval e as int32 )
+    dim as int32 q = h + 1
+    do while q < e
+        dim as Tko.TokenKind k = K_( p, q )
+        if k = Tko.TK_EOL then
+            q += 1
+            continue do
+        end if
+        dim as int32 se = StmtEnd_( p, q )
+        if k = Tko.KW_DECLARE then
+            ctx.decl0.Push( q )
+            ctx.decl1.Push( se )
+            q = se + 1
+            continue do
+        end if
+        '' One or more members, comma-separated: 'A', 'A, B', 'C( x as T )'.
+        dim as int32 r = q
+        do while r < se
+            if NameTok_( p, r ) = false then
+                Err_( p, ctx, Loc_( p, r ), "expected a variant, a variant with fields or a 'declare' line" )
+                exit sub
+            end if
+            dim as SumVar_ v
+            v.nm = NameText_( p, r )
+            v.kwName = (K_( p, r ) <> Tko.TK_IDENT)
+            v.loc = Loc_( p, r )
+            for i as int32 = 0 to ctx.vars.Count - 1
+                if ctx.vars[i].nm = v.nm then
+                    Err_( p, ctx, v.loc, "the variant '" & v.nm & "' is declared twice" )
+                    exit sub
+                end if
+            next
+            dim as int32 nx = r + 1
+            if K_( p, nx ) = Tko.TK_LPAREN then
+                dim as int32 c = CloseOf_( p, nx )
+                if (c < 0) orelse (c > se) then
+                    Err_( p, ctx, v.loc, "the variant '" & v.nm & "' has no ')'" )
+                    exit sub
+                end if
+                ParseFields_( p, ctx, v, nx, c )
+                if ctx.bad then exit sub
+                nx = c + 1
+            else
+                v.f0 = ctx.fields.Count
+                v.nf = 0
+            end if
+            if (K_( p, nx ) = Tko.TK_EQ) orelse (K_( p, nx ) = Tko.TK_FATARROW) then
+                Err_( p, ctx, Loc_( p, nx ), "a sum's variants have no integer values; '" & v.nm & " = ...' is a plain enum's" )
+                exit sub
+            end if
+            ctx.vars.Push( v )
+            if K_( p, nx ) = Tko.TK_COMMA then
+                r = nx + 1
+            elseif nx = se then
+                r = se
+            else
+                Err_( p, ctx, Loc_( p, nx ), "expected the end of the line after the variant '" & v.nm & "'" )
+                exit sub
+            end if
+        loop
+        q = se + 1
+    loop
+    if ctx.vars.Count > 65535 then Err_( p, ctx, ctx.at, "more than 65535 variants" )
+end sub
+
+'' ------------------------------------------------------------------ the text
+
+'' A placeholder for the user's tokens [s, e): spliced back after lexing.
+private function Q_( byref ctx as SumCtx_, byval s as int32, byval e as int32 ) as string
+    ctx.q0.Push( s )
+    ctx.q1.Push( e )
+    return " __tko_q" & str( ctx.q0.Count - 1 ) & " "
+end function
+
+private function PayloadT_( byref ctx as SumCtx_, byref v as SumVar_ ) as string
+    return "__tko_" & ctx.nm & "_" & v.nm & ctx.gp
+end function
+
+'' The sum as a type reference: 'shape' or 'optional( of t )'.
+private function SelfT_( byref ctx as SumCtx_ ) as string
+    return ctx.nm & ctx.gp
+end function
+
+'' 'byref __tko_f0 as float64, byref __tko_f1 as ustring' -- not the fields' own names, which may be
+'' a member's too: Optional's 'value' is its Value( ) (TKO0945).
+private function Params_( byref ctx as SumCtx_, byref v as SumVar_ ) as string
+    dim as string r
+    for i as int32 = 0 to v.nf - 1
+        dim as SumField_ f = ctx.fields[v.f0 + i]
+        if i > 0 then r &= ", "
+        r &= "byref __tko_f" & str( i ) & " as" & Q_( ctx, f.t0, f.t1 )
+    next
+    return r
+end function
+
+'' A constructor's body: the variant 'k', its fields from the parameters, in order.
+private function Build_( byref ctx as SumCtx_, byval k as int32 ) as string
+    dim as SumVar_ v = ctx.vars[k]
+    dim as string nl = chr( 10 )
+    dim as string t = "    dim as " & SelfT_( ctx ) & " __tko_s" & nl
+    if k > 0 then
+        t &= "    __tko_s.__tko_drop( )" & nl
+        t &= "    __tko_s.__tko_init( " & str( k ) & " )" & nl
+    end if
+    for i as int32 = 0 to v.nf - 1
+        dim as string fn = ctx.fields[v.f0 + i].nm
+        t &= "    __tko_s.__tko_sv.__tko_sv" & str( k ) & "." & fn & " = __tko_f" & str( i ) & nl
+    next
+    t &= "    return __tko_s" & nl
+    return t
+end function
+
+private function Text_( byref p as ParserState, byref ctx as SumCtx_ ) as string
+    dim as string nl = chr( 10 )
+    dim as string t
+    dim as string self_ = SelfT_( ctx )
+    dim as string mp = self_ & "."                    '' a member definition's prefix
+    dim as string tagT = iif( ctx.vars.Count > 256, "ushort", "ubyte" )
+
+    '' The payload types.
+    for k as int32 = 0 to ctx.vars.Count - 1
+        dim as SumVar_ v = ctx.vars[k]
+        if v.nf = 0 then continue for
+        t &= ctx.vis & "type __tko_" & ctx.nm & "_" & v.nm & ctx.gp & nl
+        for i as int32 = 0 to v.nf - 1
+            dim as SumField_ f = ctx.fields[v.f0 + i]
+            t &= "    as" & Q_( ctx, f.t0, f.t1 ) & " " & f.nm & nl
+        next
+        t &= "    declare destructor( )" & nl
+        t &= "end type" & nl
+        t &= "destructor __tko_" & ctx.nm & "_" & v.nm & ctx.gp & "( )" & nl
+        t &= "end destructor" & nl
+    next
+
+    '' The storage.
+    t &= ctx.vis & "union __tko_" & ctx.nm & "_u" & ctx.gp & nl
+    for k as int32 = 0 to ctx.vars.Count - 1
+        if ctx.vars[k].nf = 0 then continue for
+        t &= "    __tko_sv" & str( k ) & " as " & PayloadT_( ctx, ctx.vars[k] ) & nl
+    next
+    t &= "end union" & nl
+
+    '' The sum.
+    t &= ctx.vis & "type " & self_ & nl
+    t &= "  private:" & nl                              '' the storage is the sum's own business
+    t &= "    as " & tagT & " __tko_tag" & nl
+    t &= "    as __tko_" & ctx.nm & "_u" & ctx.gp & " __tko_sv" & nl
+    t &= "  public:" & nl
+    t &= "    declare constructor( )" & nl
+    t &= "    declare constructor( byref __tko_r as const " & self_ & " )" & nl
+    t &= "    declare operator let( byref __tko_r as const " & self_ & " )" & nl
+    t &= "    declare destructor( )" & nl
+    t &= "    declare sub __tko_init( byval __tko_k as long )" & nl
+    t &= "    declare sub __tko_drop( )" & nl
+    t &= "    declare sub __tko_copy( byref __tko_r as const " & self_ & " )" & nl
+    for k as int32 = 0 to ctx.vars.Count - 1
+        dim as SumVar_ v = ctx.vars[k]
+        t &= "    declare const function __tko_is_" & v.nm & "( ) as boolean" & nl
+        for i as int32 = 0 to v.nf - 1
+            dim as SumField_ f = ctx.fields[v.f0 + i]
+            t &= "    declare function __tko_pos" & str( i + 1 ) & "_" & v.nm & "( ) byref as" & Q_( ctx, f.t0, f.t1 ) & nl
+        next
+        t &= "    declare static function " & v.nm & "( " & Params_( ctx, v ) & " ) as " & self_ & nl
+    next
+    for i as int32 = 0 to ctx.decl0.Count - 1
+        t &= "   " & Q_( ctx, ctx.decl0[i], ctx.decl1[i] ) & nl
+    next
+    t &= "end type" & nl
+
+    '' Its structors, by the tag.
+    t &= "sub " & mp & "__tko_init( byval __tko_k as long )" & nl
+    t &= "    this.__tko_tag = __tko_k" & nl
+    t &= "    select case __tko_k" & nl
+    for k as int32 = 0 to ctx.vars.Count - 1
+        if ctx.vars[k].nf = 0 then continue for
+        t &= "    case " & str( k ) & " : var __tko_p = new( @this.__tko_sv.__tko_sv" & str( k ) & " ) " & _
+             PayloadT_( ctx, ctx.vars[k] ) & "( )" & nl
+    next
+    t &= "    end select" & nl
+    t &= "end sub" & nl
+    t &= "sub " & mp & "__tko_drop( )" & nl
+    t &= "    select case this.__tko_tag" & nl
+    for k as int32 = 0 to ctx.vars.Count - 1
+        if ctx.vars[k].nf = 0 then continue for
+        t &= "    case " & str( k ) & " : this.__tko_sv.__tko_sv" & str( k ) & ".destructor( )" & nl
+    next
+    t &= "    end select" & nl
+    t &= "end sub" & nl
+    t &= "sub " & mp & "__tko_copy( byref __tko_r as const " & self_ & " )" & nl
+    t &= "    this.__tko_init( __tko_r.__tko_tag )" & nl
+    t &= "    select case __tko_r.__tko_tag" & nl
+    for k as int32 = 0 to ctx.vars.Count - 1
+        if ctx.vars[k].nf = 0 then continue for
+        t &= "    case " & str( k ) & " : this.__tko_sv.__tko_sv" & str( k ) & " = __tko_r.__tko_sv.__tko_sv" & str( k ) & nl
+    next
+    t &= "    end select" & nl
+    t &= "end sub" & nl
+    t &= "constructor " & self_ & "( )" & nl
+    t &= "    this.__tko_init( 0 )" & nl
+    t &= "end constructor" & nl
+    t &= "constructor " & self_ & "( byref __tko_r as const " & self_ & " )" & nl
+    t &= "    this.__tko_copy( __tko_r )" & nl
+    t &= "end constructor" & nl
+    t &= "operator " & mp & "let( byref __tko_r as const " & self_ & " )" & nl
+    t &= "    if @this = @__tko_r then exit operator" & nl
+    t &= "    this.__tko_drop( )" & nl
+    t &= "    this.__tko_copy( __tko_r )" & nl
+    t &= "end operator" & nl
+    t &= "destructor " & self_ & "( )" & nl
+    t &= "    this.__tko_drop( )" & nl
+    t &= "end destructor" & nl
+
+    '' What 'match' asks of it, and the qualified constructors.
+    for k as int32 = 0 to ctx.vars.Count - 1
+        dim as SumVar_ v = ctx.vars[k]
+        t &= "function " & mp & "__tko_is_" & v.nm & "( ) as boolean" & nl
+        t &= "    return this.__tko_tag = " & str( k ) & nl
+        t &= "end function" & nl
+        for i as int32 = 0 to v.nf - 1
+            dim as SumField_ f = ctx.fields[v.f0 + i]
+            t &= "function " & mp & "__tko_pos" & str( i + 1 ) & "_" & v.nm & "( ) byref as" & Q_( ctx, f.t0, f.t1 ) & nl
+            t &= "    return this.__tko_sv.__tko_sv" & str( k ) & "." & f.nm & nl
+            t &= "end function" & nl
+        next
+        t &= "function " & mp & v.nm & "( " & Params_( ctx, v ) & " ) as " & self_ & nl
+        t &= Build_( ctx, k )
+        t &= "end function" & nl
+    next
+
+    '' The unqualified constructors, as an FB enum's members are visible unqualified.
+    if ctx.explicit_ = false then
+        for k as int32 = 0 to ctx.vars.Count - 1
+            dim as SumVar_ v = ctx.vars[k]
+            if v.kwName then continue for
+            t &= ctx.vis & "function " & v.nm & ctx.gp & "( " & Params_( ctx, v ) & " ) as " & self_ & nl
+            dim as string args                     '' the storage is private: the static builds it
+            for i as int32 = 0 to v.nf - 1
+                args &= iif( i > 0, ", ", "" ) & "__tko_f" & str( i )
+            next
+            t &= "    dim as " & self_ & " __tko_s" & nl
+            t &= "    return __tko_s." & v.nm & "( " & args & " )" & nl
+            t &= "end function" & nl
+        next
+    end if
+    return t
+end function
+
+'' ------------------------------------------------------------------ the splice
+
+'' [r0, r1) becomes 'v' (match.tiko's Splice_).
+private sub Splice_( byref p as ParserState, byval r0 as int32, byval r1 as int32, byref v as Tko.TokenVec )
+    dim as int32 delta = v.Count - (r1 - r0)
+    dim as Tko.TokenVec tail_
+    for q as int32 = r1 to p.toks->Count - 1
+        tail_.Push( p.toks->At( q ) )
+    next
+    p.toks->SetCount( r0 )
+    for q as int32 = 0 to v.Count - 1
+        p.toks->Push( v[q] )
+    next
+    for q as int32 = 0 to tail_.Count - 1
+        p.toks->Push( tail_[q] )
+    next
+    if p.stream <> nullptr then
+        dim as Tko.PpStream ptr st = cast( Tko.PpStream ptr, p.stream )
+        if st->outp <> nullptr then
+            for q as int32 = 0 to st->outp->privateAt.Count - 2 step 2
+                if cast( int32, st->outp->privateAt[q] ) >= r1 then
+                    st->outp->privateAt[q] = cast( uint32, cast( int32, st->outp->privateAt[q] ) + delta )
+                end if
+            next
+        end if
+    end if
+end sub
+
+'' Lex 'text', move its literals into this unit's pool, and put the user's tokens back where the
+'' placeholders stand. False when there is nothing to lex with (a test harness's ParserState).
+private function Lex_( byref p as ParserState, byref ctx as SumCtx_, byref text as string, _
+                       byref out_ as Tko.TokenVec ) as boolean
+    if (p.kw = nullptr) orelse (p.src = nullptr) then return false
+    dim as Tko.FileId vf = p.src->AddVirtual( "<sum " & ctx.nm & ">", text )
+    dim as Tko.Lex.Result r
+    Tko.Lex.Run( *p.src, vf, *p.names, *cast( Tko.KeywordMap ptr, p.kw ), *p.diags, r )
+    dim as int32 litBase = p.litPool->Count
+    for i as int32 = 0 to r.literals.Count - 1
+        p.litPool->Push( r.literals[i] )
+    next
+    for i as int32 = 0 to r.tokens.Count - 1
+        dim as Tko.Token t = r.tokens[i]
+        dim as Tko.TokenKind k = cast( Tko.TokenKind, t.kind )
+        if k = Tko.TK_EOF then exit for
+        if k = Tko.TK_IDENT then
+            dim as string sp = p.names->Spelling( p.names->Fold( t.ident ) )
+            if left( sp, 7 ) = "__tko_q" then
+                dim as int32 n = valint( mid( sp, 8 ) )
+                for q as int32 = ctx.q0[n] to ctx.q1[n] - 1
+                    out_.Push( p.toks->At( q ) )
+                next
+                continue for
+            end if
+        end if
+        '' A literal keeps its place in the generated text: its value is decoded from the
+        '' source span its location names (lexer.ti), not from the token.
+        if (k = Tko.TK_INT_LIT) orelse (k = Tko.TK_FLOAT_LIT) orelse (k = Tko.TK_STRING_LIT) then
+            t.literal = cast( uint32, cast( int32, t.literal ) + litBase )
+        else
+            t.loc = ctx.at
+        end if
+        t.flags or= Tko.TF_SYNTHESISED
+        out_.Push( t )
+    next
+    return true
+end function
+
+'' Called at the start of every statement, as MatchRewrite is.
+sub SumRewrite( byref p as ParserState )
+    dim as int32 s0 = p.pos
+    dim as Tko.TokenKind k0 = K_( p, s0 )
+    if (k0 <> Tko.KW_ENUM) andalso (k0 <> Tko.KW_PUBLIC) andalso (k0 <> Tko.KW_PRIVATE) then exit sub
+    dim as int32 e = -1
+    dim as int32 i = SumHead_( p, s0, e )
+    if i < 0 then exit sub
+
+    dim as SumCtx_ ctx
+    ctx.at = Loc_( p, i )
+    ctx.nm = NameText_( p, i + 1 )
+    if K_( p, s0 ) = Tko.KW_PUBLIC then ctx.vis = "public "
+    if K_( p, s0 ) = Tko.KW_PRIVATE then ctx.vis = "private "
+    if (p.procDepth > 0) orelse (p.aggDepth > 0) then
+        Err_( p, ctx, ctx.at, "a sum type is declared at module or namespace level, not inside a procedure or a type" )
+        exit sub
+    end if
+
+    '' The header: generic parameters, then 'explicit'.
+    dim as int32 q = i + 2
+    if K_( p, q ) = Tko.TK_LPAREN then
+        dim as int32 c = CloseOf_( p, q )
+        if c >= 0 then ctx.gp = GenericText_( p, q, c )
+        if len( ctx.gp ) = 0 then
+            Err_( p, ctx, Loc_( p, q ), "expected '( of T, ... )' after the name" )
+            exit sub
+        end if
+        q = c + 1
+    end if
+    if K_( p, q ) = Tko.KW_EXPLICIT then
+        ctx.explicit_ = true
+        q += 1
+    end if
+    if K_( p, q ) <> Tko.TK_EOL then
+        Err_( p, ctx, Loc_( p, q ), "expected the end of the line after the name; a sum has no 'alias'" )
+        exit sub
+    end if
+
+    ParseBody_( p, ctx, q, e )
+    if ctx.bad then exit sub
+
+    dim as string text = Text_( p, ctx )
+    dim as Tko.TokenVec v
+    if Lex_( p, ctx, text, v ) = false then exit sub
+    Splice_( p, s0, e + 2, v )                  '' through 'end enum'; its EOL stays
+end sub
+
+end namespace
