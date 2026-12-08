@@ -719,6 +719,7 @@ function LowerExpr _
     case Tko.N_UNARY
         dim as Tko.UnaryPayload ptr up = _
             c.ast->UnaryOf( id )
+        if TryValue_( c, id, v ) then return v   '' the postfix '?': lowertry.tiko
 
         '' A user-defined unary operator is a call, as the binary one is.
         dim as MirValue uuv

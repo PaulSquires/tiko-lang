@@ -2,6 +2,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/unitcache.ti"
 #include once "driver/unit.ti"
 #include once "driver/modcache.ti"
@@ -99,7 +100,7 @@ function TryHit _
     '' name the compile would have given it (unit.tiko).
     if ctx.options.outKind = Tko.OUT_STATICLIB then
         dim as string mp = Tko.Driver.StripExt_( ctx.sources.PathOf( id ) ) & ".o"
-        fs.CopyFile( hitObj, mp, true )
+        TKO_DISCARD fs.CopyFile( hitObj, mp, true )
         tempObjs.Push( mp )
         hitObj = mp
     end if
@@ -368,12 +369,12 @@ sub LinkRecord( byref ctx as Tko.CompilerContext, byref sig as string, byval lin
     '' The record an older tiko left beside the artefact goes too.
     if fs.IsFile( ctx.options.outputPath & ".link" ) then kill( ctx.options.outputPath & ".link" )
     dim as string rec = Tko.Modules.LinkRecordPath( ctx.options.outputPath )
-    if fs.IsFile( rec ) then fs.RemoveFile( rec )
+    if fs.IsFile( rec ) then TKO_DISCARD fs.RemoveFile( rec )
     if linked = false then return
     dim as string art = Tko.DiskCache.Stamp( ctx.options.outputPath )
     if len( art ) = 0 then return
     dim as string ld = Tko.Modules.DirOfFile( rec )
-    if fs.IsDir( ld ) = false then fs.CreateDirAll( ld )
+    if fs.IsDir( ld ) = false then TKO_DISCARD fs.CreateDirAll( ld )
     Tko.DiskCache.Commit( rec, sig & "artifact " & art & chr( 10 ), 0 )
 end sub
 

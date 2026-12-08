@@ -1,0 +1,44 @@
+'' Must-use (claude-docs tiko-comparison/ERRORS-0.2.0.md part B): TKO1151 for a discarded Result,
+'' Optional or 'mustuse' type, called with and without parentheses and as a method; none after
+'' 'discard', an assignment, a '?' statement or for a plain integer.
+#import "std/outcome"
+using outcome
+type ParseError mustuse
+    as int32 code
+end type
+function Save( byref p as ustring ) as Result( of boolean, ustring )
+    print "save "; p
+    return Fail( "disk full" )
+end function
+function Look( byval k as int32 ) as Optional( of int32 )
+    return Some( k )
+end function
+function Parse( ) as ParseError
+    dim as ParseError e : e.code = 3
+    return e
+end function
+type Disk
+    as int32 dummy
+    declare function Save( byref p as ustring ) as Result( of boolean, ustring )
+end type
+function Disk.Save( byref p as ustring ) as Result( of boolean, ustring )
+    return Ok( true )
+end function
+function Plain( ) as int32
+    return 1
+end function
+Save( "a" )
+Save "b"
+discard Save( "c" )
+Look( 1 )
+Parse( )
+dim as Disk d
+d.Save( "x" )
+discard d.Save( "y" )
+Plain( )
+dim as Result( of boolean, ustring ) r = Save( "d" )
+function ChainUp( ) as Result( of boolean, ustring )
+    Save( "e" )?
+    return Ok( true )
+end function
+dim as Result( of boolean, ustring ) r2 = ChainUp( ) : print r2.IsOk( )

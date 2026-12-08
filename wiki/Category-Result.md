@@ -179,21 +179,15 @@ dim n as Result( of Result( of int32, ustring ), ustring ) ' fine
 
 ## What Is Not There
 
-A library type on the language's sum types, and several things were deliberately NOT done:
+No implicit conversion to boolean: `if( r ) then` does not compile.
+
+Two things the type does not do by itself are the compiler's, and documented in [Error Propagation](Category-Error-Propagation): the postfix `?`, which hands a failure up to the caller, and the warning TKO1151 for a Result nobody looked at:
 
 ```freebasic
-no '?' operator                     ' propagating early-return
-no must-use diagnostic              ' see below
-no implicit conversion to boolean   ' 'if( r ) then' does not compile
+dim as int64 port = ParsePort( s )?     ' a failure returns from this function
+Parse( s )                              ' warning TKO1151: discarded
+discard Parse( s )                      ' dropped on purpose
 ```
-
-IGNORING A RESULT STAYS A CONVENTION. Nothing stops this:
-
-```freebasic
-Parse( s )                          ' return value dropped, silently
-```
-
-A must-use diagnostic needs a compiler change and is not part of this. What the type buys is that the failure has a name and a type -- not that you are forced to look at it. That is the honest limit of a library-only version.
 
 ## Ownership AND Copying
 

@@ -3,6 +3,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/androidapp.ti"
 #include once "driver/modresolve.ti"
 #include once "codegen/toolchain.ti"
@@ -271,7 +272,7 @@ private function Key_( byref ctx as Tko.CompilerContext, byref jdk as string, by
     end if
     k.ks = Keystore_( ) : k.alias_ = "androiddebugkey" : k.storePass = "android" : k.keyPass = "android" : k.env_ = false
     if fs.IsFile( k.ks ) then return true
-    fs.CreateDirAll( Tko.Modules.DirOfFile( k.ks ) )
+    TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( k.ks ) )
     dim as int32 rc = Run_( ctx, jdk & "/bin/keytool" & EXE_, "-genkeypair -keystore " & Q_( k.ks ) & _
         " -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048" & _
         " -validity 10000 -dname " & Q_( "CN=Android Debug,O=Android,C=US" ) )
@@ -324,7 +325,7 @@ private function Bundle_( byref ctx as Tko.CompilerContext, byref stage as strin
     dim as string proto = stage & "/proto", b = stage & "/bundle"
     '' aapt2's --output-to-dir writes into directories that exist, and makes none (measured, A6 step 4):
     '' the icon is res/mipmap/ic_launcher.png there, as in the APK.
-    fs.CreateDirAll( proto & iif( len( flat ) > 0, "/res/mipmap", "" ) )
+    TKO_DISCARD fs.CreateDirAll( proto & iif( len( flat ) > 0, "/res/mipmap", "" ) )
     dim as string args = "link --proto-format --output-to-dir -o " & Q_( proto ) & " -I " & Q_( plat & "/android.jar" ) & _
         " --manifest " & Q_( stage & "/AndroidManifest.xml" ) & _
         " --min-sdk-version " & MIN_SDK_ & " --target-sdk-version " & TARGET_SDK_
@@ -332,7 +333,7 @@ private function Bundle_( byref ctx as Tko.CompilerContext, byref stage as strin
     dim as int32 rc = Run_( ctx, bt & "/aapt2" & EXE_, args )
     if rc <> 0 then why = "aapt2 failed (exit " & rc & ")" : return false
 
-    fs.CreateDirAll( b & "/manifest" ) : fs.CreateDirAll( b & "/dex" ) : fs.CreateDirAll( b & "/lib/" & abi )
+    TKO_DISCARD fs.CreateDirAll( b & "/manifest" ) : TKO_DISCARD fs.CreateDirAll( b & "/dex" ) : TKO_DISCARD fs.CreateDirAll( b & "/lib/" & abi )
     if Copy_( proto & "/AndroidManifest.xml", b & "/manifest/AndroidManifest.xml", why ) = false then return false
     if fs.IsFile( proto & "/resources.pb" ) then
         if Copy_( proto & "/resources.pb", b & "/resources.pb", why ) = false then return false
@@ -348,7 +349,7 @@ private function Bundle_( byref ctx as Tko.CompilerContext, byref stage as strin
     rc = Run_( ctx, jdk & "/bin/jar" & EXE_, "-cMf " & Q_( stage & "/base.zip" ) & " -C " & Q_( b ) & " ." )
     if rc <> 0 then why = "jar failed on the base module (exit " & rc & ")" : return false
 
-    fs.RemoveFile( outAab )
+    TKO_DISCARD fs.RemoveFile( outAab )
     rc = Run_( ctx, jdk & "/bin/java" & EXE_, "-jar " & Q_( tool ) & " build-bundle --modules=" & Q_( stage & "/base.zip" ) & _
         " --output=" & Q_( outAab ) )
     if rc <> 0 then why = "bundletool build-bundle failed (exit " & rc & ")" : return false
@@ -361,7 +362,7 @@ private function Bundle_( byref ctx as Tko.CompilerContext, byref stage as strin
     end if
     rc = Run_( ctx, jdk & "/bin/jarsigner" & EXE_, "-keystore " & Q_( key.ks ) & " " & args & _
         " -sigalg SHA256withRSA -digestalg SHA-256 " & Q_( outAab ) & " " & Q_( key.alias_ ) )
-    if rc <> 0 then why = "jarsigner failed (exit " & rc & ")" : fs.RemoveFile( outAab ) : return false
+    if rc <> 0 then why = "jarsigner failed (exit " & rc & ")" : TKO_DISCARD fs.RemoveFile( outAab ) : return false
     return true
 end function
 
@@ -369,8 +370,8 @@ private function Package_( byref ctx as Tko.CompilerContext, byref why as string
     dim as string stage = Stage_( ctx )
     dim as string abi = Abi_( ctx.options.target )
     dim as string outApk = Slash_( ctx.options.outputPath )
-    fs.RemoveDirAll( stage )
-    fs.CreateDirAll( stage & "/lib/" & abi )
+    TKO_DISCARD fs.RemoveDirAll( stage )
+    TKO_DISCARD fs.CreateDirAll( stage & "/lib/" & abi )
     if Copy_( LinkPath( ctx ), stage & "/lib/" & abi & "/libmain.so", why ) = false then return false
 
     '' WHO THE APP IS: -appid, else org.tiko.<name>; -applabel, else the name.
@@ -426,7 +427,7 @@ private function Package_( byref ctx as Tko.CompilerContext, byref why as string
     '' -appassets tree, subdirectories kept, over them.
     if Copy_( dex, stage & "/classes.dex", why ) = false then return false
     dim as boolean haveAssets = (ctx.runtimeFiles.Count > 0) orelse (len( ctx.options.appAssets ) > 0)
-    if haveAssets then fs.CreateDirAll( stage & "/assets" )
+    if haveAssets then TKO_DISCARD fs.CreateDirAll( stage & "/assets" )
     if len( ctx.options.appAssets ) > 0 then
         dim as fs.FsResultI64 cr = fs.CopyDir( Slash_( ctx.options.appAssets ), stage & "/assets" )
         if cr.IsOk( ) = false then why = "cannot copy -appassets '" & ctx.options.appAssets & "'" : return false
@@ -450,7 +451,7 @@ private function Package_( byref ctx as Tko.CompilerContext, byref why as string
             why = "-appicon: '" & ctx.options.appIcon & "' is not a .png file"
             return false
         end if
-        fs.CreateDirAll( stage & "/res/mipmap" )
+        TKO_DISCARD fs.CreateDirAll( stage & "/res/mipmap" )
         if Copy_( Slash_( ctx.options.appIcon ), stage & "/res/mipmap/ic_launcher.png", why ) = false then return false
         flat = stage & "/res.zip"
         rc = Run_( ctx, bt & "/aapt2" & EXE_, "compile --dir " & Q_( stage & "/res" ) & " -o " & Q_( flat ) )
@@ -506,8 +507,8 @@ end function
 function Package( byref ctx as Tko.CompilerContext, byref why as string ) as boolean
     dim as boolean ok = Package_( ctx, why )
     if ctx.options.keepTemps = false then
-        fs.RemoveDirAll( Stage_( ctx ) )
-        fs.RemoveFile( LinkPath( ctx ) )
+        TKO_DISCARD fs.RemoveDirAll( Stage_( ctx ) )
+        TKO_DISCARD fs.RemoveFile( LinkPath( ctx ) )
     end if
     return ok
 end function

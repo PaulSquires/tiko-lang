@@ -26,7 +26,9 @@
 '' The member API is the one Optional always had, and so are Some( x ) and
 '' None( of T )( ) -- the sum's own variant constructors now.  A tiko older than
 '' sum types (the pinned seed, which builds pkg/) gets the T-plus-a-flag type
-'' below '#else', unchanged.  There is no '?' operator and no must-use diagnostic.
+'' below '#else', unchanged.  'o?' is Some's value or an early 'return None' (the
+'' two __tko_try_ members below), and a discarded Optional is warning TKO1151 --
+'' claude-docs tiko-comparison/ERRORS-0.2.0.md.
 ''
 '' NO MEMBER MAY CONSTRAIN T.  Every member body of a generic is replayed for
 '' every instantiation whether or not it is ever called -- there is no lazy
@@ -101,7 +103,19 @@ public enum Optional( of T )
     declare sub Clear( )
     '' Holds v from now on, as Some( v ) does.
     declare sub Assign( byref v as T )
+    '' What the postfix '?' reads (claude-docs ERRORS-0.2.0.md section 4.1): the test, and the
+    '' value once the test passed -- 'o?' is '( ?o ).__tko_try_value( )', so it never raises.
+    declare const function __tko_try_ok( ) as boolean
+    declare function __tko_try_value( ) byref as T
 end enum
+
+function Optional( of T ).__tko_try_ok( ) as boolean
+    return this.__tko_is_some( )
+end function
+
+function Optional( of T ).__tko_try_value( ) byref as T
+    return this.__tko_pos1_some( )
+end function
 
 sub Optional( of T ).Assign( byref v as T )
     if this.__tko_is_some( ) then

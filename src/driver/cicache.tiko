@@ -19,6 +19,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/cicache.ti"
 #include once "support/diskcache.ti"
 #include once "codegen/target.ti"
@@ -111,7 +112,7 @@ function CacheStore _
     if len( root ) = 0 then return ""
     dim as string d = root & "/" & Tko.DiskCache.Hash( key )
     if fs.IsDir( d ) = false then
-        fs.CreateDirAll( d )
+        TKO_DISCARD fs.CreateDirAll( d )
         if fs.IsDir( d ) = false then return ""
     end if
     dim as string dl

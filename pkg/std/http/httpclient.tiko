@@ -34,8 +34,8 @@ end function
 
 private sub hConnFree( byval c as HttpConn ptr )
     if( c = nullptr ) then exit sub
-    if( c->tlsS.IsOpen( ) ) then c->tlsS.Close( )
-    if( c->tcp.IsOpen( ) ) then c->tcp.Close( )
+    if( c->tlsS.IsOpen( ) ) then discard c->tlsS.Close( )
+    if( c->tcp.IsOpen( ) ) then discard c->tcp.Close( )
     if( c->buf <> nullptr ) then deallocate( c->buf )
     delete c
 end sub
@@ -102,8 +102,8 @@ private function hDial( byref cl as Client, byref u as net.Url, byval secure as 
     c->secure = secure
     c->key = key
     if( cl.TimeoutMs > 0 ) then
-        c->tcp.SetReadTimeout( cl.TimeoutMs )
-        c->tcp.SetWriteTimeout( cl.TimeoutMs )
+        discard c->tcp.SetReadTimeout( cl.TimeoutMs )
+        discard c->tcp.SetWriteTimeout( cl.TimeoutMs )
     end if
     dim as net.NetResultBool r = c->tcp.ConnectHost( u.Host, port, iif( cl.TimeoutMs > 0, cl.TimeoutMs, -1 ) )
     if( r.IsOk( ) = FALSE ) then
@@ -425,7 +425,7 @@ constructor ResponseStream( )
 end constructor
 
 destructor ResponseStream( )
-    if( this.hConn <> nullptr ) then this.Close( )
+    if( this.hConn <> nullptr ) then discard this.Close( )
 end destructor
 
 const function ResponseStream.ContentLength( ) as longint
@@ -643,7 +643,7 @@ private sub hDiscard( byref rs as ResponseStream )
         if( ( r.IsOk( ) = FALSE ) orelse ( r.Value( ) = 0 ) ) then exit while
         total += r.Value( )
     wend
-    rs.Close( )
+    discard rs.Close( )
 end sub
 
 '' scheme://host:port, the port always written: what a redirect must keep for credentials to follow.
@@ -655,7 +655,7 @@ end function
 
 private function hOpen( byref cl as Client, byref req0 as const Request, byref rs as ResponseStream, _
                         byref op as const ustring ) as HttpResultBool
-    if( rs.hConn <> nullptr ) then rs.Close( )
+    if( rs.hConn <> nullptr ) then discard rs.Close( )
     if( len( req0.Method ) = 0 ) orelse ( hValidName( req0.Method ) = FALSE ) then
         return HttpFail( of boolean )( HTTP_INVALID_ARGUMENT, 0, op, req0.Url, "method" )
     end if
@@ -673,7 +673,7 @@ private function hOpen( byref cl as Client, byref req0 as const Request, byref r
         dim as Optional( of ustring ) loc = rs.Header.Get( "Location" )
         if( loc.HasValue( ) = FALSE ) then return r
         if( hops >= cl.MaxRedirects ) then
-            rs.Close( )
+            discard rs.Close( )
             return HttpFail( of boolean )( HTTP_TOO_MANY_REDIRECTS, 0, op, url )
         end if
         dim as net.NetResultUrl nu = u.Resolve( loc.Value( ) )
@@ -747,7 +747,7 @@ function Client.Send( byref req as const Request ) as HttpResultResponse
     res.Header = rs.Header
     if( rs.hLength > 0 ) then
         if( rs.hLength > this.MaxBodyBytes ) then
-            rs.Close( )
+            discard rs.Close( )
             return HttpFail( of Response )( HTTP_BODY_TOO_LARGE, 0, "Send", rs.Url )
         end if
         res.Body.Reserve( rs.hLength )
@@ -758,7 +758,7 @@ function Client.Send( byref req as const Request ) as HttpResultResponse
         if( g.IsOk( ) = FALSE ) then
             deallocate( chunk )
             dim as fs.FsError fe = g.Failure( )
-            rs.Close( )
+            discard rs.Close( )
             select case fe.Code( )
             case fs.FS_UNEXPECTED_EOF, fs.FS_INVALID_DATA, fs.FS_TOO_LARGE
                 return HttpFail( of Response )( HTTP_BAD_RESPONSE, 0, "Send", res.Url, "body: " & fs.FsErrorMessage( fe.Code( ) ) )
@@ -768,7 +768,7 @@ function Client.Send( byref req as const Request ) as HttpResultResponse
         if( g.Value( ) = 0 ) then exit do
         if( res.Body.Count( ) + g.Value( ) > this.MaxBodyBytes ) then
             deallocate( chunk )
-            rs.Close( )
+            discard rs.Close( )
             return HttpFail( of Response )( HTTP_BODY_TOO_LARGE, 0, "Send", res.Url )
         end if
         for i as long = 0 to g.Value( ) - 1
@@ -776,7 +776,7 @@ function Client.Send( byref req as const Request ) as HttpResultResponse
         next
     loop
     deallocate( chunk )
-    rs.Close( )
+    discard rs.Close( )
     return Ok( of Response, HttpError )( res )
 end function
 

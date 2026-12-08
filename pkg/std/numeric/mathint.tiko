@@ -320,13 +320,13 @@ end function
 public function AddChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     if( b > 0 andalso a > cast( T, MAXV ) - b ) then return None( of T )( )
     if( b < 0 andalso a < cast( T, MINV ) - b ) then return None( of T )( )
-    function = Some( cast( T, a + b ) )
+    return Some( cast( T, a + b ) )
 end function
 
 public function SubChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     if( b < 0 andalso a > cast( T, MAXV ) + b ) then return None( of T )( )
     if( b > 0 andalso a < cast( T, MINV ) + b ) then return None( of T )( )
-    function = Some( cast( T, a - b ) )
+    return Some( cast( T, a - b ) )
 end function
 
 '' The -1 cases are handled BEFORE the division test, because 'MINV \ -1'
@@ -343,18 +343,18 @@ public function MulChecked overload ( byval a as T, byval b as T ) as Optional( 
     end if
     dim as T r = a * b
     if( ( r \ b ) <> a ) then return None( of T )( )
-    function = Some( r )
+    return Some( r )
 end function
 
 public function DivChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     if( b = 0 ) then return None( of T )( )
     if( a = cast( T, MINV ) andalso b = -1 ) then return None( of T )( )
-    function = Some( cast( T, a \ b ) )
+    return Some( cast( T, a \ b ) )
 end function
 
 public function NegChecked overload ( byval a as T ) as Optional( of T )
     if( a = cast( T, MINV ) ) then return None( of T )( )
-    function = Some( cast( T, -a ) )
+    return Some( cast( T, -a ) )
 end function
 
 '' NOT redundant: abs( MIN_VALUE_LONGINT ) has no representable result and
@@ -362,7 +362,7 @@ end function
 public function AbsChecked overload ( byval a as T ) as Optional( of T )
     if( a = cast( T, MINV ) ) then return None( of T )( )
     if( a < 0 ) then return Some( cast( T, -a ) )
-    function = Some( a )
+    return Some( a )
 end function
 
 public function IPowChecked overload ( byval base_ as T, byval expo as T ) as Optional( of T )
@@ -387,7 +387,7 @@ public function IPowChecked overload ( byval base_ as T, byval expo as T ) as Op
             end if
         end if
     wend
-    function = Some( result )
+    return Some( result )
 end function
 
 public function AddSaturating overload ( byval a as T, byval b as T ) as T
@@ -435,33 +435,33 @@ public function NegWrapping overload ( byval a as T ) as T               : funct
 public function AddChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     dim as T r = a + b
     if( r < a ) then return None( of T )( )
-    function = Some( r )
+    return Some( r )
 end function
 
 public function SubChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     if( b > a ) then return None( of T )( )
-    function = Some( cast( T, a - b ) )
+    return Some( cast( T, a - b ) )
 end function
 
 public function MulChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     if( a = 0 orelse b = 0 ) then return Some( cast( T, 0 ) )
     dim as T r = a * b
     if( ( r \ a ) <> b ) then return None( of T )( )
-    function = Some( r )
+    return Some( r )
 end function
 
 public function DivChecked overload ( byval a as T, byval b as T ) as Optional( of T )
     if( b = 0 ) then return None( of T )( )
-    function = Some( cast( T, a \ b ) )
+    return Some( cast( T, a \ b ) )
 end function
 
 public function NegChecked overload ( byval a as T ) as Optional( of T )
     if( a <> 0 ) then return None( of T )( )
-    function = Some( cast( T, 0 ) )
+    return Some( cast( T, 0 ) )
 end function
 
 public function AbsChecked overload ( byval a as T ) as Optional( of T )
-    function = Some( a )
+    return Some( a )
 end function
 
 public function IPowChecked overload ( byval base_ as T, byval expo as T ) as Optional( of T )
@@ -484,7 +484,7 @@ public function IPowChecked overload ( byval base_ as T, byval expo as T ) as Op
             end if
         end if
     wend
-    function = Some( result )
+    return Some( result )
 end function
 
 public function AddSaturating overload ( byval a as T, byval b as T ) as T

@@ -1,0 +1,40 @@
+'' The postfix '?' refused (claude-docs tiko-comparison/ERRORS-0.2.0.md part A): in a sub, in a function
+'' that returns no Result, an Optional into a Result, a failure type with no constructor from the
+'' operand's, an operand that is not a std/outcome type, in a constructor and at module level.
+#import "std/outcome"
+using outcome
+type ErrA
+    as int32 code
+end type
+function R1( ) as Result( of int32, ustring )
+    return Ok( 1 )
+end function
+function O1( ) as Optional( of int32 )
+    return Some( 1 )
+end function
+function NotOutcome( ) as int32
+    return 3
+end function
+sub S( )
+    dim as int32 x = R1( )?
+end sub
+function F1( ) as int32
+    return R1( )?
+end function
+function F2( ) as Result( of int32, ustring )
+    return Ok( O1( )? )
+end function
+function F3( ) as Result( of int32, ErrA )
+    return Ok( R1( )? )
+end function
+function F4( ) as Optional( of int32 )
+    return Some( NotOutcome( )? )
+end function
+type T
+    as int32 v
+    declare constructor( )
+end type
+constructor T( )
+    dim as int32 y = O1( )?
+end constructor
+dim as int32 z = R1( )?

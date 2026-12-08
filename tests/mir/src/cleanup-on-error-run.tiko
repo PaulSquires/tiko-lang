@@ -1,0 +1,72 @@
+'' -fcleanup-on-error (claude-docs tiko-comparison/ERRORS-0.2.0.md part C): a runtime error runs the
+'' defers and destructors of every frame between the throw and its ON ERROR handler, newest first,
+'' and only the ones that are live -- not the loop's first Guard, already gone, and not a frame
+'' above the handler. A procedure's ON LOCAL ERROR, returned from, leaves the handler's place in the
+'' chain as it found it. A defer reads a local changed after the frame was entered (the -O2 run of
+'' this source is the one that proves it is read from memory).
+type Guard
+    as ustring nm
+    declare destructor( )
+end type
+destructor Guard( )
+    print "~Guard "; this.nm
+end destructor
+
+sub Inner( byval fail as boolean )
+    dim as Guard g : g.nm = "inner"
+    dim as ustring s = "temp"
+    dim as int32 counter = 1
+    defer print "inner defer counter"; counter
+    counter = 42
+    if( fail ) then error 5
+    print "inner done"
+end sub
+
+sub Work( byval fail as boolean )
+    dim as Guard g : g.nm = iif( fail, "failing", "normal" )
+    defer print "work defer"
+    for i as int32 = 1 to 2
+        dim as Guard lg : lg.nm = "loop" & i
+        if i = 2 then Inner( fail )
+    next
+    print "work done"
+end sub
+
+sub LocalOnly( )
+    on local error goto lh
+    dim as Guard g : g.nm = "local"
+    error 3
+    exit sub
+lh:
+    print "local handler"
+end sub
+
+sub Outer( )
+    dim as Guard o : o.nm = "outer"
+    LocalOnly( )
+    print "back in outer"
+    error 4
+end sub
+
+sub Main_( )
+    dim as Guard m : m.nm = "main, above the handler"
+    on local error goto mh
+    print "-- normal"
+    Work( false )
+    print "-- failing"
+    Work( true )
+    print "not here"
+    exit sub
+mh:
+    print "handler 1"
+    on local error goto mh2
+    print "-- local"
+    Outer( )
+    print "not here either"
+    exit sub
+mh2:
+    print "handler 2"
+end sub
+
+Main_( )
+print "end"

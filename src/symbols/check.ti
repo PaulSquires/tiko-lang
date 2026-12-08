@@ -286,6 +286,21 @@ namespace Tko.Check
     declare sub DeriveFields _
         ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
           byval t as Tko.TypeId, byref fs as containers.Array( of uint32 ), byref ft as containers.Array( of uint32 ) )
+    '' THE POSTFIX '?' (semtry.tiko): 1 an Optional, 2 a Result, else 0; a '?' operand's type; a
+    '' Result's failure type.
+    declare function TryFamily _
+        ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+          byval t as Tko.TypeId ) as int32
+    declare function TryOperandType _
+        ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+          byval inner as Tko.TypeId ) as Tko.TypeId
+    declare function TryErrType _
+        ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+          byval t as Tko.TypeId ) as Tko.TypeId
+    '' 'type T mustuse' (mustuse.tiko).
+    declare function IsMustUseType _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byval t as Tko.TypeId ) as boolean
     declare function PickStructor _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
           byref names as Tko.Interner, byref info as Tko.SemanticInfo, _

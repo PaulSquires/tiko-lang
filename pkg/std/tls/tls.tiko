@@ -470,7 +470,7 @@ function TlsStream.ConnectHost( byref host as const ustring, byval port as ushor
         return TlsFail( TLS_CONNECT_FAILED, c.Failure( ).OsCode( ), "ConnectHost", host, c.Failure( ).Message( ) )
     end if
     dim as TlsResultBool r = hStart( this, this.Tcp, host, FALSE, cfg, "ConnectHost" )
-    if( r.IsOk( ) = FALSE ) then this.Tcp.Close( )
+    if( r.IsOk( ) = FALSE ) then discard this.Tcp.Close( )
     return r
 end function
 
@@ -481,7 +481,7 @@ function TlsStream.Close( ) as TlsResultBool
     this.hT = nullptr
     this.hEng = nullptr
     this.hProto = ""
-    if( this.Tcp.IsOpen( ) ) then this.Tcp.Close( )
+    if( this.Tcp.IsOpen( ) ) then discard this.Tcp.Close( )
     return TlsOk( )
 end function
 

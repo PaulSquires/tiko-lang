@@ -1,0 +1,45 @@
+'' The postfix '?' (claude-docs tiko-comparison/ERRORS-0.2.0.md part A): early returns from Result and
+'' Optional with defers, destructors and statement temporaries released ('live 0'), arguments right
+'' to left, E to E2 through a constructor, a method, a loop scope and a lambda. No fbc ground truth:
+'' fbc has no '?'. Each line was checked by hand.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -Wno-TKO1150 tests/mir/src/try-run.tiko -o tests/mir/tryrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/tryrun.exe
+'' RUN: tests/mir/tryrun.exe
+'' EXPECT-RUN-OUT: defer ran
+'' EXPECT-RUN-OUT: ~Guard LoadPort
+'' EXPECT-RUN-OUT: a = 8080
+'' EXPECT-RUN-OUT: defer ran
+'' EXPECT-RUN-OUT: ~Guard LoadPort
+'' EXPECT-RUN-OUT: b fail: no path
+'' EXPECT-RUN-OUT: t has true  80
+'' EXPECT-RUN-OUT: t has false -1
+'' EXPECT-RUN-OUT: B
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: true  13 live  0
+'' EXPECT-RUN-OUT: B
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: false A failed live  0
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: false app: A failed
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: 101
+'' EXPECT-RUN-OUT: <hey>
+'' EXPECT-RUN-OUT: nope
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: 6
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: A failed
+'' EXPECT-RUN-OUT: ~G 3
+'' EXPECT-RUN-OUT: ~G 2
+'' EXPECT-RUN-OUT: ~G 1
+'' EXPECT-RUN-OUT: ~G 0
+'' EXPECT-RUN-OUT: true  6
+'' EXPECT-RUN-OUT: ~G 1
+'' EXPECT-RUN-OUT: ~G 0
+'' EXPECT-RUN-OUT: ~G-1
+'' EXPECT-RUN-OUT: false
+'' EXPECT-RUN-OUT: 42
+'' EXPECT-RUN-OUT: false

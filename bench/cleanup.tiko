@@ -1,0 +1,40 @@
+'' cleanup.tiko -- the frame-entry cost of -fcleanup-on-error (claude-docs ERRORS-0.2.0.md part C):
+'' a call that owns a string, one that owns an object with a destructor, and one that owns
+'' nothing. Build it twice, with and without the flag, at -O2, and compare the three times.
+type Counted
+    as int32 v
+    declare destructor( )
+end type
+dim shared as int64 gDtors
+destructor Counted( )
+    gDtors += this.v
+end destructor
+
+function WithString( byval n as int32 ) as int32
+    dim as string s
+    if n < 0 then s = "x"
+    return len( s ) + n
+end function
+
+function WithObject( byval n as int32 ) as int32
+    dim as Counted c
+    c.v = 1
+    return n + 1
+end function
+
+function Plain( byval n as int32 ) as int32
+    dim as int32 a = n * 3
+    return a - n
+end function
+
+const N = 20000000
+dim as int64 acc
+dim as float64 t0 = timer
+for i as int32 = 1 to N : acc += WithString( i and 7 ) : next
+dim as float64 t1 = timer
+for i as int32 = 1 to N : acc += WithObject( i and 7 ) : next
+dim as float64 t2 = timer
+for i as int32 = 1 to N : acc += Plain( i and 7 ) : next
+dim as float64 t3 = timer
+print using "string ##.### s   object ##.### s   plain ##.### s"; t1 - t0; t2 - t1; t3 - t2
+print acc; gDtors

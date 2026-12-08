@@ -174,7 +174,7 @@ public function TuiRun overload( byref app as TuiApp, _
     '' THE DEFER IS AT PROCEDURE SCOPE. Inside the `if` that checked Enter it
     '' would fire at END IF, restoring the terminal before the loop ran --
     '' measured, not assumed.
-    defer term.Leave( )
+    defer discard term.Leave( )
 
     dim as TuiScreen scr
     dim as TuiInput keys
@@ -270,11 +270,11 @@ public function TuiRun overload( byref app as TuiApp, _
             case TUICMD_SUSPEND
                 '' Ctrl+Z does not suspend in raw mode -- ISIG is cleared -- so
                 '' the application must do it deliberately.
-                term.Leave( )
+                discard term.Leave( )
                 #ifdef __FB_UNIX__
                     tui_raise( SIGTSTP )
                 #endif
-                term.Enter( opts )
+                discard term.Enter( opts )
                 scr.Invalidate( )
             end select
 
@@ -300,7 +300,7 @@ public function TuiRun overload( byref app as TuiApp, _
         if( dirty andalso ( TuiClockMs( ) >= nextFrame ) ) then
             dim as TuiFrame ptr f = scr.BeginFrame( )
             app.View( *f )
-            term.Write( scr.Render( term.Caps( ).depth ) )
+            discard term.Write( scr.Render( term.Caps( ).depth ) )
             dim as TuiUnitResult wr = term.Flush( )
             if( wr.IsOk( ) = false ) then
                 app.Shutdown( )

@@ -1,0 +1,33 @@
+'' -fcleanup-on-error (claude-docs tiko-comparison/ERRORS-0.2.0.md part C), at -O2: the same source, whose defer must read its local from memory: what the source's
+'' header says. No fbc ground truth: fbc runs no cleanup on an error (com/comptr-error-path.bas).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -O2 -fcleanup-on-error tests/mir/src/cleanup-on-error-run.tiko -o tests/mir/cleanuponerroro2run.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/cleanuponerroro2run.exe
+'' RUN: tests/mir/cleanuponerroro2run.exe
+'' EXPECT-RUN-OUT: -- normal
+'' EXPECT-RUN-OUT: ~Guard loop1
+'' EXPECT-RUN-OUT: inner done
+'' EXPECT-RUN-OUT: inner defer counter 42
+'' EXPECT-RUN-OUT: ~Guard inner
+'' EXPECT-RUN-OUT: ~Guard loop2
+'' EXPECT-RUN-OUT: work done
+'' EXPECT-RUN-OUT: work defer
+'' EXPECT-RUN-OUT: ~Guard normal
+'' EXPECT-RUN-OUT: -- failing
+'' EXPECT-RUN-OUT: ~Guard loop1
+'' EXPECT-RUN-OUT: inner defer counter 42
+'' EXPECT-RUN-OUT: ~Guard inner
+'' EXPECT-RUN-OUT: ~Guard loop2
+'' EXPECT-RUN-OUT: work defer
+'' EXPECT-RUN-OUT: ~Guard failing
+'' EXPECT-RUN-OUT: handler 1
+'' EXPECT-RUN-OUT: -- local
+'' EXPECT-RUN-OUT: local handler
+'' EXPECT-RUN-OUT: ~Guard local
+'' EXPECT-RUN-OUT: back in outer
+'' EXPECT-RUN-OUT: ~Guard outer
+'' EXPECT-RUN-OUT: handler 2
+'' EXPECT-RUN-OUT: ~Guard main, above the handler
+'' EXPECT-RUN-OUT: end

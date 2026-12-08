@@ -1,0 +1,15 @@
+'' Must-use (claude-docs tiko-comparison/ERRORS-0.2.0.md part B): TKO1151 where the source's header
+'' says, and none on lines 32 and 37 ('discard'), 38 (a plain integer), 39 (an assignment) or 41 ('?').
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/mustuse.tiko
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: mustuse.tiko(30,1): warning TKO1151
+'' EXPECT-OUT: mustuse.tiko(31,1): warning TKO1151
+'' EXPECT-OUT: mustuse.tiko(33,1): warning TKO1151
+'' EXPECT-OUT: mustuse.tiko(34,1): warning TKO1151
+'' EXPECT-OUT: mustuse.tiko(36,1): warning TKO1151
+'' EXPECT-NOT: mustuse.tiko(32,
+'' EXPECT-NOT: mustuse.tiko(37,
+'' EXPECT-NOT: mustuse.tiko(38,
+'' EXPECT-NOT: mustuse.tiko(39,
+'' EXPECT-NOT: mustuse.tiko(41,

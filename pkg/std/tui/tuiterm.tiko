@@ -353,7 +353,10 @@ end constructor
 
 '' Restore layer 2 of 3 -- covers unwinding.
 destructor TuiTerminal( )
-    if( m_active ) then Leave( )
+    '' Not 'discard Leave( )': inside TuiTerminal, 'discard' is the method Discard( ).
+    if( m_active ) then
+        dim as TuiUnitResult dropped = Leave( )
+    end if
 end destructor
 
 function TuiTerminal.IsActive( ) as boolean
@@ -628,7 +631,7 @@ function TuiTerminal.Enter( byval opts as TuiTermOptions ) as TuiUnitResult
 
     dim as TuiUnitResult w = Write( TuiEnterSeq( opts ) )
     if( w.IsOk( ) = false ) then
-        Leave( )
+        dim as TuiUnitResult dropped = Leave( )   '' 'discard' is the method here
         return w
     end if
     return Flush( )
@@ -639,7 +642,7 @@ function TuiTerminal.Leave( ) as TuiUnitResult
 
     Discard( )
     dim as TuiUnitResult w = Write( TuiLeaveSeq( m_opts ) )
-    Flush( )
+    dim as TuiUnitResult flushed = Flush( )   '' best effort; 'discard' is the method here
 
     dim as TuiSavedMode ptr sv = TuiSaved( )
     sv->active = FALSE

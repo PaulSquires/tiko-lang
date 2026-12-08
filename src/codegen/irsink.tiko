@@ -2,6 +2,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "codegen/irsink.ti"
 
 extern "c"
@@ -39,7 +40,7 @@ private function OpenSpill_( byref path_ as string ) as int32
     dim as string p = r.Value( )
     dim as int32 fh = freefile
     if open( p for binary access write as #fh ) <> 0 then
-        fs.RemoveFile( p )
+        TKO_DISCARD fs.RemoveFile( p )
         return 0
     end if
     path_ = p

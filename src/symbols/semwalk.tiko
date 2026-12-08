@@ -1219,14 +1219,13 @@ sub Walk_ _
     '' same error 202 it gives for 'x.privateThing'. Eleven corpus files write it -- a
     '' constant, a static member variable, a field, a method and a static method, which
     '' are one rule here because CheckMember_ asks the question OF THE SYMBOL Check bound
-    '' rather than of the syntax.
-    ''
-    '' THE IDENT AND NOTHING ELSE. Hooking N_CALL as well reported the same access twice,
+    '' rather than of the syntax. THE IDENT AND NOTHING ELSE. Hooking N_CALL as well reported the same access twice,
     '' once for the call and once for the callee that names it. The operator-invoking
     '' shapes in this corpus directory -- 'n = t' through 'operator cast', 'delete p',
     '' 'for x as T', 'x += 1' -- bind no symbol onto their node at all, so hooking those
     '' kinds bought nothing and only widened what could go wrong.
     if k = N_IDENT then CheckMember_( c, id, here )
+    if k = N_UNARY then CheckTry_( c, id, innerResult )   '' the postfix '?': semtry.tiko
     if k = N_DELETE_STMT then CheckDelete_( c, id, here )
     if k = N_MEMBER then CheckDeref_( c, id )
     if k = N_MEMBER then CheckMemberIsValue_( c, id )
@@ -1241,7 +1240,7 @@ sub Walk_ _
     if k = N_RETURN then CheckPtrReturn_( c, id, innerResult, innerByref ) : CheckArrayReturn_( c, id, innerResult )  '' ptrwarn.tiko, arrresult.tiko
     if k = N_RETURN then CheckByrefResultValue_( c, id, innerByref ) : CheckByrefResultType_( c, id, innerByref, innerResult )   '' byrefcheck.tiko
     if k = N_RETURN then CheckMoveReturn_( c, id, innerResult, innerByref, here )   '' checkmove.tiko (RFC 0018 V4)
-    if k = N_AMBIGUOUS then CheckConstUdtField_( c, id )
+    if k = N_AMBIGUOUS then CheckConstUdtField_( c, id ) : CheckMustUse_( c, id )   '' TKO1151: mustuse.tiko
     if (k = N_AMBIGUOUS) orelse (k = N_RETURN) then CheckStringNumberAssign_( c, id, innerResult ) : RetypeBareTypeLit_( c, id, innerResult )
     if k = N_VAR_ITEM then CheckPtrFloatInit_( c, id )
     if k = N_VAR_ITEM then CheckPtrInit_( c, id ) : CheckArrayInit_( c, id )   '' arrresult.tiko

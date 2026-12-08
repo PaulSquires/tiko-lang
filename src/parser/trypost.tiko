@@ -1,0 +1,61 @@
+'' trypost.tiko -- the postfix '?' of 'F( )?' (claude-docs docs/tiko-comparison/ERRORS-0.2.0.md
+'' section 4.1): the value of a std/outcome Optional or Result that holds one, or else an early
+'' return of its failure out of the enclosing function.
+''
+'' FREE IN FB'S GRAMMAR: fbc 1.10.1 rejects '?' after an expression in a declaration, a 'print' and
+'' an 'if' (probes R/fbcq1-3). '?' at the START of a statement is PRINT and never reaches here --
+'' this is called only from PostfixChain, after an operand.
+''
+'' 'x?' IS BUILT AS '( ?x ).__tko_try_value( )': an N_UNARY with op TK_QUESTION, whose value is the
+'' Optional or Result itself once it is known to hold a value (Check: symbols/semtry.tiko; lowering:
+'' mir/lowertry.tiko), and a call of the member std/outcome gives both types. So everything that
+'' consumes the value -- a string, a UDT, a byref argument -- sees an ordinary member call.
+
+#import "std/containers"
+#include once "parser/expr.ti"
+
+namespace Tko.Parse
+
+function TryPostfix( byref p as Tko.ParserState, byval operand as Tko.NodeId ) as Tko.NodeId
+    dim as Tko.Token q = Cur( p )
+    Advance( p )                                      '' past '?'
+    dim as Tko.UnaryPayload up
+    up.op = cast( uint16, Tko.TK_QUESTION )
+    up.operand = operand
+    p.ast->PushUnary( up )
+    dim as Tko.NodeId tryN = NewNodeAt( p, Tko.N_UNARY, q.loc, p.ast->UnaryPoolCount( ) - 1 )
+
+    dim as Tko.IdentPayload ip
+    ip.name = p.names->Fold( p.names->GetString( "__tko_try_value" ) )
+    dim as Tko.FileId df
+    ip.spellOffset = p.src->LocOffset( q.loc, df )
+    ip.spellLength = 1
+    p.ast->PushIdent( ip )
+    dim as Tko.NodeId member = NewNodeAt( p, Tko.N_IDENT, q.loc, p.ast->IdentPoolCount( ) - 1 )
+
+    dim as Tko.BinaryPayload bp
+    bp.op = cast( uint16, Tko.TK_DOT )
+    bp.lhs = tryN
+    bp.rhs = member
+    p.ast->PushBinary( bp )
+    dim as Tko.NodeId acc = NewNodeAt( p, Tko.N_MEMBER, q.loc, p.ast->BinaryPoolCount( ) - 1 )
+
+    dim as Tko.NodeIdVec none_
+    return MakeList( p, Tko.N_CALL, q.loc, acc, none_ )
+end function
+
+'' The words after a type's name or its base: 'nomove' (RFC 0018 V5) and 'mustuse' (ERRORS-0.2.0.md
+'' section 4.2), in either order. Identifiers, not keywords, so a field or a variable may still be
+'' called either. Here rather than in decltype.tiko, whose unit is at its line cap.
+sub TypeWords( byref p as Tko.ParserState, byref sp as Tko.StmtPayload )
+    while Peek( p ) = Tko.TK_IDENT
+        select case Tko.Text.LowerAscii( p.names->Spelling( cast( Tko.InternId, Cur( p ).literal ) ) )
+        case "nomove" : sp.extra or= Tko.PF_NOMOVE
+        case "mustuse" : sp.extra or= Tko.PF_MUSTUSE
+        case else : exit while
+        end select
+        Advance( p )
+    wend
+end sub
+
+end namespace

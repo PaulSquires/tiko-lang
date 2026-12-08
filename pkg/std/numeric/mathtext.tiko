@@ -214,7 +214,7 @@ public function TryParseDouble overload ( byref s as string, byval flags as long
     dim as string body = left( t, used )
     dim as zstring ptr endp
     dim as double v = c_strtod( strptr( body ), @endp )
-    function = Some( v )
+    return Some( v )
 end function
 
 public function TryParseDouble overload ( byref s as string ) as Optional( of double )
@@ -224,13 +224,13 @@ end function
 public function TryParseSingle overload ( byref s as string ) as Optional( of single )
     dim as Optional( of double ) d = TryParseDouble( s )
     if( d.HasValue( ) = false ) then return None( of single )( )
-    function = Some( csng( d.Value( ) ) )
+    return Some( csng( d.Value( ) ) )
 end function
 
 public function TryParseSingle overload ( byref s as string, byval flags as long ) as Optional( of single )
     dim as Optional( of double ) d = TryParseDouble( s, flags )
     if( d.HasValue( ) = false ) then return None( of single )( )
-    function = Some( csng( d.Value( ) ) )
+    return Some( csng( d.Value( ) ) )
 end function
 
 '' Integer parsing is done here rather than by strtoll, so that overflow is
@@ -288,7 +288,7 @@ public function TryParseLongInt overload ( byref s as string, byval base_ as lon
     else
         outv = clngint( acc )
     end if
-    function = Some( outv )
+    return Some( outv )
 end function
 
 public function TryParseLongInt overload ( byref s as string ) as Optional( of longint )
@@ -300,7 +300,7 @@ public function TryParseLong overload ( byref s as string ) as Optional( of long
     if( v.HasValue( ) = false ) then return None( of long )( )
     dim as longint x = v.Value( )
     if( x > MAX_VALUE_LONG orelse x < MIN_VALUE_LONG ) then return None( of long )( )
-    function = Some( clng( x ) )
+    return Some( clng( x ) )
 end function
 
 public function TryParseULongInt overload ( byref s as string ) as Optional( of ulongint )
@@ -322,14 +322,14 @@ public function TryParseULongInt overload ( byref s as string ) as Optional( of 
         i += 1
     wend
     if( digits = 0 ) then return None( of ulongint )( )
-    function = Some( acc )
+    return Some( acc )
 end function
 
 public function TryParseULong overload ( byref s as string ) as Optional( of ulong )
     dim as Optional( of ulongint ) v = TryParseULongInt( s )
     if( v.HasValue( ) = false ) then return None( of ulong )( )
     if( v.Value( ) > MAX_VALUE_ULONG ) then return None( of ulong )( )
-    function = Some( culng( v.Value( ) ) )
+    return Some( culng( v.Value( ) ) )
 end function
 
 '' ===========================================================================

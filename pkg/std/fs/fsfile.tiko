@@ -292,7 +292,11 @@ end constructor
 '' Closes, and DROPS any error: a destructor has nowhere to report it. Call Close( )
 '' to see the error a network filesystem may only report at close.
 destructor File( )
+#ifdef __TIKO_DISCARD__
+    if( this.m_h <> -1 ) then discard this.Close( )
+#else
     if( this.m_h <> -1 ) then this.Close( )
+#endif
 end destructor
 
 '' The failure of the OS call just made: the portable code and the native one, read

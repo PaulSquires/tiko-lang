@@ -116,7 +116,11 @@ private function hFileHasUtf32Bom( byref p as const ustring ) as boolean
     if( f.OpenRead( p ).IsOk( ) = FALSE ) then return FALSE
     dim as ubyte q( 0 to 3 )
     dim as FsResultI64 r = f.ReadAt( 0, @q(0), 4 )
+#ifdef __TIKO_DISCARD__
+    discard f.Close( )
+#else
     f.Close( )
+#endif
     if( r.IsOk( ) = FALSE ) then return FALSE
     return FsUtf32Bom( @q(0), r.Value( ) )
 end function
@@ -602,7 +606,11 @@ private function hWriteAtomic( byref p as const ustring, byref s as const ustrin
 
     #ifdef __FB_UNIX__
         var mode_ = GetPosixMode( p )
+#ifdef __TIKO_DISCARD__
+        if( mode_.IsOk( ) ) then discard SetPosixMode( tmp, mode_.Value( ) and ALLPERMS )
+#else
         if( mode_.IsOk( ) ) then SetPosixMode( tmp, mode_.Value( ) and ALLPERMS )
+#endif
     #endif
 
     r = FsReplaceFileRaw( p, tmp )

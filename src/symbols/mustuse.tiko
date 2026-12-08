@@ -1,0 +1,102 @@
+'' mustuse.tiko -- MUST-USE (claude-docs docs/tiko-comparison/ERRORS-0.2.0.md section 4.2): a call used as
+'' a statement that drops a std/outcome Optional or Result, or a type declared 'mustuse', is warning
+'' TKO1151; 'discard f( x )' drops it on purpose.
+''
+''     Save( "out.txt" )           '' TKO1151: the failure is gone
+''     Save( "out.txt" )?          '' propagate it
+''     discard Save( "out.txt" )   '' "I looked, and I do not care": silent, and searchable
+''
+'' A WARNING, NOT AN ERROR: fbc accepts the program, and the vendored corpus uses fbc-modern's own
+'' Result (fb/result.bi), which is not std/outcome's -- it has no '__tko_try_value' and is not
+'' recognised. Assigning, passing, returning, '?' and 'match' all use the value.
+''
+'' 'discard' IS CONTEXTUAL, as 'move( x )' is: 'discard f( x )' already parses as a call of
+'' 'discard' with the argument 'f( x )', and Resolve makes it the call statement 'f( x )', marked
+'' NF_DISCARD, only while no 'discard' is in scope -- a program's own procedure keeps the name.
+
+#import "std/containers"
+#include once "symbols/resolvectx.ti"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "symbols/modsym.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Resolve
+
+'' 'discard f( x )': the statement becomes 'f( x )', NF_DISCARD. Before Resolve walks it, so the
+'' word 'discard' is never looked up as a name, and the call is resolved as any call statement is.
+sub DiscardStmt_( byref c as Ctx, byval id as Tko.NodeId, byval sp as Tko.StmtPayload ptr, _
+                  byval scope_ as Tko.ScopeId )
+    if (sp->op <> 0) orelse (sp->b <> Tko.NODE_NONE) orelse (sp->count <> 1) then exit sub
+    if c.ast->Kind( sp->a ) <> Tko.N_IDENT then exit sub
+    dim as Tko.InternId nm = c.names->Fold( c.ast->IdentOf( sp->a )->name )
+    if c.names->Spelling( nm ) <> "discard" then exit sub
+    dim as Tko.NodeId arg = c.ast->ChildAt( sp->first, 0 )
+    if c.ast->Kind( arg ) <> Tko.N_CALL then exit sub
+    if c.syms->LookupTyped( scope_, nm, false ) <> Tko.SYMBOL_NONE then exit sub
+    sp->a = arg
+    sp->count = 0
+    c.ast->OrFlags( id, Tko.NF_DISCARD )
+end sub
+
+end namespace
+
+namespace Tko.Check
+
+'' Whether t's own declaration wrote 'mustuse' (PF_MUSTUSE), read off the declaration node as
+'' 'nomove' is (nomove.tiko). A field does not make its containing type must-use.
+function IsMustUseType _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byval t as Tko.TypeId ) as boolean
+    if t = Tko.TYPE_NONE then return false
+    t = types.Unqualify( t )
+    if types.Kind( t ) <> Tko.TK_UDT then return false
+    dim as Tko.SymbolId sid = syms.LookupLocalTyped( cast( Tko.ScopeId, types.DeclScopeOf( t ) ), types.NameOf( t ), true )
+    dim as Tko.Symbol ptr s = syms.SymbolAt( sid )
+    if s = nullptr then return false
+    if s->kind <> cast( uint8, Tko.SYM_UDT ) then return false
+    dim as Tko.NodeId dn = cast( Tko.NodeId, s->payload )
+    if (dn = Tko.NODE_NONE) orelse (cast( int32, dn ) > ast.Count( )) then return false
+    if ast.Kind( dn ) <> Tko.N_TYPE then return false
+    return (ast.StmtOf( dn )->extra and Tko.PF_MUSTUSE) <> 0
+end function
+
+end namespace
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' The name a call statement calls by: 'Save', 'p.Save' -> 'Save'.
+private function MustUseName_( byref c as Ctx, byval callee as NodeId ) as string
+    if c.ast->Kind( callee ) = N_MEMBER then callee = c.ast->BinaryOf( callee )->rhs
+    if c.ast->Kind( callee ) <> N_IDENT then return "?"
+    return c.names->Spelling( c.ast->IdentOf( callee )->name )
+end function
+
+sub CheckMustUse_( byref c as Ctx, byval id as NodeId )
+    if c.info->AmbiguousOf( id ) <> AMB_CALL then exit sub
+    if (c.ast->Flags( id ) and NF_DISCARD) <> 0 then exit sub
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    if sp->a = NODE_NONE then exit sub
+    dim as TypeId t = TYPE_NONE
+    dim as NodeId callee = sp->a
+    if c.ast->Kind( sp->a ) = N_CALL then
+        t = c.info->TypeOf_( sp->a )
+        callee = c.ast->ListOf( sp->a )->target
+    else
+        '' A call without parentheses: what the procedure it names returns.
+        dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+        if (s <> nullptr) andalso (s->kind = cast( uint8, SYM_PROC )) then t = s->type_
+    end if
+    if t = TYPE_NONE then exit sub
+    dim as TypeId u = c.types->Unqualify( t )
+    if c.types->Kind( u ) = TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
+    if (Tko.Check.TryFamily( *c.syms, *c.types, *c.names, u ) = 0) andalso _
+       (Tko.Check.IsMustUseType( *c.ast, *c.syms, *c.types, u ) = false) then exit sub
+    c.diags->Report( TKO1151, PointRange( c.ast->Loc( id ) ), c.types->Name( u ), MustUseName_( c, callee ) )
+end sub
+
+end namespace

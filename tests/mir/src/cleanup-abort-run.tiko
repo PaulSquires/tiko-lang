@@ -1,0 +1,27 @@
+'' -fcleanup-on-error with NO handler (claude-docs tiko-comparison/ERRORS-0.2.0.md part C): every
+'' opted-in frame cleans up, newest first, and the program then aborts with the message and exit
+'' code it always had -- here Value( ) of an empty Optional, runtime error 1.
+#import "std/outcome"
+using outcome
+type Guard
+    as ustring nm
+    declare destructor( )
+end type
+destructor Guard( )
+    print "~Guard "; this.nm
+end destructor
+
+sub Deep( )
+    dim as Guard g : g.nm = "deep"
+    defer print "deep defer"
+    dim as Optional( of int32 ) o
+    print o.Value( )
+end sub
+
+sub Mid_( )
+    dim as Guard g : g.nm = "mid"
+    Deep( )
+end sub
+
+Mid_( )
+print "not here"

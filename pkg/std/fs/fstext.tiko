@@ -276,7 +276,11 @@ constructor BufferedWriter( byref inner as Stream, byval capacity as long )
 end constructor
 
 destructor BufferedWriter( )
+#ifdef __TIKO_DISCARD__
+    discard this.hDrain( )
+#else
     this.hDrain( )
+#endif
     if( this.m_buf <> nullptr ) then deallocate( this.m_buf )
 end destructor
 
@@ -789,7 +793,11 @@ function TextWriter.Write( byref s as const ustring ) as FsResultBool
             this.m_started = TRUE
             if( this.m_bom ) then
                 dim as Array( of ubyte ) bom
+#ifdef __TIKO_DISCARD__
+                discard codec.EncodeText( "", this.m_enc, bom )
+#else
                 codec.EncodeText( "", this.m_enc, bom )
+#endif
                 if( bom.Count( ) > 0 ) then
                     dim as FsResultBool w = this.m_inner->WriteAll( bom.Data( ), bom.Count( ) )
                     if( w.IsOk( ) = FALSE ) then return w

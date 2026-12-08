@@ -16,6 +16,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/doc.ti"
 #include once "support/diskcache.ti"
 #include once "driver/modbuild.ti"
@@ -252,12 +253,12 @@ function BuildImports _
             '' leaves the object beside the output, for the roots' records to name.
             if ctx.options.compileOnly then
                 dim as string cp = ArchiveMemberPath( ctx )
-                fs.CopyFile( hitObj, cp, true )
+                TKO_DISCARD fs.CopyFile( hitObj, cp, true )
                 ctx.modObjPaths.Push( AbsPath( cp ) )  '' absolute: the link that reads it may run anywhere
                 hitObj = cp
             elseif ctx.options.outKind = Tko.OUT_STATICLIB then
                 dim as string mp = ArchiveMemberPath( ctx )
-                fs.CopyFile( hitObj, mp, true )
+                TKO_DISCARD fs.CopyFile( hitObj, mp, true )
                 tempObjs.Push( mp )
                 hitObj = mp
             end if
@@ -323,7 +324,7 @@ function BuildImports _
     ctx.unit.modFileCount = 0
     if len( privDir ) > 0 then
         ctx.options.outputPath = ""
-        fs.RemoveDirAll( privDir )
+        TKO_DISCARD fs.RemoveDirAll( privDir )
     end if
     return (toolExit = Tko.EXIT_OK) andalso (Tko.Driver.FrontendFailed_( ctx ) = false)
 end function
@@ -368,7 +369,7 @@ function BuildForInterface( byref ctx as Tko.CompilerContext, byref dir_ as stri
     for each t as string in tempObjs
         if fs.IsFile( t ) then kill( t )
     next
-    if privDir <> environ( "TEMP" ) then fs.RemoveDirAll( privDir )
+    if privDir <> environ( "TEMP" ) then TKO_DISCARD fs.RemoveDirAll( privDir )
     if ok = false then
         rc = iif( toolExit <> Tko.EXIT_OK, toolExit, Tko.EXIT_USER_ERROR )
         return -1

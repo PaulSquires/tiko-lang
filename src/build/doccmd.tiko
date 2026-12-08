@@ -14,6 +14,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "build/testdoc.ti"
 #include once "driver/driver.ti"
 #include once "driver/doc.ti"
@@ -171,7 +172,7 @@ function DocCommand _
     end if
 
     dim as string parts = Tko.Modules.JoinPath( outDir, ".parts" )
-    if fs.IsDir( parts ) then fs.RemoveDirAll( parts )
+    if fs.IsDir( parts ) then TKO_DISCARD fs.RemoveDirAll( parts )
     dim as int32 rc = Tko.EXIT_OK
     for each d as string in dirs
         dim as Tko.StrVec dargs

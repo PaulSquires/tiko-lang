@@ -1,0 +1,26 @@
+'' -fcleanup-on-error: an error raised BY A CLEANUP during the walk ends the program at once, with
+'' that error (claude-docs tiko-comparison/ERRORS-0.2.0.md part C, as C++'s terminate). 'c' and
+'' 'b' are destroyed; 'a' is not, and the handler never runs.
+type Guard
+    as ustring nm
+    as boolean boom
+    declare destructor( )
+end type
+destructor Guard( )
+    print "~Guard "; this.nm
+    if this.boom then error 9
+end destructor
+
+sub Boom( )
+    dim as Guard a : a.nm = "a"
+    dim as Guard b : b.nm = "b raises" : b.boom = true
+    dim as Guard c : c.nm = "c"
+    error 5
+end sub
+
+on error goto handler
+Boom( )
+print "not here"
+end
+handler:
+print "handler"

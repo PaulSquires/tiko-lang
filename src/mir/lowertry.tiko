@@ -1,0 +1,150 @@
+'' lowertry.tiko -- the postfix '?' (claude-docs docs/tiko-comparison/ERRORS-0.2.0.md section 4.1), lowered
+'' as Sem recorded it (COER_TRY_OPT / COER_TRY_RES on the '?' node: symbols/semtry.tiko).
+''
+'' 'x?' is '( ?x ).__tko_try_value( )' (parser/trypost.tiko). The '?' node itself is x, in place,
+'' once it is known to hold a value:
+''
+''     a = &x                       x's own address, or a temporary holding it
+''     if a->__tko_try_ok( ) then   go on: the member call reads the value through a
+''     else                         build the failure in the result -- R.Fail( a->__tko_try_err( ) )
+''                                  or R.None( ) -- then leave as a 'return' does: the statement's
+''                                  temporaries so far, then every open scope's cleanups
+''
+'' THE EARLY RETURN HAPPENS IN PLACE: in 'F( A( )?, B( )? )' B is not called when A fails. The
+'' statement's temporaries are destroyed on that edge only -- the lists are kept for the edge
+'' that goes on, which destroys them at the end of the statement as usual.
+''
+'' THE RESULT IS BUILT, NOT ASSIGNED: a body holding a '?' does not construct its result at
+'' entry (COER_TRY_BODY, BodyReturnsValue_), as one holding 'return x' does not.
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowercall.ti"
+#include once "mir/lowerctl.ti"
+#include once "mir/lowerstr.ti"
+#include once "mir/lowerexpr.ti"
+#include once "mir/lowerstore.ti"
+#include once "symbols/check.ti"
+
+namespace Tko.Mir
+
+private function TryVal_( byval k as MirValueKind, byval t as MirType, byval id as int32 ) as MirValue
+    dim as MirValue v
+    v.kind = cast( uint8, k ) : v.ty = cast( uint8, t ) : v.id = id
+    return v
+end function
+
+'' The statement's temporaries destroyed in place, the lists left as they were: this edge is one
+'' of two, and the other destroys them at the end of the statement.
+private sub ReleaseStmtTempsHere_( byref c as Ctx )
+    dim as containers.Array( of uint32 ) u = c.udtTemps, ut = c.udtTempTypes
+    dim as containers.Array( of uint32 ) s = c.strTemps, w = c.wstrTemps
+    dim as containers.Array( of uint32 ) bn = c.strBackNode, bs = c.strBackSlot
+    ReleaseUdtTemps_( c, c.stmtUdtMark ) : ReleaseStrTemps_( c, c.stmtStrMark ) : ReleaseWstrTemps_( c, c.stmtWstrMark )
+    c.udtTemps = u : c.udtTempTypes = ut : c.strTemps = s : c.wstrTemps = w
+    c.strBackNode = bn : c.strBackSlot = bs
+end sub
+
+'' The failure, built in the function's result, and the return. False when there is nowhere to
+'' build it (Sem refused the '?', or the result is not returned through a hidden pointer).
+private function TryFailReturn_( byref c as Ctx, byval id as Tko.NodeId, byval opT as Tko.TypeId, _
+                                 byref a as MirValue ) as boolean
+    dim as Tko.CoercionKind k = c.info->CoercionKindOf( id )
+    dim as Tko.TypeId rT = c.info->CoercionToOf( id )
+    if c.sretParam < 0 then return false
+    dim as MirValue dst = LowerExprLoad( c, TryVal_( MV_LOCAL, MT_PTR, c.sretParam ), MT_PTR )
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, dst.kind ) ) : args.Push( cast( uint32, dst.id ) )
+    dim as Tko.SymbolId mk
+    dim as int32 e2slot = -1
+    dim as Tko.TypeId e2T = Tko.TYPE_NONE
+    if k = Tko.COER_TRY_RES then
+        mk = StructorOf( c, rT, "fail" )
+        dim as MirValue ep = EmitMemberCall( c, StructorOf( c, opT, "__tko_try_err" ), a, MT_PTR )
+        dim as Tko.SymbolId via = c.info->CoercionViaOf( id )
+        if via <> Tko.SYMBOL_NONE then
+            '' ANOTHER FAILURE TYPE: built from the operand's by the constructor Sem chose, and
+            '' destroyed once Fail( ) has copied it.
+            e2T = Tko.Check.TryErrType( *c.syms, *c.types, *c.names, rT )
+            e2slot = NewTempLocal( c, LowerType( e2T, *c.types ), SizeOfType( c, e2T ) )
+            dim as MirValue e2a = TryVal_( MV_LOCAL, MT_PTR, e2slot )
+            dim as containers.Array( of uint32 ) cargs
+            cargs.Push( cast( uint32, ep.kind ) ) : cargs.Push( cast( uint32, ep.id ) )
+            EmitStructorCall( c, via, -1, @e2a, @cargs )
+            ep = e2a
+        end if
+        args.Push( cast( uint32, ep.kind ) ) : args.Push( cast( uint32, ep.id ) )
+    elseif k = Tko.COER_TRY_OPT then
+        mk = StructorOf( c, rT, "none" )
+    else
+        return false
+    end if
+    if mk = Tko.SYMBOL_NONE then return false
+    '' A GENERIC SUM'S VARIANT CONSTRUCTOR is lowered with a receiver it never reads; the result
+    '' pointer stands in for it, as the callers std/outcome makes pass one.
+    dim as boolean wt = (ProcHasNoReceiver_( c, mk ) = false)
+    if wt then
+        args.Push( 0 ) : args.Push( 0 )
+        for i as int32 = args.Count - 1 to 4 step -1
+            args[i] = args[i - 2]
+        next
+        args[2] = cast( uint32, dst.kind ) : args[3] = cast( uint32, dst.id )
+    end if
+    EmitDirectCall_( c, mk, MT_PTR, args, true, wt )
+    if e2slot >= 0 then
+        dim as MirValue e2d = TryVal_( MV_LOCAL, MT_PTR, e2slot )
+        DestroyUdtAt_( c, e2T, e2d )
+    end if
+    ReleaseStmtTempsHere_( c )
+    EmitCleanupsTo( c, 0 )
+    Terminate( c, MTERM_RET, -1, -1, LowerExprLoad( c, TryVal_( MV_LOCAL, MT_PTR, c.sretParam ), MT_PTR ) )
+    c.curBlock = -1
+    return true
+end function
+
+'' 'x?' as an ADDRESS: x's, after the test; the failing edge has returned. False for any other node.
+function TryTemp_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    if c.ast->Kind( id ) <> Tko.N_UNARY then return false
+    dim as Tko.UnaryPayload ptr up = c.ast->UnaryOf( id )
+    if cast( Tko.TokenKind, up->op ) <> Tko.TK_QUESTION then return false
+    dim as Tko.NodeId opn = up->operand
+    dim as Tko.TypeId opT = c.types->Unqualify( c.info->TypeOf_( id ) )
+    dim as MirValue a = LowerAddr( c, opn )
+    if a.kind = cast( uint8, MV_NONE ) then
+        '' A VALUE WITH NO ADDRESS: held in a temporary. Its own temporary, if it has one, still
+        '' destroys it at the end of the statement; this copy only reads it.
+        dim as MirValue v = LowerExpr( c, opn )
+        if v.kind = cast( uint8, MV_NONE ) then SkipHere( c ) : return true
+        a = TryVal_( MV_LOCAL, MT_PTR, NewTempLocal( c, MT_AGG, SizeOfType( c, opT ) ) )
+        StoreThrough( c, a, v )
+    end if
+    dim as Tko.SymbolId okSym = StructorOf( c, opT, "__tko_try_ok" )
+    if okSym = Tko.SYMBOL_NONE then SkipHere( c ) : return true
+    dim as MirType bt = LowerType( c.types->Builtin( Tko.TY_BOOLEAN ), *c.types )
+    dim as MirValue ok = EmitMemberCall( c, okSym, a, bt )
+    dim as MirInst nz
+    nz.op = cast( uint16, M_ICMP_NE )
+    nz.ty = cast( uint8, MT_I8 )
+    nz.a = ok
+    nz.b = ConstInt( c, 0, bt )
+    dim as MirValue isOk = Emit( c, nz )
+    dim as int32 bGo = NewBlock( c, "tryok" )
+    dim as int32 bFail = NewBlock( c, "tryfail" )
+    Terminate( c, MTERM_CONDBR, bGo, bFail, isOk )
+    c.curBlock = bFail
+    if TryFailReturn_( c, id, opT, a ) = false then SkipHere( c )
+    c.curBlock = bGo
+    outv = a
+    return true
+end function
+
+'' 'x?' as a VALUE: the object, loaded.
+function TryValue_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as MirValue a
+    if TryTemp_( c, id, a ) = false then return false
+    if a.kind = cast( uint8, MV_NONE ) then outv = a : return true
+    outv = LowerExprLoad( c, a, MT_AGG, SizeOfType( c, c.info->TypeOf_( id ) ) )
+    return true
+end function
+
+end namespace

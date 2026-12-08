@@ -1,0 +1,126 @@
+'' semtry.tiko -- the postfix '?' (claude-docs docs/tiko-comparison/ERRORS-0.2.0.md section 4.1): typed by
+'' Check, judged against the enclosing function by Sem, and the judgement RECORDED for lowering
+'' (COER_TRY_*, item 2's "Check decides, MIR follows"; mir/lowertry.tiko reads it).
+''
+''     dim as int64 port = ParsePort( text )?      '' a Fail( e ) returns Fail( e ) from here
+''
+'' 'x?' parses as '( ?x ).__tko_try_value( )' (parser/trypost.tiko). The '?' node's type is x's own:
+'' a std/outcome Optional or Result, told apart by the members std/outcome gives them --
+'' '__tko_try_value' both, '__tko_try_err' a Result only. On a failure the enclosing function
+'' returns: None out of a function returning an Optional, Fail( reason ) out of one returning a
+'' Result, whose failure type is the operand's or has a constructor taking it. 'T' may differ.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "symbols/modsym.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Check
+
+'' 1 an Optional, 2 a Result, 0 anything else -- by the members std/outcome declares for '?'.
+function TryFamily _
+    ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+      byval t as Tko.TypeId ) as int32
+    if t = Tko.TYPE_NONE then return 0
+    dim as Tko.TypeId u = types.Unqualify( t )
+    if types.Kind( u ) = Tko.TK_REFERENCE then u = types.Unqualify( types.Inner( u ) )
+    if types.Kind( u ) <> Tko.TK_UDT then return 0
+    if StructorNamed( syms, types, names, u, "__tko_try_value" ) = Tko.SYMBOL_NONE then return 0
+    if StructorNamed( syms, types, names, u, "__tko_try_err" ) = Tko.SYMBOL_NONE then return 1
+    return 2
+end function
+
+'' 'x?' typed: x's own Optional or Result, through a reference; nothing for anything else, which
+'' Sem reports once (TKO1330) -- Check may type a node more than once.
+function TryOperandType _
+    ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+      byval inner as Tko.TypeId ) as Tko.TypeId
+    if TryFamily( syms, types, names, inner ) = 0 then return Tko.TYPE_NONE
+    dim as Tko.TypeId u = types.Unqualify( inner )
+    if types.Kind( u ) = Tko.TK_REFERENCE then u = types.Unqualify( types.Inner( u ) )
+    return u
+end function
+
+'' A Result's failure type: what '__tko_try_err' refers to.
+function TryErrType _
+    ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+      byval t as Tko.TypeId ) as Tko.TypeId
+    dim as Tko.Symbol ptr s = syms.SymbolAt( StructorNamed( syms, types, names, types.Unqualify( t ), "__tko_try_err" ) )
+    if s = nullptr then return Tko.TYPE_NONE
+    dim as Tko.TypeId e = types.Unqualify( s->type_ )
+    if types.Kind( e ) = Tko.TK_REFERENCE then e = types.Unqualify( types.Inner( e ) )
+    return e
+end function
+
+end namespace
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+private function TryFamName_( byval fam as int32 ) as string
+    return iif( fam = 1, "an Optional", "a Result" )
+end function
+
+'' What encloses a '?' that has no result to carry its failure, or "" when the procedure has one.
+private function TryNoResult_( byref c as Ctx, byval innerResult as TypeId ) as string
+    if c.curProc = NODE_NONE then return "module-level code"
+    dim as StmtPayload ptr pp = c.ast->StmtOf( c.curProc )
+    select case cast( TokenKind, pp->op )
+    case KW_SUB : return "a sub"
+    case KW_CONSTRUCTOR : return "a constructor"
+    case KW_DESTRUCTOR : return "a destructor"
+    end select
+    if innerResult = TYPE_NONE then return "a procedure with no result"
+    if (c.ast->Flags( c.curProc ) and NF_BYREF) <> 0 then return "a function with a byref result"
+    return ""
+end function
+
+sub CheckTry_( byref c as Ctx, byval id as NodeId, byval innerResult as TypeId )
+    dim as UnaryPayload ptr up = c.ast->UnaryOf( id )
+    if cast( TokenKind, up->op ) <> TK_QUESTION then exit sub
+    dim as SourceRange at = PointRange( c.ast->Loc( id ) )
+    dim as TypeId opT = c.info->TypeOf_( id )
+    if opT = TYPE_NONE then
+        dim as TypeId inner = c.info->TypeOf_( up->operand )
+        if inner <> TYPE_NONE then c.diags->Report( TKO1330, at, c.types->Name( inner ) )
+        exit sub
+    end if
+    dim as int32 fam = Tko.Check.TryFamily( *c.syms, *c.types, *c.names, opT )
+    if fam = 0 then exit sub
+    dim as string why = TryNoResult_( c, innerResult )
+    if len( why ) > 0 then c.diags->Report( TKO1331, at, TryFamName_( fam ), why ) : exit sub
+    dim as TypeId rT = c.types->Unqualify( innerResult )
+    dim as int32 rfam = Tko.Check.TryFamily( *c.syms, *c.types, *c.names, rT )
+    if rfam = 0 then
+        c.diags->Report( TKO1331, at, TryFamName_( fam ), "a function returning '" & c.types->Name( rT ) & "'" )
+        exit sub
+    end if
+    if rfam <> fam then c.diags->Report( TKO1332, at, TryFamName_( fam ), TryFamName_( rfam ) ) : exit sub
+    dim as SymbolId via = SYMBOL_NONE
+    if fam = 2 then
+        dim as TypeId e1 = Tko.Check.TryErrType( *c.syms, *c.types, *c.names, opT )
+        dim as TypeId e2 = Tko.Check.TryErrType( *c.syms, *c.types, *c.names, rT )
+        if e1 <> e2 then
+            if c.types->Kind( e2 ) = TK_UDT then
+                dim as SymbolId first_ = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, e2, "__ctor" )
+                if first_ <> SYMBOL_NONE then
+                    dim as containers.Array( of uint32 ) argT
+                    argT.Push( cast( uint32, e1 ) )
+                    via = Tko.Check.PickStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, first_, argT )
+                end if
+            end if
+            if via = SYMBOL_NONE then
+                c.diags->Report( TKO1333, at, c.types->Name( e1 ), c.types->Name( e2 ) )
+                exit sub
+            end if
+        end if
+    end if
+    c.info->SetCoercion( id, iif( fam = 1, COER_TRY_OPT, COER_TRY_RES ), rT, via )
+    c.info->SetCoercion( c.ast->StmtOf( c.curProc )->b, COER_TRY_BODY, rT, SYMBOL_NONE )
+end sub
+
+end namespace

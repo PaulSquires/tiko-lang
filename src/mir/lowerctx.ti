@@ -91,13 +91,28 @@ type Ctx
     as boolean               sliceBorrow       '' ...and the cast of it, being emitted now
     '' -e/-ex/-exx. Only level 3 changes emission today: array bounds checks.
     as int32                 errFlags     '' Options.errFlags: which runtime checks to emit
-    '' Options.tikoChecks: 1 -eoverflow (lowerovf.tiko), 2 -etrace (lowerframe.tiko).
+    '' Options.tikoChecks: 1 -eoverflow (lowerovf.tiko), 2 -etrace (lowerframe.tiko),
+    '' 4 -fcleanup-on-error (lowercleanerr.tiko).
     as int32                 tikoChecks
     as string                ovfExemptDir  '' FrontUnit.ovfExemptDir: no -eoverflow below it
     '' -etrace: the frame record of the procedure being lowered, -1 for none, and the function
     '' it belongs to -- each statement stores its line there (lowerframe.tiko FrameLine_).
     as int32                 frameSlot
     as MirFunction ptr       frameFn
+    '' -fcleanup-on-error (lowercleanerr.tiko): the procedure being lowered's frame record and
+    '' its function, the first cleanup entry that is its own, and its numbering of cleanup
+    '' STATES -- state k (1-based) is the action (clnNode, clnSlotOf, clnType)[k-1] with state
+    '' clnParent[k-1] below it, 0 is none live. clnSer caches each live entry's state, and
+    '' clnLanding is set while the landing blocks replay the actions.
+    as int32                 clnSlot
+    as MirFunction ptr       clnFn
+    as int32                 clnBase
+    as containers.Array( of uint32 ) clnParent
+    as containers.Array( of uint32 ) clnNode
+    as containers.Array( of int32 )  clnSlotOf
+    as containers.Array( of uint32 ) clnType
+    as containers.Array( of uint32 ) clnSer
+    as boolean               clnLanding
     '' TIKO_TEST_DECLINE_LINE: the source line whose statements lowering declines ON PURPOSE, 0
     '' for none -- the decline path's own tests need a statement nothing else declines now.
     as int32                 testDeclineLine
@@ -420,6 +435,9 @@ declare function LowerDelegateCompare_ _
       byval tk as Tko.TokenKind, byval mt as MirType, byref outv as MirValue ) as boolean
 declare function DelegateTruth_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
 declare function DelegateConvTemp_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+'' The postfix '?' -- its operand's address once it holds a value, or that object loaded: lowertry.tiko.
+declare function TryTemp_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+declare function TryValue_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
 '' A call through a delegate: the callee's address, and the call with its env branch.
 declare function LowerCalleeValue_( byref c as Ctx, byval calleeNode as Tko.NodeId ) as MirValue
 declare function LowerDelegateCall_ _

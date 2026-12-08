@@ -30,7 +30,7 @@ public function InterruptContext( ) as Context
         sleep 0, 1
     wend
     if( tkint_st = nullptr ) then
-        os.CatchInterrupt( )
+        discard os.CatchInterrupt( )
         dim as CtxState ptr s = hCtxNew( nullptr )
         s->refs += 1                         '' the watcher's reference; ours is never dropped
         Spawn( @hIntWatch, s )

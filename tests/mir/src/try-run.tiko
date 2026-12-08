@@ -1,0 +1,144 @@
+'' The postfix '?' (claude-docs tiko-comparison/ERRORS-0.2.0.md part A): Result and Optional propagate,
+'' defers and destructors run on the early return, an argument list leaves in place (right to left,
+'' fbc's order) without leaking a temporary, E converts to E2 through a constructor, a string
+'' concatenation and a method, a loop's scope, an 'if' condition and a lambda.
+#import "std/outcome"
+using outcome
+type R as Result( of int64, ustring )
+
+type Guard
+    as ustring nm
+    declare destructor( )
+end type
+destructor Guard( )
+    print "  ~Guard "; nm
+end destructor
+
+function ReadText( byref path as ustring ) as Result( of ustring, ustring )
+    if( path = "" ) then return Fail( "no path" )
+    return Ok( "8080" )
+end function
+
+function ParsePort( byref s as ustring ) as R
+    dim as int64 n = valint( s )
+    if( n < 1 orelse n > 65535 ) then return Fail( "bad port " & s )
+    return Ok( n )
+end function
+
+function LoadPort( byref path as ustring ) as R
+    dim as Guard g : g.nm = "LoadPort"
+    defer print "  defer ran"
+    dim as ustring text = ReadText( path )?
+    dim as int64 port = ParsePort( text )?
+    return Ok( port )
+end function
+
+function Find( byval k as int32 ) as Optional( of int32 )
+    if k > 0 then return Some( k * 10 )
+    return None
+end function
+
+function Twice( byval k as int32 ) as Optional( of int32 )
+    return Some( Find( k )? * 2 )
+end function
+
+dim as R a = LoadPort( "x" )
+if a.IsOk( ) then print "a ="; a.Value( ) else print "a fail: "; a.Failure( )
+dim as R b = LoadPort( "" )
+if b.IsOk( ) then print "b ="; b.Value( ) else print "b fail: "; b.Failure( )
+dim as Optional( of int32 ) t = Twice( 4 )
+print "t has "; t.HasValue( ); " "; t.ValueOr( -1 )
+t = Twice( 0 )
+print "t has "; t.HasValue( ); " "; t.ValueOr( -1 )
+
+
+dim shared as int32 live
+type Counted
+    as int32 v
+    declare constructor( byval x as int32 )
+    declare constructor( byref o as Counted )
+    declare destructor( )
+end type
+constructor Counted( byval x as int32 ) : v = x : live += 1 : end constructor
+constructor Counted( byref o as Counted ) : v = o.v : live += 1 : end constructor
+destructor Counted( ) : live -= 1 : end destructor
+
+type AppError
+    as ustring msg
+    declare constructor( )
+    declare constructor( byref m as ustring )
+end type
+constructor AppError( ) : end constructor
+constructor AppError( byref m as ustring ) : msg = "app: " & m : end constructor
+
+function PA( byval good as boolean ) as Result( of int32, ustring )
+    print "A"
+    if good then return Ok( 1 ) else return Fail( "A failed" )
+end function
+function PB( ) as Result( of int32, ustring )
+    print "B"
+    return Ok( 2 )
+end function
+function Add( byref x as Counted, byval a as int32, byval b as int32 ) as int32
+    return x.v + a + b
+end function
+function Both( byval good as boolean ) as Result( of int32, ustring )
+    return Ok( Add( Counted( 10 ), PA( good )?, PB( )? ) )
+end function
+function Conv( byval good as boolean ) as Result( of int32, AppError )
+    dim as int32 v = PA( good )?
+    return Ok( v + 100 )
+end function
+function Str_( byval good as boolean ) as Result( of ustring, ustring )
+    dim as Result( of ustring, ustring ) r = Ok( "hey" )
+    if good = false then r = Fail( of ustring, ustring )( "nope" )
+    return Ok( "<" & r? & ">" )
+end function
+
+type Box
+    as int32 n
+    declare function Get( byval good as boolean ) as Result( of int32, ustring )
+end type
+function Box.Get( byval good as boolean ) as Result( of int32, ustring )
+    return Ok( PA( good )? + n )
+end function
+
+dim as Result( of int32, ustring ) r
+r = Both( true ) : print r.IsOk( ); " "; r.ValueOr( -1 ); " live "; live
+r = Both( false ) : print r.IsOk( ); " "; r.Failure( ); " live "; live
+dim as Result( of int32, AppError ) rc = Conv( false )
+print rc.IsOk( ); " "; rc.Failure( ).msg
+rc = Conv( true ) : print rc.Value( )
+dim as Result( of ustring, ustring ) rs = Str_( true ) : print rs.Value( )
+rs = Str_( false ) : print rs.Failure( )
+dim as Box bx : bx.n = 5
+r = bx.Get( true ) : print r.Value( )
+r = bx.Get( false ) : print r.Failure( )
+
+type G
+    as int32 n
+    declare destructor( )
+end type
+destructor G( ) : print "  ~G"; n : end destructor
+function Num( byval k as int32 ) as Result( of int32, ustring )
+    if k < 0 then return Fail( "neg " & k )
+    return Ok( k )
+end function
+function Sum( byval n as int32 ) as Result( of int32, ustring )
+    dim as int32 t = 0
+    for i as int32 = n to n - 3 step -1
+        dim as G gd : gd.n = i
+        if Num( i )? > 0 then t += Num( i )?
+    next
+    return Ok( t )
+end function
+dim as Result( of int32, ustring ) r4 = Sum( 3 )
+print r4.IsOk( ); " "; r4.ValueOr( -1 )
+r4 = Sum( 1 )
+print r4.IsOk( )
+dim as function( byval k as int32 ) as Result( of int32, ustring ) f4 = _
+    function( byval k as int32 ) as Result( of int32, ustring )
+        return Ok( Num( k )? * 2 )
+    end function
+r4 = f4( 21 ) : print r4.ValueOr( -1 )
+r4 = f4( -2 ) : print r4.IsOk( )
