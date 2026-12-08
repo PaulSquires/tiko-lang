@@ -1244,7 +1244,7 @@ private function TypeOfUncached_ _
                 if c.types->Kind( pct ) = Tko.TK_REFERENCE then
                     pct = c.types->Inner( pct )
                 end if
-                pct = c.types->Unqualify( pct )
+                pct = c.types->CallableSig( c.types->Unqualify( pct ) )   '' a delegate: its signature
                 if c.types->Kind( pct ) = Tko.TK_POINTER then
                     pct = c.types->Unqualify( c.types->Inner( pct ) )
                 end if

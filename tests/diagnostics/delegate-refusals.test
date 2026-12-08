@@ -1,0 +1,14 @@
+'' Delegates (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md section 4): a procedure of another
+'' signature does not convert (TKO1009), nothing converts OUT of a delegate to a procedure pointer
+'' (TKO1009), two delegates do not compare -- only one and 'nullptr' (TKO0720) -- and '@obj.Method'
+'' into a procedure pointer is still TKO1310 while into a delegate it binds. A lambda capturing a
+'' procedure's variable byref, converted to a delegate, is TKO1311.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/delegate-refusals.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: delegate-refusals.bas(17,14): error TKO1009
+'' EXPECT-OUT: delegate-refusals.bas(19,44): error TKO1009
+'' EXPECT-OUT: delegate-refusals.bas(20,6): error TKO0720
+'' EXPECT-OUT: delegate-refusals.bas(22,23): error TKO1310
+'' EXPECT-OUT: delegate-refusals.bas(14,31): warning TKO1311
+'' EXPECT-NOT: delegate-refusals.bas(23,

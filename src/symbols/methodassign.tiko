@@ -126,43 +126,55 @@ private function MethodAddrOperand_ ( byref c as Ctx, byval n as NodeId ) as Nod
     return n
 end function
 
+'' THE METHOD WHOSE ADDRESS 'n' TAKES THROUGH AN OBJECT -- its member node, the method and the type
+'' declaring it -- or NODE_NONE. TKO1310's question, and a delegate's: '@b.Clicked' where a delegate
+'' is expected BINDS b (symbols/semdelegate.tiko, COER_DLG_BOUND).
+function MethodAddrThroughObject_ _
+    ( byref c as Ctx, byval n as NodeId, byref s as Symbol ptr, byref ps as Symbol ptr ) as NodeId
+    dim as NodeId tgt = MethodAddrOperand_( c, n )
+    if tgt = NODE_NONE then return NODE_NONE
+    '' A TYPE OR NAMESPACE QUALIFIER names no object.
+    dim as NodeId lhs = c.ast->BinaryOf( tgt )->lhs
+    dim as Symbol ptr ls = c.syms->SymbolAt( c.info->RefOf( lhs ) )
+    if ls <> nullptr then
+        select case cast( SymbolKind, ls->kind )
+        case SYM_UDT, SYM_NAMESPACE, SYM_TYPEDEF, SYM_ENUM
+            return NODE_NONE
+        end select
+    end if
+    '' ...and an object is something with a value. A 'with' block's '.M' has no left side and
+    '' is one: fbc's 17 as well.
+    if (lhs <> NODE_NONE) andalso (c.info->TypeOf_( lhs ) = TYPE_NONE) then return NODE_NONE
+    dim as SymbolId sid = c.info->RefOf( tgt )
+    if sid = SYMBOL_NONE then sid = c.info->RefOf( c.ast->BinaryOf( tgt )->rhs )
+    s = c.syms->SymbolAt( sid )
+    if s = nullptr then return NODE_NONE
+    if s->kind <> cast( uint8, SYM_PROC ) then return NODE_NONE
+    dim as NodeId pn = cast( NodeId, s->payload )
+    if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return NODE_NONE
+    select case cast( TokenKind, c.ast->StmtOf( pn )->op )
+    case KW_SUB, KW_FUNCTION
+    case else : return NODE_NONE   '' a property: its getter's answer, or TKO0830's
+    end select
+    if ByrefParenless_( c, sid ) then return NODE_NONE
+    dim as SymScope ptr psc = c.syms->ScopeAt( s->parent )
+    if (psc = nullptr) orelse (psc->kind <> cast( uint8, SCOPEK_TYPE )) then return NODE_NONE
+    ps = c.syms->SymbolAt( psc->owner )
+    if ps = nullptr then return NODE_NONE
+    return tgt
+end function
+
 sub CheckMethodAddrs_ ( byref c as Ctx )
     dim as int32 total = c.ast->Count( )
     for n as int32 = 1 to total - 1
-        dim as NodeId tgt = MethodAddrOperand_( c, cast( NodeId, n ) )
+        dim as Symbol ptr s, ps
+        dim as NodeId tgt = MethodAddrThroughObject_( c, cast( NodeId, n ), s, ps )
         if tgt = NODE_NONE then continue for
-        '' A TYPE OR NAMESPACE QUALIFIER names no object.
-        dim as NodeId lhs = c.ast->BinaryOf( tgt )->lhs
-        dim as Symbol ptr ls = c.syms->SymbolAt( c.info->RefOf( lhs ) )
-        if ls <> nullptr then
-            select case cast( SymbolKind, ls->kind )
-            case SYM_UDT, SYM_NAMESPACE, SYM_TYPEDEF, SYM_ENUM
-                continue for
-            end select
-        end if
-        '' ...and an object is something with a value. A 'with' block's '.M' has no left side and
-        '' is one: fbc's 17 as well.
-        if (lhs <> NODE_NONE) andalso (c.info->TypeOf_( lhs ) = TYPE_NONE) then continue for
-        dim as SymbolId sid = c.info->RefOf( tgt )
-        if sid = SYMBOL_NONE then sid = c.info->RefOf( c.ast->BinaryOf( tgt )->rhs )
-        dim as Symbol ptr s = c.syms->SymbolAt( sid )
-        if s = nullptr then continue for
-        if s->kind <> cast( uint8, SYM_PROC ) then continue for
-        dim as NodeId pn = cast( NodeId, s->payload )
-        if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then continue for
-        select case cast( TokenKind, c.ast->StmtOf( pn )->op )
-        case KW_SUB, KW_FUNCTION
-        case else : continue for   '' a property: its getter's answer, or TKO0830's
-        end select
-        if ByrefParenless_( c, sid ) then continue for
-        dim as SymScope ptr psc = c.syms->ScopeAt( s->parent )
-        if (psc = nullptr) orelse (psc->kind <> cast( uint8, SCOPEK_TYPE )) then continue for
-        dim as Symbol ptr ps = c.syms->SymbolAt( psc->owner )
-        if ps = nullptr then continue for
+        if c.info->CoercionKindOf( cast( NodeId, n ) ) = COER_DLG_BOUND then continue for   '' bound into a delegate
         dim as NodeId rn = c.ast->BinaryOf( tgt )->rhs
         if rn = NODE_NONE then rn = tgt
         dim as string how = ", whose first argument is then the object"
-        if (c.ast->StmtOf( pn )->extra and PF_STATIC) <> 0 then how = ""
+        if (c.ast->StmtOf( cast( NodeId, s->payload ) )->extra and PF_STATIC) <> 0 then how = ""
         c.diags->Report( TKO1310, PointRange( c.ast->Loc( rn ) ), c.names->Spelling( s->name ), c.names->Spelling( ps->name ), how )
     next
 end sub

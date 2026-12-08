@@ -1,0 +1,172 @@
+'' delegate.tiko -- the delegate type of a signature. See delegate.ti.
+
+#import "std/containers"
+#include once "symbols/delegate.ti"
+#include once "symbols/mangle.ti"
+
+namespace Tko.Delegates
+
+'' One parameter of each: the same type, const aside -- and a reference only against a reference.
+private function SameParam_( byref types as Tko.TypeContext, byval a as Tko.TypeId, byval b as Tko.TypeId ) as boolean
+    a = types.Unqualify( a ) : b = types.Unqualify( b )
+    if a = b then return true
+    if (types.Kind( a ) = Tko.TK_REFERENCE) andalso (types.Kind( b ) = Tko.TK_REFERENCE) then
+        return types.Unqualify( types.Inner( a ) ) = types.Unqualify( types.Inner( b ) )
+    end if
+    return false
+end function
+
+function DelegateTypeFor _
+    ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byval sig as Tko.TypeId, _
+      byval at as Tko.SourceLoc ) as Tko.TypeId
+
+    if sig = Tko.TYPE_NONE then return Tko.TYPE_NONE
+    sig = types.Unqualify( sig )
+    if types.Kind( sig ) <> Tko.TK_POINTER then return Tko.TYPE_NONE
+    if types.Kind( types.Inner( sig ) ) <> Tko.TK_PROC then return Tko.TYPE_NONE
+
+    '' '<' AND THE '__tko_' PREFIX: no program can declare this name.
+    dim as Tko.InternId tnm = names.Fold( names.GetString( _
+        "__tko_delegate<" & str( cast( int32, sig ) ) & ">" ) )
+    dim as Tko.SymbolId prev = syms.LookupLocalTyped( Tko.SCOPE_GLOBAL, tnm, true )
+    dim as Tko.Symbol ptr ps = syms.SymbolAt( prev )
+    if ps <> nullptr then return ps->type_
+
+    dim as boolean dup = false
+    dim as Tko.SymbolId tsid = syms.DeclareSym( Tko.SCOPE_GLOBAL, tnm, Tko.SYM_UDT, at, dup )
+    dim as Tko.Symbol ptr ts = syms.SymbolAt( tsid )
+    if ts = nullptr then return Tko.TYPE_NONE
+    dim as Tko.ScopeId tin = syms.OpenScope( Tko.SCOPEK_TYPE, Tko.SCOPE_GLOBAL, tsid )
+    ts->inner = tin
+    ts->type_ = types.NamedType( Tko.TK_UDT, tnm, cast( uint32, Tko.SCOPE_GLOBAL ) )
+    dim as Tko.TypeId dt = ts->type_
+    types.SetDelegate( dt, sig )
+    dim as Tko.TypeId anyp = types.Pointer_( types.Builtin( Tko.TY_ANY ) )
+    dim as string fnames(0 to 2) = { "__invoke", "__env", "__drop" }
+    for i as int32 = 0 to 2
+        dim as boolean fdup = false
+        dim as Tko.SymbolId fsid = syms.DeclareSym( tin, _
+            names.Fold( names.GetString( fnames(i) ) ), Tko.SYM_FIELD, at, fdup )
+        dim as Tko.Symbol ptr fs = syms.SymbolAt( fsid )
+        if fs <> nullptr then fs->type_ = anyp
+    next
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, sig ) )
+    Tko.Mangle.RegisterInst( types, tnm, names.GetString( "TKODELEGATE" ), args )
+    return dt
+end function
+
+function DelegateProcOf _
+    ( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as Tko.TypeId
+
+    if t = Tko.TYPE_NONE then return Tko.TYPE_NONE
+    t = types.Unqualify( t )
+    if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    dim as Tko.TypeId sig = types.DelegateSig( t )
+    if sig = Tko.TYPE_NONE then return Tko.TYPE_NONE
+    return types.Inner( sig )
+end function
+
+function SameCallShape _
+    ( byref types as Tko.TypeContext, byval a as Tko.TypeId, byval b as Tko.TypeId ) as boolean
+
+    a = types.Unqualify( a ) : b = types.Unqualify( b )
+    if types.Kind( a ) = Tko.TK_POINTER then a = types.Unqualify( types.Inner( a ) )
+    if types.Kind( b ) = Tko.TK_POINTER then b = types.Unqualify( types.Inner( b ) )
+    if (types.Kind( a ) <> Tko.TK_PROC) orelse (types.Kind( b ) <> Tko.TK_PROC) then return false
+    if a = b then return true
+    if types.IsVariadic( a ) <> types.IsVariadic( b ) then return false
+    if types.IsTypedVariadic( a ) <> types.IsTypedVariadic( b ) then return false
+    if types.ProcParamCount( a ) <> types.ProcParamCount( b ) then return false
+    if types.Unqualify( types.Inner( a ) ) <> types.Unqualify( types.Inner( b ) ) then return false
+    for i as int32 = 0 to types.ProcParamCount( a ) - 1
+        if SameParam_( types, types.ProcParam( a, i ), types.ProcParam( b, i ) ) = false then return false
+    next
+    return true
+end function
+
+sub NoteClosureSig _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval ts as Tko.Symbol ptr )
+
+    if (ts = nullptr) orelse (ts->inner = Tko.SCOPE_NONE) then return
+    if types.ClosureSig( ts->type_ ) <> Tko.TYPE_NONE then return
+    dim as Tko.Symbol ptr isy = syms.SymbolAt( syms.LookupLocal( ts->inner, _
+        names.Fold( names.GetString( "__fbinvoke" ) ) ) )
+    if isy = nullptr then return
+    '' Its payload is the hoisted lambda's module-level symbol (resolvesynth.tiko), whose
+    '' 'type_' is the RESULT; the parameters are the N_PROC's, the closure first.
+    dim as Tko.Symbol ptr ps = syms.SymbolAt( cast( Tko.SymbolId, isy->payload ) )
+    if (ps = nullptr) orelse (ps->kind <> cast( uint8, Tko.SYM_PROC )) then return
+    dim as Tko.NodeId pn = cast( Tko.NodeId, ps->payload )
+    if (pn = Tko.NODE_NONE) orelse (ast.Kind( pn ) <> Tko.N_PROC) then return
+    dim as Tko.StmtPayload ptr pp = ast.StmtOf( pn )
+    dim as Tko.TypeId ret = ps->type_
+    if ret = Tko.TYPE_NONE then ret = types.Builtin( Tko.TY_VOID )
+    if (pp->extra and Tko.PF_BYREF_RESULT) <> 0 then ret = types.Reference( ret )
+    dim as Tko.TypeIdVec2 prms
+    dim as boolean typedVar = false
+    dim as int32 seen = 0
+    for i as int32 = 0 to pp->count - 1
+        dim as Tko.NodeId prm = ast.ChildAt( pp->first, i )
+        if ast.Kind( prm ) <> Tko.N_PARAM then continue for
+        seen += 1
+        if seen = 1 then continue for                      '' the closure itself
+        dim as Tko.StmtPayload ptr sp2 = ast.StmtOf( prm )
+        if sp2->op = cast( uint16, Tko.TK_ELLIPSIS ) then return
+        dim as Tko.TypeId pt = info.TypeOf_( sp2->a )
+        if pt = Tko.TYPE_NONE then return
+        dim as uint16 pfl = ast.Flags( prm )
+        typedVar = ((pfl and Tko.NF_VARIADIC) <> 0)
+        if (pfl and Tko.NF_ARRAY) <> 0 then
+            pt = types.Reference( types.DynArrayOf( pt, cast( int32, sp2->extra ) ) )
+        elseif (pfl and Tko.NF_BYREF) <> 0 then
+            pt = types.Reference( pt )
+        end if
+        prms.Push( cast( uint32, pt ) )
+    next
+    if seen < 1 then return
+    types.SetClosureSig( ts->type_, types.Pointer_( types.ProcType( ret, prms, false, false, typedVar ) ) )
+end sub
+
+function DelegateSourceKind _
+    ( byref types as Tko.TypeContext, byval dt as Tko.TypeId, _
+      byval src as Tko.TypeId ) as Tko.CoercionKind
+
+    dim as Tko.TypeId sig = types.DelegateSig( dt )
+    if sig = Tko.TYPE_NONE then return Tko.COER_NONE
+    src = types.Unqualify( src )
+    if types.Kind( src ) = Tko.TK_REFERENCE then src = types.Unqualify( types.Inner( src ) )
+    if types.Kind( src ) = Tko.TK_POINTER then
+        if SameCallShape( types, sig, src ) then return Tko.COER_DLG_PROC
+        return Tko.COER_NONE
+    end if
+    dim as Tko.TypeId cs = types.ClosureSig( src )
+    if cs <> Tko.TYPE_NONE then
+        if SameCallShape( types, sig, cs ) then return Tko.COER_DLG_CLOSURE
+    end if
+    return Tko.COER_NONE
+end function
+
+'' '@obj.Method' INTO DELEGATE 'dt': the method's procedure type 'src' takes 'this' first and then
+'' exactly the delegate's parameters, and returns its result.
+function BoundCallShape _
+    ( byref types as Tko.TypeContext, byval dt as Tko.TypeId, byval src as Tko.TypeId ) as boolean
+
+    dim as Tko.TypeId a = DelegateProcOf( types, dt )
+    if a = Tko.TYPE_NONE then return false
+    dim as Tko.TypeId b = types.Unqualify( src )
+    if types.Kind( b ) = Tko.TK_POINTER then b = types.Unqualify( types.Inner( b ) )
+    if types.Kind( b ) <> Tko.TK_PROC then return false
+    if types.IsVariadic( a ) <> types.IsVariadic( b ) then return false
+    if types.IsTypedVariadic( a ) <> types.IsTypedVariadic( b ) then return false
+    if types.ProcParamCount( b ) <> types.ProcParamCount( a ) + 1 then return false
+    if types.Unqualify( types.Inner( a ) ) <> types.Unqualify( types.Inner( b ) ) then return false
+    for i as int32 = 0 to types.ProcParamCount( a ) - 1
+        if SameParam_( types, types.ProcParam( a, i ), types.ProcParam( b, i + 1 ) ) = false then return false
+    next
+    return true
+end function
+
+end namespace

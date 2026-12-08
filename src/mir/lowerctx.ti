@@ -401,6 +401,30 @@ declare sub AuditPick( byref c as Ctx, byval n as Tko.NodeId, byref site as stri
 declare sub AuditCoercion( byref c as Ctx, byval n as Tko.NodeId, byref site as string, _
     byval kind as Tko.CoercionKind, byval lowered as Tko.SymbolId, byval toT as Tko.TypeId )
 declare function HasCoercionInto_( byref c as Ctx, byval n as Tko.NodeId, byval toT as Tko.TypeId ) as boolean
+'' DELEGATES (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md) -- lowerdelegate.tiko. The body
+'' of a delegate type's implicit structor (kind_: 0 dtor, 1 ctor, 2 let, 3 copy).
+declare sub DelegateStructorBody_ _
+    ( byref c as Ctx, byval kind_ as int32, byref selfv as MirValue, byref rhs as MirValue )
+'' 'f = v' where Sem made v 'cast( D, ... )': the old value released, the new one moved in.
+declare function LowerDelegateAssign_ _
+    ( byref c as Ctx, byval target as Tko.NodeId, byval value as Tko.NodeId, _
+      byval atl as Tko.TypeId ) as boolean
+'' ...and 'cast( D, v )', the conversion Sem made explicit, as a fresh owning delegate value.
+declare function LowerDelegateConv_ _
+    ( byref c as Ctx, byval castNode as Tko.NodeId, byval arg as Tko.NodeId, _
+      byval toT as Tko.TypeId, byref outv as MirValue, byval wantAddr as boolean = false ) as boolean
+'' ...or its ADDRESS, in a statement temporary, when 'id' is such a cast: LowerAddr's.
+'' 'f = nullptr' / 'f <> nullptr', and 'f' as a condition: its invoke word against null.
+declare function LowerDelegateCompare_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval bp as Tko.BinaryPayload ptr, _
+      byval tk as Tko.TokenKind, byval mt as MirType, byref outv as MirValue ) as boolean
+declare function DelegateTruth_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
+declare function DelegateConvTemp_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+'' A call through a delegate: the callee's address, and the call with its env branch.
+declare function LowerCalleeValue_( byref c as Ctx, byval calleeNode as Tko.NodeId ) as MirValue
+declare function LowerDelegateCall_ _
+    ( byref c as Ctx, byref ic as MirInst, byval calleeNode as Tko.NodeId, _
+      byval hasSret as boolean ) as MirValue
 declare function ThisObjectAddr_ _
     ( byref c as Ctx, byval e as Tko.NodeId, byref outT as Tko.TypeId, _
       byref outAddr as MirValue, byval typeOnly as boolean = false ) as boolean

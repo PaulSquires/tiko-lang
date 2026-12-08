@@ -157,6 +157,15 @@ namespace Tko
     '' 16-byte reference -- the object's address and an itable -- laid out from two hidden
     '' fields. IsInterface is the only question the rest of the compiler asks.
     const TF_INTERFACE as uint16 = &h0040
+    '' A UDT THAT IS A DELEGATE -- 'delegate function( ... ) as T' (claude-docs
+    '' docs/tiko-comparison/CLOSURES-0.2.0.md): { invoke, env, drop }, synthesised by Resolve
+    '' once per signature (symbols/resolvedelegate.tiko). Its 'inner' is the SIGNATURE, the
+    '' procedure-pointer type the delegate is called as. IsDelegate / DelegateSig ask.
+    const TF_DELEGATE as uint16 = &h0080
+    '' A CAPTURING LAMBDA'S CLOSURE TYPE whose '__fbinvoke' signature is known: its 'inner' is that
+    '' signature WITHOUT the closure parameter, as a procedure pointer -- what a delegate of the
+    '' same signature accepts it for (ConversionCost). Set by Check (symbols/delegate.tiko).
+    const TF_CLOSURE as uint16 = &h0100
 
     type TypeInfo
         as uint8    kind
@@ -405,6 +414,16 @@ namespace Tko
         declare sub SetCLayout( byval t as TypeId )
         declare function IsInterface( byval t as TypeId ) as boolean
         declare sub SetInterface( byval t as TypeId )
+        '' A delegate UDT and its signature (a pointer to a TK_PROC) -- see TF_DELEGATE.
+        declare function IsDelegate( byval t as TypeId ) as boolean
+        declare function DelegateSig( byval t as TypeId ) as TypeId
+        declare sub SetDelegate( byval t as TypeId, byval sig as TypeId )
+        '' WHAT A CALL THROUGH A VALUE OF TYPE 't' IS CALLED AS: a delegate's signature (its
+        '' procedure pointer type), and 't' itself for anything else.
+        declare function CallableSig( byval t as TypeId ) as TypeId
+        '' A closure type's invoke signature, without the closure -- see TF_CLOSURE.
+        declare function ClosureSig( byval t as TypeId ) as TypeId
+        declare sub SetClosureSig( byval t as TypeId, byval sig as TypeId )
         '' THE RESULT OF A PROCEDURE TYPE, set AFTER the fact. A procedure type whose
         '' result names a typedef declared later in the unit is built with no result at
         '' all, and everything already bound to it keeps that TypeId -- so the repair

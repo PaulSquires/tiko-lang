@@ -1,0 +1,50 @@
+#module "containers"
+'' std/containers: delegates -- MapArray, FilterArray and ReduceArray over an Array( of T ), taking
+'' DELEGATES
+''
+''     dim as containers.Array( of int32 ) xs = { 1, 2, 3, 4 }
+''     var sq   = containers.MapArray( xs, function( byref x as int32 ) as int32 : return x * x : end function )
+''     var even = containers.FilterArray( xs, function( byref x as int32 ) as boolean : return ( x and 1 ) = 0 : end function )
+''     print containers.ReduceArray( xs, 0, function( byval acc as int32, byref x as int32 ) as int32 : return acc + x : end function )
+''
+'' The function argument is a DELEGATE ('delegate function( ... )'), so it may be a procedure, a
+'' lambda, a capturing lambda or a bound method '@obj.Method', and may be STORED and passed on
+'' -- a pipeline built once and run later. T and U are read off the lambda's declared types.
+'' 'Map' is the hash map's name, hence the '-Array' suffix, as on ReverseArray and RotateArray.
+''
+'' A capturing lambda converted to a delegate is one heap allocation. In a hot loop the generic
+'' '...By' forms elsewhere in this module (sort.tiko, algo.tiko) take any callable as a type
+'' parameter instead: they inline and allocate nothing.
+
+'' Compiled by a compiler with delegates: the pinned seed that builds the compiler predates them.
+#ifdef __TIKO_DELEGATES__
+
+'' A new Array holding f( x ) for every x of a, in order.
+public function MapArray( of T, U )( byref a as Array( of T ), byval f as delegate function( byref x as T ) as U ) as Array( of U )
+    dim as Array( of U ) r
+    r.Reserve( a.Count( ) )
+    for i as int32 = 0 to a.Count( ) - 1
+        r.Push( f( a.Data( )[ i ] ) )
+    next
+    return r
+end function
+
+'' A new Array holding the elements x of a for which keep( x ) is TRUE, in order.
+public function FilterArray( of T )( byref a as Array( of T ), byval keep as delegate function( byref x as T ) as boolean ) as Array( of T )
+    dim as Array( of T ) r
+    for i as int32 = 0 to a.Count( ) - 1
+        if( keep( a.Data( )[ i ] ) ) then r.Push( a.Data( )[ i ] )
+    next
+    return r
+end function
+
+'' f( ... f( f( init, a[ 0 ] ), a[ 1 ] ) ..., a[ n - 1 ] ): init itself for an empty a.
+public function ReduceArray( of T, U )( byref a as Array( of T ), byval init as U, byval f as delegate function( byval acc as U, byref x as T ) as U ) as U
+    dim as U acc = init
+    for i as int32 = 0 to a.Count( ) - 1
+        acc = f( acc, a.Data( )[ i ] )
+    next
+    return acc
+end function
+
+#endif

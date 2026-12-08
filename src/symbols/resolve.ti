@@ -53,6 +53,12 @@ namespace Tko
         COER_CTOR           '' the target type's converting constructor: via
         COER_CAST           '' the source type's 'operator cast' to the target: via
         COER_PROCADDR       '' '@f' of an overload set: via is the overload the target signature names
+        '' INTO A DELEGATE (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md section 4.2; lowered
+        '' by mir/lowerdelegate.tiko). The target is the delegate type.
+        COER_DLG_PROC       '' a procedure pointer of the signature: { it, null, null }
+        COER_DLG_CLOSURE    '' a closure: moved or copied into a heap block, refcounted
+        COER_DLG_NULL       '' 'nullptr': the empty delegate
+        COER_DLG_BOUND      '' '@obj.Method': { the method, the object, null } -- via is the method
     end enum
 
     '' Per-node annotations. Dense arrays indexed by NodeId: the AST is contiguous, so

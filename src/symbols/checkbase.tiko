@@ -163,7 +163,7 @@ private function ProcValueCall_ _
     if ct = Tko.TYPE_NONE then return false
     if c.ast->Kind( tg ) = Tko.N_INDEX then return (c.info->RefOf( tg ) <> Tko.SYMBOL_NONE)
     if c.ast->Kind( tg ) <> Tko.N_CALL then return false
-    dim as Tko.TypeId u = c.types->Unqualify( ct )
+    dim as Tko.TypeId u = c.types->CallableSig( c.types->Unqualify( ct ) )   '' a delegate: its signature
     if c.types->Kind( u ) = Tko.TK_POINTER then u = c.types->Unqualify( c.types->Inner( u ) )
     return (c.types->Kind( u ) = Tko.TK_PROC)
 end function

@@ -52,6 +52,15 @@ function ConversionCost _
     dim as Tko.TypeId ifFrom = types.Unqualify( from_ )
     if types.Kind( ifFrom ) = Tko.TK_REFERENCE then ifFrom = types.Inner( ifFrom )
     if types.IsInterface( ifFrom ) then return CONV_NONE
+    '' A DELEGATE (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md section 4.2) is reached from a
+    '' procedure pointer of its signature or a closure whose invoke has it -- priced as an interface
+    '' is -- and nothing converts implicitly OUT of one.
+    if types.IsDelegate( ifTo ) then
+        if Tko.Delegates.DelegateSourceKind( types, ifTo, from_ ) <> Tko.COER_NONE then return CONV_IFACE
+        if Tko.Delegates.BoundCallShape( types, ifTo, from_ ) then return CONV_IFACE   '' '@obj.Method': Sem decides
+        return CONV_NONE
+    end if
+    if types.IsDelegate( ifFrom ) then return CONV_NONE
 
     '' A fixed-length string converts as the string type it is. Its LENGTH plays no
     '' part, and cannot: fbc refuses 'byval x as zstring * 4' outright -- error 59,

@@ -1,0 +1,64 @@
+'' delegate.ti -- DELEGATES in the semantic layer: 'delegate sub( ... )' and
+'' 'delegate function( ... ) as T' (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md).
+''
+'' A delegate is a SYNTHETIC UDT, '__tko_delegate<sig id>', one per signature, built the way a
+'' span is (symbols/checkspan.tiko): three fields, { __invoke, __env, __drop }, all 'any ptr',
+'' and flagged TF_DELEGATE with the signature -- a procedure-pointer type -- as its 'inner'. It
+'' mangles as the instantiation 'TKODELEGATE( of <signature> )', so two units naming the same
+'' signature name one type. Its copy, assignment and destruction are the runtime's
+'' (lib/rt/src/oop/delegate.tiko), reached from the implicit structors (mir/lowerimpl.tiko).
+
+#ifndef __TKO_DELEGATE_BI__
+#define __TKO_DELEGATE_BI__
+
+#include once "tko.ti"
+#include once "symbols/symbol.ti"
+#include once "types/type.ti"
+#include once "ast/nodes.ti"
+#include once "symbols/resolve.ti"
+
+namespace Tko.Delegates
+
+    '' The delegate type of a signature -- a POINTER to a TK_PROC, as a procedure type
+    '' resolves -- created on first use. TYPE_NONE when 'sig' is no procedure pointer.
+    declare function DelegateTypeFor _
+        ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref names as Tko.Interner, byval sig as Tko.TypeId, _
+          byval at as Tko.SourceLoc ) as Tko.TypeId
+
+    '' The procedure type (the TK_PROC, not its pointer) a delegate is called as, or
+    '' TYPE_NONE when 't' is no delegate. Reads through a reference and const.
+    declare function DelegateProcOf _
+        ( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as Tko.TypeId
+
+    '' A CLOSURE TYPE'S SIGNATURE, noted on the type (TypeContext.SetClosureSig): its
+    '' '__fbinvoke' procedure's, less the closure parameter. 'ts' is the closure type's symbol.
+    declare sub NoteClosureSig _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval ts as Tko.Symbol ptr )
+
+    '' WHAT CONVERTS TO A DELEGATE of signature 'sig' implicitly (CLOSURES-0.2.0.md section
+    '' 4.2): a procedure pointer of that signature -- a procedure's address and a lambda that
+    '' captures nothing are both one -- and a closure whose invoke has it. The kind of
+    '' conversion, or COER_NONE. 'src' is the value's type, unqualified.
+    '' '@obj.Method' into delegate 'dt': 'src' is the method's procedure type, 'this' first.
+    declare function BoundCallShape _
+        ( byref types as Tko.TypeContext, byval dt as Tko.TypeId, byval src as Tko.TypeId ) as boolean
+    declare function DelegateSourceKind _
+        ( byref types as Tko.TypeContext, byval dt as Tko.TypeId, _
+          byval src as Tko.TypeId ) as Tko.CoercionKind
+
+    '' Two procedure types (TK_PROC, or pointers to one) called alike: the same result and
+    '' parameter types, const aside, and the same '...'.
+    declare function SameCallShape _
+        ( byref types as Tko.TypeContext, byval a as Tko.TypeId, byval b as Tko.TypeId ) as boolean
+
+    '' The byte offsets of the three fields -- fixed, and the runtime's TKORT_DELEGATE.
+    const DLG_INVOKE as int32 = 0
+    const DLG_ENV    as int32 = 8
+    const DLG_DROP   as int32 = 16
+    const DLG_SIZE   as int32 = 24
+
+end namespace
+
+#endif

@@ -1,0 +1,26 @@
+'' delegatekw.tiko -- 'delegate sub( ... )' / 'delegate function( ... ) as T', a DELEGATE type
+'' (claude-docs docs/tiko-comparison/CLOSURES-0.2.0.md section 4.1).
+''
+'' CONTEXTUAL: the IDENTIFIER 'delegate', and only directly before SUB or FUNCTION in a type
+'' position (TypeRef). The vendored corpus uses it as an ordinary name -- a macro parameter in
+'' pointers/procptr-low-level-delegate.bas -- so it is not reserved, and nothing that compiles
+'' today changes meaning: 'delegate sub' was a syntax error in a type position.
+
+#import "std/containers"
+#include once "parser/expr.ti"
+#include once "support/text.ti"
+
+namespace Tko.Parse
+
+function AcceptDelegateKw( byref p as Tko.ParserState ) as boolean
+    if Peek( p ) <> Tko.TK_IDENT then return false
+    if HasTok( p, p.pos + 1 ) = false then return false
+    dim as Tko.TokenKind dk = cast( Tko.TokenKind, p.toks->At( p.pos + 1 ).kind )
+    if (dk <> Tko.KW_SUB) andalso (dk <> Tko.KW_FUNCTION) then return false
+    dim as string sp = p.names->Spelling( cast( Tko.InternId, Cur( p ).literal ) )
+    if Tko.Text.LowerAscii( sp ) <> "delegate" then return false
+    Advance( p )
+    return true
+end function
+
+end namespace

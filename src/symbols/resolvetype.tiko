@@ -495,6 +495,18 @@ function ResolveTypeRefAt_ _
             '' reason the repair has to be in place.
             c.pendProcTypeId.Push( cast( uint32, c.types->Inner( pf ) ) )
         end if
+        '' 'delegate function( ... )': the signature's DELEGATE type, not the pointer
+        '' (symbols/delegate.ti). A pended signature is mended in place, so the delegate
+        '' built on it now is the one every use keeps.
+        if (sp->extra and Tko.PF_DELEGATE) <> 0 then
+            dim as Tko.TypeId dt = Tko.Delegates.DelegateTypeFor( _
+                *c.syms, *c.types, *c.names, pf, c.ast->Loc( id ) )
+            if (dt <> Tko.TYPE_NONE) andalso ((n->flags and Tko.NF_CONST) <> 0) then
+                dt = c.types->Qualify( dt, Tko.TF_CONST )
+            end if
+            c.info->SetType( id, dt )
+            return dt
+        end if
         if (n->flags and Tko.NF_CONST) <> 0 then
             pf = c.types->Qualify( pf, Tko.TF_CONST )
         end if

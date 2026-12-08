@@ -472,7 +472,9 @@ private function InferProcTypeArgs_ _
         dim as Tko.InternId want = IdentNameOf( c, gnm )
         if want = 0 then return false
 
-        dim as Tko.TypeId got = Tko.TYPE_NONE
+        '' A LAMBDA'S DECLARED TYPES, through a delegate parameter, answer first: genericinfer.tiko.
+        dim as Tko.TypeId got = DelegateAnswer_( c, gp, cl, want, scope_ )
+        if got <> Tko.TYPE_NONE then outT.Push( cast( uint32, got ) ) : continue for
         for k as int32 = 0 to gp->count - 1
             if k >= cl->count then exit for
             dim as Tko.NodeId prm = c.ast->ChildAt( gp->first, k )
@@ -490,9 +492,8 @@ private function InferProcTypeArgs_ _
             '' a name with no body and no result, WITH NO DECLINE to say so.
             '' fbc emits '_Z5DerefIiEPi( &V$0 )' and the program prints ok.
             ''
-            '' One level, a bare 'T': the argument's pointer is stripped, T binds to the POINTEE.
-            '' A POINTER TYPE-REF WRAPS: the OUTER node carries NF_PTR and its 'a' is the
-            '' pointee's own type-ref, so the name is one level in, not on the flagged node.
+            '' One level, a bare 'T': the argument's pointer is stripped, T binds to the POINTEE. A POINTER
+            '' TYPE-REF WRAPS: the OUTER node carries NF_PTR and its 'a' is the pointee's own type-ref.
             dim as boolean isPtrParam = ((tn->flags and Tko.NF_PTR) <> 0)
             dim as Tko.InternId ptrName = 0
             if isPtrParam andalso (tp->a <> Tko.NODE_NONE) then

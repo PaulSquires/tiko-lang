@@ -1,0 +1,124 @@
+'' semdelegate.tiko -- the post-Check judgement of a conversion TO A DELEGATE (claude-docs
+'' docs/tiko-comparison/CLOSURES-0.2.0.md section 4.2), called from IfaceConvJudged_ -- so from
+'' every initialiser, assignment, argument and result JudgeConversion_ and ArgIfaceJudged_ see.
+''
+'' What converts implicitly is a procedure pointer of the delegate's signature (a procedure's
+'' address, a lambda that captures nothing), a closure whose invoke has it, and 'nullptr'.
+'' Nothing converts implicitly OUT of a delegate. Each conversion is RECORDED on the value
+'' (SetCoercion, COER_DLG_*: item 2's "Check decides, MIR follows") and the value made
+'' 'cast( D, v )', as an interface conversion is, so lowering has one place that builds a
+'' delegate (mir/lowerdelegate.tiko) and reads the kind there.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "symbols/modsym.ti"
+#include once "types/udtlayout.ti"
+#include once "symbols/delegate.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' THE 'nullptr' CONSTANT, through parentheses (semiface.tiko's IsNullptr_, which is private).
+private function IsNullptrConst_( byref c as Ctx, byval n as NodeId ) as boolean
+    while (n <> NODE_NONE) andalso (c.ast->Kind( n ) = N_PAREN)
+        dim as ListPayload ptr pl = c.ast->ListOf( n )
+        if pl->count <> 1 then return false
+        n = cast( NodeId, c.ast->ChildSlot( pl->first ) )
+    wend
+    if (n = NODE_NONE) orelse (c.ast->Kind( n ) <> N_IDENT) then return false
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_CONSTANT )) then return false
+    return c.names->Spelling( c.names->Fold( s->name ) ) = "nullptr"
+end function
+
+'' The value an initialiser, an assignment or a 'return' converts; the node itself otherwise.
+private function DlgValueNode_( byref c as Ctx, byval at as NodeId ) as NodeId
+    if at = NODE_NONE then return NODE_NONE
+    dim as NodeCategory cat = NodeKindCategory( c.ast->Kind( at ) )
+    if cat = NCAT_EXPR then return at
+    if (cat = NCAT_STMT) orelse (cat = NCAT_DECL) then return c.ast->StmtOf( at )->b
+    return NODE_NONE
+end function
+
+'' A LAMBDA WRITTEN WHERE A DELEGATE IS WANTED, capturing 'byref' a procedure's variable: TKO1311 at
+'' each such capture. A closure VARIABLE converted later is not traced back to its lambda.
+private sub WarnByrefCaptures_( byref c as Ctx, byval n as NodeId )
+    while (n <> NODE_NONE) andalso (c.ast->Kind( n ) = N_PAREN)
+        dim as ListPayload ptr pl = c.ast->ListOf( n )
+        if pl->count <> 1 then return
+        n = cast( NodeId, c.ast->ChildSlot( pl->first ) )
+    wend
+    if (n = NODE_NONE) orelse (c.ast->Kind( n ) <> N_CLOSURE) then return
+    dim as StmtPayload ptr sp = c.ast->StmtOf( n )
+    for k as int32 = 0 to sp->count - 1
+        dim as NodeId cn = c.ast->ChildAt( sp->first, k )
+        if c.ast->Kind( cn ) <> N_IDENT then continue for
+        if (c.ast->Flags( cn ) and NF_BYREF) = 0 then continue for
+        '' A VARIABLE THAT OUTLIVES EVERY FRAME -- shared, static, or the module's own -- cannot dangle.
+        dim as Symbol ptr vs = c.syms->SymbolAt( c.info->RefOf( cn ) )
+        if vs <> nullptr then
+            if (vs->flags and (SYMF_SHARED or SYMF_STATIC)) <> 0 then continue for
+            dim as SymScope ptr vsc = c.syms->ScopeAt( vs->parent )
+            if vsc <> nullptr then
+                select case cast( ScopeKind, vsc->kind )
+                case SCOPEK_GLOBAL, SCOPEK_MODULE, SCOPEK_NAMESPACE : continue for
+                end select
+            end if
+        end if
+        c.diags->Report( TKO1311, PointRange( c.ast->Loc( cn ) ), c.names->Spelling( c.ast->IdentOf( cn )->name ) )
+    next
+end sub
+
+function DelegateConvJudged_ _
+    ( byref c as Ctx, byval at as NodeId, byval lt as TypeId, byval rt as TypeId ) as boolean
+
+    dim as boolean lD = c.types->IsDelegate( lt )
+    dim as boolean rD = c.types->IsDelegate( rt )
+    if (lD orelse rD) = false then return false
+    if c.types->Unqualify( lt ) = c.types->Unqualify( rt ) then return false
+    if lD then
+        dim as NodeId v = DlgValueNode_( c, at )
+        dim as CoercionKind k = COER_NONE
+        if IsNullptrConst_( c, v ) then
+            k = COER_DLG_NULL
+        else
+            k = Tko.Delegates.DelegateSourceKind( *c.types, lt, rt )
+        end if
+        '' '@obj.Method' BINDS obj: the method's signature less its 'this' is the delegate's.
+        if k = COER_NONE then
+            dim as Symbol ptr ms, mo
+            if MethodAddrThroughObject_( c, v, ms, mo ) <> NODE_NONE then
+                if Tko.Delegates.BoundCallShape( *c.types, lt, rt ) then k = COER_DLG_BOUND
+            end if
+        end if
+        if (k = COER_DLG_CLOSURE) andalso (v <> NODE_NONE) then WarnByrefCaptures_( c, v )
+        if (k <> COER_NONE) andalso (v <> NODE_NONE) then
+            c.info->SetCoercion( v, k, c.types->Unqualify( lt ), SYMBOL_NONE )
+            WrapConvCast_( c, v, c.types->Unqualify( lt ) )
+            return true
+        end if
+    end if
+    c.diags->Report( TKO1009, PointRange( c.ast->Loc( at ) ), c.types->Name( rt ), c.types->Name( lt ), _
+                     iif( lD, ": the signatures differ", "" ) )
+    return true
+end function
+
+'' '=' AND '<>' WITH A DELEGATE ON ONE SIDE AND 'nullptr' ON THE OTHER: empty or not. Delegates
+'' have no other equality (CLOSURES-0.2.0.md section 4.3) -- two closures with equal captures are
+'' not meaningfully the same handler.
+function DelegateCompareJudged_ _
+    ( byref c as Ctx, byval id as NodeId, byref opnm as string, byval lt as TypeId, byval rt as TypeId ) as boolean
+    dim as boolean lD = c.types->IsDelegate( lt ), rD = c.types->IsDelegate( rt )
+    if (lD orelse rD) = false then return false
+    dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
+    dim as boolean ok = ((opnm = "=") orelse (opnm = "<>")) andalso (lD xor rD)
+    if ok then ok = IsNullptrConst_( c, iif( lD, bp->rhs, bp->lhs ) )
+    if ok = false then c.diags->Report( TKO0720, PointRange( c.ast->Loc( id ) ), opnm )
+    return true
+end function
+
+end namespace
