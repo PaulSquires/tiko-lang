@@ -40,9 +40,9 @@ thread-safe runtime: true
 
 | Profile | Options |
 |---|---|
-| `debug` | `-g -exx -O0`: a [checked build](checked.md), with debug information |
+| `debug` | `-g -exx -O0 -eoverflow -etrace`: a [checked build](checked.md), with debug information |
 | `release` | `-O2` |
-| `asan` | `-g -exx -O1 -fsanitize=address`: [AddressSanitizer](../testing/asan.md) |
+| `asan` | `-g -exx -O1 -fsanitize=address -eoverflow -etrace`: [AddressSanitizer](../testing/asan.md) |
 | `none` | nothing: `--options` alone says how it is built (`tiko build --profile none --options "-O2"`), as tkEdit builds a project |
 
 All four are built in. A `[profile.name]` table changes one or declares another:
@@ -53,6 +53,8 @@ All four are built in. A `[profile.name]` table changes one or declares another:
 | `opt` | the optimisation level, `0` to `3`, or `"s"` for size |
 | `errors` | the checks: `"e"`, `"ex"`, `"exx"`, or `""` for none |
 | `debug` | whether `-g` is given |
+| `overflow` | whether `-eoverflow` is given |
+| `trace` | whether `-etrace` is given |
 | `options` | further compiler options |
 
 Each profile writes to its own directory, `out/debug`, `out/release`,

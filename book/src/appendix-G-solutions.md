@@ -83,4 +83,4 @@ A solution is one way to do the exercise, not the only one. Several build on a c
 | 36.2 | Capstone: a Cross-Platform Notepad | Make a new document use the line ending of the system it was started on, through a `NewDocument` function and `#if`, while a file that was read keeps its own. | `ch36/solutions/ex36-02.tiko` |
 | 36.3 | Capstone: a Cross-Platform Notepad | Add Find Previous (Shift+F3) to `textfile` and to the Edit menu: the last match that ends at or before the start of the selection, wrapping around to the bottom. | `ch36/solutions/ex36-03.tiko` |
 
-<!-- 74 solutions of 210 exercises, generated 2026-11-29 -->
+<!-- 74 solutions of 210 exercises, generated 2026-12-08 -->

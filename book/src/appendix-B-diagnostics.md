@@ -796,4 +796,4 @@ Text like ‹arg1› marks where the compiler substitutes a name, type or path.
 | `TKO1308` | error | interpolated string: a hole cannot be only a literal; for a brace in the text (a regular expression's '{3}'), write '{{3}}', or use "...", which has no holes |
 | `TKO1309` | error | interpolated string: the alignment ‹arg1› |
 
-<!-- 693 rows, generated 2026-12-01 from src/diag/diagids.ti at a0eaa44ce -->
+<!-- 693 rows, generated 2026-12-08 from src/diag/diagids.ti at a0eaa44ce -->
