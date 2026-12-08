@@ -1,0 +1,13 @@
+'' A '.rc' WITH '\251' (©) IN A VERSIONINFO STRING BUILDS. Every FreeBASIC template's
+'' LegalCopyright has one, and GoRC reads high bytes in codepage 1252; llvm-rc's
+'' default codepage takes ASCII only and failed "Non-ASCII 8-bit codepoint (169)"
+'' (a user report). tiko passes llvm-rc '-c 1252'. Probed against fbc 1.10.1: both
+'' give U+00A9 for '\251' and U+20AC for '\200'.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.rc-codepage
+'' COPY: tests/driver/src/rc-codepage.rc => build/.rc-codepage/r.rc
+'' COPY: tests/driver/src/res.bas => build/.rc-codepage/r.bas
+'' ARGS: -target windows-x86_64 build/.rc-codepage/r.bas build/.rc-codepage/r.rc -o build/.rc-codepage/r.exe
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: build/.rc-codepage/r.exe

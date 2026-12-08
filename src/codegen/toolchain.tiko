@@ -500,6 +500,13 @@ end function
 '' prints, plus '-idirafter' -- and hands llvm-rc the result. '-I <rc's dir>' keeps
 '' an ICON or MANIFEST path resolving where llvm-rc looked for it before: beside the
 '' '.rc', which the preprocessed file is not.
+''
+'' '-c 1252' BECAUSE GoRC IS 1252. llvm-rc's default codepage takes ASCII only, so a
+'' VERSIONINFO 'VALUE "LegalCopyright", "Copyright \251 2026"' -- the © every
+'' FreeBASIC template writes -- failed with "Non-ASCII 8-bit codepoint (169)". Probed
+'' with fbc 1.10.1: GoRC maps '\200' to U+20AC and '\251' to U+00A9, escaped or raw,
+'' and does not decode UTF-8; llvm-rc -c 1252 gives the same UTF-16 for all three.
+'' A '#pragma code_page' in the '.rc' still overrides it.
 private function RcHeaderDir_( byref incPaths as Tko.StrVec ) as string
     for i as int32 = incPaths.Count - 1 to 0 step -1
         dim as string d = incPaths[i] & "/win/rc"
@@ -514,7 +521,7 @@ function CompileRc _
 
     if FileExists_( t.rcExe ) = false then return -1
     dim as string hdrDir = RcHeaderDir_( incPaths )
-    if len( hdrDir ) = 0 then return Exec_( t, t.rcExe, "-fo " & Q( resPath ) & " " & Q( rcPath ) )
+    if len( hdrDir ) = 0 then return Exec_( t, t.rcExe, "-c 1252 -fo " & Q( resPath ) & " " & Q( rcPath ) )
 
     dim as string rcDir = "."
     for i as int32 = len( rcPath ) to 1 step -1
@@ -525,7 +532,7 @@ function CompileRc _
     dim as int32 rc = Exec_( t, t.clangExe, "--driver-mode=gcc -target x86_64-pc-windows-msvc-coff -E -xc " & _
                                              "-DRC_INVOKED -idirafter " & Q( hdrDir ) & " " & Q( rcPath ) & _
                                              " -o " & Q( ppPath ) )
-    if rc = 0 then rc = Exec_( t, t.rcExe, "-no-preprocess -I " & Q( rcDir ) & " -fo " & Q( resPath ) & " " & Q( ppPath ) )
+    if rc = 0 then rc = Exec_( t, t.rcExe, "-no-preprocess -c 1252 -I " & Q( rcDir ) & " -fo " & Q( resPath ) & " " & Q( ppPath ) )
     kill( ppPath )
     return rc
 end function
