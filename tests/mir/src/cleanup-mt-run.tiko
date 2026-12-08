@@ -1,0 +1,40 @@
+'' -fcleanup-on-error across goroutines: the chain is per thread, and a goroutine runs to
+'' completion on one scheduler worker, so a walk stays inside its own goroutine. Goroutine 3 raises
+'' under its own ON LOCAL ERROR; its two Guards are destroyed, one by the walk and one on the way
+'' out, and goroutines 1 and 2 are untouched. Each writes only its own slot.
+#import "std/tasks"
+using tasks
+dim shared as int32 destroyed( 1 to 3 )
+type Guard
+    as int32 n
+    declare destructor( )
+end type
+destructor Guard( )
+    destroyed( this.n ) += 1
+end destructor
+
+sub Fails( byval n as int32 )
+    dim as Guard g : g.n = n
+    if n = 3 then error 5
+end sub
+
+sub Worker( byval n as int32, byval done as SendChan( of int32 ) )
+    on local error goto wh
+    dim as Guard g : g.n = n
+    Fails( n )
+    done.Send( n )
+    exit sub
+wh:
+    done.Send( -n )
+end sub
+
+dim done as Channel( of int32 ) = Channel( of int32 )( 4 )
+for i as int32 = 1 to 3
+    spawn Worker( i, done )
+next
+dim as int32 r, total
+for i as int32 = 1 to 3
+    done.Receive( r ) : total += r
+next
+print "total "; total
+print "destroyed "; destroyed( 1 ); destroyed( 2 ); destroyed( 3 )

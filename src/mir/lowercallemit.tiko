@@ -30,7 +30,8 @@ namespace Tko.Mir
 '' the caller has already produced the operands the way the parameters want them.
 function EmitDirectCall_ _
     ( byref c as Ctx, byval sym as Tko.SymbolId, byval rt as MirType, _
-      byref args as containers.Array( of uint32 ), byval withSret as boolean = false ) as MirValue
+      byref args as containers.Array( of uint32 ), byval withSret as boolean = false, _
+      byval withThis as boolean = false ) as MirValue
 
     dim as MirValue none_
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( sym )
@@ -67,7 +68,7 @@ function EmitDirectCall_ _
         '' of the arity failures the sweep records. lowercall.tiko has always reported
         '' both hidden parameters here and says why in its own comment; this is the
         '' same rule, and the site that did not follow it.
-        SignatureFromProc( c, decl, pn, withSret, false )
+        SignatureFromProc( c, decl, pn, withSret, withThis )
         fidx = c.m->functions.Count - 1
     end if
 

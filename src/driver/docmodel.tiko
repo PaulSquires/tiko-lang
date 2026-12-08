@@ -18,6 +18,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/doc.ti"
 #include once "driver/modresolve.ti"
 #include once "driver/modbuild.ti"
@@ -558,7 +559,7 @@ end sub
 
 private function WriteFile_( byref path_ as string, byref text as string ) as boolean
     dim as string d = Tko.Modules.DirOfFile( path_ )
-    if (len( d ) > 0) andalso (fs.IsDir( d ) = false) then fs.CreateDirAll( d )
+    if (len( d ) > 0) andalso (fs.IsDir( d ) = false) then TKO_DISCARD fs.CreateDirAll( d )
     if fs.IsDir( path_ ) then return false
     dim as int32 f = freefile
     if open( path_ for output as #f ) <> 0 then return false

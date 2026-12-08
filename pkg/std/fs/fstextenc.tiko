@@ -207,7 +207,11 @@ public function AppendAllText( byref p as const ustring, byref s as const ustrin
     dim as Array( of ubyte ) w
     if( isNew andalso isUtf andalso enc.Bom ) then
         dim as Array( of ubyte ) bom
+#ifdef __TIKO_DISCARD__
+        discard codec.EncodeText( "", enc, bom )
+#else
         codec.EncodeText( "", enc, bom )
+#endif
         for i as long = 0 to bom.Count( ) - 1
             w.Push( bom[i] )
         next

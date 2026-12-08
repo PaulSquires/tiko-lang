@@ -21,6 +21,7 @@ Looking for a function by what it does? The [Function Finder](Function-Finder) g
 - [Sum Types](Category-Sum-Types) — 1 pages
 - [Lambdas](Category-Lambdas) — 1 pages
 - [Delegates](Category-Delegates) — 1 pages
+- [Error Propagation](Category-Error-Propagation) — 1 pages
 - [Block Strings](Category-Block-Strings) — 1 pages
 - [String Interpolation](Category-String-Interpolation) — 1 pages
 - [Partial Types](Category-Partial-Types) — 1 pages

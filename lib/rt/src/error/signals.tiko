@@ -194,7 +194,9 @@ private sub tkort_gen_handler cdecl ( byval sig as int32 )
 	if( ectx->handler <> nullptr ) then tkort_sigBusy = 0
 
 	'' The user's ON ERROR handler, if the program installed one. The context
-	'' exists, so fb_ErrorThrowEx allocates nothing.
+	'' exists, so fb_ErrorThrowEx allocates nothing. -fcleanup-on-error's walk is skipped:
+	'' after a fault memory may be corrupt, and the cleanups would run on it.
+	ectx->cln_skip = 1
 	dim as FB_ERRHANDLER handler = tkrt_ErrorThrowEx( tkort_sigTb(sig).errnum, -1, nullptr, nullptr, nullptr )
 	if( handler <> nullptr ) then handler( )
 

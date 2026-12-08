@@ -32,6 +32,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/modscan.ti"
 #include once "driver/modresolve.ti"
 #include once "support/diskcache.ti"
@@ -206,7 +207,7 @@ sub ScanRecordClose( byref rec as ScanRecord, byref keep as Tko.StrVec )
         wend
     next
     dim as string sd = DirOfFile( rec.path_ )
-    if fs.IsDir( sd ) = false then fs.CreateDirAll( sd )
+    if fs.IsDir( sd ) = false then TKO_DISCARD fs.CreateDirAll( sd )
     Tko.DiskCache.Commit( rec.path_, t, 9 )
 end sub
 

@@ -413,6 +413,7 @@ private sub ResolveAmbiguous _
     ( byref c as Ctx, byval id as Tko.NodeId, byval scope_ as Tko.ScopeId )
 
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
+    DiscardStmt_( c, id, sp, scope_ )   '' 'discard f( x )' is the call statement 'f( x )': mustuse.tiko
     WalkExpr( c, sp->a, scope_ )
     WalkExpr( c, sp->b, scope_ )
     for i as int32 = 0 to sp->count - 1

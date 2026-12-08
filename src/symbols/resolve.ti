@@ -59,6 +59,14 @@ namespace Tko
         COER_DLG_CLOSURE    '' a closure: moved or copied into a heap block, refcounted
         COER_DLG_NULL       '' 'nullptr': the empty delegate
         COER_DLG_BOUND      '' '@obj.Method': { the method, the object, null } -- via is the method
+        '' THE POSTFIX '?' (claude-docs docs/tiko-comparison/ERRORS-0.2.0.md section 4.1; symbols/semtry.tiko,
+        '' lowered by mir/lowertry.tiko), on the '?' node: the target is the enclosing function's result
+        '' type, and via the constructor that makes its failure type from the operand's (none: the same).
+        COER_TRY_OPT        '' 'o?' over an Optional: an empty one returns None
+        COER_TRY_RES        '' 'r?' over a Result: a failed one returns Fail( its reason )
+        '' ...and on the BODY of a procedure that holds one: its result is not built at entry, since a
+        '' '?' builds it on its way out as a 'return' does (mir/lowerprocret.tiko BodyReturnsValue_).
+        COER_TRY_BODY
     end enum
 
     '' Per-node annotations. Dense arrays indexed by NodeId: the AST is contiguous, so

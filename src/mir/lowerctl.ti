@@ -52,6 +52,11 @@ declare function RelocateUdt_ _
     declare sub CloseScope( byref c as Ctx )
     declare sub EmitCleanupsTo( byref c as Ctx, byval outermost as int32 )
     declare sub EmitCleanupsFrom( byref c as Ctx, byval firstEntry as int32 )
+    declare sub EmitCleanupAction_( byref c as Ctx, byval nd as uint32, byval sl as int32, byval ty as uint32 )
+    '' lowercleanerr.tiko -- -fcleanup-on-error's state stores: before cleanup entry i runs, and
+    '' at the start of a statement.
+    declare sub CleanEntry_( byref c as Ctx, byval i as int32 )
+    declare sub CleanStmt_( byref c as Ctx, byval id as Tko.NodeId )
     '' ...and the size LEN and SIZEOF report for it, which for an array is its
     '' ELEMENT's -- mir/lowerterm.tiko says why, and what fbc answers.
     declare function MeasuredSizeOfType_( byref c as Ctx, byval t as Tko.TypeId ) as int32

@@ -140,6 +140,18 @@ type FB_ERRORCTX field = 1
 	'' procedure frames, and the head as it was when ON ERROR armed the jump above.
 	as any ptr       frame_top
 	as any ptr       jmp_frame
+	'' -fcleanup-on-error (err/throw.tiko, the compiler's mir/lowercleanerr.tiko): the head of
+	'' the chain of opted-in frames that have cleanups, and the state of a walk in progress --
+	'' 1 on the way to the handler, 2 on the way to an abort, with what the abort will say. The
+	'' chain's depth when ON ERROR armed is INSIDE jmp_raw, past every jmp_buf (throw.tiko
+	'' hJmpDepth), so ON LOCAL ERROR's save and restore of the buffer carry it too.
+	as any ptr       cln_top
+	as int32         cln_mode
+	as int32         cln_skip      '' a hardware fault's throw: no walk (error/signals.tiko)
+	as int32         cln_errnum
+	as int32         cln_line
+	as zstring ptr   cln_mod
+	as zstring ptr   cln_msg
 end type
 
 '' ================================================================== macros

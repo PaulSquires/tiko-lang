@@ -132,6 +132,7 @@ namespace Tko
     '' The debug and asan build profiles turn both on (build/plan.tiko).
     OPT( OPT_EOVERFLOW,   "-eoverflow",   OPTK_FLAG, OPTCAT_OUTPUT, "", "signed integer overflow is runtime error 20: + - * and negation, and an implicit narrowing into byte/short/long" )
     OPT( OPT_ETRACE,      "-etrace",      OPTK_FLAG, OPTCAT_OUTPUT, "", "a runtime error or a crash prints the chain of procedures that led to it, with each one's line" )
+    OPT( OPT_FCLEANUP,    "-fcleanup-on-error", OPTK_FLAG, OPTCAT_OUTPUT, "", "a runtime error runs the destructors and defers of the procedures it leaves, before its handler or the abort" )
     OPT( OPT_OPTLEVEL,  "-O",         OPTK_JOINED,OPTCAT_OUTPUT,  "level",    "optimisation level 0-3, or s for size" )
     OPT( OPT_MT,        "-mt",        OPTK_FLAG,  OPTCAT_OUTPUT,  "",         "link the thread-safe runtime" )
     '' fbc's '-pic'. '-dll' implies it on Linux; this asks for it without one -- a '-c' or
@@ -329,7 +330,8 @@ namespace Tko
         as boolean threadSafe    '' -mt as WRITTEN; the link's answer is LinkThreadSafe( ctx )
         '' -fsanitize=address. Not an errFlags bit: errFlags is __FB_ERR__, which fbc defines.
         as boolean sanitizeAddress
-        '' tiko's own checks, for the same reason not errFlags bits: 1 -eoverflow, 2 -etrace.
+        '' tiko's own checks, for the same reason not errFlags bits: 1 -eoverflow, 2 -etrace,
+        '' 4 -fcleanup-on-error.
         as int32   tikoChecks
         as boolean guiSubsystem  '' -s gui; console (false) is fbc's default too
         as int64   stackSize     '' -t, in BYTES: a Windows link's stack reserve and commit; 2 MB default

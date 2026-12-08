@@ -1,0 +1,11 @@
+'' TKO_DISCARD f( x ): 'discard f( x )' (TKO1151, a must-use result dropped on purpose) for the
+'' compiler's own sources, which the pinned seed also compiles. The seed has no 'discard', so for
+'' it the word expands to nothing and the line is the plain call it always was. Replace with
+'' 'discard' once the seed knows it.
+#ifndef TKO_DISCARD
+#ifdef __TIKO_DISCARD__
+#define TKO_DISCARD discard
+#else
+#define TKO_DISCARD
+#endif
+#endif

@@ -1,0 +1,273 @@
+'' lowercleanerr.tiko -- -fcleanup-on-error: a runtime error runs the cleanups of the frames it
+'' leaves (claude-docs tiko-comparison/ERRORS-0.2.0.md section 4.3, Part C, Option 1).
+''
+'' FREEBASIC RUNS NONE OF THEM, and that stays the default: ON ERROR's longjmp (and fbc's
+'' computed goto before it) abandons every frame between the throw and the handler, and the
+'' vendored com/comptr-error-path.bas pins that down. With this flag, an opted-in procedure
+'' that registers a cleanup keeps a RECORD on its stack, linked into the thread's chain:
+''
+''     0 prev   8 ctx   16 -etrace's head   24 state (i32)   28 depth   32 a setjmp buffer
+''
+'' lib/rt/src/err/throw.tiko owns the layout and the walk. The thrower, before it jumps to
+'' the handler or aborts, longjmps into each record deeper than the handler in turn; the
+'' frame's LANDING BLOCK reads 'state', runs the cleanups it says are live, newest first,
+'' and calls tko_CleanContinue for the next record.
+''
+'' THE STATE IS A NUMBER FOR A STACK OF LIVE CLEANUPS. The cleanup columns (lowerclean.tiko)
+'' say at every point of the lowering which actions are live; each distinct stack gets a
+'' number here, interned as (action, the number of the stack below it). A landing block
+'' becomes a switch over the numbers into a chain of blocks, one per action, each falling to
+'' the one below -- what MSVC's x86 SEH state tables do.
+''
+'' THE NUMBER IS STORED AT EVERY STATEMENT START and before every cleanup action runs, so it
+'' never names an object that is not built or is already destroyed: a local registered
+'' during a statement joins at the next one, and an action leaves the state before it runs.
+'' An error in the middle of the statement that built it leaks that one object rather than
+'' destroying it twice.
+''
+'' A PROCEDURE WITH NO CLEANUP PAYS NOTHING. Whether it has one is known only once its body
+'' is lowered, so the push goes into an empty block between the prologue and the body, filled
+'' at the end: with the push and the setjmp when some state was numbered, with a plain branch
+'' when none was. The pops are appended before every 'ret' the same way -etrace's are.
+
+#import "std/containers"
+#include once "mir/lowerall.ti"
+
+namespace Tko.Mir
+
+const CLN_REC_BYTES = 576    '' throw.tiko's TKORT_CLNREC
+const CLN_STATE_OFF = 24
+
+'' base + off, as a pointer: a field of the record.
+private function FieldAddr_( byref c as Ctx, byval slot as int32, byval off as int32 ) as MirValue
+    dim as MirValue base_
+    base_.kind = cast( uint8, MV_LOCAL )
+    base_.ty = cast( uint8, MT_PTR )
+    base_.id = slot
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FIELD_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.a = base_
+    fa.imm = off
+    return Emit( c, fa )
+end function
+
+private function StateAddr_( byref c as Ctx, byval slot as int32 ) as MirValue
+    return FieldAddr_( c, slot, CLN_STATE_OFF )
+end function
+
+'' A local the landing reads or writes, once, not the record itself.
+private sub KeepLocal_( byref c as Ctx, byref keep as containers.Array( of int32 ), _
+                        byval rec as int32, byref v as MirValue )
+    if v.kind <> cast( uint8, MV_LOCAL ) then return
+    if cast( int32, v.id ) = rec then return
+    for q as int32 = 0 to keep.Count - 1
+        if keep[q] = cast( int32, v.id ) then return
+    next
+    keep.Push( cast( int32, v.id ) )
+end sub
+
+'' The number of the stack made of this procedure's live entries below 'n'.
+private function CleanStateOf_( byref c as Ctx, byval n as int32 ) as uint32
+    dim as uint32 s = 0
+    for i as int32 = c.clnBase to n - 1
+        dim as uint32 nd = c.cleanupNode[i]
+        dim as int32 sl = c.cleanupSlot[i]
+        dim as uint32 ty = 0
+        if i < c.cleanupType.Count then ty = c.cleanupType[i]
+        dim as int32 j = i - c.clnBase
+        '' THE CACHE, checked rather than trusted: an index is reused once a scope pops.
+        if j < c.clnSer.Count then
+            dim as uint32 k = c.clnSer[j]
+            if k > 0 then
+                if (c.clnParent[k - 1] = s) andalso (c.clnNode[k - 1] = nd) andalso _
+                   (c.clnSlotOf[k - 1] = sl) andalso (c.clnType[k - 1] = ty) then
+                    s = k
+                    continue for
+                end if
+            end if
+        end if
+        dim as uint32 found = 0
+        for k as int32 = 0 to c.clnNode.Count - 1
+            if (c.clnParent[k] = s) andalso (c.clnNode[k] = nd) andalso _
+               (c.clnSlotOf[k] = sl) andalso (c.clnType[k] = ty) then
+                found = cast( uint32, k + 1 )
+                exit for
+            end if
+        next
+        if found = 0 then
+            c.clnParent.Push( s ) : c.clnNode.Push( nd )
+            c.clnSlotOf.Push( sl ) : c.clnType.Push( ty )
+            found = cast( uint32, c.clnNode.Count )
+        end if
+        while c.clnSer.Count <= j
+            c.clnSer.Push( 0 )
+        wend
+        c.clnSer[j] = found
+        s = found
+    next
+    return s
+end function
+
+private sub CleanStore_( byref c as Ctx, byval n as int32 )
+    if (c.clnFn = nullptr) orelse (c.clnFn <> c.f) orelse c.clnLanding then return
+    if c.curBlock < 0 then return
+    if n < c.clnBase then n = c.clnBase
+    '' NOTHING NUMBERED YET: the state is still the 0 the push stored.
+    if (n = c.clnBase) andalso (c.clnNode.Count = 0) then return
+    dim as uint32 s = CleanStateOf_( c, n )
+    StoreThrough( c, StateAddr_( c, c.clnSlot ), ConstInt( c, s, MT_I32 ) )
+end sub
+
+sub CleanEntry_( byref c as Ctx, byval i as int32 )
+    CleanStore_( c, i )
+end sub
+
+sub CleanStmt_( byref c as Ctx, byval id as Tko.NodeId )
+    select case c.ast->Kind( id )
+    case Tko.N_BLOCK, Tko.N_LABEL : return
+    end select
+    CleanStore_( c, c.cleanupNode.Count )
+end sub
+
+private sub CleanCall_( byref c as Ctx, byval r as RtlId, byval slot as int32 )
+    dim as containers.Array( of uint32 ) a
+    a.Push( cast( uint32, MV_LOCAL ) ) : a.Push( cast( uint32, slot ) )
+    EmitRtl( c, r, a )
+end sub
+
+sub BeginCleanFrame_( byref c as Ctx, byref fr as ProcFrame )
+    fr.clean = ((c.tikoChecks and 4) <> 0) andalso (c.curBlock >= 0)
+    if fr.clean = false then return
+    fr.savedClnSlot = c.clnSlot : fr.savedClnFn = c.clnFn : fr.savedClnBase = c.clnBase
+    fr.savedParent = c.clnParent : fr.savedNode = c.clnNode : fr.savedSlotOf = c.clnSlotOf
+    fr.savedType = c.clnType : fr.savedSer = c.clnSer
+    c.clnParent.Clear( ) : c.clnNode.Clear( ) : c.clnSlotOf.Clear( )
+    c.clnType.Clear( ) : c.clnSer.Clear( )
+    fr.clnRec = NewTempLocal( c, MT_AGG, CLN_REC_BYTES )
+    fr.setupB = NewBlock( c, "cln.setup" )
+    fr.bodyB = NewBlock( c, "cln.body" )
+    Terminate( c, MTERM_BR, fr.setupB, -1, NoVal( ) )
+    c.curBlock = fr.bodyB
+    c.clnSlot = fr.clnRec : c.clnFn = c.f : c.clnBase = c.cleanupNode.Count
+end sub
+
+sub EndCleanFrame_( byref c as Ctx, byref fr as ProcFrame )
+    if fr.clean = false then return
+    dim as int32 savedBlk = c.curBlock
+    dim as int32 n = c.clnNode.Count
+    if n > 0 then
+        '' THE POPS, before every 'ret' -- and in a last block still open, which the repair after
+        '' EndProcFrame_ would make a 'ret': it is made one here, before the landing blocks
+        '' follow it and the repair would make it a fall-through into them instead.
+        dim as int32 nb = c.f->blocks.Count
+        if c.f->blocks[nb - 1].term = cast( uint8, MTERM_NONE ) then
+            c.st->blocksRepaired += 1
+            c.f->blocks[nb - 1].term = cast( uint8, MTERM_RET )
+        end if
+        for bi as int32 = 0 to nb - 1
+            if c.f->blocks[bi].term <> cast( uint8, MTERM_RET ) then continue for
+            c.curBlock = bi
+            CleanCall_( c, RTL_CLEAN_POP, fr.clnRec )
+        next
+    end if
+
+    if n = 0 then
+        c.curBlock = fr.setupB
+        Terminate( c, MTERM_BR, fr.bodyB, -1, NoVal( ) )
+    else
+        '' THE LANDING: a switch over the state into one block per action, each falling to
+        '' the block of the state below it; state 0 goes straight on to the next record.
+        dim as int32 landB = NewBlock( c, "cln.land" )
+        dim as containers.Array( of int32 ) ub
+        for k as int32 = 0 to n - 1
+            ub.Push( NewBlock( c, "cln.unwind" ) )
+        next
+        dim as int32 nextB = NewBlock( c, "cln.next" )
+        c.curBlock = landB
+        dim as MirValue sv = LowerExprLoad( c, StateAddr_( c, fr.clnRec ), MT_I32 )
+        Terminate( c, MTERM_SWITCH, -1, nextB, sv )
+        for k as int32 = 0 to n - 1
+            c.f->blocks[landB].switchVals.Push( k + 1 )
+            c.f->blocks[landB].indirectTargets.Push( cast( uint32, ub[k] ) )
+        next
+
+        c.clnLanding = true
+        dim as int32 savedMoved = c.movedOutSlot1
+        c.movedOutSlot1 = 0
+        for k as int32 = 0 to n - 1
+            c.curBlock = ub[k]
+            EmitCleanupAction_( c, c.clnNode[k], c.clnSlotOf[k], c.clnType[k] )
+            dim as int32 below = nextB
+            if c.clnParent[k] > 0 then below = ub[c.clnParent[k] - 1]
+            Terminate( c, MTERM_BR, below, -1, NoVal( ) )
+        next
+        c.movedOutSlot1 = savedMoved
+        c.clnLanding = false
+
+        c.curBlock = nextB
+        dim as containers.Array( of uint32 ) none_
+        EmitRtl( c, RTL_CLEAN_CONTINUE, none_ )
+        Terminate( c, MTERM_UNREACHABLE, -1, -1, NoVal( ) )
+
+        '' EVERY LOCAL THE LANDING TOUCHES IS KEPT IN MEMORY. setjmp returns a second time with
+        '' the registers it saved, so a local the optimiser kept in a register since -- a scalar
+        '' a defer prints, the fields of an object whose structors were inlined -- would read
+        '' its value from before the body ran (measured at -O2: a defer printed garbage). Its
+        '' address goes into the record's tail, and the record escapes to tko_CleanPush, so
+        '' every call -- the throw among them -- sees it in memory: C's 'volatile', for these.
+        dim as containers.Array( of int32 ) keep
+        for bi as int32 = landB to c.f->blocks.Count - 1
+            for ii as int32 = 0 to c.f->blocks[bi].insts.Count - 1
+                KeepLocal_( c, keep, fr.clnRec, c.f->blocks[bi].insts[ii].a )
+                KeepLocal_( c, keep, fr.clnRec, c.f->blocks[bi].insts[ii].b )
+                dim as int32 af = c.f->blocks[bi].insts[ii].first
+                for q as int32 = 0 to c.f->blocks[bi].insts[ii].count - 1
+                    dim as int32 ak = (af + q) * 2
+                    if (ak < 0) orelse (ak + 1 >= c.m->argPool.Count) then exit for
+                    dim as MirValue av
+                    av.kind = cast( uint8, c.m->argPool[ak] )
+                    av.id = c.m->argPool[ak + 1]
+                    KeepLocal_( c, keep, fr.clnRec, av )
+                next
+            next
+        next
+        c.f->locals[fr.clnRec].size = CLN_REC_BYTES + 8 * keep.Count
+
+        '' THE PUSH AND THE SETJMP. State 0 first: nothing is live until a statement says so.
+        c.curBlock = fr.setupB
+        StoreThrough( c, StateAddr_( c, fr.clnRec ), ConstInt( c, 0, MT_I32 ) )
+        for q as int32 = 0 to keep.Count - 1
+            dim as MirValue lv
+            lv.kind = cast( uint8, MV_LOCAL )
+            lv.ty = cast( uint8, MT_PTR )
+            lv.id = keep[q]
+            StoreThrough( c, FieldAddr_( c, fr.clnRec, CLN_REC_BYTES + 8 * q ), lv )
+        next
+        dim as containers.Array( of uint32 ) pa
+        pa.Push( cast( uint32, MV_LOCAL ) ) : pa.Push( cast( uint32, fr.clnRec ) )
+        dim as MirValue jb = EmitRtl( c, RTL_CLEAN_PUSH, pa )
+        '' The setjmp ON ERROR uses, with the same NULL frame pointer: no SEH unwind (lowerctl.tiko
+        '' LowerOnError_).
+        dim as containers.Array( of uint32 ) sjargs
+        sjargs.Push( cast( uint32, jb.kind ) ) : sjargs.Push( cast( uint32, jb.id ) )
+        sjargs.Push( cast( uint32, MV_CONST_INT ) ) : sjargs.Push( 0 )
+        dim as RtlId sjId = RTL_SETJMP
+        if c.types->target.isMsvc then sjId = RTL_SETJMP_MSVC
+        dim as MirValue sj = EmitRtl( c, sjId, sjargs )
+        dim as MirInst cmp
+        cmp.op = cast( uint16, M_ICMP_NE )
+        cmp.ty = cast( uint8, MT_I32 )
+        cmp.a = sj
+        cmp.b = ConstInt( c, 0, MT_I32 )
+        dim as MirValue cond = Emit( c, cmp )
+        Terminate( c, MTERM_CONDBR, landB, fr.bodyB, cond )
+    end if
+    c.curBlock = savedBlk
+
+    c.clnSlot = fr.savedClnSlot : c.clnFn = fr.savedClnFn : c.clnBase = fr.savedClnBase
+    c.clnParent = fr.savedParent : c.clnNode = fr.savedNode : c.clnSlotOf = fr.savedSlotOf
+    c.clnType = fr.savedType : c.clnSer = fr.savedSer
+end sub
+
+end namespace

@@ -1220,6 +1220,9 @@
     '' 'Value( )' or 'Failure( )', that no check covers on every path to it -- runtime error 1
     '' if it is empty. %0 the variable, %1 the member, %2 the check that would cover it.
     DIAG( TKO1150, SEV_WARNING, "'%0.%1( )' may raise runtime error 1: no %2( ) check covers every path to it" )
+    '' MUST-USE (claude-docs ERRORS-0.2.0.md section 4.2): a call statement that drops an Optional, a Result or a
+    '' 'mustuse' type -- symbols/mustuse.tiko. %0 the type, %1 the procedure.
+    DIAG( TKO1151, SEV_WARNING, "the '%0' that '%1( )' returns is discarded: check it, propagate it with '?', or write 'discard %1( ... )'" )
 
     '' 'TIKO TEST' AND 'TIKO DOC' (docs/tiko-test-doc RFC-0001). 1200-1202: the 'test' block
     '' (parser/testblock.tiko); 1203-1206 and 1211: the 'test' subcommand (build/testcmd.tiko,
@@ -1315,6 +1318,12 @@
     DIAG( TKO1322, SEV_ERROR,   "the variant '%0' has %1 fields, and the pattern names %2" )
     '' A bare name inside a pattern BINDS (RFC-0001), so 'Wrap( None )' takes any Optional; the test is 'Wrap( None( ) )'.
     DIAG( TKO1323, SEV_ERROR,   "'%0' here would bind any '%1', not test for its variant '%0': write '%0( )' for the variant, or another name to bind" )
+    '' 1330-1339: the postfix '?' (claude-docs ERRORS-0.2.0.md section 4.1) -- symbols/semtry.tiko. %0 of 1331
+    '' is 'an Optional' or 'a Result', %1 what encloses the '?'.
+    DIAG( TKO1330, SEV_ERROR,   "'?' takes a std/outcome Optional or Result; this operand is '%0'" )
+    DIAG( TKO1331, SEV_ERROR,   "'?' on %0 returns its failure from the enclosing function, which must return %0 too; here it is %1" )
+    DIAG( TKO1332, SEV_ERROR,   "'?' on %0 inside a function that returns %1: the failure cannot change kind; test it with 'match' instead" )
+    DIAG( TKO1333, SEV_ERROR,   "'?' cannot carry a '%0' failure out of a function whose failure type is '%1': no constructor of '%1' takes a '%0'" )
 
 #endmacro
 

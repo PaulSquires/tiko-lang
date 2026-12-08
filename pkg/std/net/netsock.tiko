@@ -615,7 +615,7 @@ constructor TcpStream( )
 end constructor
 
 destructor TcpStream( )
-    this.Close( )
+    discard this.Close( )
 end destructor
 
 const function TcpStream.IsOpen( ) as boolean
@@ -775,7 +775,7 @@ constructor TcpListener( )
 end constructor
 
 destructor TcpListener( )
-    this.Close( )
+    discard this.Close( )
 end destructor
 
 const function TcpListener.IsOpen( ) as boolean
@@ -865,7 +865,7 @@ constructor UdpSocket( )
 end constructor
 
 destructor UdpSocket( )
-    this.Close( )
+    discard this.Close( )
 end destructor
 
 const function UdpSocket.IsOpen( ) as boolean
@@ -914,7 +914,7 @@ function UdpSocket.Bind( byref addr as const SocketAddress ) as NetResultBool
     if( e = 0 ) then
         if( tkn_bind( this.hFd, @sa( 0 ), n ) <> 0 ) then
             e = hLastErr( )
-            this.Close( )
+            discard this.Close( )
         end if
     end if
     if( e <> 0 ) then return hFailBool( e, "Bind", subj )

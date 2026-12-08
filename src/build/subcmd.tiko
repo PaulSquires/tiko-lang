@@ -2,6 +2,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "build/build.ti"
 #include once "build/events.ti"
 #include once "build/lock.ti"
@@ -240,7 +241,7 @@ private function CopyOne_ _
       byref diags as Tko.DiagnosticEngine, byref src as string, byref dir_ as string ) as boolean
     dim as string dst = CopyPath_( dir_, src )
     if Tko.Modules.AbsPath( dst ) = Tko.Modules.AbsPath( src ) then return true
-    if fs.IsDir( dir_ ) = false then fs.CreateDirAll( dir_ )
+    if fs.IsDir( dir_ ) = false then TKO_DISCARD fs.CreateDirAll( dir_ )
     dim as boolean same = false
     dim as fs.FsResultInfo rs = fs.Stat( src )
     dim as fs.FsResultInfo rd = fs.Stat( dst )
@@ -353,7 +354,7 @@ function Build_ _
             p.dargs.Push( "--frontend-only" )
         else
             dim as string outDir = Tko.Modules.DirOfFile( p.artifact )
-            if (len( outDir ) > 0) andalso (fs.IsDir( outDir ) = false) then fs.CreateDirAll( outDir )
+            if (len( outDir ) > 0) andalso (fs.IsDir( outDir ) = false) then TKO_DISCARD fs.CreateDirAll( outDir )
             if Lock_( p, lk, ctx.diags ) = false then
                 rc = Tko.EXIT_USER_ERROR
                 exit for
@@ -433,7 +434,7 @@ private function Clean_ _
         '' ...and the record of its link (B5), which says what the deleted artefact was made of:
         '' in the pool, or beside it where an older tiko left it.
         dim as string rec = Tko.Modules.LinkRecordPath( p.artifact )
-        if fs.IsFile( rec ) then fs.RemoveFile( rec )
+        if fs.IsFile( rec ) then TKO_DISCARD fs.RemoveFile( rec )
         if fs.IsFile( p.artifact & ".link" ) then kill( p.artifact & ".link" )
         ReleaseLock( lk )
         EmitLine( obs, """event"":""clean"",""target"":" & JsonStr( p.name ) & ",""path"":" & _

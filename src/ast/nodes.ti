@@ -186,6 +186,10 @@ namespace Tko
     '' it the byref result's assignment -- measured, fbc stores 2 and does not warn, where
     '' 'f( 0 ) = 3' stores nothing and warns 34 (T19). Shares NF_HAS_COMMA's bit.
     const NF_FAT_ARROW as uint16 = &h0004
+    '' N_AMBIGUOUS: 'discard f( x )', a call whose result is dropped on purpose (claude-docs ERRORS-0.2.0.md
+    '' section 4.2) -- Resolve made it the call statement 'f( x )' (symbols/mustuse.tiko). NF_UNTIL's bit,
+    '' which only an N_DO carries.
+    const NF_DISCARD as uint16 = &h0080
 
     '' N_PARAM: 'byval' was WRITTEN. The passing mode is not decided by the parser --
     '' with neither keyword the default depends on the TYPE, which is not resolved yet
@@ -394,6 +398,9 @@ namespace Tko
     '' N_TYPE: 'type T nomove' (RFC 0018 V5) -- A TIKO EXTENSION: its objects are never relocated,
     '' because their address is known elsewhere. symbols/nomove.tiko reads it.
     const PF_NOMOVE         as uint32 = &h40000000
+    '' N_TYPE: 'type T mustuse' (claude-docs ERRORS-0.2.0.md section 4.2): a call statement that drops a T is
+    '' TKO1151 (symbols/mustuse.tiko). PF_AUTOPROP's bit, which only an N_PROC carries.
+    const PF_MUSTUSE        as uint32 = &h08000000
     '' N_TYPEREF with NF_PROC_TYPE: 'delegate sub( ... )' / 'delegate function( ... ) as T' -- a
     '' DELEGATE, the type-erased callable of that signature (claude-docs
     '' docs/tiko-comparison/CLOSURES-0.2.0.md), not a procedure pointer. Resolve turns it into

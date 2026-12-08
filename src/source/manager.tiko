@@ -2,6 +2,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "source/manager.ti"
 
 namespace Tko
@@ -223,7 +224,7 @@ private function ReadWhole_( byref p as ustring, byref raw as ByteBuf ) as boole
         good = false
         if got.IsOk( ) then good = (got.Value( ) = n)
     end if
-    fh.Close( )
+    TKO_DISCARD fh.Close( )
     if good = false then raw.Clear( )
     return good
 end function

@@ -47,6 +47,7 @@ RANGES = [
     (1300, 1309, "String interpolation"),
     (1310, 1319, "Procedure pointers and delegates"),
     (1320, 1329, "Sum types"),
+    (1330, 1339, "Error propagation"),
 ]
 
 

@@ -197,15 +197,9 @@ not, and the toolchain's fb/optional.bi is still that.)
 
 ## What Is Not There
 
-A library type on the language's sum types, and several things were deliberately NOT done:
+No implicit conversion to boolean: `if( o ) then` does not compile.
 
-```freebasic
-no '?' operator                     ' propagating early-return
-no must-use diagnostic              ' ignoring an Optional stays a convention
-no implicit conversion to boolean   ' 'if( o ) then' does not compile
-```
-
-What it buys is that the absence has a name and a type. Nothing more is claimed.
+The postfix `?` and the warning TKO1151 are the compiler's ([Error Propagation](Category-Error-Propagation)): `o?` is the value, or an early `return None` from a function that returns an Optional, and an Optional dropped on the floor is a warning unless the statement says `discard`.
 
 ## NOT Iterable
 

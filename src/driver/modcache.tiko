@@ -33,6 +33,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "driver/modcache.ti"
 #include once "driver/modresolve.ti"
 #include once "driver/modscan.ti"
@@ -127,7 +128,7 @@ private sub DropStaleChains_( byref root as string )
         if right( p, 4 ) <> ".key" then continue for
         dim as string last_
         if Tko.DiskCache.ReadAll( p, last_ ) = false then continue for
-        if fs.IsDir( JoinPath( root, Tko.DiskCache.Hash( last_ ) ) ) = false then fs.RemoveFile( p )
+        if fs.IsDir( JoinPath( root, Tko.DiskCache.Hash( last_ ) ) ) = false then TKO_DISCARD fs.RemoveFile( p )
     next
 end sub
 
@@ -142,7 +143,7 @@ private sub DropRecords_( byref root as string, byref sub_ as string, byref ext 
         if es[k].IsFile( ) = false then continue for
         dim as string p = JoinPath( ld, es[k].Name( ) )
         if right( p, len( ext ) ) <> ext then continue for
-        if (cutoff = 0) orelse (Mtime_( p ) < cutoff) then fs.RemoveFile( p )
+        if (cutoff = 0) orelse (Mtime_( p ) < cutoff) then TKO_DISCARD fs.RemoveFile( p )
     next
 end sub
 
@@ -168,7 +169,7 @@ private sub Trim_( byref root as string )
         dim as string d = JoinPath( root, nm )
         dim as int64 used_ = LastUse_( d )
         if used_ = 0 then continue for
-        if now_ - used_ > UNUSED_DAYS * TICKS_PER_DAY then fs.RemoveDirAll( d )
+        if now_ - used_ > UNUSED_DAYS * TICKS_PER_DAY then TKO_DISCARD fs.RemoveDirAll( d )
     next
     DropStaleChains_( root )
     DropLinkRecords_( root, now_ - UNUSED_DAYS * TICKS_PER_DAY )
@@ -187,7 +188,7 @@ private function PoolDir_( byref ctx as Tko.CompilerContext ) as string
         ctx.diags.ReportGlobal( Tko.TKO0150, "no user cache directory; set TIKO_MODCACHE" )
         return ""
     end if
-    if fs.IsDir( root ) = false then fs.CreateDirAll( root )
+    if fs.IsDir( root ) = false then TKO_DISCARD fs.CreateDirAll( root )
     if fs.IsDir( root ) = false then
         ctx.diags.ReportGlobal( Tko.TKO0150, "cannot create '" & root & "'" )
         return ""
@@ -541,7 +542,7 @@ sub ModuleCacheCommit _
 
     if len( root ) = 0 then return
     dim as string d = EntryDir_( root, key )
-    if fs.IsDir( d ) = false then fs.CreateDirAll( d )
+    if fs.IsDir( d ) = false then TKO_DISCARD fs.CreateDirAll( d )
     if fs.IsDir( d ) = false then return
     dim as string obj
     if Tko.DiskCache.ReadAll( objPath, obj ) = false then return
@@ -551,7 +552,7 @@ sub ModuleCacheCommit _
     if Tko.DiskCache.Commit( JoinPath( d, "libs.txt" ), libs, 4 ) = false then return
     if Tko.DiskCache.Commit( JoinPath( d, "deps.txt" ), dl, 5 ) = false then return
     dim as string cd = JoinPath( root, "chains" )
-    if fs.IsDir( cd ) = false then fs.CreateDirAll( cd )
+    if fs.IsDir( cd ) = false then TKO_DISCARD fs.CreateDirAll( cd )
     '' THE ENTRY THIS ONE SUPERSEDES: the same chain from the same directory, built the same
     '' way, from sources or interfaces that have since changed. Nothing can hit it again.
     dim as string cf = ChainFile_( root, chain, key )
@@ -559,7 +560,7 @@ sub ModuleCacheCommit _
     if Tko.DiskCache.ReadAll( cf, prev ) then
         if (prev <> key) andalso (Config_( prev ) = Config_( key )) then
             dim as string pd = EntryDir_( root, prev )
-            if (pd <> d) andalso IsEntry_( root, Tko.DiskCache.Hash( prev ) ) then fs.RemoveDirAll( pd )
+            if (pd <> d) andalso IsEntry_( root, Tko.DiskCache.Hash( prev ) ) then TKO_DISCARD fs.RemoveDirAll( pd )
         end if
     end if
     Tko.DiskCache.Commit( cf, key, 6 )

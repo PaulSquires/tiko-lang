@@ -26,8 +26,10 @@
 '' The member API is the one Result always had, and so are Ok( of T, E )( v ) and
 '' Fail( of T, E )( e ) -- the sum's own variant constructors now.  A tiko older
 '' than sum types (the pinned seed, which builds pkg/) gets the T-and-E-and-a-flag
-'' type below '#else', unchanged.  There is no '?' operator and no must-use
-'' diagnostic, so IGNORING A RESULT STAYS A CONVENTION rather than an error.
+'' type below '#else', unchanged.  'r?' is Ok's value or an early return of the
+'' failure (the three __tko_try_ members below), and a Result dropped on the floor
+'' is warning TKO1151 unless the statement says 'discard' -- claude-docs
+'' tiko-comparison/ERRORS-0.2.0.md.
 ''
 '' A DEFAULT-CONSTRUCTED RESULT IS A FAILURE.  'dim r as Result( of long,
 '' string )' is failed, carrying a default-constructed E -- Fail is the FIRST
@@ -85,7 +87,24 @@ public enum Result( of T, E )
     '' Becomes a success holding v, or a failure holding f, as Ok( ) and Fail( ) build.
     declare sub AssignOk( byref v as T )
     declare sub AssignFail( byref f as E )
+    '' What the postfix '?' reads (claude-docs ERRORS-0.2.0.md section 4.1): the test, the value
+    '' once it passed, and the failure a '?' returns from the enclosing function. Never raise.
+    declare const function __tko_try_ok( ) as boolean
+    declare function __tko_try_value( ) byref as T
+    declare function __tko_try_err( ) byref as E
 end enum
+
+function Result( of T, E ).__tko_try_ok( ) as boolean
+    return this.__tko_is_ok( )
+end function
+
+function Result( of T, E ).__tko_try_value( ) byref as T
+    return this.__tko_pos1_ok( )
+end function
+
+function Result( of T, E ).__tko_try_err( ) byref as E
+    return this.__tko_pos1_fail( )
+end function
 
 sub Result( of T, E ).AssignOk( byref v as T )
     if this.__tko_is_ok( ) = FALSE then

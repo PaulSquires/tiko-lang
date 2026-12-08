@@ -27,6 +27,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "build/testdoc.ti"
 #include once "support/spawn.ti"
 #include once "driver/modresolve.ti"
@@ -213,7 +214,7 @@ function RunTests _
     dim as string logPath = work & "/output.log"
     do
         dim as string rep = work & "/report." & attempt & ".txt"
-        if fs.IsFile( rep ) then fs.RemoveFile( rep )
+        if fs.IsFile( rep ) then TKO_DISCARD fs.RemoveFile( rep )
         dim as string args_ = "--report " & Tko.Spawn.QuoteArg( Tko.Modules.AbsPath( rep ) ) & _
                               " --from " & from_ & passArgs
         dim as Tko.Spawn.Proc pr
@@ -241,7 +242,7 @@ function RunTests _
                 end if
             end if
         loop
-        if fs.IsFile( rep ) then fs.RemoveFile( rep )
+        if fs.IsFile( rep ) then TKO_DISCARD fs.RemoveFile( rep )
         if r.done then exit do
         if r.total < 0 then
             ctx.diags.ReportGlobal( Tko.TKO1206, exe, str( code ) )

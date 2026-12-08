@@ -503,6 +503,7 @@ function BodyReturnsValue_ _
     dim as Tko.NodeKind k = c.ast->Kind( id )
     if k = Tko.N_PROC then return false
     if k = Tko.N_RETURN then return true
+    if (depth = 0) andalso (c.info->CoercionKindOf( id ) = Tko.COER_TRY_BODY) then return true   '' a '?': lowertry.tiko
     if Tko.NodeKindCategory( k ) = Tko.NCAT_EXPR then return false
     if Tko.NodeKindCategory( k ) = Tko.NCAT_TYPE then return false
     if (k = Tko.N_MODULE) orelse (k = Tko.N_BLOCK) then

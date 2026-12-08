@@ -816,6 +816,7 @@ private function TypeOfUncached_ _
             c.ast->UnaryOf( id )
         dim as Tko.TypeId inner = TypeOf_( c, up->operand )
         dim as Tko.TokenKind op = cast( Tko.TokenKind, up->op )
+        if op = Tko.TK_QUESTION then t = TryOperandType( *c.syms, *c.types, *c.names, inner ) : exit select   '' 'F( )?': semtry.tiko
 
         '' A USER-DEFINED UNARY OPERATOR, for the same reason the binary one comes
         '' first: '-d' over a UDT is a call, and the fallback below hands back the

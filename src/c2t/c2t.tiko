@@ -9,6 +9,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "c2t/c2t.ti"
 #include once "codegen/target.ti"
 #include once "codegen/toolchain.ti"
@@ -700,7 +701,7 @@ private function Run_( byref args as Tko.StrVec, byref ctx as Tko.CompilerContex
     '' THE OUTPUT'S DIRECTORY is made when missing: a header's includes go below it (D16).
     if outPath <> "-" then
         dim as string od = Tko.Modules.DirOfFile( outPath )
-        if (len( od ) > 0) andalso (fs.IsDir( od ) = false) then fs.CreateDirAll( od )
+        if (len( od ) > 0) andalso (fs.IsDir( od ) = false) then TKO_DISCARD fs.CreateDirAll( od )
     end if
     if WriteBytes_( outPath, text ) = false then
         ctx.diags.ReportGlobal( Tko.TKO0121, outPath )

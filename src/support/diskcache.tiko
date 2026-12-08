@@ -8,6 +8,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "support/diskcache.ti"
 #include once "support/platform.ti"
 
@@ -65,7 +66,7 @@ function Commit( byref path_ as string, byref text as string, byval serial as in
     close #f
     dim as fs.FsResultBool r = fs.MoveFile( tmp, path_, true )
     if r.IsOk( ) = false then
-        fs.RemoveFile( tmp )
+        TKO_DISCARD fs.RemoveFile( tmp )
         return false
     end if
     return true

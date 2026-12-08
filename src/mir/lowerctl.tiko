@@ -1016,7 +1016,9 @@ private sub LowerOnError_( byref c as Ctx, byval id as Tko.NodeId )
         dim as int32 bs = NewTempLocal( c, MT_AGG, ERR_LOCAL_JMP_BYTES )
         if (hs >= 0) andalso (bs >= 0) then
             dim as containers.Array( of uint32 ) none
-            dim as MirValue jb = EmitRtl( c, RTL_ERROR_JMPBUF, none )
+            '' Not fb_ErrorJmpBuf, which arms the buffer and so writes over what is saved: the
+            '' handler's depth in -fcleanup-on-error's chain lives in it (err/throw.tiko).
+            dim as MirValue jb = EmitRtl( c, RTL_ERROR_JMPRAW, none )
             if jb.kind <> cast( uint8, MV_NONE ) then
                 dim as containers.Array( of uint32 ) cp
                 cp.Push( cast( uint32, MV_LOCAL ) ) : cp.Push( cast( uint32, bs ) )

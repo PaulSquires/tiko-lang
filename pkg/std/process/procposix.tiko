@@ -463,8 +463,8 @@ function ProcOutput( byref c as Command, byref stdinData as Array( of ubyte ) ) 
     deallocate( buf )
     k.hOut.Close( ) : k.hErr.Close( ) : k.hIn.Close( )
     if( failed ) then
-        k.Kill( )
-        k.Wait( )
+        discard k.Kill( )
+        discard k.Wait( )
         return ProcFail( of ProcessOutput )( PROC_IO, e, "Output", c.hProgram )
     end if
 

@@ -20,6 +20,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "build/testdoc.ti"
 #include once "driver/driver.ti"
 #include once "driver/modresolve.ti"
@@ -38,7 +39,7 @@ end function
 function WriteTextIfChanged( byref path_ as string, byref text as string ) as boolean
     if fs.IsFile( path_ ) andalso (ReadText( path_ ) = text) then return true
     dim as string d = Tko.Modules.DirOfFile( path_ )
-    if (len( d ) > 0) andalso (fs.IsDir( d ) = false) then fs.CreateDirAll( d )
+    if (len( d ) > 0) andalso (fs.IsDir( d ) = false) then TKO_DISCARD fs.CreateDirAll( d )
     dim as int32 f = freefile
     if open( path_ for output as #f ) <> 0 then return false
     print #f, text;

@@ -2,6 +2,7 @@
 
 #import "std/containers"
 #import "std/fs"
+#include once "support/discard.ti"
 #include once "codegen/toolchain.ti"
 
 namespace Tko.Codegen
@@ -369,7 +370,7 @@ function DebugStaticsInSubprogram( byref triple as string ) as boolean
     dim as string src_ = dir_ & "/p.ll", out_ = dir_ & "/p.out.ll"
     dim as int32 fh = freefile
     if open( src_ for output as #fh ) <> 0 then
-        fs.RemoveDirAll( dir_ )
+        TKO_DISCARD fs.RemoveDirAll( dir_ )
         return false
     end if
     print #fh, "@f.x = internal global i32 0, align 4, !dbg !0" & nl & _
@@ -407,7 +408,7 @@ function DebugStaticsInSubprogram( byref triple as string ) as boolean
             close #fh
         end if
     end if
-    fs.RemoveDirAll( dir_ )
+    TKO_DISCARD fs.RemoveDirAll( dir_ )
     return wants
 end function
 

@@ -1,0 +1,11 @@
+'' -fcleanup-on-error: an error inside a cleanup during the walk aborts at once (the source's header).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -fcleanup-on-error tests/mir/src/cleanup-nested-run.tiko -o tests/mir/cleanupnestedrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/cleanupnestedrun.exe
+'' RUN: tests/mir/cleanupnestedrun.exe
+'' EXPECT-RUN-EXIT: 9
+'' EXPECT-RUN-OUT: ~Guard c
+'' EXPECT-RUN-OUT: ~Guard b raises
+'' EXPECT-RUN-OUT: Aborting due to runtime error 9 ("interrupted" signal) at line 11

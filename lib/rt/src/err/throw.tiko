@@ -30,6 +30,19 @@
 
 const FB_TLSKEY_ERROR as int32 = 0
 
+'' -fcleanup-on-error's frame record: the compiler's mir/lowercleanerr.tiko writes 'state' and
+'' allocates the whole of it, 576 bytes, on the stack of every opted-in procedure that has a
+'' cleanup; tko_CleanPush fills the rest. 'depth' counts the records below it, so ON ERROR can
+'' say which records lie between the throw and its handler (fb_ErrorJmpBuf).
+type TKORT_CLNREC
+	as TKORT_CLNREC ptr prev      '' 0
+	as any ptr          ctx       '' 8: the thread's FB_ERRORCTX, so the pop needs no TLS
+	as any ptr          frame_top '' 16: -etrace's head at entry, the head again when the walk lands here
+	as int32            state     '' 24: which cleanups are live -- the compiler's numbering
+	as int32            depth     '' 28
+	as uint8            jb(0 to 543)   '' 32: the setjmp buffer, rounded up to 16 inside
+end type
+
 extern "rtlib"
 	declare function fb_TlsGetCtx alias "fb_TlsGetCtx" _
 		( byval idx as int32, byval length as uinteger, byval dtor as any ptr ) as any ptr
@@ -148,6 +161,54 @@ private sub hDie( byval err_num as int32, byval line_num as int32, _
 	tkrt_End( err_num )
 end sub
 
+'' -fcleanup-on-error: THE NEXT STEP OF A WALK. The record on top that lies between the throw and
+'' its destination is unlinked and its frame entered through its own setjmp; the frame's landing
+'' block runs the cleanups its state says are live and calls tko_CleanContinue, which comes back
+'' here. With none left, the error goes where it was going: the handler, or the abort.
+''
+'' NOTHING IS UNWOUND BUT THE CLEANUPS. Each frame is entered once and left by the next longjmp;
+'' the frames between are abandoned exactly as ON ERROR always abandoned them.
+'' THE HANDLER'S DEPTH IN THE CHAIN, kept 504 bytes into the aligned setjmp buffer: past every
+'' jmp_buf (Windows x64 256, glibc 200 and 312, Apple 192, bionic 256) and inside the 512 bytes
+'' ON LOCAL ERROR saves at its statement and puts back before its procedure returns (the
+'' compiler's ERR_LOCAL_JMP_BYTES). In the context instead, a returned procedure's ON LOCAL
+'' ERROR left its own depth behind and the next walk stopped short of the frames above it.
+private function hJmpDepth( byval ctx as FB_ERRORCTX ptr ) as int32 ptr
+	dim as uinteger a = cast( uinteger, @ctx->jmp_raw(0) )
+	a = (a + 15) and (not cast( uinteger, 15 ))
+	return cast( int32 ptr, a + 504 )
+end function
+
+private function hCleanRec( byval ctx as FB_ERRORCTX ptr ) as TKORT_CLNREC ptr
+	dim as TKORT_CLNREC ptr r = cptr( TKORT_CLNREC ptr, ctx->cln_top )
+	if( r = nullptr ) then return nullptr
+	if( (ctx->cln_mode = 1) andalso (r->depth <= *hJmpDepth( ctx )) ) then return nullptr
+	return r
+end function
+
+private sub hCleanNext( byval ctx as FB_ERRORCTX ptr )
+	dim as TKORT_CLNREC ptr r = hCleanRec( ctx )
+	if( r <> nullptr ) then
+		ctx->cln_top = r->prev
+		ctx->frame_top = r->frame_top   '' -etrace: that procedure heads the chain while it cleans up
+		dim as uinteger a = cast( uinteger, @r->jb(0) )
+		a = (a + 15) and (not cast( uinteger, 15 ))
+		fb_ErrorJmpGoAt( cast( any ptr, a ) )
+	end if
+	dim as int32 mode = ctx->cln_mode
+	ctx->cln_mode = 0
+	if( mode = 1 ) then
+		'' The cleanups may have touched the context (a file closed sets ERR): the handler sees
+		'' the error that was thrown.
+		ctx->err_num = ctx->cln_errnum
+		ctx->line_num = ctx->cln_line
+		ctx->mod_name = ctx->cln_mod
+		fb_ErrorJmpGo( )
+	end if
+	TKORT_CTX_ERRMSG() = ctx->cln_msg
+	tkrt_End( ctx->cln_errnum )
+end sub
+
 '' NON-FBCALL: fb_error.h declares the throwers plain; only fb_ErrorSetHandler
 '' carries FBCALL. Getting this wrong is invisible except on win32.
 extern "c"   '' NON-FBCALL: the throw/resume entry points, per fb_error.h.
@@ -161,6 +222,19 @@ function tkort_ErrorThrowMsg alias "fb_ErrorThrowMsg" _
 
 	dim as FB_ERRORCTX ptr ctx = hCtx( )
 
+	'' -fcleanup-on-error: AN ERROR RAISED BY A CLEANUP DURING A WALK ends the program at once,
+	'' as C++'s terminate does -- the walk cannot start again over frames it is half through.
+	'' A HARDWARE FAULT does not walk at all: memory may be corrupt (error/signals.tiko).
+	dim as boolean walk = (ctx->cln_skip = 0)
+	ctx->cln_skip = 0
+	if( ctx->cln_mode <> 0 ) then
+		ctx->cln_mode = 0
+		walk = false
+		dim as zstring ptr wn = mod_name
+		if( wn = nullptr ) then wn = ctx->mod_name
+		hDie( err_num, line_num, wn, ctx->fun_name, msg )
+	end if
+
 	if( ctx->handler <> nullptr ) then
 		ctx->err_num = err_num
 		ctx->line_num = line_num
@@ -170,6 +244,19 @@ function tkort_ErrorThrowMsg alias "fb_ErrorThrowMsg" _
 		if( mod_name <> nullptr ) then ctx->mod_name = mod_name
 		ctx->res_lbl = res_label
 		ctx->resnxt_lbl = resnext_label
+
+		'' -fcleanup-on-error: the opted-in frames between here and the handler clean up
+		'' first. Only toward an ARMED handler -- the unarmed one is in the throwing frame.
+		if( walk andalso (ctx->jmp_armed <> 0) ) then
+			ctx->cln_mode = 1
+			if( hCleanRec( ctx ) <> nullptr ) then
+				ctx->cln_errnum = err_num
+				ctx->cln_line = line_num
+				ctx->cln_mod = ctx->mod_name
+				hCleanNext( ctx )   '' does not return
+			end if
+			ctx->cln_mode = 0
+		end if
 
 		'' AND THE JUMP ITSELF, WHICH RETURNING CANNOT DO. Returning the
 		'' handler's address is fbc's contract and it works only where the
@@ -191,6 +278,15 @@ function tkort_ErrorThrowMsg alias "fb_ErrorThrowMsg" _
 	'' No handler: die. The module name falls back to the context's.
 	dim as zstring ptr mn = mod_name
 	if( mn = nullptr ) then mn = ctx->mod_name
+	'' -fcleanup-on-error, NO HANDLER: every opted-in frame cleans up, then the same abort. The
+	'' message and -etrace's chain are taken first, while every frame is still there.
+	if( walk andalso (ctx->cln_top <> nullptr) ) then
+		ctx->cln_msg = hFormat( err_num, line_num, mn, ctx->fun_name, msg )
+		tkort_TraceCapture( )
+		ctx->cln_errnum = err_num
+		ctx->cln_mode = 2
+		hCleanNext( ctx )   '' does not return
+	end if
 	hDie( err_num, line_num, mn, ctx->fun_name, msg )
 	return nullptr
 end function
@@ -247,6 +343,19 @@ function fb_ErrorJmpBuf alias "fb_ErrorJmpBuf" ( ) as any ptr
 	a = (a + 15) and (not cast( uinteger, 15 ))
 	ctx->jmp_armed = 1
 	ctx->jmp_frame = ctx->frame_top   '' -etrace: the handler's procedure heads the chain again
+	'' -fcleanup-on-error: records deeper than this one are between a throw and this handler.
+	dim as int32 ptr dp = hJmpDepth( ctx )
+	*dp = 0
+	if( ctx->cln_top <> nullptr ) then *dp = cptr( TKORT_CLNREC ptr, ctx->cln_top )->depth
+	return cast( any ptr, a )
+end function
+
+'' THE BUFFER AS IT IS, NOT ARMED: what ON LOCAL ERROR saves before it replaces the handler.
+'' Through fb_ErrorJmpBuf the save copied what arming had just written over it.
+function tkort_ErrorJmpRaw alias "tko_ErrorJmpRaw" ( ) as any ptr
+	dim as FB_ERRORCTX ptr ctx = hCtx( )
+	dim as uinteger a = cast( uinteger, @ctx->jmp_raw(0) )
+	a = (a + 15) and (not cast( uinteger, 15 ))
 	return cast( any ptr, a )
 end function
 
@@ -262,6 +371,12 @@ sub fb_ErrorJmpGo alias "fb_ErrorJmpGo" ( )
 	dim as uinteger a = cast( uinteger, @ctx->jmp_raw(0) )
 	a = (a + 15) and (not cast( uinteger, 15 ))
 	ctx->frame_top = ctx->jmp_frame   '' every frame the jump skips is popped (err/trace.tiko)
+	'' ...and every cleanup record, whether the walk ran it or the jump skips it (a hardware
+	'' fault, -fcleanup-on-error off in the frames between): none of them is live any more.
+	while( ctx->cln_top <> nullptr )
+		if( cptr( TKORT_CLNREC ptr, ctx->cln_top )->depth <= *hJmpDepth( ctx ) ) then exit while
+		ctx->cln_top = cptr( TKORT_CLNREC ptr, ctx->cln_top )->prev
+	wend
 	fb_ErrorJmpGoAt( cast( any ptr, a ) )
 end sub
 
@@ -272,6 +387,31 @@ extern "rtlib"
 '' FBCALL, unlike its neighbours (fb_ErrorSetHandler, below). Returns the OLD handler, so
 '' ON ERROR can be nested and restored. The plain-C setjmp helpers above used to sit
 '' INSIDE this block, an extern "c" nested in an extern "rtlib"; lib/rt lint refused it.
+
+'' -fcleanup-on-error (mir/lowercleanerr.tiko): an opted-in procedure with a cleanup links its
+'' record in at entry and setjmps into what this returns; it unlinks it before every 'ret'. The
+'' landing block of that setjmp runs the frame's live cleanups and calls tko_CleanContinue.
+function tkort_CleanPush alias "tko_CleanPush" ( byval r as TKORT_CLNREC ptr ) as any ptr
+	dim as FB_ERRORCTX ptr ctx = hCtx( )
+	r->prev = cptr( TKORT_CLNREC ptr, ctx->cln_top )
+	r->ctx = ctx
+	r->frame_top = ctx->frame_top
+	r->depth = 1
+	if( r->prev <> nullptr ) then r->depth = r->prev->depth + 1
+	ctx->cln_top = r
+	dim as uinteger a = cast( uinteger, @r->jb(0) )
+	a = (a + 15) and (not cast( uinteger, 15 ))
+	return cast( any ptr, a )
+end function
+
+sub tkort_CleanPop alias "tko_CleanPop" ( byval r as TKORT_CLNREC ptr )
+	cptr( FB_ERRORCTX ptr, r->ctx )->cln_top = r->prev
+end sub
+
+'' DOES NOT RETURN: the next frame of the walk, or the handler, or the abort.
+sub tkort_CleanContinue alias "tko_CleanContinue" ( )
+	hCleanNext( hCtx( ) )
+end sub
 
 '' THE HANDLER THE COMPILER WILL JUMP TO once setjmp has returned non-zero.
 '' The emitted code cannot read the context itself and the address is not a

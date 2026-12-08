@@ -26,6 +26,21 @@ namespace Tko.Mir
         '' Ctx.tikoChecks as the procedure found it: -eoverflow is off for the toolchain's
         '' own code (FrontUnit.ovfExemptDir), and back on after it.
         as int32    savedChecks
+        '' -fcleanup-on-error (lowercleanerr.tiko): the record, the empty block the push goes
+        '' into once the body has shown whether anything needs it, the block the body starts
+        '' in, and the Ctx state of an enclosing procedure, put back at the end.
+        as boolean  clean
+        as int32    clnRec
+        as int32    setupB
+        as int32    bodyB
+        as int32    savedClnSlot
+        as MirFunction ptr savedClnFn
+        as int32    savedClnBase
+        as containers.Array( of uint32 ) savedParent
+        as containers.Array( of uint32 ) savedNode
+        as containers.Array( of int32 )  savedSlotOf
+        as containers.Array( of uint32 ) savedType
+        as containers.Array( of uint32 ) savedSer
     end type
 
     '' At entry: 'loc' is the node whose file names the module, 'funName' the name the
@@ -37,6 +52,9 @@ namespace Tko.Mir
     declare sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
     '' At the start of a statement: -etrace's record takes its line and file.
     declare sub FrameLine_( byref c as Ctx, byval id as Tko.NodeId )
+    '' lowercleanerr.tiko: -fcleanup-on-error's part of BeginProcFrame_ and EndProcFrame_.
+    declare sub BeginCleanFrame_( byref c as Ctx, byref fr as ProcFrame )
+    declare sub EndCleanFrame_( byref c as Ctx, byref fr as ProcFrame )
 
 end namespace
 

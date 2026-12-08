@@ -144,6 +144,8 @@ end type
 '' names are published here.
 declare function StmtOf _
     ( byref c as Ctx, byval id as Tko.NodeId ) as Tko.StmtPayload ptr
+'' 'discard f( x )' made the call statement 'f( x )', NF_DISCARD -- mustuse.tiko.
+declare sub DiscardStmt_( byref c as Ctx, byval id as Tko.NodeId, byval sp as Tko.StmtPayload ptr, byval scope_ as Tko.ScopeId )
 '' 'span( of T )( p, n )' -- an ARRAY SLICE over a pointer (docs/tiko-slices RFC-0003 §5): the
 '' call and its callee typed span( of T ) when 'span' names no type of the program's. resolvetype.tiko
 declare function SpanCtorCall_ _

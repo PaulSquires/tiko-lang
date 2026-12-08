@@ -27,17 +27,13 @@ private function EntryDestroysUdt_( byref c as Ctx, byval i as int32 ) as boolea
     return (nd < CLEANUP_WSTR_DELETE)   '' every CLEANUP_* marker sits at &hFFFFFFFA and above
 end function
 
-'' One registered cleanup action, run in place.
-private sub EmitCleanupEntry_( byref c as Ctx, byval i as int32 )
-    '' THE LOCAL THIS RETURN MOVED OUT is not destroyed on this edge: its bytes are the
-    '' caller's object now (RFC 0018 V2, MoveLocalIntoResult_).
-    if c.movedOutSlot1 <> 0 then
-        if (c.cleanupSlot[i] = c.movedOutSlot1 - 1) andalso EntryDestroysUdt_( c, i ) then return
-    end if
-    if c.cleanupSlot[i] < 0 then
+'' One cleanup action, run in place: what entry i of the cleanup columns says, or what a
+'' -fcleanup-on-error landing block replays from its own numbering (lowercleanerr.tiko).
+sub EmitCleanupAction_( byref c as Ctx, byval nd as uint32, byval sl as int32, byval ty as uint32 )
+    if sl < 0 then
         '' A bare 'defer' (TKO0828) registered nothing to run -- parser/defer.tiko.
-        if c.cleanupNode[i] <> Tko.NODE_NONE then LowerStmt( c, cast( Tko.NodeId, c.cleanupNode[i] ) )
-    elseif c.cleanupNode[i] = CLEANUP_DTOR_EPILOGUE then
+        if nd <> Tko.NODE_NONE then LowerStmt( c, cast( Tko.NodeId, nd ) )
+    elseif nd = CLEANUP_DTOR_EPILOGUE then
         '' A DESTRUCTOR'S OWN EPILOGUE -- the fields in reverse, then the base.
         '' Registered as a cleanup action rather than appended after the body,
         '' because a 'return' inside a destructor leaves through here and would
@@ -49,26 +45,26 @@ private sub EmitCleanupEntry_( byref c as Ctx, byval i as int32 )
         dim as MirValue ta
         ta.kind = cast( uint8, MV_LOCAL )
         ta.ty = cast( uint8, MT_PTR )
-        ta.id = c.cleanupSlot[i]
+        ta.id = sl
         dim as MirValue tv = LowerExprLoad( c, ta, MT_PTR )
         if tv.kind <> cast( uint8, MV_NONE ) then
-            EmitDtorEpilogue_( c, cast( Tko.TypeId, c.cleanupType[i] ), tv )
+            EmitDtorEpilogue_( c, cast( Tko.TypeId, ty ), tv )
         end if
-    elseif c.cleanupNode[i] = CLEANUP_DESTROY_ARRAY then
+    elseif nd = CLEANUP_DESTROY_ARRAY then
         '' AN ARRAY OF T IS N OBJECTS. The entry names the ARRAY type, which is
         '' where both the element type and the count come from.
-        EmitArrayElems_( c, c.cleanupSlot[i], _
-                         cast( Tko.TypeId, c.cleanupType[i] ), false )
-    elseif c.cleanupNode[i] = CLEANUP_IMPLICIT_DTOR then
+        EmitArrayElems_( c, sl, _
+                         cast( Tko.TypeId, ty ), false )
+    elseif nd = CLEANUP_IMPLICIT_DTOR then
         '' THE DESTRUCTOR FBC WRITES FOR YOU. It has no symbol -- there is no
         '' declaration anywhere -- so the entry names the TYPE and the emitted name
         '' comes from that.
         dim as MirValue ia
         ia.kind = cast( uint8, MV_LOCAL )
         ia.ty = cast( uint8, MT_PTR )
-        ia.id = c.cleanupSlot[i]
-        CallImplicitDtor_( c, cast( Tko.TypeId, c.cleanupType[i] ), ia )
-    elseif c.cleanupNode[i] = CLEANUP_DESTRUCT_STR_ARRAY then
+        ia.id = sl
+        CallImplicitDtor_( c, cast( Tko.TypeId, ty ), ia )
+    elseif nd = CLEANUP_DESTRUCT_STR_ARRAY then
         '' A FIXED ARRAY OF VAR-LENGTH STRINGS owns N descriptors, and every one
         '' of them held a buffer nothing was releasing. Measured: fbc builds the
         '' array's descriptor and hands it to fb_ArrayDestructStr -- the same call
@@ -77,22 +73,22 @@ private sub EmitCleanupEntry_( byref c as Ctx, byval i as int32 )
         dim as MirValue sab
         sab.kind = cast( uint8, MV_LOCAL )
         sab.ty = cast( uint8, MT_PTR )
-        sab.id = c.cleanupSlot[i]
+        sab.id = sl
         dim as MirValue sad
         if SynthFixedArrayDesc( c, sab, _
-                                cast( Tko.TypeId, c.cleanupType[i] ), sad ) then
+                                cast( Tko.TypeId, ty ), sad ) then
             dim as containers.Array( of uint32 ) saa
             saa.Push( cast( uint32, sad.kind ) )
             saa.Push( cast( uint32, sad.id ) )
             dim as Tko.TypeId sae = _
-                c.types->Inner( cast( Tko.TypeId, c.cleanupType[i] ) )
+                c.types->Inner( cast( Tko.TypeId, ty ) )
             if IsUStringType( c, sae ) then
                 EmitRtl( c, RTL_ARRAY_DESTRUCT_USTR, saa )
             else
                 EmitRtl( c, RTL_ARRAY_DESTRUCT_STR, saa )
             end if
         end if
-    elseif c.cleanupNode[i] = CLEANUP_WSTR_DELETE then
+    elseif nd = CLEANUP_WSTR_DELETE then
         '' A WIDE TEMPORARY that must outlive its statement -- a SELECT's subject,
         '' which every case reads -- and still die on a RETURN or EXIT out of a case.
         '' The slot holds the allocation's POINTER, so it is loaded, as
@@ -100,14 +96,14 @@ private sub EmitCleanupEntry_( byref c as Ctx, byval i as int32 )
         dim as MirValue wsa
         wsa.kind = cast( uint8, MV_LOCAL )
         wsa.ty = cast( uint8, MT_PTR )
-        wsa.id = c.cleanupSlot[i]
+        wsa.id = sl
         dim as MirValue wsv = LowerExprLoad( c, wsa, MT_PTR )
         if wsv.kind <> cast( uint8, MV_NONE ) then
             dim as containers.Array( of uint32 ) wsargs
             wsargs.Push( cast( uint32, wsv.kind ) ) : wsargs.Push( cast( uint32, wsv.id ) )
             EmitRtl( c, RTL_WSTR_DELETE, wsargs )
         end if
-    elseif c.cleanupNode[i] = CLEANUP_ERASE_ARRAY then
+    elseif nd = CLEANUP_ERASE_ARRAY then
         '' A local DYNAMIC array is erased at scope exit whatever its element
         '' type -- measured; fbc emits fb_ArrayErase / fb_ArrayStrErase /
         '' fb_ArrayEraseObj for every one of them.
@@ -117,26 +113,39 @@ private sub EmitCleanupEntry_( byref c as Ctx, byval i as int32 )
         '' one -- using it as a sentinel would have destructed whatever symbol 1
         '' happened to be. That is the pool-confusion mistake this project has
         '' made seven times; not an eighth.
-        EmitEraseDynLocal( c, c.cleanupSlot[i] )
-    elseif c.cleanupNode[i] = 0 then
+        EmitEraseDynLocal( c, sl )
+    elseif nd = 0 then
         '' A string local is released with fb_StrDelete. This is the
         '' DestroyLocal action the cleanup model was built for and has had
         '' nothing to register until now.
         dim as MirValue addr
         addr.kind = cast( uint8, MV_LOCAL )
         addr.ty = cast( uint8, MT_PTR )
-        addr.id = c.cleanupSlot[i]
+        addr.id = sl
         dim as containers.Array( of uint32 ) args
         args.Push( cast( uint32, addr.kind ) )
         args.Push( cast( uint32, addr.id ) )
         '' A USTRING IS RELEASED BY fb_UStrDelete. The two descriptors are the same
         '' SIZE, so calling the narrow one on a UTF-16 descriptor lowered, verified
         '' and freed the wrong thing.
-        EmitRtl( c, StrRtlFor_( c, c.f->locals[c.cleanupSlot[i]].frontendType, _
+        EmitRtl( c, StrRtlFor_( c, c.f->locals[sl].frontendType, _
                                 RTL_STR_DELETE ), args )
     else
-        EmitDtorCall( c, cast( Tko.SymbolId, c.cleanupNode[i] ), c.cleanupSlot[i] )
+        EmitDtorCall( c, cast( Tko.SymbolId, nd ), sl )
     end if
+end sub
+
+'' One registered cleanup action, run in place.
+private sub EmitCleanupEntry_( byref c as Ctx, byval i as int32 )
+    CleanEntry_( c, i )   '' -fcleanup-on-error: the frame's state drops below entry i first
+    '' THE LOCAL THIS RETURN MOVED OUT is not destroyed on this edge: its bytes are the
+    '' caller's object now (RFC 0018 V2, MoveLocalIntoResult_).
+    if c.movedOutSlot1 <> 0 then
+        if (c.cleanupSlot[i] = c.movedOutSlot1 - 1) andalso EntryDestroysUdt_( c, i ) then return
+    end if
+    dim as uint32 ty = 0
+    if i < c.cleanupType.Count then ty = c.cleanupType[i]
+    EmitCleanupAction_( c, c.cleanupNode[i], c.cleanupSlot[i], ty )
 end sub
 
 '' Emit one scope's actions, innermost registration LAST, without popping: an EXIT or
