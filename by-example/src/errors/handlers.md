@@ -74,6 +74,28 @@ the resources they protect, or report failures with a [Result](result.md),
 which returns like any other value.
 ````
 
+A program that wants those cleanups on the error path can ask for them. Built
+with `-fcleanup-on-error`, a procedure with destructible locals or `defer`s
+runs them, newest first, before the error reaches its handler, or before the
+program aborts when there is none. `escape.tiko` then prints:
+
+```text
+transfer:
+  connection opened
+  transfer finished
+  connection closed
+handler: error 5
+```
+
+Each procedure with something to clean up pays about 5 ns a call for it, so
+the option is the program's choice, not a default: FreeBASIC's rule is that
+the error path skips them. A [strict file](../building/strict.md) turns it on
+for its own procedures.
+
+```admonish warning title="Status in this version"
+`-fcleanup-on-error` arrives after tiko 0.2.0, which refuses the option.
+```
+
 ### Activities
 
 1. Move the `on error goto` and the handler into `Transfer`. What does

@@ -115,7 +115,17 @@ sub DiagnosticEngine.Push _
     if inRange = false then return
 
     this.lastDropped = true
-    if this.policy[id] = POLICY_IGNORE then
+    '' '#strict' (claude-docs STRICT-0.2.0.md), decided by the file the location is in: TKO1340-1344
+    '' exist only there, and TKO1151 and TKO1311 are errors there that no -Wno silences.
+    dim as boolean strictOnly = (id >= TKO1340) andalso (id <= TKO1344)
+    dim as boolean strictErr = false
+    if strictOnly orelse (id = TKO1151) orelse (id = TKO1311) then
+        dim as boolean here = false
+        if hasLoc andalso (this.sources <> nullptr) then here = this.sources->IsStrictLoc( rng.first )
+        if strictOnly andalso (here = false) then return
+        strictErr = here
+    end if
+    if (this.policy[id] = POLICY_IGNORE) andalso (strictErr = false) then
         this.suppressedCount += 1
         return
     end if
@@ -123,6 +133,7 @@ sub DiagnosticEngine.Push _
     if this.InstMuted( this.ActiveInst( ) ) then return
 
     dim as Severity sev = this.EffectiveSeverity( id )
+    if strictErr then sev = SEV_ERROR
 
     if sev = SEV_ERROR then
         if this.errors >= this.maxErrors then

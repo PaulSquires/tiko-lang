@@ -198,7 +198,7 @@ function PpModPreDirective _
 
     '' An interface's '#line' is the interface's business.
     if PpModInIface_( e ) then return false
-    if PpModInRoot_( e ) andalso (word <> "lang") then e.modst.directives += 1
+    if PpModInRoot_( e ) andalso (word <> "lang") andalso (word <> "strict") then e.modst.directives += 1
     if word = "import" then PpModCheckConds_( e, at )
     if e.modst.headerClosed then return false
     select case word
@@ -212,7 +212,7 @@ function PpModPreDirective _
     '' the driver reads it from this header before any module is built.
     select case word
     case "module", "import", "lang", "if", "ifdef", "ifndef", "elseif", "elseifdef", _
-         "elseifndef", "else", "endif", "cmdline"
+         "elseifndef", "else", "endif", "cmdline", "strict"
         return false
     case "pragma"
         dim as Token t

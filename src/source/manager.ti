@@ -54,6 +54,9 @@ namespace Tko
         '' originFile is FILE_NONE (0) for every other file.
         as FileId          originFile
         as LongVec         originAt
+        '' '#strict' (pp/directive.tiko): the file opted into strict rules -- strict-only diagnostics,
+        '' warnings made errors, runtime checks on in its procedures. claude-docs STRICT-0.2.0.md.
+        as boolean         isStrict
     end type
 
     type FileVec as containers.Array( of SourceFile ptr )
@@ -66,6 +69,7 @@ namespace Tko
         '' answer without walking the table, which grows by one virtual file per expansion.
         as containers.Array( of int32 ) pathIndex
         as InternId   builtinName       '' "<builtin>", interned on first use by IsBuiltin
+        as boolean    anyStrict         '' some file said '#strict' (SetStrict): the checks are worth running
         as StrVec     overlayKey
         as StrVec     overlayText
 
@@ -147,6 +151,10 @@ namespace Tko
         '' declared like everything else, but it is not what the user wrote, and a dump
         '' that listed its thirty declarations under every file would bury the file.
         declare function IsBuiltin( byval loc as SourceLoc ) as boolean
+        '' '#strict': mark a file, and ask about the file a location is in (a virtual file made
+        '' from another's text answers for that one).
+        declare sub SetStrict( byval id as FileId )
+        declare function IsStrictLoc( byval loc as SourceLoc ) as boolean
         declare function TotalBytes( ) as int64
 
         private:

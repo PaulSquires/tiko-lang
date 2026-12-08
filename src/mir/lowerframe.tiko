@@ -128,7 +128,18 @@ sub BeginProcFrame_ _
       byref funName as string )
 
     fr.savedChecks = c.tikoChecks
+    fr.savedErr = c.errFlags
     if ((c.tikoChecks and 1) <> 0) andalso InExemptDir_( c, loc ) then c.tikoChecks and= not 1
+    '' A '#STRICT' FILE'S PROCEDURES (claude-docs STRICT-0.2.0.md) are checked in every build:
+    '' array bounds, null pointers, signed overflow, and cleanups on a runtime error. Per
+    '' procedure, by the file it is written in, so a strict caller and a FreeBASIC callee
+    '' each keep their own rules.
+    if c.srcMgr <> nullptr then
+        if c.srcMgr->IsStrictLoc( c.ast->Loc( loc ) ) then
+            c.tikoChecks or= (1 or 4)
+            c.errFlags or= (8 or 16)
+        end if
+    end if
 
     fr.traced = ((c.tikoChecks and 2) <> 0)   '' -etrace
     if fr.traced then
@@ -170,6 +181,7 @@ end sub
 sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
     EndCleanFrame_( c, fr )   '' first: its landing blocks follow the last block (lowercleanerr.tiko)
     c.tikoChecks = fr.savedChecks
+    c.errFlags = fr.savedErr
     '' -etrace's pop, before every 'ret' -- and in a LAST block still open, which the repair
     '' after this turns into one: a missing pop leaves the chain pointing into a dead frame.
     if fr.traced then

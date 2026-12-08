@@ -1,0 +1,30 @@
+'' #strict (claude-docs tiko-comparison/STRICT-0.2.0.md): each rule once, nothing from the header the
+'' file includes (strict-header.bi is not #strict), nothing from the lines that convert explicitly
+'' or by shape (59-61 comparisons, 65 enum to integer, 69-73), no 'override' asked of a destructor
+'' (30), and TKO1151 an error that -Wno-TKO1151 does not silence (67).
+'' TEST: cli
+'' ARGS: --dump-ir -mt -Wno-TKO1151 tests/diagnostics/src/strict.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: strict.tiko(1,1): warning TKO1345
+'' EXPECT-OUT: strict.tiko(68,1): error TKO1344
+'' EXPECT-OUT: strict.tiko(41,5): error TKO1340
+'' EXPECT-OUT: strict.tiko(55,14): error TKO1340
+'' EXPECT-OUT: strict.tiko(56,1): error TKO1340
+'' EXPECT-OUT: strict.tiko(57,1): error TKO1340
+'' EXPECT-OUT: strict.tiko(58,16): error TKO1341
+'' EXPECT-OUT: strict.tiko(62,14): error TKO1342
+'' EXPECT-OUT: strict.tiko(63,14): error TKO1342
+'' EXPECT-OUT: strict.tiko(66,8): error TKO1340
+'' EXPECT-OUT: strict.tiko(67,1): error TKO1151
+'' EXPECT-OUT: strict.tiko(28,13): error TKO1343
+'' EXPECT-NOT: strict-header.bi(
+'' EXPECT-NOT: strict.tiko(30,
+'' EXPECT-NOT: strict.tiko(59,
+'' EXPECT-NOT: strict.tiko(60,
+'' EXPECT-NOT: strict.tiko(61,
+'' EXPECT-NOT: strict.tiko(65,
+'' EXPECT-NOT: strict.tiko(69,
+'' EXPECT-NOT: strict.tiko(70,
+'' EXPECT-NOT: strict.tiko(71,
+'' EXPECT-NOT: strict.tiko(72,
+'' EXPECT-NOT: strict.tiko(73,

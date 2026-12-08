@@ -1,0 +1,176 @@
+'' semstrict.tiko -- the conversions a '#strict' file does not make silently (claude-docs
+'' docs/tiko-comparison/STRICT-0.2.0.md): a floating-point value into an integer (TKO1340), a number
+'' into a boolean (TKO1341), and an integer or another enum's value into an enum (TKO1342).
+''
+''     #strict
+''     dim as int32 half = total / 2        ' TKO1340: write cint( total / 2 ) or total \ 2
+''     dim as boolean found = count         ' TKO1341: write count <> 0
+''     dim as Color c = 2                   ' TKO1342: write cast( Color, 2 )
+''
+'' Judged where a value is stored: an initialiser, an assignment (a compound one too), a 'return'
+'' or 'function =', and a call's argument against its parameter. The three ids exist only in a
+'' #strict file -- the diagnostic engine drops them anywhere else -- and the walk asks first, so
+'' a program with no #strict file pays one test per statement.
+''
+'' A COMPARISON IS NOT AN INTEGER HERE. Under FreeBASIC's rules 'x > 3' and 'a andalso b' are
+'' integers (-1 or 0), so 'dim as boolean ok = x > 3' would be TKO1341; a value built from
+'' comparisons, 'andalso'/'orelse', and 'not'/'and'/'or'/'xor' over them, is a truth value.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "symbols/modsym.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+const SC_OTHER as int32 = 0
+const SC_INT   as int32 = 1
+const SC_FLOAT as int32 = 2
+const SC_BOOL  as int32 = 3
+const SC_ENUM  as int32 = 4
+
+private function StripRef_( byref c as Ctx, byval t as TypeId ) as TypeId
+    if t = TYPE_NONE then return TYPE_NONE
+    dim as TypeId u = c.types->Unqualify( t )
+    if c.types->Kind( u ) = TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
+    return u
+end function
+
+private function Class_( byref c as Ctx, byval t as TypeId ) as int32
+    dim as TypeId u = StripRef_( c, t )
+    if u = TYPE_NONE then return SC_OTHER
+    select case c.types->Kind( u )
+    case TK_ENUM : return SC_ENUM
+    case TK_BUILTIN
+        select case c.types->BuiltinOf( u )
+        case TY_SINGLE, TY_DOUBLE : return SC_FLOAT
+        case TY_BOOLEAN : return SC_BOOL
+        case TY_BYTE, TY_UBYTE, TY_SHORT, TY_USHORT, TY_LONG, TY_ULONG, TY_INTEGER, _
+             TY_UINTEGER, TY_LONGINT, TY_ULONGINT, TY_INT128, TY_UINT128
+            return SC_INT
+        end select
+    end select
+    return SC_OTHER
+end function
+
+private function Unparen_( byref c as Ctx, byval v as NodeId ) as NodeId
+    for guard as int32 = 0 to 15
+        if c.ast->Kind( v ) <> N_PAREN then exit for
+        dim as ListPayload ptr pp = c.ast->ListOf( v )
+        if pp->count <> 1 then exit for
+        v = cast( NodeId, c.ast->ChildSlot( pp->first ) )
+    next
+    return v
+end function
+
+'' A truth value by its shape: a comparison, 'andalso'/'orelse', or 'not'/'and'/'or'/'xor' over truth values.
+private function TruthShaped_( byref c as Ctx, byval v as NodeId, byval depth as int32 = 0 ) as boolean
+    if (v = NODE_NONE) orelse (depth > 32) then return false
+    v = Unparen_( c, v )
+    if Class_( c, c.info->TypeOf_( v ) ) = SC_BOOL then return true
+    select case c.ast->Kind( v )
+    case N_BINARY
+        dim as BinaryPayload ptr bp = c.ast->BinaryOf( v )
+        select case cast( TokenKind, bp->op )
+        case TK_EQ, TK_NE, TK_LT, TK_LE, TK_GT, TK_GE, KW_ANDALSO, KW_ORELSE
+            return true
+        case KW_AND, KW_OR, KW_XOR
+            return TruthShaped_( c, bp->lhs, depth + 1 ) andalso TruthShaped_( c, bp->rhs, depth + 1 )
+        end select
+    case N_UNARY
+        dim as UnaryPayload ptr up = c.ast->UnaryOf( v )
+        if cast( TokenKind, up->op ) = KW_NOT then return TruthShaped_( c, up->operand, depth + 1 )
+    end select
+    return false
+end function
+
+'' A value v stored into a tt, reported at 'at'. 'compound' is an operator-assignment: its result
+'' is the target's own type, so only a floating-point operand into an integer target matters.
+private sub Judge_( byref c as Ctx, byval at as NodeId, byval tt as TypeId, byval v as NodeId, _
+                    byval compound as boolean = false )
+    if (tt = TYPE_NONE) orelse (v = NODE_NONE) then return
+    dim as TypeId vt = c.info->TypeOf_( v )
+    if vt = TYPE_NONE then return
+    dim as int32 tc = Class_( c, tt )
+    dim as int32 vc = Class_( c, vt )
+    dim as SourceRange r = PointRange( c.ast->Loc( at ) )
+    if (tc = SC_INT) andalso (vc = SC_FLOAT) then
+        c.diags->Report( TKO1340, r, c.types->Name( StripRef_( c, vt ) ), c.types->Name( StripRef_( c, tt ) ) )
+        return
+    end if
+    if compound then return
+    if (tc = SC_BOOL) andalso ((vc = SC_INT) orelse (vc = SC_FLOAT) orelse (vc = SC_ENUM)) then
+        if TruthShaped_( c, v ) = false then c.diags->Report( TKO1341, r, c.types->Name( StripRef_( c, vt ) ) )
+        return
+    end if
+    if tc = SC_ENUM then
+        dim as boolean bad = (vc = SC_INT) orelse (vc = SC_FLOAT) orelse (vc = SC_BOOL)
+        if (vc = SC_ENUM) andalso (StripRef_( c, vt ) <> StripRef_( c, tt )) then bad = true
+        if bad then c.diags->Report( TKO1342, r, c.types->Name( StripRef_( c, vt ) ), c.types->Name( StripRef_( c, tt ) ) )
+    end if
+end sub
+
+'' A call's arguments against the parameters of the procedure Check bound it to, in order. A
+'' builtin (nothing bound) and an array parameter are not judged.
+private sub JudgeArgs_( byref c as Ctx, byval id as NodeId )
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
+    if (lp->target = NODE_NONE) orelse (lp->count = 0) then return
+    dim as Symbol ptr callee = c.syms->SymbolAt( c.info->RefOf( id ) )
+    if callee = nullptr then callee = c.syms->SymbolAt( c.info->RefOf( lp->target ) )
+    if callee = nullptr then return
+    if callee->kind <> cast( uint8, SYM_PROC ) then return
+    dim as NodeId decl = cast( NodeId, callee->payload )
+    if decl = NODE_NONE then return
+    if c.ast->Kind( decl ) <> N_PROC then return
+    dim as StmtPayload ptr pp = c.ast->StmtOf( decl )
+    dim as int32 ai = 0
+    for i as int32 = 0 to pp->count - 1
+        dim as NodeId prm = c.ast->ChildAt( pp->first, i )
+        if c.ast->Kind( prm ) <> N_PARAM then continue for
+        if ai >= lp->count then exit for
+        dim as NodeId arg = c.ast->ChildAt( lp->first, ai )
+        ai += 1
+        if (c.ast->Flags( prm ) and NF_ARRAY) <> 0 then continue for
+        dim as StmtPayload ptr prp = c.ast->StmtOf( prm )
+        if prp->a = NODE_NONE then continue for
+        Judge_( c, arg, c.info->TypeOf_( prp->a ), arg )
+    next
+end sub
+
+sub CheckStrict_( byref c as Ctx, byval id as NodeId, byval k as NodeKind, byval innerResult as TypeId )
+    if c.srcMgr = nullptr then return
+    if c.srcMgr->anyStrict = false then return
+    select case k
+    case N_VAR_ITEM, N_AMBIGUOUS, N_RETURN, N_CALL
+    case else : return
+    end select
+    if c.srcMgr->IsStrictLoc( c.ast->Loc( id ) ) = false then return
+    if k = N_CALL then
+        JudgeArgs_( c, id )
+        return
+    end if
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    select case k
+    case N_VAR_ITEM
+        if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
+        Judge_( c, id, c.info->TypeOf_( sp->a ), sp->b )
+    case N_RETURN
+        if innerResult = TYPE_NONE then return
+        Judge_( c, id, innerResult, sp->a )
+    case N_AMBIGUOUS
+        if (sp->op = 0) orelse (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
+        '' A PROPERTY ON THE LEFT IS A CALL to a setter that may be overloaded (assigncheck.tiko).
+        dim as Symbol ptr lps = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+        if (lps <> nullptr) andalso (lps->kind = cast( uint8, SYM_PROC )) then return
+        dim as TypeId tt = c.info->TypeOf_( sp->a )
+        if (c.ast->Kind( sp->a ) = N_FUNCRESULT) orelse (c.info->AmbiguousOf( id ) = AMB_RESULT) then tt = innerResult
+        Judge_( c, id, tt, sp->b, cast( TokenKind, sp->op ) <> TK_EQ )
+    end select
+end sub
+
+end namespace

@@ -1,0 +1,32 @@
+#strict
+'' #strict turns checks on in this file's procedures (claude-docs tiko-comparison/STRICT-0.2.0.md):
+'' the out-of-bounds read in Pick stops the program with runtime error 6, and Pick's Guard is
+'' destroyed first (cleanup on error). tests/mir/strict-run.test; strict-ovf-run.tiko is the overflow.
+type Guard
+    as ustring name
+    declare constructor( byref n as ustring )
+    declare destructor( )
+end type
+constructor Guard( byref n as ustring )
+    name = n
+end constructor
+destructor Guard( )
+    print "closed "; name
+end destructor
+
+function Pick( byval i as int32 ) as int32
+    dim as Guard g = Guard( "pick" )
+    dim as int32 a( 0 to 2 ) = { 1, 2, 3 }
+    return a( i )
+end function
+
+function Add( byval x as int32 ) as int32
+    return x + 2147483647
+end function
+
+dim as int32 k = 1
+print Pick( k )
+print Add( 0 )
+print "-"
+print Pick( k + 4 )
+print "not reached"

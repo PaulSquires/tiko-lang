@@ -34,6 +34,9 @@
 ''     1290-1299   static members defined by their type (ADR 0021)
 ''     1310-1319   procedure pointers and the methods they are taken from
 ''     1320-1329   sum types: an 'enum' whose members carry fields (parser/sumdecl.tiko)
+''     1330-1339   the postfix '?' (symbols/semtry.tiko)
+''     1340-1349   '#strict' files (claude-docs STRICT-0.2.0.md): 1340-1344 are reported only at a
+''                 location in a #strict file, and TKO1151 and TKO1311 are errors there (diag/engine.tiko)
 ''
 '' FORMAT STRINGS use %0, %1, %2 for the arguments passed to Report( ). A '%' that is
 '' not followed by a digit is literal.
@@ -1324,6 +1327,15 @@
     DIAG( TKO1331, SEV_ERROR,   "'?' on %0 returns its failure from the enclosing function, which must return %0 too; here it is %1" )
     DIAG( TKO1332, SEV_ERROR,   "'?' on %0 inside a function that returns %1: the failure cannot change kind; test it with 'match' instead" )
     DIAG( TKO1333, SEV_ERROR,   "'?' cannot carry a '%0' failure out of a function whose failure type is '%1': no constructor of '%1' takes a '%0'" )
+    '' 1340-1349: '#strict' (claude-docs STRICT-0.2.0.md). 1340-1344 exist only in a #strict file: the
+    '' engine drops one reported anywhere else (DiagnosticEngine.Push), so the checks need not ask.
+    '' %0 the value's type, %1 the target's. symbols/semstrict.tiko, types/abstractcheck.tiko, resolvesynth.tiko.
+    DIAG( TKO1340, SEV_ERROR,   "in a #strict file '%0' does not convert to '%1' silently: round it with cint( ) or truncate it with fix( )" )
+    DIAG( TKO1341, SEV_ERROR,   "in a #strict file '%0' does not convert to boolean silently: compare it, as in '<> 0', or write cbool( )" )
+    DIAG( TKO1342, SEV_ERROR,   "in a #strict file '%0' does not convert to the enum '%1' silently: write cast( %1, ... )" )
+    DIAG( TKO1343, SEV_ERROR,   "in a #strict file '%0' overrides a virtual method, and must say 'override'" )
+    DIAG( TKO1344, SEV_ERROR,   "in a #strict file 'spawn %0' cannot pass the pointer parameter '%1': a goroutine shares memory through a channel or a copied value" )
+    DIAG( TKO1345, SEV_WARNING, "'#strict' takes nothing after it; the rest of the line is ignored" )
 
 #endmacro
 

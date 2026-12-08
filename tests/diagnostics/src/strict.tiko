@@ -1,0 +1,74 @@
+#strict on
+'' #strict (claude-docs tiko-comparison/STRICT-0.2.0.md): what tests/diagnostics/strict.test expects.
+#import "std/outcome"
+#import "std/tasks"
+#include once "strict-header.bi"
+using outcome
+
+enum Color
+    Red, Green
+end enum
+enum Size
+    Small, Large
+end enum
+
+type Shape extends object
+    declare virtual function Area( ) as int32
+    declare virtual sub Show( )
+    declare virtual destructor( )
+end type
+function Shape.Area( ) as int32
+    return 1
+end function
+sub Shape.Show( )
+end sub
+destructor Shape( )
+end destructor
+type Sq extends Shape
+    declare function Area( ) as int32
+    declare sub Show( ) override
+    declare destructor( )
+end type
+function Sq.Area( ) as int32
+    return 4
+end function
+sub Sq.Show( )
+end sub
+destructor Sq( )
+end destructor
+
+function Half( byval n as int32 ) as int32
+    return n / 2
+end function
+function Save( byref s as ustring ) as Result( of boolean, ustring )
+    return Ok( true )
+end function
+sub Takes( byval n as int32 )
+end sub
+sub Work( byval p as int32 ptr )
+end sub
+sub WorkVal( byval n as int32 )
+end sub
+
+dim as float64 d = 2.5
+dim as int32 x = 5
+dim as int32 n = d
+n = d * 2
+n += 0.5
+dim as boolean b1 = x
+dim as boolean b2 = x > 3
+dim as boolean b3 = (x > 3) andalso b2
+dim as boolean b4 = not (x = 5) or b1
+dim as Color c1 = 1
+dim as Color c2 = Size.Large
+dim as Color c3 = Color.Green
+dim as int32 i2 = c3
+Takes( d )
+Save( "a" )
+spawn Work( @x )
+spawn WorkVal( x )
+dim as int32 ok1 = cint( d )
+dim as int32 ok2 = x \ 2
+dim as float64 ok3 = x
+discard Save( "b" )
+print n, Half( 5 ), ok1, ok2, ok3, i2

@@ -157,6 +157,94 @@ The standard library's own errors work the same way. Reading a file that is not 
 branches on — `fs.FS_NOT_FOUND` here, the same on Windows, Linux and macOS — and the text is for the
 person reading the output.
 
+### Passing a failure on with `?`
+
+`Average` above spends four lines on a failure it does not handle. When a function only passes a
+failure up, the postfix `?` says so in one character:
+
+```tiko
+#import "std/outcome"
+using outcome
+
+type Quotient as Result( of float64, ustring )
+
+function Divide( byval a as float64, byval b as float64 ) as Quotient
+    if b = 0 then return Fail( "division by zero" )
+    return Ok( a / b )
+end function
+
+'' The average of a total over a count: Divide's failure, if any, is Average's.
+function Average( byval total as float64, byval n as int32 ) as Quotient
+    dim as float64 q = Divide( total, n )?
+    return Ok( q )
+end function
+
+print Average( 10, 4 ).ValueOr( 0 )
+var bad = Average( 10, 0 )
+if bad.IsOk( ) = false then print "failed: "; bad.Failure( )
+```
+
+```text
+ 2.5
+failed: division by zero
+```
+
+`x?` is the value inside `x` when there is one. When there is not, the function returns at once:
+a `Result`'s failure is returned as `Average`'s own, and an `Optional` with no value returns
+`None`. It is an ordinary `return`, so every `defer` and destructor on the way out runs. The value
+types may differ — `Divide` and `Average` could return `Result( of int32, ... )` and
+`Result( of float64, ... )` — but the failure must travel as it is: the same failure type, or one
+the function's failure type has a constructor for. Where the caller needs more than the failure
+says, as `"no average: "` did, test it and build your own, as before.
+
+| The compiler refuses | |
+|---|---|
+| `TKO1330` | `?` on anything but an `Optional` or a `Result` |
+| `TKO1331` | `?` in a `sub`, a constructor, module-level code, or a function that returns something else |
+| `TKO1332` | an `Optional`'s `?` in a function returning a `Result`, or the reverse |
+| `TKO1333` | a failure type the function's failure type cannot be built from |
+
+At the start of a statement `?` is still `print`.
+
+```admonish warning title="Status in this version"
+The postfix `?` arrives after tiko 0.2.0, the version this book is checked against, which reads
+`Divide( total, n )?` as a syntax error.
+```
+
+### A result nobody checks
+
+A `Result` that is thrown away is a failure nobody hears about. The compiler says so:
+
+```tiko
+#import "std/outcome"
+using outcome
+
+function Save( byref path as ustring ) as Result( of boolean, ustring )
+    if len( path ) = 0 then return Fail( "no file name" )
+    return Ok( true )
+end function
+
+Save( "notes.txt" )
+discard Save( "backup.txt" )
+if Save( "" ).IsOk( ) = false then print "not saved"
+```
+
+```text
+must.tiko(9,1): warning TKO1151: the 'result( of boolean, ustring )' that 'save( )' returns is discarded: check it, propagate it with '?', or write 'discard save( ... )'
+not saved
+```
+
+A call whose `Result` or `Optional` is used as a statement is warning `TKO1151`. Check it, pass it
+on with `?`, or write `discard` in front of the call to say the loss is intended — the second call
+above, which says nothing. A type of your own can ask for the same treatment: `type ParseError
+mustuse` makes every function returning a `ParseError` warn when its result is dropped. The
+warning is switched off with `-Wno-TKO1151`, and is an error in a strict file (below).
+
+```admonish warning title="Status in this version"
+`TKO1151`, `discard` and `mustuse` arrive after tiko 0.2.0, which compiles the first call above
+without a word and refuses the second.
+```
+
 ## Statements that return an error code
 
 Some of the runtime's oldest statements have a **function form** that returns an error number
@@ -239,6 +327,27 @@ boundary on its way to a handler further out. Keep handlers next to the resource
 or report failures with a `Result`, which unwinds like any other return.
 ````
 
+A program that does want its cleanups on the error path can ask for them. Compiled with
+`-fcleanup-on-error`, a procedure that has destructible locals or `defer`s runs them, newest first,
+before the error reaches its handler — or before the program aborts when there is none:
+
+```text
+open db
+transfer done
+close db
+handled error 5
+```
+
+That is a `Transfer` that opens a `Connection`, schedules `print "transfer done"` and raises error
+5, under a handler at module level; without the option the middle two lines are missing. Each
+procedure that has something to clean up pays about 5 ns a call for it, so the option is a choice
+for the program, not a default: FreeBASIC's rule, and fbc's own tests, expect the error path to
+skip them. A strict file (below) turns it on for its own procedures.
+
+```admonish warning title="Status in this version"
+`-fcleanup-on-error` arrives after tiko 0.2.0, which refuses the option.
+```
+
 ```admonish tip title="Coming from FreeBASIC"
 tiko has no `resume`. In a handler you can inspect the error, clean up and leave; you cannot jump
 back into the code that failed. `resume` is refused as `TKO0409: 'RESUME' is not available in the
@@ -319,6 +428,53 @@ Stack trace (most recent call first):
 `debug` profile is `-g -exx -O0`, and it refuses both options.
 ```
 
+## Strict files
+
+The rules so far are FreeBASIC's, and they let a lot through: `dim as int32 half = total / 2`
+rounds a `float64` without a word, `dim as boolean any_ = total` turns a count into a flag, and an
+array index is only checked when someone remembered `-exx`. A file that wants stricter rules says
+so on a line of its own:
+
+```tiko
+#strict
+
+enum Level
+    Low, High
+end enum
+
+dim as int32 total = 7
+dim as int32 half = total / 2
+dim as boolean any_ = total
+dim as Level lv = 1
+print half, any_, lv
+```
+
+```text
+w1.tiko(8,14): error TKO1340: in a #strict file 'float64' does not convert to 'int32' silently: round it with cint( ) or truncate it with fix( )
+w1.tiko(9,16): error TKO1341: in a #strict file 'int32' does not convert to boolean silently: compare it, as in '<> 0', or write cbool( )
+w1.tiko(10,14): error TKO1342: in a #strict file 'integer' does not convert to the enum 'level' silently: write cast( level, ... )
+```
+
+Written out — `total \ 2`, `total <> 0`, `cast( Level, 1 )` — the same program prints ` 3  true  1`.
+A comparison counts as a truth value, although FreeBASIC types `x > 3` as an integer, and widening
+is never refused. In a strict file:
+
+| | |
+|---|---|
+| `TKO1340`–`TKO1342` | a float into an integer, a number into a boolean, a number or another enum into an enum |
+| `TKO1343` | a method that overrides a virtual one must say `override` |
+| `TKO1344` | `spawn` of a procedure with a pointer parameter |
+| `TKO1151`, `TKO1311` | a dropped `Result`, a delegate keeping a `byref` capture: errors, and `-Wno` does not silence them |
+| runtime | the file's procedures check array bounds, null pointers and signed overflow (errors 6, 7 and 20), and clean up on a runtime error, in every build |
+
+`#strict` covers the file it is written in, and not the files that file includes, so a header
+written for FreeBASIC stays one, and strict and FreeBASIC code mix in one program. fbc does not
+know the directive: in a file both compilers build, write it inside `#ifdef __TIKO_COMPILER__`.
+
+```admonish warning title="Status in this version"
+`#strict` arrives after tiko 0.2.0, which refuses the directive.
+```
+
 ## Assertions
 
 An **assertion** states something that must be true, and stops the program if it is not. tiko has
@@ -367,6 +523,8 @@ An assertion is for a mistake in the program — a caller passing 0 where the do
   out of a procedure, which is a cost of a different kind.
 - **`-exx` slows every array access and pointer dereference.** `assert` costs nothing without
   `-g`, and a comparison with it.
+- **`?` costs what the `IsOk( )` test it replaces costs.** `-fcleanup-on-error`, and so a strict
+  file, adds about 5 ns to each call of a procedure that has something to clean up.
 
 ## Summary
 
@@ -377,6 +535,8 @@ An assertion is for a mistake in the program — a caller passing 0 where the do
   `Fail` need both type arguments, so name the type with `type … as`. **A new `Result` is a
   failure**, and `E` needs a default constructor.
 - Pass failures up by returning them; give the error a code to branch on, as `fs.FsError` does.
+- `x?` passes a failure up in one character; a dropped `Result` is warning `TKO1151` unless the
+  call says `discard`.
 - `open( … )` and `close( … )` used as functions return an error number instead of raising.
 - `error n` raises a runtime error; `on [local] error goto` handles it; `err`, `erl`, `erfn`,
   `ermn` describe it. Copy `err` first.
@@ -385,6 +545,8 @@ An assertion is for a mistake in the program — a caller passing 0 where the do
 - `-e`, `-ex` and `-exx` add runtime checks; `__FB_ERR__` says which were used.
 - `-eoverflow` stops signed integer overflow (runtime error 20); `-etrace` prints the calls that led
   to a runtime error. Neither changes `__FB_ERR__`.
+- `-fcleanup-on-error` runs the destructors and `defer`s an error leaves behind.
+- `#strict` makes a file's lossy conversions errors and its runtime checks permanent.
 - `#assert` checks constants at compile time (`TKO0604`); `assert` checks at run time under `-g`.
 
 ## Exercises
@@ -400,3 +562,7 @@ An assertion is for a mistake in the program — a caller passing 0 where the do
 4. Move the handler in `escape.tiko` into `Transfer`. What changes in the output, and why?
 5. Compile `runtimeerrors.tiko` with `-e` instead of `-exx`. Which part of the handler's output
    changes?
+6. Rewrite `Average` in `checkeddivide.tiko` with `?`. What does its caller no longer learn?
+7. In a `#strict` file, write `Percent( part, whole ) as int32` returning `part * 100 / whole`.
+   Which line does the compiler refuse, which two fixes does it offer, and which one does a
+   progress bar want?

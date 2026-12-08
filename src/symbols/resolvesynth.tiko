@@ -78,6 +78,36 @@ private function SpawnByrefParam_ _
     return false
 end function
 
+'' A RAW POINTER INTO A GOROUTINE shares memory with no channel between: TKO1344, which exists
+'' only in a '#strict' file (the engine drops it elsewhere). The same procedure SpawnByrefParam_
+'' asks about, and here rather than in BuildSpawnFrame_'s loop: a unit with a generic resolves
+'' twice, the first pass's reports are rolled back, and the second finds the frame built.
+private sub SpawnPtrParam_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval scope_ as Tko.ScopeId )
+
+    dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
+    dim as Tko.InternId cnm = sp->aliasName
+    if (cnm = 0) andalso (sp->a <> Tko.NODE_NONE) then cnm = IdentNameOf( c, sp->a )
+    if cnm = 0 then return
+    dim as Tko.Symbol ptr hs = c.syms->SymbolAt( c.syms->Lookup( scope_, cnm ) )
+    if hs = nullptr then return
+    if hs->kind <> cast( uint8, Tko.SYM_PROC ) then return
+    dim as Tko.NodeId pn = cast( Tko.NodeId, hs->payload )
+    if pn = Tko.NODE_NONE then return
+    if c.ast->Kind( pn ) <> Tko.N_PROC then return
+    dim as Tko.StmtPayload ptr pp = StmtOf( c, pn )
+    for i as int32 = 0 to pp->count - 1
+        dim as Tko.NodeId prm = c.ast->ChildAt( pp->first, i )
+        if c.ast->Kind( prm ) <> Tko.N_PARAM then continue for
+        dim as Tko.TypeId pt = c.info->TypeOf_( StmtOf( c, prm )->a )
+        if pt = Tko.TYPE_NONE then continue for
+        if c.types->Kind( c.types->Unqualify( pt ) ) <> Tko.TK_POINTER then continue for
+        c.diags->Report( Tko.TKO1344, Tko.PointRange( c.ast->Loc( id ) ), _
+                         c.names->Spelling( hs->name ), c.names->Spelling( StmtOf( c, prm )->name ) )
+        return
+    next
+end sub
+
 '' 'spawn' OF SOMETHING THAT IS NOT A PROCEDURE (T76) -- a lambda in a variable, a
 '' procedure pointer -- is fbc's error 357. tiko reported 'not declared' for a name
 '' that was declared: the thunk calls it from module level, where a local is out of
@@ -149,6 +179,7 @@ private sub BuildSpawnFrame_ _
     end if
     if SpawnNotAProc_( c, id, scope_ ) then return
     if SpawnByrefParam_( c, id, scope_ ) then return
+    SpawnPtrParam_( c, id, scope_ )
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
     if sp->name = 0 then return
     if sp->aliasName = 0 then return
