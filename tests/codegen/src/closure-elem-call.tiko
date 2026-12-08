@@ -17,3 +17,23 @@ function dbl( byval x as int32 ) as int32 : return x * 2 : end function
 dim as containers.Array( of function( byval as int32 ) as int32 ) pf
 pf.Push( @dbl )
 print pf[ 0 ]( 21 )
+'' ...and out of an ARRAY element, 'ca( 0 )( 10 )': lowering took the closure type from the
+'' array's symbol rather than the element, and a field array's element had no callee at all
+'' (TKO0994); a two-dimensional one counted '( 2 )' as its subscripts (TKO0658).
+dim as typeof( times ) ca( 0 to 0 ) = { times }
+print ca( 0 )( 10 )
+dim as typeof( say ) sa( 0 to 0 ) = { say }
+sa( 0 )( 4 )
+dim as typeof( times ) c2( 0 to 1, 0 to 1 )
+c2( 1, 1 ) = times
+print c2( 1, 1 )( 2 )
+dim as typeof( times ) cd( )
+redim cd( 0 to 2 )
+cd( 2 ) = times
+print cd( 2 )( 4 )
+type Holder
+    as typeof( times ) fs( 0 to 1 )
+end type
+dim as Holder h
+h.fs( 1 ) = times
+print h.fs( 1 )( 5 )

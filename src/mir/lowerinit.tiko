@@ -664,6 +664,14 @@ function LowerCall _
     dim as Tko.SymbolId callee = c.info->RefOf( id )
     if callee = Tko.SYMBOL_NONE then callee = c.info->RefOf( cp->target )
     if callee = Tko.SYMBOL_NONE then callee = c.info->RefOf( tgt )
+    '' 'h.fs( 1 )( 5 )' CALLS AN ELEMENT OF A FIELD ARRAY: the inner call's binding is on its member,
+    '' so nothing above found it and a closure element was never invoked (TKO0994). A procedure's is
+    '' left alone -- 'o.Get( 1 )( 5 )' must not become a call to Get.
+    if (callee = Tko.SYMBOL_NONE) andalso (tgt <> Tko.NODE_NONE) andalso (c.ast->Kind( tgt ) = Tko.N_CALL) then
+        dim as Tko.SymbolId inner = c.info->RefOf( c.ast->ListOf( tgt )->target )
+        dim as Tko.Symbol ptr isy = c.syms->SymbolAt( inner )
+        if (isy <> nullptr) andalso (isy->kind <> cast( uint8, Tko.SYM_PROC )) then callee = inner
+    end if
     return LowerCallParts( c, tgt, callee, cp->first, cp->count, mt )
 end function
 

@@ -807,10 +807,10 @@ end sub
 '' NONE AT ALL IS THE WHOLE-ARRAY SPELLING and is left alone; a DYNAMIC array records -1
 '' for its rank and is not asked, because its shape is whatever the last redim made it.
 private sub CheckSubscriptCount_ ( byref c as Ctx, byval id as NodeId )
-    dim as ListPayload ptr lp = _
-        c.ast->ListOf( id )
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
     if lp->count = 0 then return
-    if lp->target = NODE_NONE then return
+    '' 'c2( 1, 1 )( 2 )' CALLS THE ELEMENT: the outer call carries c2's binding, not its subscripts.
+    if (lp->target = NODE_NONE) orelse (c.ast->Kind( lp->target ) = N_CALL) then return
     dim as Symbol ptr ts = c.syms->SymbolAt( c.info->RefOf( lp->target ) )
     if ts = nullptr then return
     '' A FIELD ARRAY IS THE SAME QUESTION: 'x.arr(0, 0)' over 'arr(any) as integer' --

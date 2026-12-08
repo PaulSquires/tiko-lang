@@ -245,7 +245,7 @@ private function LowerCallPartsBody_ _
     '' So the node's SHAPE decides here, not whether a symbol was bound: an N_CALL
     '' whose own type is a procedure is a value to call, never a name.
     dim as boolean exprCallee = false
-    '' ...AND AN ELEMENT: 'fns[ 0 ]( 5 )' binds the N_INDEX to its UDT's 'operator []', the element is the callee.
+    '' ...AND AN ELEMENT: 'fns[ 0 ]( 5 )' binds the N_INDEX to 'operator []', 'ca( 0 )( 5 )' the N_CALL to the array.
     if callee <> Tko.SYMBOL_NONE then
         if (c.ast->Kind( calleeNode ) = Tko.N_CALL) orelse (c.ast->Kind( calleeNode ) = Tko.N_INDEX) then
             dim as Tko.TypeId ct2 = c.types->Unqualify( c.info->TypeOf_( calleeNode ) )
@@ -309,7 +309,7 @@ private function LowerCallPartsBody_ _
         if c.types->Kind( eT ) = Tko.TK_PROC then calleeSigT = eT
     end if
     if (exprCallee = false) andalso ((cs->kind <> cast( uint8, Tko.SYM_PROC )) orelse (c.ast->Kind( calleeNode ) = Tko.N_INDEX)) then
-        dim as Tko.TypeId ct = iif( c.ast->Kind( calleeNode ) = Tko.N_INDEX, c.types->Unqualify( c.info->TypeOf_( calleeNode ) ), cs->type_ )
+        dim as Tko.TypeId ct = iif( (c.ast->Kind( calleeNode ) = Tko.N_INDEX) orelse (c.ast->Kind( calleeNode ) = Tko.N_CALL), c.types->Unqualify( c.info->TypeOf_( calleeNode ) ), cs->type_ )
         if ct <> Tko.TYPE_NONE then
             if c.types->Kind( ct ) = Tko.TK_REFERENCE then ct = c.types->Inner( ct )
             if c.types->Kind( ct ) = Tko.TK_POINTER then ct = c.types->Inner( ct )
