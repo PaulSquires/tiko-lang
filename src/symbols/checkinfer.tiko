@@ -177,12 +177,11 @@ private sub InferUnusedVarTypes_( byref c as Ctx )
             if (s->flags and Tko.SYMF_BITFIELD) = 0 then inferrable = true
         end if
         if inferrable = false then continue for
-        '' A POINTER TO NOTHING NEEDS REPAIRING TOO. 'dim baz as typeof( foo ) ptr'
-        '' over an inferred 'foo' resolves to a NON-NONE pointer whose pointee is
-        '' missing, so the symbol looked typed and was skipped -- and '*baz = x' had
-        '' an untyped target and declined.
+        '' A POINTER TO NOTHING, OR AN ARRAY OF THEM, NEEDS REPAIRING TOO: 'dim baz as typeof( foo ) ptr'
+        '' over an inferred 'foo' has its pointee missing, so it looked typed, was skipped, and '*baz = x' declined.
         if s->type_ <> Tko.TYPE_NONE then
             dim as Tko.TypeId su = c.types->Unqualify( s->type_ )
+            if c.types->Kind( su ) = Tko.TK_ARRAY then su = c.types->Unqualify( c.types->Inner( su ) )
             dim as boolean holed = false
             if c.types->Kind( su ) = Tko.TK_POINTER then
                 holed = (c.types->Inner( su ) = Tko.TYPE_NONE)
@@ -207,6 +206,7 @@ private sub InferUnusedVarTypes_( byref c as Ctx )
         '' conversion call.
         if ip->a <> Tko.NODE_NONE then
             dim as Tko.TypeId rt2 = RepairTypeofRef_( c, ip->a, 0 )
+            if (ip->c <> Tko.NODE_NONE) andalso (isField = false) then rt2 = c.types->ArrayOver( iif( c.types->Kind( c.types->Unqualify( s->type_ ) ) = Tko.TK_ARRAY, c.types->Unqualify( s->type_ ), c.info->TypeOf_( ip->c ) ), rt2 )   '' the shape: NoteTypeofArrayShape_
             if rt2 <> Tko.TYPE_NONE then s->type_ = RefWrapIfAlias_( c, s, rt2 )
             continue for
         end if

@@ -267,6 +267,94 @@ sub PendExprTypeRef_ _
     c.pendExprTypeScope.Push( cast( uint32, scope_ ) )
 end sub
 
+'' 'dim as typeof( v ) a( 0 to 1 )' OVER A 'var' v (discussion #9): v has no type until
+'' Check infers it, so the element is TYPE_NONE here and ArrayFromPairs dropped the bounds --
+'' 'a' became one value of v's type, and 'a( 1 )' an internal error. The SHAPE is folded now,
+'' where the bounds' names are in scope, over a placeholder element, and kept on the bounds
+'' node; Check's typeof repair (checkinfer.tiko) puts it over v's type. Either order of the
+'' declaration, a pointer to the typeof, and '( any )' all take this path.
+sub NoteTypeofArrayShape_ _
+    ( byref c as Ctx, byval ip as Tko.StmtPayload ptr, byval here as Tko.ScopeId )
+    if (ip->c = Tko.NODE_NONE) orelse (ip->a = Tko.NODE_NONE) then return
+    if c.ast->Kind( ip->c ) <> Tko.N_BLOCK then return
+    dim as Tko.NodeId tr = ip->a
+    for guard as int32 = 0 to 8
+        if c.ast->Kind( tr ) <> Tko.N_TYPEREF then return
+        if (c.ast->Flags( tr ) and Tko.NF_PTR) = 0 then exit for
+        tr = StmtOf( c, tr )->a
+        if tr = Tko.NODE_NONE then return
+    next
+    if cast( Tko.TokenKind, StmtOf( c, tr )->op ) <> Tko.KW_TYPEOF then return
+    dim as Tko.TypeId shape = ArrayFromBoundsNode( c, c.types->Builtin( Tko.TY_ANY ), ip->c, ip->b, here )
+    if c.types->Kind( shape ) = Tko.TK_ARRAY then c.info->SetType( ip->c, shape )
+end sub
+
+'' A TYPE THE ANSWER CANNOT CHANGE: a builtin that is not an unsized or fixed string, a pointer,
+'' an enum or a UDT -- after Check's own rule that a reference is its referent.
+function EarlyPlainType_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.TypeId
+    if t = Tko.TYPE_NONE then return t
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Inner( t )
+    if c.types->Unqualify( t ) <> t then return Tko.TYPE_NONE
+    select case c.types->Kind( t )
+    case Tko.TK_POINTER, Tko.TK_UDT, Tko.TK_ENUM : return t
+    case Tko.TK_BUILTIN
+        select case c.types->BuiltinOf( t )
+        case Tko.TY_ZSTRING, Tko.TY_WSTRING, Tko.TY_FIXSTR : return Tko.TYPE_NONE
+        end select
+        return t
+    end select
+    return Tko.TYPE_NONE
+end function
+
+'' 'typeof( v )' OVER 'var v = 3' -- or '= t', '= MakeThing( )' (discussion #9). A 'var' has no
+'' type until Check infers it, and a generic is instantiated HERE, so 'Array( of typeof( v ) )'
+'' had no type argument: the declaration built nothing, and 'for each x in held' and 'held[ 0 ]'
+'' were internal errors (TKO0994). fbc has no generics to measure; the answer must be the one
+'' Check's inference gives (checkinfer.tiko), so only initialisers whose type is not in doubt
+'' are answered: a numeric literal, typed by the literal model as Check types it; a string
+'' literal, STRING for a value 'var'; a variable whose type is known, or itself answered here;
+'' and a call to a procedure with ONE declaration and a result already bound. Anything else --
+'' an alias, an expression, an overload set, a sized string -- is left to Check, as before.
+'' The variable's own type is not set: Check still infers it.
+function EarlyVarType_ _
+    ( byref c as Ctx, byval v as Tko.Symbol ptr, byval depth as int32 ) as Tko.TypeId
+    if (v = nullptr) orelse (depth > 4) then return Tko.TYPE_NONE
+    if v->type_ <> Tko.TYPE_NONE then return EarlyPlainType_( c, v->type_ )
+    if v->kind <> cast( uint8, Tko.SYM_VARIABLE ) then return Tko.TYPE_NONE
+    if (v->flags and Tko.SYMF_BYREF) <> 0 then return Tko.TYPE_NONE
+    dim as Tko.NodeId vit = cast( Tko.NodeId, v->payload )
+    if (vit = Tko.NODE_NONE) orelse (c.ast->Kind( vit ) <> Tko.N_VAR_ITEM) then return Tko.TYPE_NONE
+    if (c.ast->Flags( vit ) and Tko.NF_BYREF) <> 0 then return Tko.TYPE_NONE
+    dim as Tko.StmtPayload ptr ip = StmtOf( c, vit )
+    if (ip->a <> Tko.NODE_NONE) orelse (ip->c <> Tko.NODE_NONE) then return Tko.TYPE_NONE
+    dim as Tko.NodeId iv = ip->b
+    if iv = Tko.NODE_NONE then return Tko.TYPE_NONE
+    select case c.ast->Kind( iv )
+    case Tko.N_INT_LIT
+        dim as Tko.LiteralPayload ptr lp = c.ast->LiteralOf( iv )
+        return Tko.Check.LitClassBuiltin( *c.types, Tko.LiteralClassOf( lp->suffix, lp->radix, lp->intValue, false, c.types->target.pointerBits = 64, lp->intHi ) )
+    case Tko.N_FLOAT_LIT
+        dim as Tko.LiteralPayload ptr fp = c.ast->LiteralOf( iv )
+        return Tko.Check.LitClassBuiltin( *c.types, Tko.LiteralClassOf( fp->suffix, fp->radix, 0, true, true ) )
+    case Tko.N_STRING_LIT
+        return c.types->Builtin( Tko.TY_STRING )
+    case Tko.N_IDENT
+        dim as Tko.Symbol ptr src = c.syms->SymbolAt( c.info->RefOf( iv ) )
+        if src = nullptr then return Tko.TYPE_NONE
+        if (src->kind <> cast( uint8, Tko.SYM_VARIABLE )) andalso (src->kind <> cast( uint8, Tko.SYM_PARAMETER )) then return Tko.TYPE_NONE
+        return EarlyVarType_( c, src, depth + 1 )
+    case Tko.N_CALL
+        dim as Tko.NodeId tgt = c.ast->ListOf( iv )->target
+        if (tgt = Tko.NODE_NONE) orelse (c.ast->Kind( tgt ) <> Tko.N_IDENT) then return Tko.TYPE_NONE
+        dim as Tko.Symbol ptr pr = c.syms->SymbolAt( c.info->RefOf( tgt ) )
+        if pr = nullptr then return Tko.TYPE_NONE
+        if pr->kind <> cast( uint8, Tko.SYM_PROC ) then return Tko.TYPE_NONE
+        if pr->nextOverload <> Tko.SYMBOL_NONE then return Tko.TYPE_NONE
+        return EarlyPlainType_( c, pr->type_ )
+    end select
+    return Tko.TYPE_NONE
+end function
+
 '' N_VAR_ITEM: an N_BLOCK of N_CASE_RANGE, one per dimension.
 function ArrayFromBoundsNode _
     ( byref c as Ctx, byval base_ as Tko.TypeId, byval id as Tko.NodeId, _

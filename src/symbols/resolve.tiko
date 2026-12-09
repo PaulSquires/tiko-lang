@@ -1080,6 +1080,7 @@ sub WalkStmt _
             '' 'dim as long a(0 to 9)' is an ARRAY of long, not a long. Without this a
             '' local array reserved one ELEMENT. A RETURNED one is dynamic: resolvearr.tiko.
             t = ArrayFromBoundsNode( c, t, ip->c, ip->b, here )
+            if t = Tko.TYPE_NONE then NoteTypeofArrayShape_( c, ip, here )   '' generictypedef.tiko
             t = ReturnedLocalArray_( c, id, item, t, here )
             ArrayTooBig_( c, t, item, ip->name )
             if c.ast->Kind( id ) = Tko.N_CONST then
