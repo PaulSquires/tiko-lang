@@ -59,8 +59,8 @@ public sub FinishPass( byref t as Tally, byval sc as single )
         next
     end if
     dim as ustring dir_ = fs.PathJoin( Files( ), "finish" & cint( sc * 100 ) )
-    fs.RemoveDirAll( dir_ )
-    fs.CreateDirAll( dir_ )
+    discard fs.RemoveDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
 
     ' ---- New Form: a folder of its own, three files, on the surface
     t.Check( mw.CanRun( Cmd.FormTest ) = false, P( sc, "Test Form needs a form" ) )
@@ -85,7 +85,7 @@ public sub FinishPass( byref t as Tally, byval sc as single )
     t.Check( mw.NewForm( fs.PathJoin( dir_, "form.tkform" ) ) = false, P( sc, "nor Form" ) )
 
     ' a form saved into a folder of its own name doesn't nest
-    fs.CreateDirAll( fs.PathJoin( dir_, "frmTwo" ) )
+    discard fs.CreateDirAll( fs.PathJoin( dir_, "frmTwo" ) )
     t.Check( mw.NewForm( fs.PathJoin( dir_, "frmTwo", "frmTwo.tkform" ) ), P( sc, "a form into its own folder" ) )
     t.Check( fs.IsFile( fs.PathJoin( dir_, "frmTwo", "frmTwo.tkform" ) ), P( sc, "doesn't nest" ) )
     mw.ShowDoc( d )
@@ -192,7 +192,7 @@ public sub FinishPass( byref t as Tally, byval sc as single )
 
     ' a project made around a form's own file says the same
     dim as ustring wrongToml = fs.PathJoin( dir_, "frmTwo", "tiko.toml" )
-    fs.WriteAllText( wrongToml, project.NewManifestText( "frmTwo", "frmTwo", "frmTwo.tiko" ) )
+    discard fs.WriteAllText( wrongToml, project.NewManifestText( "frmTwo", "frmTwo", "frmTwo.tiko" ) )
     t.Check( mw.OpenProject( wrongToml ), P( sc, "a project whose main is a form opens" ) )
     t.Check( mw.StartBuild( build.BuildAction.Compile, false ) = false, P( sc, "but isn't built" ) )
     mw.CloseProject( )                 ' with one open, Save As Project would save that one
@@ -210,7 +210,7 @@ public sub FinishPass( byref t as Tally, byval sc as single )
 
     ' ---- Save As Project with one open: saved where it is, and nothing is asked
     dim as ustring savedAt = mw.Proj.Path, sessionFile = project.SessionPath( mw.ConfigDir, mw.Proj.Path )
-    fs.RemoveFile( sessionFile )
+    discard fs.RemoveFile( sessionFile )
     mw.Execute( Cmd.ProjectSaveAs )
     tkTest_PumpFor( h, 40 )
     t.Check( fs.IsFile( sessionFile ) andalso mw.ProjOpen andalso (mw.Proj.Path = savedAt) andalso (mw.Chooser.IsOpen( ) = false), P( sc, "Save As Project saves the open project, no list" ) )

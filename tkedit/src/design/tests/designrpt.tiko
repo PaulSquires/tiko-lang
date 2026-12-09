@@ -41,7 +41,7 @@ sub ReportCodegenSuite( byval bAccept as boolean )
     Check( p.Count( ) = 0, "report: the golden passes Check" )
     dim as ustring t = rcodegen.Generate( d, "rptGolden", "rptGolden.tkreport", source )
     tkReportDef_Destroy( d )
-    if bAccept then fs.WriteAllText( dir_ & "rptGolden.design.tiko", t )
+    if bAccept then discard fs.WriteAllText( dir_ & "rptGolden.design.tiko", t )
     dim as ustring golden = codegen.WithoutCr( fs.ReadAllText( dir_ & "rptGolden.design.tiko" ).ValueOr( none_ ) )
     Check( t = golden, "report: the generator matches its golden", len( t ) & " vs " & len( golden ) )
     ' the rules the golden stands for
@@ -95,7 +95,7 @@ sub ReportCodegenSuite( byval bAccept as boolean )
     Check( CheckProblems( hdr & "[[parameter]]" & LF & "name = ""Settle""" & LF ) = "", "report: a parameter may start with Set when no setter has its name" )
     ' formtree: a .tkreport is generated and checked like a form
     dim as ustring tmp = fs.CreateTempDir( "rdtree" ).ValueOr( none_ )
-    fs.WriteAllText( fs.PathJoin( tmp, "rptTree.tkreport" ), plain )
+    discard fs.WriteAllText( fs.PathJoin( tmp, "rptTree.tkreport" ), plain )
     dim as Array( of ustring ) rep
     dim as long nBad = formtree.Process( tmp, false, rep )
     Check( (nBad = 1) andalso (rep.Count( ) = 1) andalso (instr( rep[0], "rptTree.design.tiko: stale" ) > 0), "report: --check-forms finds a report with no module" )
@@ -103,7 +103,7 @@ sub ReportCodegenSuite( byval bAccept as boolean )
     formtree.Process( tmp, true, rep1 )
     dim as Array( of ustring ) rep2
     Check( (formtree.Process( tmp, false, rep2 ) = 0) andalso fs.IsFile( fs.PathJoin( tmp, "rptTree.design.tiko" ) ), "report: --generate-forms writes it; then it is current" )
-    fs.WriteAllText( fs.PathJoin( tmp, "rptBad.tkreport" ), "format = 1" & LF & "[[band]]" & LF & "id = ""b""" & LF & "kind = ""nope""" & LF )
+    discard fs.WriteAllText( fs.PathJoin( tmp, "rptBad.tkreport" ), "format = 1" & LF & "[[band]]" & LF & "id = ""b""" & LF & "kind = ""nope""" & LF )
     dim as Array( of ustring ) rep3
     formtree.Process( tmp, false, rep3 )
     dim as boolean named
@@ -111,7 +111,7 @@ sub ReportCodegenSuite( byval bAccept as boolean )
         if (instr( s, "rptBad.tkreport: band 'b'" ) > 0) then named = true
     next
     Check( named, "report: a file that does not read: its problem, with the file's name" )
-    fs.RemoveDirAll( tmp )
+    discard fs.RemoveDirAll( tmp )
 end sub
 
 ' ---- the Report Designer's edits (RD5): redits, GUI-free ------------------------------------------

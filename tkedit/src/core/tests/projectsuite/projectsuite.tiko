@@ -38,8 +38,8 @@ public sub Run( byref c as tally.Checker )
 
     ' the manifest: package, targets in file order, their mains
     dim as ustring mf = fs.PathJoin( d, "hello", project.MANIFEST_FILE )
-    fs.CreateDirAll( fs.PathParent( mf ) )
-    fs.WriteAllText( mf, "[package]" & nl & "name = 'hello'" & nl & "version = '0.1.0'" & nl & nl & _
+    discard fs.CreateDirAll( fs.PathParent( mf ) )
+    discard fs.WriteAllText( mf, "[package]" & nl & "name = 'hello'" & nl & "version = '0.1.0'" & nl & nl & _
                          "[target.zeta]" & nl & "main = 'src/z.tiko'" & nl & nl & "[target.alpha]" & nl & "main = 'a.tiko'" & nl )
     c.Check( project.IsManifest( mf ) andalso (project.IsManifest( fs.PathJoin( d, "x.tkedit" ) ) = false), "IsManifest" )
     dim as boolean upperIs = project.IsManifest( fs.PathJoin( d, "TIKO.TOML" ) )
@@ -105,11 +105,11 @@ public sub Run( byref c as tally.Checker )
     c.Check( project.IsManifest( fs.PathJoin( d, "project.toml" ) ) andalso (project.IsManifest( fs.PathJoin( d, "myproject.toml" ) ) = false), _
              "IsManifest: project.toml too" )
     dim as ustring pdir = fs.PathJoin( d, "both" )
-    fs.CreateDirAll( pdir )
+    discard fs.CreateDirAll( pdir )
     c.Same( project.ManifestIn( pdir ), "", "ManifestIn: none" )
-    fs.WriteAllText( fs.PathJoin( pdir, project.LEGACY_FILE ), "[package]" & nl & "name = 'b'" & nl )
+    discard fs.WriteAllText( fs.PathJoin( pdir, project.LEGACY_FILE ), "[package]" & nl & "name = 'b'" & nl )
     c.Same( project.ManifestIn( pdir ), fs.PathJoin( pdir, project.LEGACY_FILE ), "ManifestIn: tiko.toml" )
-    fs.WriteAllText( fs.PathJoin( pdir, project.PROJECT_FILE ), "[package]" & nl & "name = 'b'" & nl )
+    discard fs.WriteAllText( fs.PathJoin( pdir, project.PROJECT_FILE ), "[package]" & nl & "name = 'b'" & nl )
     c.Same( project.ManifestIn( pdir ), fs.PathJoin( pdir, project.PROJECT_FILE ), "ManifestIn: project.toml first" )
     c.Check( project.LoadManifest( fs.PathJoin( pdir, project.PROJECT_FILE ) ).IsOk( ) = false, "a folder with both is refused" )
 
@@ -134,11 +134,11 @@ public sub Run( byref c as tally.Checker )
     ' Migrate: an options file from before 2026-11-30 -- its build and target into the session,
     ' its command line into the project file's [run], then it goes (PROJECTS.md §11)
     dim as ustring op = project.OptionsPath( d, mf )
-    fs.CreateDirAll( fs.PathParent( op ) )
-    fs.WriteAllText( op, "manifest = " & tomlQ( mf ) & nl & "target = 'alpha'" & nl & "build = 'Release'" & nl & _
+    discard fs.CreateDirAll( fs.PathParent( op ) )
+    discard fs.WriteAllText( op, "manifest = " & tomlQ( mf ) & nl & "target = 'alpha'" & nl & "build = 'Release'" & nl & _
                          "command_line = 'one ""two words""'" & nl )
     dim as ustring goneMf = fs.PathJoin( d, "gone", project.MANIFEST_FILE )
-    fs.WriteAllText( project.OptionsPath( d, goneMf ), "manifest = " & tomlQ( goneMf ) & nl )
+    discard fs.WriteAllText( project.OptionsPath( d, goneMf ), "manifest = " & tomlQ( goneMf ) & nl )
     c.SameNum( project.Migrate( d ), 1, "Migrate moved the live one" )
     c.Check( (fs.IsFile( op ) = false) andalso (fs.IsFile( project.OptionsPath( d, goneMf ) ) = false), "and both options files went" )
     dim as session.SessionResult ms = session.LoadSession( project.SessionPath( d, mf ) )
@@ -150,14 +150,14 @@ public sub Run( byref c as tally.Checker )
              "the command line in [run], the rest of the file as it was" )
 
     ' Prune: a session whose project file is gone goes, and one naming none; a live one stays
-    fs.WriteAllText( project.SessionPath( d, goneMf ), "[session]" & nl & "project = " & tomlQ( goneMf ) & nl )
-    fs.WriteAllText( fs.PathJoin( d, project.PROJECTS_DIR, "lonely-00000000.session.toml" ), "" )
+    discard fs.WriteAllText( project.SessionPath( d, goneMf ), "[session]" & nl & "project = " & tomlQ( goneMf ) & nl )
+    discard fs.WriteAllText( fs.PathJoin( d, project.PROJECTS_DIR, "lonely-00000000.session.toml" ), "" )
     c.SameNum( project.Prune( d ), 2, "Prune removed the gone one's session and the lonely one" )
     c.Check( fs.IsFile( project.SessionPath( d, mf ) ), "the live project's session stays" )
     c.SameNum( project.Prune( d ), 0, "nothing more the second time" )
     c.SameNum( project.Prune( fs.PathJoin( d, "no such config" ) ), 0, "no projects folder: nothing" )
 
-    fs.RemoveDirAll( d )
+    discard fs.RemoveDirAll( d )
 
     c.Begin( "splitargs" )
     c.Same( Joined( project.SplitArgs( "a  b" & chr( 9 ) & "c" ) ), "[a][b][c]", "blanks separate" )

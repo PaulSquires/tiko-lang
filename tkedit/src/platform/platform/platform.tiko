@@ -237,7 +237,7 @@ public function IsWindowsGuiExe( byref exe as const ustring ) as boolean
     if f.OpenRead( exe ).IsOk( ) = false then return false
     dim as ubyte b( 0 to 1023 )
     dim as fs.FsResultI64 r = f.Read( @b( 0 ), 1024 )
-    f.Close( )
+    discard f.Close( )
     if r.IsOk( ) = false then return false
     dim as long n = clng( r.Value( ) )
     if (n < 64) orelse (b( 0 ) <> 77) orelse (b( 1 ) <> 90) then return false            ' "MZ"
@@ -255,7 +255,7 @@ public function TerminalArgv(byref exe as const ustring, byref args as const Arr
                               byref env as const Array( of ustring ) ) as Array( of ustring )
     dim as Array( of ustring ) argv
     dim as ustring q = chr( 34 )
-    fs.CreateDirAll( scriptDir )
+    discard fs.CreateDirAll( scriptDir )
     if CurrentOs( ) = Os.Windows then
         dim as ustring nl = chr( 13, 10 )
         ' set "NAME=value": the quotes keep & | < > in the value literal (% is still cmd's)
@@ -272,7 +272,7 @@ public function TerminalArgv(byref exe as const ustring, byref args as const Arr
         ' (the script is UTF-8: the console reads the rest of it so once chcp 65001 has run)
         if len( note ) then noteLines = "chcp 65001 >nul" & nl & "echo " & CmdEchoText_( note ) & nl & "echo." & nl
         dim as ustring script = fs.PathJoin( scriptDir, "tkEdit-run.cmd" )
-        fs.WriteAllText( script, "@echo off" & nl & "cd /d " & q & workDir & q & nl & envLines & noteLines & line_ & nl & _
+        discard fs.WriteAllText( script, "@echo off" & nl & "cd /d " & q & workDir & q & nl & envLines & noteLines & line_ & nl & _
                                  "echo." & nl & "pause" & nl )
         argv.Push( script )
         return argv
@@ -297,14 +297,14 @@ public function TerminalArgv(byref exe as const ustring, byref args as const Arr
                           "printf '\n[exit %s] press Enter ' $?" & nl & "read _" & nl
     if CurrentOs( ) = Os.MacOS then
         dim as ustring script = fs.PathJoin( scriptDir, "tkEdit-run.command" )
-        fs.WriteAllText( script, body )
+        discard fs.WriteAllText( script, body )
         ' Terminal.app runs a .command only when it is executable, and std/fs sets no mode bits
         argv.Push( "/bin/sh" ) : argv.Push( "-c" )
         argv.Push( "chmod +x '" & script & "' && exec /usr/bin/open -a Terminal '" & script & "'" )
         return argv
     end if
     dim as ustring script = fs.PathJoin( scriptDir, "tkEdit-run.sh" )
-    fs.WriteAllText( script, body )
+    discard fs.WriteAllText( script, body )
     dim as ustring term = LinuxTerminal( )
     if len( term ) = 0 then return argv
     argv.Push( term )

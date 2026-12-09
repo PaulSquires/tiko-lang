@@ -234,7 +234,7 @@ sub RunG7a( byval fScale as single )
     if okExp then nb = fs.ReadAllBytes( path, bytes ).Value( )
     tkTest_Check( "ExportCsv bBom FALSE: no BOM", okExp andalso (nb > 0) andalso (bytes[0] = asc( "N" )), "n=" & nb )
     o.bBom = true
-    fs.RemoveFile( path )
+    discard fs.RemoveFile( path )
     okExp = tkDataGrid_ExportCsv( g, tmpDir & "/no_such_dir_tkdg/x.csv", o )
     tkTest_Check( "ExportCsv to a folder that does not exist: FALSE, GetExportError says why", (okExp = false) andalso (len( tkDataGrid_GetExportError( g ) ) > 0), _
                   tkDataGrid_GetExportError( g ) )
@@ -266,7 +266,7 @@ sub RunG7a( byval fScale as single )
                   okExp andalso (nLines = 1000001) andalso (g7Need = 3000000) andalso lastOk, _
                   "lines=" & nLines & " needs=" & g7Need & " " & tkDataGrid_GetExportError( gv ) )
     print "  (G7a) 1M-row x 3-col ExportCsv: " & cint( tExp * 1000 ) & " ms, " & nb & " bytes"
-    fs.RemoveFile( path )
+    discard fs.RemoveFile( path )
     tkWidget_Destroy( gv )
     tkDataGrid_SetCellText( g, 0, 0, "plain" )
 

@@ -248,11 +248,11 @@ public function EncodeForDisk( byref text as const ustring, byval e as FileEncod
         dim as codec.EncResultBool r = codec.EncodeText( text, LegacyCodec( ), o.Bytes, false )
         if r.IsOk( ) then o.Lossy = ( r.Value( ) = false )
     case FileEncoding.Utf8Bom
-        codec.EncodeText( text, codec.Utf8( true ), o.Bytes, false )
+        discard codec.EncodeText( text, codec.Utf8( true ), o.Bytes, false )
     case FileEncoding.Utf16Bom
-        codec.EncodeText( text, codec.Utf16LE( true ), o.Bytes, false )
+        discard codec.EncodeText( text, codec.Utf16LE( true ), o.Bytes, false )
     case else
-        codec.EncodeText( text, codec.Utf8( ), o.Bytes, false )
+        discard codec.EncodeText( text, codec.Utf8( ), o.Bytes, false )
     end select
     return o
 end function

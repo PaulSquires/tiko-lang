@@ -194,7 +194,7 @@ public function tkDataGrid_ExportCsv( byval hGrid as TK_WIDGET ptr, byref path a
         r = f.WriteUtf8( wchr( &hFEFF ) )
         if r.IsOk( ) = false then
             p->exportError = r.Failure( ).Message( )
-            f.Close( )
+            discard f.Close( )
             return false
         end if
     end if
@@ -229,7 +229,7 @@ public function tkDataGrid_ExportCsv( byval hGrid as TK_WIDGET ptr, byref path a
     if r.IsOk( ) then r = f.Flush( )
     if r.IsOk( ) = false then
         p->exportError = r.Failure( ).Message( )
-        f.Close( )
+        discard f.Close( )
         return false
     end if
     r = f.Close( )

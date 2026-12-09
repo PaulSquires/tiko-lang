@@ -42,7 +42,7 @@ end function
 private function CreateLanguageFiles_( byref path as const ustring ) as boolean
     if fs.IsFile( path ) then return true
     dim as ustring folder = fs.PathParent( path )
-    fs.CreateDirAll( fs.PathJoin( folder, langfile.LANG_DIR ) )
+    discard fs.CreateDirAll( fs.PathJoin( folder, langfile.LANG_DIR ) )
     dim as ustring text = langfile.DefaultProjectText( )
     dim as langfile.LangProject proj
     dim as ustring e
@@ -69,7 +69,7 @@ function Window.PutText( byref path as const ustring, byref text as const ustrin
         return this.SaveDoc( d, false )
     end if
     if fs.IsFile( path ) andalso (this.TextOf( path ) = text) then return true
-    fs.CreateDirAll( fs.PathParent( path ) )
+    discard fs.CreateDirAll( fs.PathParent( path ) )
     if fs.WriteAtomic( path, text ).IsOk( ) then return true
     this.SetMessage( fs.PathFileName( path ) & ": " & i18n.Tr( "message.cannot_create", "can't be created" ) )
     return false
@@ -122,8 +122,8 @@ sub Window.CopyLanguageFiles( byref exePath as const ustring )
         if x.Embed then continue for
         dim as ustring src = fs.PathJoin( fs.PathParent( path ), langfile.LANG_DIR, x.Code & ".toml" )
         if fs.IsFile( src ) = false then continue for
-        fs.CreateDirAll( dst )
-        fs.CopyFile( src, fs.PathJoin( dst, x.Code & ".toml" ), true )
+        discard fs.CreateDirAll( dst )
+        discard fs.CopyFile( src, fs.PathJoin( dst, x.Code & ".toml" ), true )
     next
 end sub
 
@@ -246,7 +246,7 @@ sub Window.ApplyLanguages( byref dlg as langdlg.LanguagesDialog )
         for each k as ustring in keep
             if k = lcase( code ) then kept = true
         next
-        if kept = false then fs.RemoveFile( fs.PathJoin( dir_, langfile.LANG_DIR, code & ".toml" ) )
+        if kept = false then discard fs.RemoveFile( fs.PathJoin( dir_, langfile.LANG_DIR, code & ".toml" ) )
     next
     dim as ustring text = langfile.ProjectText( dlg.Proj )
     if this.PutText( path, text ) = false then exit sub
@@ -260,7 +260,7 @@ sub Window.ApplyLanguages( byref dlg as langdlg.LanguagesDialog )
         select case langfile.InstallIntoMain( mainText, outText )
         case 1
             dim as DocRef mainDoc = OpenDocAt_( Docs, mainPath )
-            if mainDoc then mainDoc->Main.ReplaceAllText( outText ) else fs.WriteAtomic( mainPath, outText )
+            if mainDoc then mainDoc->Main.ReplaceAllText( outText ) else discard fs.WriteAtomic( mainPath, outText )
         case -1
             byHand = true
         end select

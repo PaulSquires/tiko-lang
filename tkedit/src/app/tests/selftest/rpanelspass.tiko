@@ -179,7 +179,7 @@ public sub RPanelsPass( byref t as Tally, byval sc as single )
     dim as ustring e
     dim as TK_REPORTDEF ptr seed = tkReportDef_LoadText( RPANELS_TEXT, e )
     dim as ustring path = fs.PathJoin( mw.ConfigDir, "rptG.tkreport" )
-    fs.WriteAllText( path, tkReportDef_SaveText( seed ) )
+    discard fs.WriteAllText( path, tkReportDef_SaveText( seed ) )
     tkReportDef_Destroy( seed )
     mw.OpenFile( path )
     tkTest_PumpFor( h, 80 )

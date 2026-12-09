@@ -271,8 +271,8 @@ public sub Dap_Close( )
     if gDap.spawned then
         dim as process.ProcResultMaybe w = gDap.child.WaitTimeout( 3000 )
         dim as boolean ended = w.IsOk( ) andalso w.Value( ).HasValue( )
-        if ended = false then gDap.child.Kill( )
-        gDap.child.Wait( )
+        if ended = false then discard gDap.child.Kill( )
+        discard gDap.child.Wait( )
     end if
     if gDap.reader then threadwait( gDap.reader ) : gDap.reader = 0
     if gDap.spawned then gDap.child.Stdout( ).Close( )

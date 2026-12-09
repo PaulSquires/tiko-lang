@@ -177,13 +177,13 @@ private sub SettingsChecks( byref c as tally.Checker )
     c.Check( settings.WriteFile( p, d ) = false, "and not again when it holds that already" )
     dim as settings.SettingsResult l = settings.LoadSettings( p )
     c.Check( l.IsOk( ) andalso (l.Value( ).TabSize = 4), "the written file loads" )
-    fs.WriteAtomic( p, "[editor]" & nl & "tab_size = 2" & nl )
+    discard fs.WriteAtomic( p, "[editor]" & nl & "tab_size = 2" & nl )
     dim as settings.EditorSettings e = settings.LoadSettings( p ).ValueOr( d )
     c.Check( settings.WriteFile( p, e ), "a file missing keys is rewritten" )
     dim as ustring et = fs.ReadAllText( p ).ValueOr( "" )
     c.Check( (instr( et, "tab_size = 2" ) > 0) andalso (instr( et, "font_size = 11" ) > 0), "with its value and every other key" )
     c.Check( settings.LoadSettings( fs.PathJoin( tmp.Value( ), "none.toml" ) ).IsOk( ), "a missing file is the defaults" )
-    fs.RemoveDirAll( tmp.Value( ) )
+    discard fs.RemoveDirAll( tmp.Value( ) )
 end sub
 
 private sub ThemeChecks( byref c as tally.Checker )
@@ -257,11 +257,11 @@ private sub ThemeChecks( byref c as tally.Checker )
     ' the user's copy wins
     dim as fs.FsResultUStr tmp = fs.CreateTempDir( "themesuite" )
     if tmp.IsOk( ) then
-        fs.CreateDirAll( fs.PathJoin( tmp.Value( ), themes.THEME_DIR ) )
+        discard fs.CreateDirAll( fs.PathJoin( tmp.Value( ), themes.THEME_DIR ) )
         dim as ustring mine = fs.PathJoin( tmp.Value( ), themes.THEME_DIR, "Default.tktheme" )
-        fs.WriteAllText( mine, "format = 1" & nl & "name = 'Default'" & nl )
+        discard fs.WriteAllText( mine, "format = 1" & nl & "name = 'Default'" & nl )
         c.Same( themes.FindTheme( "Default", tmp.Value( ), res ), mine, "the config folder's theme wins" )
-        fs.RemoveDirAll( tmp.Value( ) )
+        discard fs.RemoveDirAll( tmp.Value( ) )
     end if
 end sub
 

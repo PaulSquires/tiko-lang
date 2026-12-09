@@ -548,7 +548,7 @@ end function
 ' A form's three files in their own folder: <folder>/<name>/<name>.tkform and the rest.
 private function CreateFormFiles_( byref folder as const ustring, byref name_ as const ustring ) as ustring
     dim as ustring dir_ = fs.PathJoin( folder, name_ )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring formPath = fs.PathJoin( dir_, name_ & ".tkform" )
     dim as FormDoc doc
     doc.Caption = name_
@@ -662,7 +662,7 @@ private function CreateResourceFiles_( byref dir_ as const ustring ) as boolean
     dim as ustring folder = fs.PathJoin( dir_, resfile.RES_MODULE )
     dim as ustring path = fs.PathJoin( folder, resfile.RES_MODULE & ".tkres" )
     if fs.IsFile( path ) then return true
-    fs.CreateDirAll( folder )
+    discard fs.CreateDirAll( folder )
     dim as ustring text = resfile.DefaultText( )
     dim as resfile.ResourceDoc doc
     dim as ustring e
@@ -717,8 +717,8 @@ sub Window.CopyResourceFiles( byref exePath as const ustring )
         if x.Embed then continue for
         dim as ustring src = fs.PathJoin( fs.PathParent( path ), resfile.FILES_DIR, x.File )
         if fs.IsFile( src ) = false then continue for
-        fs.CreateDirAll( dst )
-        fs.CopyFile( src, fs.PathJoin( dst, x.File ), true )
+        discard fs.CreateDirAll( dst )
+        discard fs.CopyFile( src, fs.PathJoin( dst, x.File ), true )
     next
 end sub
 
@@ -867,7 +867,7 @@ end function
 sub Window.SaveGlyphList( )
     dim as ustring gp = this.GlyphsPath( )
     if len( gp ) = 0 then exit sub
-    fs.CreateDirAll( fs.PathParent( gp ) )
+    discard fs.CreateDirAll( fs.PathParent( gp ) )
     if fs.WriteAtomic( gp, glyphfile.Render( GlyphList ) ).IsOk( ) = false then
         this.SetMessage( fs.PathFileName( gp ) & ": " & i18n.Tr( "message.cannot_create", "can't be created" ) )
     end if
@@ -913,7 +913,7 @@ private function GlyphRemoveFont_( byval owner as any ptr, byval d as glyphdlg.G
     dim as long k = glyphfile.Find( w->GlyphList, key_ )
     if k >= 0 then
         dim as ustring f = w->GlyphList.Fonts[k].File
-        if len( f ) then fs.RemoveFile( fs.PathJoin( fs.PathParent( w->GlyphsPath( ) ), f ) )
+        if len( f ) then discard fs.RemoveFile( fs.PathJoin( fs.PathParent( w->GlyphsPath( ) ), f ) )
         w->GlyphList.Fonts.Remove( k )
     end if
     d->Fonts.Remove( i )
@@ -1016,8 +1016,8 @@ sub Window.BuildGlyphs( )
     glyphfile.Load( gp, gd )
     dim as boolean numbered = glyphfile.AssignCodes( gd, used )
     dim as ustring gdir = fs.PathParent( gp ), tkg = glyphfile.Render( gd )
-    fs.CreateDirAll( gdir )
-    if numbered orelse (fs.IsFile( gp ) = false) then fs.WriteAtomic( gp, tkg )
+    discard fs.CreateDirAll( gdir )
+    if numbered orelse (fs.IsFile( gp ) = false) then discard fs.WriteAtomic( gp, tkg )
     ' the font: each glyph used, at its number
     dim as Array( of fontwriter.GlyphTake ) takes
     dim as Array( of ustring ) licenses
@@ -1064,18 +1064,18 @@ sub Window.BuildGlyphs( )
                 if old[i] <> bytes[i] then same = false : exit for
             next
         end if
-        if same = false then fs.WriteAtomic( fontPath, bytes )
+        if same = false then discard fs.WriteAtomic( fontPath, bytes )
     end if
     if len( problem ) then this.SetMessage( glyphfile.GLYPHS_FONT & ": " & problem )
     ' the module, and the licences beside the font
     dim as ustring gen = glyphfile.Generate( tkg ), target = fs.PathJoin( gdir, glyphfile.GLYPHS_MODULE & ".design.tiko" )
-    if (fs.IsFile( target ) = false) orelse (codegen.WithoutCr( fs.ReadAllText( target ).ValueOr( none ) ) <> gen) then fs.WriteAtomic( target, gen )
+    if (fs.IsFile( target ) = false) orelse (codegen.WithoutCr( fs.ReadAllText( target ).ValueOr( none ) ) <> gen) then discard fs.WriteAtomic( target, gen )
     if licenses.Count( ) then
         dim as ustring ld = fs.PathJoin( gdir, glyphfile.LICENSES_DIR )
-        fs.CreateDirAll( ld )
+        discard fs.CreateDirAll( ld )
         for each l as ustring in licenses
             dim as ustring dst = fs.PathJoin( ld, fs.PathFileName( l ) )
-            if fs.IsFile( dst ) = false then fs.CopyFile( l, dst, false )
+            if fs.IsFile( dst ) = false then discard fs.CopyFile( l, dst, false )
         next
     end if
     ' main.tiko uses it, as a new project's would
@@ -1086,7 +1086,7 @@ sub Window.BuildGlyphs( )
     if len( mainText ) then
         select case glyphfile.InstallIntoMain( codegen.WithoutCr( mainText ), outText )
         case 1
-            if mainDoc then mainDoc->Main.ReplaceAllText( outText ) else fs.WriteAtomic( mainPath, outText )
+            if mainDoc then mainDoc->Main.ReplaceAllText( outText ) else discard fs.WriteAtomic( mainPath, outText )
         case -1
             this.SetMessage( i18n.Tr( "designer.glyph_main_by_hand", "main.tiko: add appGlyphs.ApplyOptions( options ) just before tkApp_Init" ) )
         end select
@@ -1178,8 +1178,8 @@ sub Window.ApplyAppIcon( byref doc as resfile.ResourceDoc, byref tkresPath as co
         end if
         on_ = true
     else
-        if fs.IsFile( ico ) then fs.RemoveFile( ico )
-        if fs.IsFile( rc ) then fs.RemoveFile( rc )
+        if fs.IsFile( ico ) then discard fs.RemoveFile( ico )
+        if fs.IsFile( rc ) then discard fs.RemoveFile( rc )
     end if
     if (len( Proj.Path ) = 0) orelse (Proj.Targets.Count( ) = 0) then exit sub
     dim as ustring target = Proj.Targets[0].Name
@@ -1214,7 +1214,7 @@ sub Window.ApplyResources( byref dlg as resdlg.ResourceDialog )
     this.WriteResourcesGenerated( path, text )
     this.ApplyAppIcon( dlg.Doc, path )
     for each f as ustring in dlg.Removed
-        fs.RemoveFile( fs.PathJoin( fs.PathParent( path ), resfile.FILES_DIR, f ) )
+        discard fs.RemoveFile( fs.PathJoin( fs.PathParent( path ), resfile.FILES_DIR, f ) )
     next
     this.RegisterProjectResources( )
 
@@ -1255,7 +1255,7 @@ sub Window.ApplyResources( byref dlg as resdlg.ResourceDialog )
                     if d then
                         d->Main.ReplaceAllText( t1 )
                     else
-                        fs.WriteAtomic( p, t1 )
+                        discard fs.WriteAtomic( p, t1 )
                     end if
                 end if
             end if
@@ -1271,7 +1271,7 @@ sub Window.ApplyResources( byref dlg as resdlg.ResourceDialog )
     if len( mainText ) then
         select case resfile.InstallIntoMain( codegen.WithoutCr( mainText ), outText )
         case 1
-            if mainDoc then mainDoc->Main.ReplaceAllText( outText ) else fs.WriteAtomic( mainPath, outText )
+            if mainDoc then mainDoc->Main.ReplaceAllText( outText ) else discard fs.WriteAtomic( mainPath, outText )
         case -1
             byHand = true
         end select
@@ -1293,7 +1293,7 @@ private function CreateThemeFiles_( byref dir_ as const ustring ) as boolean
     dim as ustring folder = fs.PathJoin( dir_, "appTheme" )
     dim as ustring path = fs.PathJoin( folder, "appTheme.tktheme" )
     if fs.IsFile( path ) then return true
-    fs.CreateDirAll( folder )
+    discard fs.CreateDirAll( folder )
     dim as ustring text = themefile.DefaultText( "Default" )
     dim as themefile.ThemeDoc doc
     dim as ustring e
@@ -1379,7 +1379,7 @@ function Window.NewProjectFolder( byref folder as const ustring, byref dir_ as u
         this.SetMessage( strings.Format( i18n.Tr( "message.form_exists", "{} already exists" ), there ) )
         return false
     end if
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     return true
 end function
 
@@ -1737,7 +1737,7 @@ function Window.SaveTheme( byval tc as themecenter.ThemeDialog ptr ) as boolean
            andalso (fs.PathEquals( tc->Source, tc->Path ) = false) then renamedFrom = tc->Source
     end if
     dim as ustring text = themefile.Render( tc->Doc )
-    fs.CreateDirAll( fs.PathParent( tc->Path ) )
+    discard fs.CreateDirAll( fs.PathParent( tc->Path ) )
     ' an open buffer of the file takes the text, so its undo and the disk agree
     dim as DocRef open_ = 0
     for each d as DocRef in Docs
@@ -1754,7 +1754,7 @@ function Window.SaveTheme( byval tc as themecenter.ThemeDialog ptr ) as boolean
         this.SetMessage( strings.Format( i18n.Tr( "designer.theme_saved", "{} saved" ), tc->Path ) )
         return true
     end if
-    if len( renamedFrom ) then fs.RemoveFile( renamedFrom )
+    if len( renamedFrom ) then discard fs.RemoveFile( renamedFrom )
     if tc->ForEditor then
         tc->Source = tc->Path
         tc->SourceName = tc->Doc.Name
@@ -1783,7 +1783,7 @@ function Window.SaveTheme( byval tc as themecenter.ThemeDialog ptr ) as boolean
                 if mainDoc then
                     mainDoc->Main.ReplaceAllText( outText )
                 else
-                    fs.WriteAtomic( mainPath, outText )
+                    discard fs.WriteAtomic( mainPath, outText )
                 end if
             case -1
                 this.SetMessage( i18n.Tr( "designer.theme_main_by_hand", "main.tiko: add appTheme.ApplyOptions and appTheme.Install around tkApp_Init" ) )

@@ -23,7 +23,7 @@ private sub PostAt( byref cfg as const ustring, byref nm as const ustring, byval
     dim as Array( of ustring ) fl
     fl.Push( f )
     tomlget.SetStrings( root, "files", fl )
-    fs.WriteAtomic( fs.PathJoin( instance.InboxPath( cfg ), nm ), config.ToTomlText( root ).Value( ) )
+    discard fs.WriteAtomic( fs.PathJoin( instance.InboxPath( cfg ), nm ), config.ToTomlText( root ).Value( ) )
 end sub
 
 private function InboxCount( byref cfg as const ustring ) as long
@@ -75,14 +75,14 @@ public sub Run( byref c as tally.Checker )
     PostAt( cfg, "a.toml", 3000, "three" )
     PostAt( cfg, "c.toml", 1000, "one" )
     PostAt( cfg, ".x.tmp", 500, "half-written" )
-    fs.WriteAtomic( fs.PathJoin( instance.InboxPath( cfg ), "bad.toml" ), "this is = = not toml" )
+    discard fs.WriteAtomic( fs.PathJoin( instance.InboxPath( cfg ), "bad.toml" ), "this is = = not toml" )
     got = instance.Take( cfg, 3000, 0 )
     c.SameNum( got.Count( ), 3, "three messages; a dot file is skipped, a bad one dropped" )
     if got.Count( ) = 3 then
         c.Same( got[0].Files[0] & got[1].Files[0] & got[2].Files[0], "onetwothree", "oldest first" )
     end if
     c.SameNum( InboxCount( cfg ), 1, "only the dot file is left" )
-    fs.RemoveFile( fs.PathJoin( instance.InboxPath( cfg ), ".x.tmp" ) )
+    discard fs.RemoveFile( fs.PathJoin( instance.InboxPath( cfg ), ".x.tmp" ) )
     PostAt( cfg, "old.toml", 1000, "old" )
     PostAt( cfg, "new.toml", 40000, "new" )
     got = instance.Take( cfg, 40000, instance.STALE_MS )
@@ -104,5 +104,5 @@ public sub Run( byref c as tally.Checker )
     c.Check( instance.Claim( first_, cfg ) = false, "so nobody else can claim it" )
     second_.Release( )
 
-    fs.RemoveDirAll( tmp.Value( ) )
+    discard fs.RemoveDirAll( tmp.Value( ) )
 end sub

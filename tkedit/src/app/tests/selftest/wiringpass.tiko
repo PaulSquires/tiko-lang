@@ -117,23 +117,23 @@ public sub WiringPass( byref t as Tally, byval sc as single )
     end if
 
     dim as ustring dir_ = fs.PathJoin( Files( ), "wired" & cint( sc * 100 ) )
-    fs.RemoveDirAll( dir_ )
+    discard fs.RemoveDirAll( dir_ )
     dim as ustring formDir = fs.PathJoin( dir_, "frmMain" )
-    fs.CreateDirAll( formDir )
-    fs.CreateDirAll( fs.PathJoin( dir_, "gauges" ) )
+    discard fs.CreateDirAll( formDir )
+    discard fs.CreateDirAll( fs.PathJoin( dir_, "gauges" ) )
     dim as ustring nl = wchr( 10 )
     dim as ustring formPath = fs.PathJoin( formDir, "frmMain.tkform" )
     dim as ustring codePath = fs.PathJoin( formDir, "frmMain.tiko" )
     dim as ustring designPath = fs.PathJoin( formDir, "frmMain.design.tiko" )
-    fs.WriteAllText( formPath, "format = 1" & nl & nl & "[form]" & nl & "caption = ""W""" & nl & "width = 320" & nl & "height = 240" & nl )
+    discard fs.WriteAllText( formPath, "format = 1" & nl & nl & "[form]" & nl & "caption = ""W""" & nl & "width = 320" & nl & "height = 240" & nl )
     dim as ustring mainPath = fs.PathJoin( dir_, "main.tiko" )
     ' An X11 client that starts asks whoever owns the selection what it holds: this window, after the
     ' passes before. If this process isn't answering until after the client is gone, SDL replies to a
     ' window that no longer exists and Xlib ends us: so the program is run without blocking the pump.
-    fs.WriteAllText( mainPath, "#import ""vendor/tkControls/tkApp""" & nl & "#import ""./frmMain""" & nl & "using tkApp" & nl _
+    discard fs.WriteAllText( mainPath, "#import ""vendor/tkControls/tkApp""" & nl & "#import ""./frmMain""" & nl & "using tkApp" & nl _
         & "dim as TKAPP_OPTIONS o" & nl & "if tkApp_Init( o ) = false then end 98" & nl _
         & "dim as frmMain.Form f" & nl & "f.Build( )" & nl & "f.btnGo_Click( )" & nl & "sleep 500" & nl & "end 0" & nl )
-    fs.WriteAllText( fs.PathJoin( dir_, "gauges", "gauges.tiko" ), "#module ""gauges""" & nl & "#import ""vendor/tkControls/tkHost""" & nl _
+    discard fs.WriteAllText( fs.PathJoin( dir_, "gauges", "gauges.tiko" ), "#module ""gauges""" & nl & "#import ""vendor/tkControls/tkHost""" & nl _
         & "#import ""vendor/tkControls/tkLabel""" & nl & "using tkHost" & nl & "using tkLabel" & nl & "public type Gauge" & nl & "    Handle as TK_WIDGET ptr" & nl _
         & "    declare sub Create( byval hParent as TK_WIDGET ptr, byval id as long )" & nl & "end type" & nl _
         & "sub Gauge.Create( byval hParent as TK_WIDGET ptr, byval id as long )" & nl & "    Handle = tkLabel_Create( hParent, id )" & nl & "end sub" & nl )

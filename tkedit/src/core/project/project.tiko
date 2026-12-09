@@ -278,7 +278,7 @@ public function Migrate( byref configDir as const ustring ) as long
                 if len( op.Target ) then tomlget.SetStr( ses, "target", op.Target )
                 root.SetKey( "session", ses )
                 dim as config.ConfigResultText tt = config.ToTomlText( root )
-                if tt.IsOk( ) then fs.WriteAtomic( sp, tt.Value( ) )
+                if tt.IsOk( ) then discard fs.WriteAtomic( sp, tt.Value( ) )
                 ' the command line: into [run], unless the project file has one already
                 if len( op.CommandLine ) then
                     dim as ustring mt = fs.ReadAllText( op.Manifest ).ValueOr( "" )
@@ -286,13 +286,13 @@ public function Migrate( byref configDir as const ustring ) as long
                     dim as boolean hasRun = false
                     if mr.IsOk( ) then hasRun = (instr( lcase( mt ), "[run]" ) > 0)
                     if mr.IsOk( ) andalso (hasRun = false) then
-                        fs.WriteAtomic( op.Manifest, tomledit.SetKey( mt, "run", "command_line", tomlget.Quoted( op.CommandLine ) ) )
+                        discard fs.WriteAtomic( op.Manifest, tomledit.SetKey( mt, "run", "command_line", tomlget.Quoted( op.CommandLine ) ) )
                     end if
                 end if
                 moved += 1
             end if
         end if
-        fs.RemoveFile( full )
+        discard fs.RemoveFile( full )
     next
     return moved
 end function

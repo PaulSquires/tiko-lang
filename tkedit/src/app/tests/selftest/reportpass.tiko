@@ -102,7 +102,7 @@ public sub ReportPass( byref t as Tally, byval sc as single )
     dim as ustring e
     dim as TK_REPORTDEF ptr seed = tkReportDef_LoadText( REPORT_TEXT, e )
     dim as ustring path = fs.PathJoin( mw.ConfigDir, "rptT.tkreport" )
-    fs.WriteAllText( path, tkReportDef_SaveText( seed ) )
+    discard fs.WriteAllText( path, tkReportDef_SaveText( seed ) )
     tkReportDef_Destroy( seed )
     t.Check( mw.OpenFile( path ), P( sc, "report: the file opens" ) )
     tkTest_PumpFor( h, 80 )
@@ -272,7 +272,7 @@ public sub ReportPass( byref t as Tally, byval sc as single )
 
     ' a file that does not read as a report opens as text, and says so
     dim as ustring badPath = fs.PathJoin( mw.ConfigDir, "rptBad.tkreport" )
-    fs.WriteAllText( badPath, !"format = 1\n[[band]]\nid = \"b\"\nkind = \"nope\"\n" )
+    discard fs.WriteAllText( badPath, !"format = 1\n[[band]]\nid = \"b\"\nkind = \"nope\"\n" )
     t.Check( mw.OpenFile( badPath ) andalso (mw.Active( )->Report = 0) andalso (instr( mw.Message, "opened as text" ) > 0), _
              P( sc, "report: an unreadable report opens as text: " & mw.Message ) )
 

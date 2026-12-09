@@ -97,7 +97,7 @@ function Job.Start( byref program as const ustring, byref args as const Array( o
     exitCode = -1
     reader = threadcreate( @ReadThread, @this )
     if reader = 0 then
-        child.Kill( )
+        discard child.Kill( )
         return Fail( of boolean, ustring )( "could not start the output reader" )
     end if
     running = true
@@ -126,13 +126,13 @@ function Job.Poll( byref got as Array( of ustring ) ) as boolean
 end function
 
 sub Job.Cancel( )
-    if running then child.Kill( )
+    if running then discard child.Kill( )
 end sub
 
 ' Before the Job goes away: the reader holds a pointer to it.
 sub Job.Finish( )
     if running = false then exit sub
-    child.Kill( )
+    discard child.Kill( )
     dim as long code
     if Exit_.ReceiveFor( code, 5000 ) then
         exitCode = code

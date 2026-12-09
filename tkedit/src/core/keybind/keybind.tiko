@@ -528,7 +528,7 @@ function KeyMap.Save( byref path as const ustring ) as TextResult
         if mk.IsOk( ) = false then return Fail( of ustring, ustring )( mk.Failure( ).Message( ) )
     end if
     dim as Array( of ubyte ) b
-    codec.EncodeText( t.Value( ), codec.Utf8( ), b )
+    discard codec.EncodeText( t.Value( ), codec.Utf8( ), b )
     dim as fs.FsResultBool w = fs.WriteAtomic( path, b )
     if w.IsOk( ) = false then return Fail( of ustring, ustring )( w.Failure( ).Message( ) )
     return t

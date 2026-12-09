@@ -206,12 +206,12 @@ private sub TomlChecks( byref c as tally.Checker )
     next
     c.Check( allDefault, "and changes nothing" )
 
-    m.SetUserKeys( cmdids.Cmd.Compile, "Primary+Shift+B" )
+    discard m.SetUserKeys( cmdids.Cmd.Compile, "Primary+Shift+B" )
     m.SetDefaultDisabled( cmdids.Cmd.DuplicateLine, true )
     m.SetDefaultDisabled( cmdids.Cmd.ProjectSaveAs, true )
-    m.SetUserKeys( cmdids.Cmd.ProjectSaveAs, "Primary+Alt+O" )                 ' another chord
-    m.SetUserKeys( cmdids.Cmd.Undo, "Primary+Z" )                           ' = its default
-    m.SetUserKeys( cmdids.Cmd.CycleFocus, "Primary+Shift+\" )
+    discard m.SetUserKeys( cmdids.Cmd.ProjectSaveAs, "Primary+Alt+O" )                 ' another chord
+    discard m.SetUserKeys( cmdids.Cmd.Undo, "Primary+Z" )                           ' = its default
+    discard m.SetUserKeys( cmdids.Cmd.CycleFocus, "Primary+Shift+\" )
     t = m.ToToml( )
     c.Check( t.IsOk( ), "ToToml of the changed map" )
     if t.IsOk( ) = false then exit sub
@@ -221,7 +221,7 @@ private sub TomlChecks( byref c as tally.Checker )
              (instr( tv, "Undo = 'Primary+Z'" ) > 0), "the changed chords are written as they are in force" )
 
     dim as keybind.KeyMap back
-    back.SetUserKeys( cmdids.Cmd.Find, "Primary+Q" )                        ' ApplyToml starts from defaults
+    discard back.SetUserKeys( cmdids.Cmd.Find, "Primary+Q" )                        ' ApplyToml starts from defaults
     dim as keybind.WarningsResult w = back.ApplyToml( tv )
     c.Check( w.IsOk( ) andalso ( w.Value( ).Count( ) = 0 ), "the written file reads back without warnings" )
     dim as boolean same = true
@@ -258,7 +258,7 @@ private sub TomlChecks( byref c as tally.Checker )
     w = again.Load( fs.PathJoin( tmp.Value( ), "missing.toml" ) )
     c.Check( w.IsOk( ), "a missing file loads" )
     c.Same( again.Effective( cmdids.Cmd.Compile ), "Primary+F5", "as the defaults" )
-    fs.RemoveDirAll( tmp.Value( ) )
+    discard fs.RemoveDirAll( tmp.Value( ) )
 
     dim as keybind.TextResult u = keybind.UserFile( )
     c.Check( u.IsOk( ) andalso strings.EndsWith( u.Value( ), keybind.KEYBINDINGS_FILE ), "UserFile is in ConfigDir" )

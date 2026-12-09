@@ -138,7 +138,7 @@ public function AddFont( byref doc as GlyphDoc, byref glyphsDir as const ustring
         return -1
     end if
     dim as ustring folder = fs.PathJoin( glyphsDir, GLYPHS_FONTS_DIR )
-    fs.CreateDirAll( folder )
+    discard fs.CreateDirAll( folder )
     dim as ustring fileName = fs.PathFileName( src ), dst = fs.PathJoin( folder, fileName )
     if fs.PathEquals( fs.PathNormalize( src ), fs.PathNormalize( dst ) ) = false then
         dim as ustring stem = fs.PathStem( fileName ), ext = mid( fileName, len( stem ) + 1 )

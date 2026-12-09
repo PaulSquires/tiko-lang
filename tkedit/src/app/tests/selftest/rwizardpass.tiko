@@ -131,7 +131,7 @@ public sub RWizardPass( byref t as Tally, byval sc as single )
     dim as TK_HOST ptr h = tkForm_Host( mw.form )
     tkTest_PumpFor( h, 150 )
     dim as ustring dir_ = fs.PathJoin( Files( ), "rwizard" & cint( sc * 100 ) )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
 
     ' ---- New Report: the wizard makes the report in a folder of its own, open on its canvas
     t.Check( mw.CanRun( Cmd.FormNewReport ), P( sc, "rwizard: New Report runs with no report open" ) )
@@ -209,10 +209,10 @@ public sub RWizardPass( byref t as Tally, byval sc as single )
 
     ' ---- SQLite live: a design database beside the report, read by the Preview
     dim as ustring live = fs.PathJoin( dir_, "rptLive" )
-    fs.CreateDirAll( live )
+    discard fs.CreateDirAll( live )
     dim as sqlite3 ptr db
     dim as string dbPath = fs.PathJoin( live, "items.db" )
-    fs.RemoveFile( fs.PathJoin( live, "items.db" ) )
+    discard fs.RemoveFile( fs.PathJoin( live, "items.db" ) )
     sqlite3_open( strptr( dbPath ), @db )
     sqlite3_exec( db, "create table items( name text, qty integer ); insert into items values( 'bolt', 3 ), ( 'nut', 9 );", 0, 0, 0 )
     sqlite3_close( db )

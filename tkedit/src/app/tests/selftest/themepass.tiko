@@ -115,7 +115,7 @@ public sub ThemePass( byref t as Tally, byval sc as single )
         next
     end if
     dim as ustring proj = fs.PathJoin( Files( ), "themeproj" & cint( sc * 100 ) )
-    fs.RemoveDirAll( proj )
+    discard fs.RemoveDirAll( proj )
     t.Check( mw.NewFormProject( proj ), P( sc, "theme: a new GUI project" ) )
     tkTest_PumpFor( h, 100 )
     t.Check( mw.CanRun( Cmd.FormTheme ), P( sc, "Form > Project Theme... with a project open" ) )
@@ -351,7 +351,7 @@ public sub ThemePass( byref t as Tally, byval sc as single )
         mw.CloseDoc( openMain )
         tkTest_PumpFor( h, 30 )
     end if
-    fs.WriteAllText( mainPath, "#import ""vendor/tkControls/tkApp""" & nl & "#import ""./frmMain""" & nl & "using tkApp" & nl & nl _
+    discard fs.WriteAllText( mainPath, "#import ""vendor/tkControls/tkApp""" & nl & "#import ""./frmMain""" & nl & "using tkApp" & nl & nl _
         & "dim as TKAPP_OPTIONS options" & nl & "if tkApp_Init( options ) = false then end 1" & nl & "dim as frmMain.Form mainForm" & nl _
         & "mainForm.Build( )" & nl & "end tkApp_Run( mainForm.Handle )" & nl )
     dim as ustring docText = themefile.Render( dlg->Doc )
@@ -405,7 +405,7 @@ public sub ThemePass( byref t as Tally, byval sc as single )
     tkTest_PumpFor( th, 40 )
     t.Check( tkListTree_GetCount( dlg->Gallery ) = 8, P( sc, "saving it again updates its copy: " & tkListTree_GetCount( dlg->Gallery ) ) )
     ' a library file named like a shipped theme (tkEdit's own copy of one) is not listed twice
-    fs.WriteAllText( fs.PathJoin( mw.ConfigDir, "themes", "Default.tktheme" ), "format = 1" & wchr( 10 ) & "name = ""Default""" & wchr( 10 ) )
+    discard fs.WriteAllText( fs.PathJoin( mw.ConfigDir, "themes", "Default.tktheme" ), "format = 1" & wchr( 10 ) & "name = ""Default""" & wchr( 10 ) )
     dlg->FillGallery( )
     t.Check( tkListTree_GetCount( dlg->Gallery ) = 8, P( sc, "a library Default isn't listed beside the shipped one: " & tkListTree_GetCount( dlg->Gallery ) ) )
     ' ---- Clone and Delete: a copy goes into the library; a library theme can go, a shipped one can't

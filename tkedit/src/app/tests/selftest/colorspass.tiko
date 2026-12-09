@@ -72,12 +72,12 @@ public sub ColorsPass( byref t as Tally, byval sc as single )
     dim as TK_HOST ptr h = tkForm_Host( mw.form )
     tkTest_PumpFor( h, 150 )
     dim as ustring proj = fs.PathJoin( Files( ), "colorsproj" & cint( sc * 100 ) )
-    fs.RemoveDirAll( proj )
+    discard fs.RemoveDirAll( proj )
     t.Check( mw.NewFormProject( proj ), P( sc, "colours: a new GUI project" ) )
     tkTest_PumpFor( h, 100 )
     ' its theme gains a style
     dim as ustring nl = wchr( 10 )
-    fs.WriteAllText( fs.PathJoin( proj, "appTheme", "appTheme.tktheme" ), "format = 1" & nl & "name = ""Default""" & nl & nl & "[dark]" & nl & nl _
+    discard fs.WriteAllText( fs.PathJoin( proj, "appTheme", "appTheme.tktheme" ), "format = 1" & nl & "name = ""Default""" & nl & nl & "[dark]" & nl & nl _
         & "[light]" & nl & nl & "[styles.Primary]" & nl & "Surface = ""@Accent""" & nl )
     dim as DocRef d = mw.Active( )
     dim as canvas.FormCanvas ptr c = 0

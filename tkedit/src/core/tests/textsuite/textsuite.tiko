@@ -36,7 +36,7 @@ end function
 private function ReadBack( byref dir_ as const ustring, byref name_ as const ustring, byref hexText as const ustring, _
                            byref enc as ustring ) as ustring
     dim as ustring p = fs.PathJoin( dir_, name_ )
-    fs.WriteAllBytes( p, Bytes( hexText ) )
+    discard fs.WriteAllBytes( p, Bytes( hexText ) )
     dim as textstream.TextFileResult r = textstream.ReadText( p )
     if r.IsOk( ) = false then
         enc = "FAILED"
@@ -100,12 +100,12 @@ public sub Run( byref c as tally.Checker )
     dim as ustring sample = "line 1" & CR & LF & "l" & wchr( &hE9 ) & "ne " & wchr( &h4E2D, &hD83D, &hDE00 ) & LF
     c.Check( textstream.WriteText( p, sample ).IsOk( ), "WriteText" )
     dim as Array( of ubyte ) raw
-    fs.ReadAllBytes( p, raw )
+    discard fs.ReadAllBytes( p, raw )
     c.Check( ( raw.Count( ) > 0 ) andalso ( raw[0] = &h6C ), "WriteText: UTF-8, no BOM" )
     dim as textstream.TextFileResult back = textstream.ReadText( p )
     c.Check( back.IsOk( ) andalso ( back.Value( ).Text = sample ), "WriteText -> ReadText round trip, non-BMP included" )
     dim as Result( of Array( of ustring ), fs.FsError ) lines = textstream.ReadLines( p )
     c.Check( lines.IsOk( ) andalso ( lines.Value( ).Count( ) = 2 ), "ReadLines: two lines" )
     c.Check( textstream.ReadText( fs.PathJoin( dir_, "none.txt" ) ).IsOk( ) = false, "a missing file is a failure" )
-    fs.RemoveDirAll( dir_ )
+    discard fs.RemoveDirAll( dir_ )
 end sub

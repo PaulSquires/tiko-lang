@@ -124,7 +124,7 @@ public sub DesignerPass( byref t as Tally, byval sc as single )
     tkTest_PumpFor( h, 150 )
 
     dim as ustring path = fs.PathJoin( mw.ConfigDir, "frmT.tkform" )
-    fs.WriteAllText( path, FORM_TEXT )
+    discard fs.WriteAllText( path, FORM_TEXT )
     t.Check( mw.OpenFile( path ), P( sc, "designer: the form opens" ) )
     tkTest_PumpFor( h, 80 )
     dim as DocRef d = mw.Active( )
@@ -555,12 +555,12 @@ public sub DesignerPass( byref t as Tally, byval sc as single )
 
     ' ---- someone else rewrites the file
     dim as ustring other = strings.Replace( d->Text( ), "name = ""lblB""", "name = ""lblZZ""" )
-    fs.WriteAllText( path, other )
+    discard fs.WriteAllText( path, other )
     d->Stamp.Size = 0                       ' whatever the clock's resolution, it reads as changed
     mw.CheckDisk( )
     tkTest_PumpFor( h, 30 )
     t.Check( FindControl( c->Doc, "lblZZ" ) >= 0, P( sc, "a file changed on disk rebuilds the surface" ) )
-    fs.WriteAllText( path, "not a form [" )
+    discard fs.WriteAllText( path, "not a form [" )
     d->Stamp.Size = 0
     mw.CheckDisk( )
     tkTest_PumpFor( h, 30 )
@@ -569,7 +569,7 @@ public sub DesignerPass( byref t as Tally, byval sc as single )
 
     ' ---- files that can't be shown open as text
     dim as ustring badPath = fs.PathJoin( mw.ConfigDir, "frmBad.tkform" )
-    fs.WriteAllText( badPath, "format = 1" & wchr( 10 ) & "[[control]]" & wchr( 10 ) & "name = ""x""" & wchr( 10 ) & "type = ""Sprocket""" & wchr( 10 ) )
+    discard fs.WriteAllText( badPath, "format = 1" & wchr( 10 ) & "[[control]]" & wchr( 10 ) & "name = ""x""" & wchr( 10 ) & "type = ""Sprocket""" & wchr( 10 ) )
     t.Check( mw.OpenFile( badPath ), P( sc, "an unreadable form still opens" ) )
     tkTest_PumpFor( h, 40 )
     t.Check( mw.Active( )->Designer = 0, P( sc, "as text" ) )

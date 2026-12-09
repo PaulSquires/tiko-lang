@@ -93,7 +93,7 @@ public function HandOff( byref guard as fs.FileLock, byref configDir as const us
                 guard.Release( )
                 return HandOffResult.Taken
             end if
-            fs.RemoveFile( p )
+            discard fs.RemoveFile( p )
             return HandOffResult.Retracted
         end if
         if NowMs( ) - t0 >= timeoutMs then exit do
@@ -120,7 +120,7 @@ public function Take( byref configDir as const ustring, byval atMs as longint, b
     next
     for each p as ustring in paths
         dim as config.ConfigResultToml r = config.LoadToml( p )
-        fs.RemoveFile( p )
+        discard fs.RemoveFile( p )
         if r.IsOk( ) = false then continue for
         dim as config.TomlValue root = r.Value( )
         dim as InboxMessage m

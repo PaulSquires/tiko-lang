@@ -157,7 +157,7 @@ public function ExportAll( byref dir_ as const ustring, byref failed as long ) a
     failed = 0
     for i as long = 0 to gName.Count( ) - 1
         dim as ustring dest = JoinRel( dir_, gName[i] )
-        fs.CreateDirAll( fs.PathParent( dest ) )
+        discard fs.CreateDirAll( fs.PathParent( dest ) )
         if CopyTo( PREFIX & gName[i], dest ) then done += 1 else failed += 1
     next
     return done

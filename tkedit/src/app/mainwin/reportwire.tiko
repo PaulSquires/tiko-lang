@@ -276,7 +276,7 @@ function Window.NewReport( byref wanted as const ustring ) as boolean
     delete RptWizDlg
     RptWizDlg = 0
     if accepted = false then return false
-    fs.CreateDirAll( folder )
+    discard fs.CreateDirAll( folder )
     if fs.WriteAllText( path, text ).IsOk( ) = false then
         this.SetMessage( fs.PathFileName( path ) & ": " & i18n.Tr( "message.cannot_create", "can't be created" ) )
         return false

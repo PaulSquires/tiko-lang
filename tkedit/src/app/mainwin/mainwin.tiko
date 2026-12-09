@@ -2501,7 +2501,7 @@ function Window.KeepTheme( byref nm as const ustring, byref mode as const ustrin
     st.ThemeMode = mode
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
     return true
 end function
@@ -2519,7 +2519,7 @@ sub Window.SetShowMenu( byval onOff as boolean )
     st.ShowMenu = onOff
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
 end sub
 
@@ -2539,7 +2539,7 @@ sub Window.SetShowExplorer( byval onOff as boolean )
     st.ShowExplorer = onOff
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
 end sub
 
@@ -2814,7 +2814,7 @@ sub Window.SetCompiler( byref path as const ustring )
     st.Tiko = path
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
 end sub
 
@@ -2834,7 +2834,7 @@ sub Window.SetDefaultBuild( byref name_ as const ustring )
     next
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
 end sub
 
@@ -2846,7 +2846,7 @@ sub Window.SyncKeysFile( )
     dim as keybind.TextResult t = k.ToToml( )
     if t.IsOk( ) = false then exit sub
     if fs.IsFile( this.KeysFile( ) ) andalso (fs.ReadAllText( this.KeysFile( ) ).ValueOr( "" ) = t.Value( )) then exit sub
-    k.Save( this.KeysFile( ) )
+    discard k.Save( this.KeysFile( ) )
 end sub
 
 ' Ctrl+K: the Keyboard Shortcuts dialog on a copy of the key map. It's the caller's to run or drive.
@@ -2956,7 +2956,7 @@ sub Window.FinishSettings( byval how as settingsdlg.Outcome )
     end if
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
     this.ReloadSettings( )
     if ProjOpen = false then CurrentBuild = Prefs.DefaultBuild( )
@@ -3000,7 +3000,7 @@ sub Window.FinishKeys( byval apply_ as boolean )
     if apply_ andalso (len( fault ) = 0) then
         this.ReloadKeys( )
         dim as DocRef d = this.FindOpen( this.KeysFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     elseif len( fault ) then
         this.SetMessage( keybind.KEYBINDINGS_FILE & ": " & fault )
     end if
@@ -3144,7 +3144,7 @@ function Window.EditableThemeFile( ) as ustring
         this.SetMessage( i18n.Tr( "message.no_theme_file", "no theme file to copy" ) )
         return ""
     end if
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     if bundled.CopyTo( shipped, mine ) = false then
         this.SetMessage( strings.Format( i18n.Tr( "message.cannot_write", "cannot write {}" ), mine ) )
         return ""
@@ -4053,7 +4053,7 @@ sub Window.CheckDisk( )
         if d->ChangedOnDisk( ) = false then continue for
         if fs.IsFile( d->Path ) then
             dim as boolean wasForm = (d->Surface( ) <> 0)
-            d->Reload( )
+            discard d->Reload( )
             if wasForm andalso (d->Surface( ) = 0) then this.Layout( )   ' it no longer reads as a form: its text shows
         else
             d->Ignored = documents.StampOf( d->Path )
@@ -4205,7 +4205,7 @@ sub Window.SaveSession( )
     st.RTreeCX = RPalettes.TreeCX
     st.RToolSplit = RPalettes.Pal( 0 ).SplitPm
     st.RTreeSplit = RPalettes.Pal( 1 ).SplitPm
-    session.SaveSession( this.SessionFile( ), st )
+    discard session.SaveSession( this.SessionFile( ), st )
 end sub
 
 ' The window's place, unless it is maximized, minimized or full screen (that place is not the one to
@@ -5018,7 +5018,7 @@ sub Window.SetRunArgs( byref a as const ustring )
             exit sub
         end if
         Proj.Run.CommandLine = a
-        if pd then pd->Reload( )
+        if pd then discard pd->Reload( )
         exit sub
     end if
     Prefs.CommandLine = a
@@ -5033,7 +5033,7 @@ sub Window.SetRunArgs( byref a as const ustring )
     st.CommandLine = a
     if settings.WriteFile( this.SettingsFile( ), st ) then
         dim as DocRef d = this.FindOpen( this.SettingsFile( ) )
-        if d then d->Reload( )
+        if d then discard d->Reload( )
     end if
 end sub
 
@@ -5182,8 +5182,8 @@ sub Window.FinishProjectDialog( byval how as projectdlg.Outcome )
         dim as ustring dir_ = Proj.Dir_( )
         dim as ustring rc = fs.PathJoin( dir_, projfile.RESOURCE_FILE ), mx = fs.PathJoin( dir_, projfile.MANIFEST_XML )
         dim as ustring nm = iif( len( Proj.Package ), Proj.Package, was.Target )
-        if fs.Exists( mx ) = false then fs.WriteAtomic( mx, projfile.ManifestText( nm ) )
-        if fs.Exists( rc ) = false then fs.WriteAtomic( rc, projfile.ResourceText( ) )
+        if fs.Exists( mx ) = false then discard fs.WriteAtomic( mx, projfile.ManifestText( nm ) )
+        if fs.Exists( rc ) = false then discard fs.WriteAtomic( rc, projfile.ResourceText( ) )
         if (fs.Exists( mx ) = false) orelse (fs.Exists( rc ) = false) then
             this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), rc ) )
             exit sub
@@ -5199,7 +5199,7 @@ sub Window.FinishProjectDialog( byval how as projectdlg.Outcome )
             exit sub
         end if
         dim as DocRef pd = this.FindOpen( Proj.Path )
-        if pd then pd->Reload( )
+        if pd then discard pd->Reload( )
         this.ReloadManifest( )
     end if
     this.FocusEditor( )
@@ -5238,10 +5238,10 @@ function Window.FinishNewProject( byval ok as boolean ) as boolean
     delete dlg
     if ok = false then return false
     if len( has_ ) then return this.OpenProject( has_ )
-    fs.CreateDirAll( folder_ )
+    discard fs.CreateDirAll( folder_ )
     dim as ustring mainPath = fs.PathJoin( folder_, main_ )
     if fs.Exists( mainPath ) = false then
-        fs.CreateDirAll( fs.PathParent( mainPath ) )
+        discard fs.CreateDirAll( fs.PathParent( mainPath ) )
         if fs.WriteAtomic( mainPath, StarterText( iif( kind >= 2, NEWITEM_MODULE, NEWITEM_CONSOLE ) ) ).IsOk( ) = false then
             this.SetMessage( strings.Format( i18n.Tr( "message.could_not_write", "could not write {}" ), mainPath ) )
             return false
@@ -5397,8 +5397,8 @@ function Window.StartBuild( byval action as build.BuildAction, byval rebuild as 
         BuildFlags = build.ComposeFlags( this.ActiveBuildConfig( ), action, extra, "", directives )
     end if
     BuildDiagFile = fs.PathJoin( ConfigDir, "build.diagnostics" )
-    fs.CreateDirAll( ConfigDir )
-    fs.RemoveFile( BuildDiagFile )
+    discard fs.CreateDirAll( ConfigDir )
+    discard fs.RemoveFile( BuildDiagFile )
     dim as platform.Os os_ = platform.CurrentOs( )
     dim as Array( of ustring ) args, none_
     dim as ustring workDir

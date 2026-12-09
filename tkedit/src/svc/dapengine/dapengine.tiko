@@ -284,20 +284,20 @@ end function
 ' Little-endian fields at byte offsets. A read past the end leaves the value 0, as GET did.
 private function PeU16_( byref f as fs.File, byval at_ as longint ) as ushort
     dim as ushort v = 0
-    f.ReadAt( at_, cptr( ubyte ptr, @v ), 2 )
+    discard f.ReadAt( at_, cptr( ubyte ptr, @v ), 2 )
     return v
 end function
 
 private function PeU32_( byref f as fs.File, byval at_ as longint ) as ulong
     dim as ulong v = 0
-    f.ReadAt( at_, cptr( ubyte ptr, @v ), 4 )
+    discard f.ReadAt( at_, cptr( ubyte ptr, @v ), 4 )
     return v
 end function
 
 ' Up to 'n' bytes at 'at_' as a name, ending at the first NUL.
 private function PeName_( byref f as fs.File, byval at_ as longint, byval n as long ) as string
     dim as ubyte b( 0 to 63 )
-    f.ReadAt( at_, @b( 0 ), n )
+    discard f.ReadAt( at_, @b( 0 ), n )
     dim as string r = ""
     for i as long = 0 to n - 1
         if b( i ) = 0 then exit for
@@ -308,7 +308,7 @@ end function
 
 private function PeU64_( byref f as fs.File, byval at_ as longint ) as ulongint
     dim as ulongint v = 0
-    f.ReadAt( at_, cptr( ubyte ptr, @v ), 8 )
+    discard f.ReadAt( at_, cptr( ubyte ptr, @v ), 8 )
     return v
 end function
 
@@ -366,7 +366,7 @@ public function Engine_HasDwarf( byref exe as const string, byref why as string 
     elseif magic = &hFEEDFACF then
         found = iif( fs.IsDir( uexe & ".dSYM" ), 2, 0 )
     end if
-    f.Close( )
+    discard f.Close( )
     if found < 0 then why = "not a program this debugger reads (PE, ELF or Mach-O)" : return DBGP_ERR_BADIMAGE
     if found < 2 then why = "no debug information. Build with -g." : return DBGP_ERR_NODEBUGINFO
     return DBGP_OK
@@ -421,7 +421,7 @@ public function Engine_PythonDll( byref adapter as const string ) as string
             if len( r ) then exit for
         next
     end if
-    f.Close( )
+    discard f.Close( )
     return r
 end function
 
@@ -704,7 +704,7 @@ end sub
 private sub ReleaseHolder_( byval code as long )
     if len( gDbgE.doneFile ) = 0 then exit sub
     dim as ustring df = gDbgE.doneFile
-    fs.WriteAllText( df, str( code ) )
+    discard fs.WriteAllText( df, str( code ) )
     gDbgE.doneFile = ""
 end sub
 
@@ -1356,7 +1356,7 @@ end function
 ' Every file under a directory, as "|name|name|", lower case.
 private sub LibFileNames_( byref dir_ as const ustring, byref names as string )
     dim as Array( of fs.DirEntry ) es
-    fs.ListDir( dir_, es )
+    discard fs.ListDir( dir_, es )
     for each e as fs.DirEntry in es
         if e.IsDirectory( ) then
             LibFileNames_( e.Path( ), names )

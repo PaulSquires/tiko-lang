@@ -157,10 +157,10 @@ end function
 private function FreshConfig( byval explorerOff as boolean = true ) as ustring
     dim as ustring res = platform.ResourceDir( ).ValueOr( platform.InstallDir( ) )
     dim as ustring cfg = fs.PathJoin( res, "out", "selftest", "config" )
-    fs.RemoveDirAll( cfg )
-    fs.CreateDirAll( cfg )
+    discard fs.RemoveDirAll( cfg )
+    discard fs.CreateDirAll( cfg )
     if explorerOff then
-        fs.WriteAtomic( fs.PathJoin( cfg, settings.SETTINGS_FILE ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "explorer = false" & chr( 10 ) )
+        discard fs.WriteAtomic( fs.PathJoin( cfg, settings.SETTINGS_FILE ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "explorer = false" & chr( 10 ) )
     end if
     return cfg
 end function
@@ -594,9 +594,9 @@ public sub ConfigPass( byref t as Tally, byval sc as single )
     ' ---- [ui] language (I18N.md): a catalog in the config folder, applied on save; a key it lacks
     ' is English; a code with no catalog is English and says so; saving the catalog applies it
     dim as ustring ld = fs.PathJoin( cfg, "lang" )
-    fs.CreateDirAll( ld )
+    discard fs.CreateDirAll( ld )
     dim as ustring lf = fs.PathJoin( ld, "de.toml" )
-    fs.WriteAtomic( lf, "format = 1" & nl & "name = 'Deutsch'" & nl & "[status]" & nl & "project = 'Projekt'" & nl & _
+    discard fs.WriteAtomic( lf, "format = 1" & nl & "name = 'Deutsch'" & nl & "[status]" & nl & "project = 'Projekt'" & nl & _
                         "position = 'Z {0}, Sp {1}'" & nl & "[menu]" & nl & "Cut = 'Ausschneiden'" & nl & _
                         "[output]" & nl & "tab_results = 'Ergebnisse'" & nl & "[find]" & nl & "tool_replace = 'Ersetzen'" & nl & _
                         "[cue]" & nl & "buffer = 'Puffer w" & wchr( &hE4 ) & "hlen'" & nl )
@@ -820,8 +820,8 @@ end function
 private function Files( ) as ustring
     dim as ustring res = platform.ResourceDir( ).ValueOr( platform.InstallDir( ) )
     dim as ustring d = fs.PathJoin( res, "out", "selftest", "files" )
-    fs.RemoveDirAll( d )
-    fs.CreateDirAll( d )
+    discard fs.RemoveDirAll( d )
+    discard fs.CreateDirAll( d )
     return d
 end function
 
@@ -830,12 +830,12 @@ private sub WriteBytes( byref path as const ustring, byref s as const string )
     for i as long = 0 to len( s ) - 1
         b.Push( s[i] )
     next
-    fs.WriteAllBytes( path, b )
+    discard fs.WriteAllBytes( path, b )
 end sub
 
 private function ReadBytes( byref path as const ustring ) as string
     dim as Array( of ubyte ) b
-    fs.ReadAllBytes( path, b )
+    discard fs.ReadAllBytes( path, b )
     dim as string s
     for each c as ubyte in b
         s &= chr( c )
@@ -1142,7 +1142,7 @@ public sub BufferPass( byref t as Tally, byval sc as single )
     end scope
     PopKey( mw, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE )
     ' a recent file deleted from disk is not offered (still in the list)
-    fs.RemoveFile( pathE )
+    discard fs.RemoveFile( pathE )
     Chord( h, SDLK_O, SDL_SCANCODE_O, KMOD_PRIMARY or SDL_KMOD_SHIFT )
     dim as boolean showsE = false
     for k as long = 0 to mw.Chooser.Rows.Count( ) - 1
@@ -1191,7 +1191,7 @@ end sub
 private sub SetTabStrip( byref mw as mainwin.Window, byval onOff as boolean )
     dim as ustring v = "false"
     if onOff then v = "true"
-    fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "tab_strip = " & v & chr( 10 ) )
+    discard fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "tab_strip = " & v & chr( 10 ) )
     mw.ReloadSettings( )
     tkTest_PumpFor( tkForm_Host( mw.form ), 60 )
 end sub
@@ -1697,10 +1697,10 @@ end sub
 public sub DebugTabPass( byref t as Tally, byval sc as single )
     dim as ustring cfg = FreshConfig( )
     dim as ustring dir_ = fs.PathJoin( Files( ), "dbgtab" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring nl = chr( 10 )
     dim as ustring fileA = fs.PathJoin( dir_, "a.tiko" )
-    fs.WriteAllText( fileA, "dim as long n" & nl & "n = 1" & nl & "    n += 2" & nl & "print n" & nl )
+    discard fs.WriteAllText( fileA, "dim as long n" & nl & "n = 1" & nl & "    n += 2" & nl & "print n" & nl )
     dim as mainwin.Window mw
     mw.ConfigDir = cfg
     mw.Ask = @ScriptedAsk
@@ -1739,11 +1739,11 @@ public sub DebugTabPass( byref t as Tally, byval sc as single )
              P( sc, "debug tab: each button's tooltip is its key: " & tkToolbar_GetTooltipText( dp->tools, 0 ) & ", " & tkToolbar_GetTooltipText( dp->tools, 8 ) ) )
     dim as ustring kt = fs.ReadAllText( mw.KeysFile( ) ).ValueOr( "" )
     t.Check( instr( kt, "StepInto = 'F11'" ) > 0, P( sc, "debug tab: keybindings.toml binds StepInto" ) )
-    fs.WriteAtomic( mw.KeysFile( ), strings.Replace( kt, "StepInto = 'F11'", "StepInto = 'Primary+Alt+F11'" ) )
+    discard fs.WriteAtomic( mw.KeysFile( ), strings.Replace( kt, "StepInto = 'F11'", "StepInto = 'Primary+Alt+F11'" ) )
     mw.ReloadKeys( )
     t.Check( (mw.ShortcutText( Cmd.StepInto ) <> "F11") andalso (tkToolbar_GetTooltipText( dp->tools, 4 ) = mw.ShortcutText( Cmd.StepInto )), _
              P( sc, "debug tab: a key moved in keybindings.toml moves the tooltip: " & tkToolbar_GetTooltipText( dp->tools, 4 ) ) )
-    fs.WriteAtomic( mw.KeysFile( ), kt )
+    discard fs.WriteAtomic( mw.KeysFile( ), kt )
     mw.ReloadKeys( )
     t.Check( (TabTipShows( h, mw.Out.tabs, 3 ) = false) andalso (TabTipShows( h, dp->ltabs, 1 ) = false) andalso (TabTipShows( h, dp->rtabs, 1 ) = false), _
              P( sc, "debug tab: no tooltip on the Output pane's tabs, nor on the Debug tab's" ) )
@@ -1841,19 +1841,19 @@ public sub DebugPass( byref t as Tally, byval sc as single )
     end if
     dim as ustring cfg = FreshConfig( )
     dim as ustring dir_ = fs.PathJoin( Files( ), "dbg" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring nl = chr( 10 )
     dim as ustring mainF = fs.PathJoin( dir_, "dbg.tiko" )
-    fs.WriteAllText( mainF, "dim as long total = 0" & nl & "for i as long = 1 to 3" & nl & "    total += i" & nl & _
+    discard fs.WriteAllText( mainF, "dim as long total = 0" & nl & "for i as long = 1 to 3" & nl & "    total += i" & nl & _
                             "next" & nl & "print total" & nl )
     if platform.CurrentOs( ) <> platform.Os.Windows then
         ' a terminal that is a pty and nothing else (WSL has no terminal emulator): script(1)
         dim as ustring fake = fs.PathJoin( cfg, "faketerm" )
-        fs.WriteAllText( fake, "#!/bin/sh" & nl & "shift" & nl & "script -qfc ""$*"" /dev/null < /dev/null > /dev/null 2>&1 &" & nl )
+        discard fs.WriteAllText( fake, "#!/bin/sh" & nl & "shift" & nl & "script -qfc ""$*"" /dev/null < /dev/null > /dev/null 2>&1 &" & nl )
         dim as process.Command c = process.Command( "/bin/chmod" )
         c.Arg( "+x" ).Arg( fake )
         dim as process.Child ch
-        if ch.Spawn( c ).IsOk( ) then ch.Wait( )
+        if ch.Spawn( c ).IsOk( ) then discard ch.Wait( )
         gDebugTermEnv = "TERMINAL=" & fake
         setenviron gDebugTermEnv
     end if
@@ -1959,19 +1959,19 @@ public sub DebugVarsPass( byref t as Tally, byval sc as single )
     if (platform.CurrentOs( ) = platform.Os.MacOS) andalso (environ( "TKEDIT_SELFTEST_DEBUG" ) <> "1") then exit sub
     dim as ustring cfg = FreshConfig( )
     dim as ustring dir_ = fs.PathJoin( Files( ), "dbgvars" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring nl = chr( 10 )
     dim as ustring mainF = fs.PathJoin( dir_, "vars.tiko" )
-    fs.WriteAllText( mainF, "type Point" & nl & "    x as long" & nl & "    y as long" & nl & "end type" & nl & _
+    discard fs.WriteAllText( mainF, "type Point" & nl & "    x as long" & nl & "    y as long" & nl & "end type" & nl & _
         "dim as Point pt" & nl & "dim as long big(0 to 249)" & nl & "dim as long zeta = 1, alpha = 2" & nl & _
         "for i as long = 0 to 2" & nl & "    pt.x += 1" & nl & "    big(i) = i + 5" & nl & "next" & nl & "print pt.x" & nl )
     if platform.CurrentOs( ) <> platform.Os.Windows then
         dim as ustring fake = fs.PathJoin( cfg, "faketerm" )
-        fs.WriteAllText( fake, "#!/bin/sh" & nl & "shift" & nl & "script -qfc ""$*"" /dev/null < /dev/null > /dev/null 2>&1 &" & nl )
+        discard fs.WriteAllText( fake, "#!/bin/sh" & nl & "shift" & nl & "script -qfc ""$*"" /dev/null < /dev/null > /dev/null 2>&1 &" & nl )
         dim as process.Command c = process.Command( "/bin/chmod" )
         c.Arg( "+x" ).Arg( fake )
         dim as process.Child ch
-        if ch.Spawn( c ).IsOk( ) then ch.Wait( )
+        if ch.Spawn( c ).IsOk( ) then discard ch.Wait( )
         gDebugTermEnv = "TERMINAL=" & fake
         setenviron gDebugTermEnv
     end if
@@ -2067,7 +2067,7 @@ public sub DebugVarsPass( byref t as Tally, byval sc as single )
     ' ---- Globals: 'dim shared' only -- a module-level 'dim' is main's local
     mw.View( ).ToggleBreakpoint( 4 )
     dim as ustring procF = fs.PathJoin( dir_, "proc.tiko" )
-    fs.WriteAllText( procF, "sub work()" & nl & "    dim as long inner = 3" & nl & "    print inner" & nl & "end sub" & nl & _
+    discard fs.WriteAllText( procF, "sub work()" & nl & "    dim as long inner = 3" & nl & "    print inner" & nl & "end sub" & nl & _
         "dim shared as long counter = 7" & nl & "dim as long outer = 9" & nl & "counter += outer" & nl & "work()" & nl )
     mw.OpenFile( procF )
     mw.View( ).ToggleBreakpoint( 2 )                       ' "    print inner"
@@ -2087,13 +2087,13 @@ public sub DebugVarsPass( byref t as Tally, byval sc as single )
     ' ---- Globals of every module of the program; the compiler's own packages' are not the program's
     mw.View( ).ToggleBreakpoint( 2 )
     dim as ustring multi = fs.PathJoin( dir_, "multi" )
-    fs.CreateDirAll( fs.PathJoin( multi, "helper" ) )
-    fs.WriteAllText( fs.PathJoin( multi, project.MANIFEST_FILE ), "[package]" & nl & "name = ""app""" & nl & "version = ""0.1.0""" & nl & nl & _
+    discard fs.CreateDirAll( fs.PathJoin( multi, "helper" ) )
+    discard fs.WriteAllText( fs.PathJoin( multi, project.MANIFEST_FILE ), "[package]" & nl & "name = ""app""" & nl & "version = ""0.1.0""" & nl & nl & _
         "[target.main]" & nl & "main = ""main.tiko""" & nl )
-    fs.WriteAllText( fs.PathJoin( multi, "helper", "helper.tiko" ), "#module ""helper""" & nl & "dim shared as long gHelp = 41" & nl & _
+    discard fs.WriteAllText( fs.PathJoin( multi, "helper", "helper.tiko" ), "#module ""helper""" & nl & "dim shared as long gHelp = 41" & nl & _
         "public sub Touch()" & nl & "    gHelp += 1" & nl & "end sub" & nl )
     dim as ustring multiMain = fs.PathJoin( multi, "main.tiko" )
-    fs.WriteAllText( multiMain, "#import ""app/helper""" & nl & "#import ""std/fs""" & nl & "#import ""std/strings""" & nl & _
+    discard fs.WriteAllText( multiMain, "#import ""app/helper""" & nl & "#import ""std/fs""" & nl & "#import ""std/strings""" & nl & _
         "dim shared as long gMain = 1" & nl & "helper.Touch()" & nl & "print gMain; fs.IsFile( ""x"" ); strings.Format( ""{}"", 1 )" & nl & "print ""end""" & nl )
     t.Check( mw.OpenProject( fs.PathJoin( multi, project.MANIFEST_FILE ) ), P( sc, "debug vars: the two-module project opened" ) )
     mw.OpenFile( multiMain )
@@ -2172,18 +2172,18 @@ public sub DebugFailPass( byref t as Tally, byval sc as single )
     end if
     dim as ustring cfg = FreshConfig( )
     dim as ustring dir_ = fs.PathJoin( Files( ), "dbgfail" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring nl = chr( 10 )
     dim as ustring mainF = fs.PathJoin( dir_, "fail.tiko" )
-    fs.WriteAllText( mainF, "dim as long a = 1" & nl & "print a" & nl )
+    discard fs.WriteAllText( mainF, "dim as long a = 1" & nl & "print a" & nl )
     dim as ustring fake = fs.PathJoin( cfg, "fake-lldb-dap" )
-    fs.WriteAllText( fake, FakeDapScript( ) )
+    discard fs.WriteAllText( fake, FakeDapScript( ) )
     dim as ustring term = fs.PathJoin( cfg, "faketerm" )
-    fs.WriteAllText( term, "#!/bin/sh" & nl & "shift" & nl & "script -qfc ""$*"" /dev/null < /dev/null > /dev/null 2>&1 &" & nl )
+    discard fs.WriteAllText( term, "#!/bin/sh" & nl & "shift" & nl & "script -qfc ""$*"" /dev/null < /dev/null > /dev/null 2>&1 &" & nl )
     dim as process.Command c = process.Command( "/bin/chmod" )
     c.Arg( "+x" ).Arg( fake ).Arg( term )
     dim as process.Child ch
-    if ch.Spawn( c ).IsOk( ) then ch.Wait( )
+    if ch.Spawn( c ).IsOk( ) then discard ch.Wait( )
     gDebugTermEnv = "TERMINAL=" & term
     setenviron gDebugTermEnv
 
@@ -2218,11 +2218,11 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     if len( tk ) = 0 then exit sub
     dim as ustring cfg = FreshConfig( )
     dim as ustring dir_ = fs.PathJoin( Files( ), "hello" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring nl = chr( 10 )
     dim as ustring mainF = fs.PathJoin( dir_, "main.tiko" )
     dim as ustring good = "print ""hello from tkEdit""" & nl
-    fs.WriteAllText( mainF, good )
+    discard fs.WriteAllText( mainF, good )
 
     dim as mainwin.Window mw
     mw.ConfigDir = cfg
@@ -2465,7 +2465,7 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     t.Check( mw.Proj.Run.CommandLine = "one ""two words""", P( sc, "the command line kept: " & mw.Proj.Run.CommandLine ) )
     ' a file in the folder that was never opened is the project's
     dim as ustring other = fs.PathJoin( dir_, "util.tiko" )
-    fs.WriteAllText( other, "' util" & nl )
+    discard fs.WriteAllText( other, "' util" & nl )
     dim as boolean hasOther = false
     for each f as ustring in mw.ProjectFiles( true )
         if lcase( f ) = lcase( other ) then hasOther = true
@@ -2514,8 +2514,8 @@ public sub BuildPass( byref t as Tally, byval sc as single )
 
     ' ---- at start, the session of a project whose project file is gone is pruned; a live one stays
     dim as ustring staleMf = fs.PathJoin( dir_, "gone", project.MANIFEST_FILE )
-    fs.CreateDirAll( fs.PathParent( project.SessionPath( cfg, staleMf ) ) )
-    fs.WriteAllText( project.SessionPath( cfg, staleMf ), "[session]" & nl & "project = '" & staleMf & "'" & nl )
+    discard fs.CreateDirAll( fs.PathParent( project.SessionPath( cfg, staleMf ) ) )
+    discard fs.WriteAllText( project.SessionPath( cfg, staleMf ), "[session]" & nl & "project = '" & staleMf & "'" & nl )
     dim as mainwin.Window mw4
     mw4.ConfigDir = cfg
     mw4.Ask = @ScriptedAsk
@@ -2529,12 +2529,12 @@ public sub BuildPass( byref t as Tally, byval sc as single )
     if mw4.form then
         dim as ustring pkg = fs.PathJoin( Files( ), "pkg" )
         dim as ustring ed = fs.PathJoin( pkg, "tkedit" )
-        fs.CreateDirAll( fs.PathJoin( ed, "fonts" ) )
+        discard fs.CreateDirAll( fs.PathJoin( ed, "fonts" ) )
         dim as ustring exe = "tiko"
         if platform.CurrentOs( ) = platform.Os.Windows then exe = "tiko.exe"
         dim as ustring sib = fs.PathJoin( pkg, "tiko-host", "bin", exe )
-        fs.CreateDirAll( fs.PathParent( sib ) )
-        fs.WriteAllText( sib, "" )
+        discard fs.CreateDirAll( fs.PathParent( sib ) )
+        discard fs.WriteAllText( sib, "" )
         dim as ustring keepRes = mw4.ResourceDir
         mw4.ResourceDir = ed
         mw4.Prefs.Tiko = ""
@@ -2544,12 +2544,12 @@ public sub BuildPass( byref t as Tally, byval sc as single )
         t.Check( mw4.CompilerPath( ) = sib, P( sc, "no setting, nothing on the PATH: the toolchain beside tkEdit: " & mw4.CompilerPath( ) ) )
         dim as long asked0 = gAsked
         t.Check( mw4.EnsureCompiler( ) andalso (gAsked = asked0), P( sc, "and nothing is asked" ) )
-        fs.RemoveDirAll( fs.PathJoin( pkg, "tiko-host" ) )
+        discard fs.RemoveDirAll( fs.PathJoin( pkg, "tiko-host" ) )
         gPickPath = ""
         t.Check( (mw4.EnsureCompiler( ) = false) andalso (gAsked = asked0 + 1), P( sc, "none anywhere: the person is told, then asked; cancelled" ) )
         t.Check( settings.LoadSettings( mw4.SettingsFile( ) ).Value( ).Tiko = "", P( sc, "a cancel writes nothing" ) )
         dim as ustring chosen = fs.PathJoin( Files( ), "chosen-" & exe )
-        fs.WriteAllText( chosen, "" )
+        discard fs.WriteAllText( chosen, "" )
         gPickPath = chosen
         t.Check( mw4.EnsureCompiler( ) andalso (mw4.Prefs.Tiko = chosen) andalso (mw4.CompilerPath( ) = chosen), _
                  P( sc, "the file chosen is the compiler: " & mw4.CompilerPath( ) ) )
@@ -2587,18 +2587,18 @@ private sub IntelFiles( byref dir_ as const ustring, byref mainF as ustring, byr
     dim as ustring nl = chr( 10 )
     mainF = fs.PathJoin( dir_, "main.tiko" )
     utilF = fs.PathJoin( dir_, "util.tiko" )
-    fs.WriteAllText( mainF, "type Point" & nl & "    x as long" & nl & "    y as long" & nl & "end type" & nl & nl & _
+    discard fs.WriteAllText( mainF, "type Point" & nl & "    x as long" & nl & "    y as long" & nl & "end type" & nl & nl & _
         "function Twice( byval n as long ) as long" & nl & "    return n * 2" & nl & "end function" & nl & nl & _
         "sub Show( byref p as Point )" & nl & "    print p.x" & nl & "end sub" & nl & nl & _
         "dim as Point pt" & nl & "pt.x = Twice( 3 )" & nl & "Show( pt )" & nl )
-    fs.WriteAllText( utilF, "function Helper( ) as long" & nl & "    return 7" & nl & "end function" & nl & nl & _
+    discard fs.WriteAllText( utilF, "function Helper( ) as long" & nl & "    return 7" & nl & "end function" & nl & nl & _
         "function LongSignature( byref firstParameter as const ustring, byval secondParameter as long, " & _
         "byval thirdParameter as double ) as boolean" & nl & "    return true" & nl & "end function" & nl )
 end sub
 
 public sub IntelPass( byref t as Tally, byval sc as single )
     dim as ustring dir_ = fs.PathJoin( Files( ), "intel" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring mainF, utilF
     IntelFiles( dir_, mainF, utilF )
     dim as mainwin.Window mw
@@ -2943,7 +2943,7 @@ public sub IntelPass( byref t as Tally, byval sc as single )
     v->SetSavePoint( )
     ' ---- not in a file that is not source: the same typing in notes.txt lists nothing
     dim as ustring notesF = fs.PathJoin( dir_, "notes.txt" )
-    fs.WriteAllText( notesF, "" )
+    discard fs.WriteAllText( notesF, "" )
     mw.OpenFile( notesF )
     v = @mw.View( )
     tkTest_PushText( h, "pt." )
@@ -2981,13 +2981,13 @@ end sub
 
 public sub PolishPass( byref t as Tally, byval sc as single )
     dim as ustring dir_ = fs.PathJoin( Files( ), "polish" )
-    fs.CreateDirAll( dir_ )
+    discard fs.CreateDirAll( dir_ )
     dim as ustring nl = chr( 10 )
     dim as ustring mainF = fs.PathJoin( dir_, "main.tiko" ), libF = fs.PathJoin( dir_, "lib.tiko" )
     dim as ustring hdrF = fs.PathJoin( dir_, "lib.ti" )
-    fs.WriteAllText( mainF, "#include ""lib.ti""" & nl & "print Needle( )" & nl )
-    fs.WriteAllText( libF, "function Needle( ) as long" & nl & "    return 1 ' needle" & nl & "end function" & nl )
-    fs.WriteAllText( hdrF, "declare function Needle( ) as long" & nl )
+    discard fs.WriteAllText( mainF, "#include ""lib.ti""" & nl & "print Needle( )" & nl )
+    discard fs.WriteAllText( libF, "function Needle( ) as long" & nl & "    return 1 ' needle" & nl & "end function" & nl )
+    discard fs.WriteAllText( hdrF, "declare function Needle( ) as long" & nl )
     dim as mainwin.Window mw
     mw.ConfigDir = FreshConfig( )
     mw.Ask = @ScriptedAsk
@@ -3264,7 +3264,7 @@ end sub
 ' ================================================================ the explorer ([ui] explorer)
 
 private sub SetExplorerKeys( byref mw as mainwin.Window, byref keys as const ustring )
-    fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & keys & chr( 10 ) )
+    discard fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & keys & chr( 10 ) )
     mw.ReloadSettings( )
     tkTest_PumpFor( tkForm_Host( mw.form ), 60 )
 end sub
@@ -3379,9 +3379,9 @@ public sub ExplorerPass( byref t as Tally, byval sc as single )
 
     ' ---- a project: its files as a tree, folders first, and its name in the header
     dim as ustring proj = fs.PathJoin( dir_, "demo" )
-    fs.CreateDirAll( fs.PathJoin( proj, "src" ) )
-    fs.CreateDirAll( fs.PathJoin( proj, "out" ) )
-    fs.CreateDirAll( fs.PathJoin( proj, ".hidden" ) )
+    discard fs.CreateDirAll( fs.PathJoin( proj, "src" ) )
+    discard fs.CreateDirAll( fs.PathJoin( proj, "out" ) )
+    discard fs.CreateDirAll( fs.PathJoin( proj, ".hidden" ) )
     WriteBytes( fs.PathJoin( proj, "main.tiko" ), "print 1" & chr( 10 ) )
     WriteBytes( fs.PathJoin( proj, "notes.txt" ), "notes" & chr( 10 ) )
     WriteBytes( fs.PathJoin( proj, "main.design.tiko" ), "' generated" & chr( 10 ) )   ' a designer's: hidden by default
@@ -3801,13 +3801,13 @@ public sub MenuPass( byref t as Tally, byval sc as single )
              P( sc, "menu: again: back, and settings.toml says true" ) )
 
     ' ---- settings.toml show_menu = false, saved: gone
-    fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "show_menu = false" & chr( 10 ) )
+    discard fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "show_menu = false" & chr( 10 ) )
     mw.ReloadSettings( )
     tkTest_PumpFor( h, 60 )
     t.Check( (tkWidget_IsVisible( mw.menuBar ) = false) andalso (mw.tabs->y = 0), P( sc, "menu: show_menu = false in settings.toml hides it" ) )
 
     ' ---- the titles and rows in the interface's language
-    fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "language = 'de'" & chr( 10 ) )
+    discard fs.WriteAtomic( mw.SettingsFile( ), "version = 1" & chr( 10 ) & "[ui]" & chr( 10 ) & "language = 'de'" & chr( 10 ) )
     mw.ReloadSettings( )
     tkTest_PumpFor( h, 60 )
     t.Check( tkWidget_IsVisible( mw.menuBar ) andalso (tkMenuBar_GetItemText( mw.menuBar, 0 ) = "Datei") andalso _
@@ -3960,7 +3960,7 @@ public sub StartPass( byref t as Tally, byval sc as single )
     ' ---- a key changed in keybindings.toml changes its keycaps
     dim as ustring kt = fs.ReadAllText( mw.KeysFile( ) ).ValueOr( "" )
     t.Check( instr( kt, "FileNew = 'Primary+N'" ) > 0, P( sc, "start: keybindings.toml binds FileNew" ) )
-    fs.WriteAtomic( mw.KeysFile( ), strings.Replace( kt, "FileNew = 'Primary+N'", "FileNew = 'Primary+Alt+J'" ) )
+    discard fs.WriteAtomic( mw.KeysFile( ), strings.Replace( kt, "FileNew = 'Primary+N'", "FileNew = 'Primary+Alt+J'" ) )
     mw.ReloadKeys( )
     dim as ustring caps0 = ""
     for each k as ustring in mw.Start.Rows[0].Keys
