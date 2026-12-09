@@ -379,3 +379,63 @@ sub Rescue.Finish( )
     Locks.Clear( )
     Items.Clear( )
 end sub
+
+' ---------------------------------------------------------------- saves cut off (BACKUP.md O7)
+
+' A temporary fs.WriteAtomic left beside a file: ".<name>.<16 hex>.tmp". Its rename never happened,
+' so it holds a save that did not land -- complete if the cut came after its flush, else possibly not.
+public type Leftover
+    Tmp    as ustring
+    Target as ustring
+end type
+
+' Is nm the name WriteAtomic gives its temporary for a file named fname?
+public function IsLeftoverName( byref nm as const ustring, byref fname as const ustring ) as boolean
+    dim as long n = len( fname )
+    if (n = 0) orelse (len( nm ) <> n + 22) then return false      ' "." name "." 16 hex ".tmp"
+    if lcase( left( nm, n + 2 ) ) <> lcase( "." & fname & "." ) then return false
+    if lcase( right( nm, 4 ) ) <> ".tmp" then return false
+    for i as long = n + 2 to n + 17
+        dim as long ch = nm[i]
+        if ((ch >= asc( "0" )) andalso (ch <= asc( "9" ))) orelse ((ch >= asc( "a" )) andalso (ch <= asc( "f" ))) then continue for
+        return false
+    next
+    return true
+end function
+
+' The leftovers beside the files in paths: each folder read once.
+public function LeftoversOf( byref paths as Array( of ustring ) ) as Array( of Leftover )
+    dim as Array( of Leftover ) o
+    dim as Array( of ustring ) done
+    for each p as ustring in paths
+        if len( p ) = 0 then continue for
+        dim as ustring dir_ = fs.PathParent( p )
+        if (len( dir_ ) = 0) orelse (fs.IsDir( dir_ ) = false) then continue for
+        dim as boolean seen = false
+        for each x as ustring in done
+            if lcase( x ) = lcase( dir_ ) then seen = true
+        next
+        if seen then continue for
+        done.Push( dir_ )
+        dim as Array( of ustring ) here
+        for each q as ustring in paths
+            if lcase( fs.PathParent( q ) ) = lcase( dir_ ) then here.Push( q )
+        next
+        for each r in fs.ReadDir( dir_ )
+            if r.IsOk( ) = false then continue for
+            dim as fs.DirEntry e = r.Value( )
+            dim as ustring nm = e.Name( )
+            if (e.IsFile( ) = false) orelse (left( nm, 1 ) <> ".") then continue for
+            for each q as ustring in here
+                if IsLeftoverName( nm, fs.PathFileName( q ) ) then
+                    dim as Leftover lo
+                    lo.Tmp = fs.PathJoin( dir_, nm )
+                    lo.Target = q
+                    o.Push( lo )
+                    exit for
+                end if
+            next
+        next
+    next
+    return o
+end function
