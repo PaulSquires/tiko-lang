@@ -19,8 +19,8 @@
 '' calls, the same way date( ) and time( ) turned up.
 ''
 '' TWO FORMS ARE NOT HERE, both recorded rather than half-built:
-''   'width #1, 40' -- IFORM_GENERIC cannot read a file number, so it is a PARSE error
-''     before the lowering is asked, and fb_WidthFile still has no caller.
+''   'width #1, 40' -- parses since fbc #517 (sp.extra = 1, fb_WidthFile); run test
+''     tests/codegen/width-file-run. Not here, so this golden stays as it was.
 ''   'n = width' with NO PARENTHESES -- a bare KEYWORD intrinsic in expression position
 ''     is a plain N_IDENT that nothing claims. 'n = width( )' is the same call and does
 ''     lower; 'n = pos' works only because pos is a PRELUDE function and not a keyword.

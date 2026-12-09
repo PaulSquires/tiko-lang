@@ -1,0 +1,14 @@
+'' fbc #525: '__FB_EVAL__( "a""b" )' is the literal $"a""b" (value a"b), and __FB_QUOTE__ of it
+'' $"a""b"; the corpus's EVAL / QUOTE / UNQUOTE define idiom still gives x = "hello".
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/pp-eval-quote.bas -o tests/codegen/ppevalquote.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0201
+'' RUN: tests/codegen/ppevalquote.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: a"b
+'' EXPECT-RUN-OUT: $"a""b"
+'' EXPECT-RUN-OUT: $"ab"
+'' EXPECT-RUN-OUT: hello
+'' EXPECT-RUN-OUT: --

@@ -432,7 +432,8 @@ end function
 ''   draw string (1,2), "H", 7, , add, 99        colour 99u
 ''   draw string (1,2), "G", 7, , custom, @cb, @k    mode 8, ..., &CB, &K
 ''
-'' ALPHA with a value is mode 9, as it is for PUT.
+'' ALPHA with a value is mode 9, as it is for PUT. WITHOUT A FONT tiko keeps the colour
+'' in its slot and drops the value (fbc issue #522) -- see the method below.
 const PGFX_DSMODE_SHIFT as int32 = 16
 declare function PutBlender( byval mode as int32 ) as RtlId
 function LowerGfxDrawString_ _
@@ -494,12 +495,18 @@ function LowerGfxDrawString_ _
     elseif parN <> Tko.NODE_NONE then
         return false   '' only CUSTOM takes a parameter
     elseif (mode = 6) orelse (mode = 7) then
+        '' THE VALUE REPLACES THE COLOUR ONLY WITH A FONT. fbc puts it in the colour
+        '' slot whatever the font, and gfxlib2 draws the built-in font in that slot, so
+        '' 'draw string (0,0), "A", 5, , add, 9' drew in colour 9 and ', alpha' over a
+        '' colour drew black (fbc issue #522). The manual says the method is ignored
+        '' without a font and the colour is used; without one the value is still
+        '' evaluated, and dropped.
         if valN <> Tko.NODE_NONE then
             dim as MirValue av = LowerExpr( c, valN )
             if av.kind = cast( uint8, MV_NONE ) then return false
-            col = Coerce( c, av, MT_I32 )
+            if fn <> Tko.NODE_NONE then col = Coerce( c, av, MT_I32 )
             if mode = 6 then mode = 9
-        elseif mode = 7 then
+        elseif (mode = 7) andalso (fn <> Tko.NODE_NONE) then
             col = ConstInt( c, 255, MT_I32 )
         end if
     elseif valN <> Tko.NODE_NONE then
@@ -533,7 +540,7 @@ function LowerGfxDrawString_ _
     else
         args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
     end if
-    EmitRtl( c, RTL_GFX_DRAW_STRING, args )
+    EmitRtlErrorCheck_( c, id, EmitRtl( c, RTL_GFX_DRAW_STRING, args ) )   '' -e
     return true
 end function
 
@@ -618,10 +625,35 @@ end function
 
 '' GET [target,] (x1,y1)-(x2,y2), destination
 ''
-'' The eighth argument is an ARRAY DESCRIPTOR when the destination is an array element
-'' and NULL when it is a plain pointer. tiko-lang passes null always: it has no way to
-'' materialise a descriptor over an arbitrary element expression here, and passing a
-'' wrong one would be worse than passing none.
+'' The eighth argument is an ARRAY DESCRIPTOR when the destination is an array or an
+'' element of one, and NULL when it is a pointer. Measured (fbc -gen gcc -r): a dynamic
+'' array passes its own descriptor, a fixed one -- a field included -- a temporary over
+'' it, for the bare name and for an element alike. It is GET's ONLY bound: tiko passed
+'' null always, so 'get ..., g.b' with b(-1 to 49) too small for the image wrote over
+'' the field after it (fbc issue #515's first program).
+private function GfxGetArrayDesc_ _
+    ( byref c as Ctx, byval dn as Tko.NodeId, byref outv as MirValue ) as boolean
+
+    dim as Tko.NodeId nameNode = dn
+    if c.ast->Kind( dn ) = Tko.N_CALL then
+        '' 'a( i )' or 'a( )': the array is the call's target.
+        dim as Tko.ListPayload ptr lp = c.ast->ListOf( dn )
+        if lp->target = Tko.NODE_NONE then return false
+        nameNode = lp->target
+    end if
+    dim as Tko.TypeId at = c.info->TypeOf_( nameNode )
+    if at = Tko.TYPE_NONE then return false
+    at = c.types->Unqualify( at )
+    if c.types->Kind( at ) <> Tko.TK_ARRAY then return false
+    dim as MirValue base_ = LowerAddr( c, nameNode )
+    if base_.kind = cast( uint8, MV_NONE ) then return false
+    if c.types->IsDynArray( at ) then
+        outv = base_
+        return true
+    end if
+    return SynthFixedArrayDesc( c, base_, at, outv )
+end function
+
 function LowerGfxGet( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
     dim as boolean ok = true
@@ -644,8 +676,13 @@ function LowerGfxGet( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     PushV( args, dst )
     args.Push( cast( uint32, MV_CONST_INT ) )
     args.Push( cast( uint32, GfxFlags2( sp->extra ) ) )
-    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
-    EmitRtl( c, RTL_GFX_GET, args )
+    dim as MirValue desc
+    if GfxGetArrayDesc_( c, dn, desc ) then
+        PushV( args, desc )
+    else
+        args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
+    end if
+    EmitRtlErrorCheck_( c, id, EmitRtl( c, RTL_GFX_GET, args ) )   '' -e: see GfxCheckCallResult
     return true
 end function
 
@@ -758,7 +795,7 @@ function LowerGfxPut( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     else
         args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
     end if
-    EmitRtl( c, RTL_GFX_PUT, args )
+    EmitRtlErrorCheck_( c, id, EmitRtl( c, RTL_GFX_PUT, args ) )   '' -e
     return true
 end function
 
@@ -914,9 +951,55 @@ function LowerGfxScreen( byref c as Ctx, byval id as Tko.NodeId ) as boolean
         if ok = false then return false
         PushV( args, v )
     next
-    EmitRtl( c, RTL_GFX_SCREEN, args )
+    EmitRtlErrorCheck_( c, id, EmitRtl( c, RTL_GFX_SCREEN, args ) )   '' -e
     return true
 end function
+
+'' THE GRAPHICS STATEMENTS -e CHECKS, measured (fbc -e -gen gcc -r): SCREEN, SCREENRES, GET,
+'' PUT and DRAW STRING throw the error their call returns, exactly as OPEN does; LINE, PSET,
+'' CIRCLE, PAINT, DRAW, VIEW and PALETTE are not checked. tiko checked none of them, so a
+'' GET into an array too small for the image (fbc issue #515) carried on under -e where fbc
+'' stops with runtime error 1.
+''
+'' SCREENRES is a DECLARED function (the prelude), not a keyword, so its check is keyed on
+'' the runtime name the callee binds to, wherever it was declared.
+private function GfxCheckedCallee_( byref c as Ctx, byval callee as Tko.SymbolId ) as boolean
+    if callee = Tko.SYMBOL_NONE then return false
+    dim as Tko.Symbol ptr sym = c.syms->SymbolAt( callee )
+    if sym = nullptr then return false
+    if sym->kind <> cast( uint8, Tko.SYM_PROC ) then return false
+    dim as Tko.NodeId pn = cast( Tko.NodeId, sym->payload )
+    if pn = Tko.NODE_NONE then return false
+    if c.ast->Kind( pn ) <> Tko.N_PROC then return false
+    dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( pn )
+    if sp->aliasName = 0 then return false
+    return LowerSpelling_( c.ix, *c.names, sp->aliasName ) = "fb_gfxscreenres"
+end function
+
+'' 'screenres w, h' as a statement under -e: the call is made for its int32 result, which is
+'' checked. False -- and nothing emitted -- for any other statement, or without -e.
+function LowerGfxCheckedStmtCall( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+    if (c.errFlags and 1) = 0 then return false
+    dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
+    if (sp->a = Tko.NODE_NONE) orelse c.info->UnboundOverload( id ) then return false
+    dim as Tko.SymbolId callee = c.info->RefOf( sp->a )
+    if GfxCheckedCallee_( c, callee ) = false then return false
+    dim as MirValue v = LowerCallParts( c, sp->a, callee, sp->first, sp->count, MT_I32 )
+    EmitRtlErrorCheck_( c, id, v )
+    return true
+end function
+
+'' 'screenres( w, h )' as a statement: its value was produced, and is checked under -e.
+sub GfxCheckCallResult( byref c as Ctx, byval id as Tko.NodeId, _
+                        byval callNode as Tko.NodeId, byref v as MirValue )
+    if (c.errFlags and 1) = 0 then exit sub
+    if v.kind = cast( uint8, MV_NONE ) then exit sub
+    if c.ast->Kind( callNode ) <> Tko.N_CALL then exit sub
+    dim as Tko.ListPayload ptr lp = c.ast->ListOf( callNode )
+    if lp->target = Tko.NODE_NONE then exit sub
+    if GfxCheckedCallee_( c, c.info->RefOf( lp->target ) ) = false then exit sub
+    EmitRtlErrorCheck_( c, id, v )
+end sub
 
 
 '' 'imagecreate( w, h [, colour [, depth ]] )' and 'point( x, y [, target ] )', the two

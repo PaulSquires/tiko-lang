@@ -122,10 +122,9 @@ end function
 '' fbc names the output after the FIRST INPUT MODULE, and that is measured rather
 '' than assumed: 'fbc prog.bas' writes prog.exe, 'fbc -c prog.bas' writes prog.o,
 '' 'fbc prog.bas second.bas' writes prog.exe, and 'fbc sub/deep.bas' writes
-'' sub/deep.exe -- the DIRECTORY IS KEPT, only the extension is replaced. fbc.bas
-'' does it in two steps, mainname = first module with the extension stripped and
-'' then outname = mainname + '.exe' on Windows targets only; on Linux nothing is
-'' appended. Both steps are reproduced here.
+'' sub/deep.exe -- the DIRECTORY IS KEPT, only the extension is replaced. fbc.bas does it in two
+'' steps, mainname = first module without its extension, then outname = mainname + '.exe' on
+'' Windows targets only (Linux appends nothing). Both steps are reproduced here.
 function StripExt_( byref path_ as string ) as string
     '' The last dot, but only after the last separator: 'a.b/c' has no extension,
     '' and a leading dot is the whole name rather than an empty one.
@@ -887,6 +886,7 @@ function Run _
         dim as string ext3 = Tko.Text.LowerAscii( right( inputPath, 3 ) )
         if ext2 = ".o" then
             objInputs.Push( inputPath )
+        elseif IsLibInput_( inputPath ) then : ctx.link.pragmaLibFiles.Push( inputPath )   '' fbc #146: unit.tiko
         elseif ext3 = ".rc" then
             rcInputs.Push( inputPath )
         else

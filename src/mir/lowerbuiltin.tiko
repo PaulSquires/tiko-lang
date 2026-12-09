@@ -156,6 +156,24 @@ function LowerBuiltinProc _
     dim as MirType retTy = MT_VOID
     dim as RtlId r = BuiltinProcRtl( nm, argc, retTy, unboundOnly )
     if r = RTL_NONE then return false
+    '' 'width( "lpt1:" [, w] )' IS THE DEVICE FORM, fb_WidthDev( dev, w or -1 ) -- measured; it went to
+    '' fb_Width with a descriptor for a column count and answered 0 where fbc answers 80 (fbc #517).
+    if (r = RTL_WIDTH) andalso (argCount >= 1) andalso (argCount <= 2) then
+        dim as Tko.NodeId wd = cast( Tko.NodeId, c.ast->ChildSlot( argFirst ) )
+        dim as Tko.TypeId wdt = c.types->Unqualify( c.info->TypeOf_( wd ) )
+        dim as int64 wdn
+        if (c.ast->Kind( wd ) = Tko.N_STRING_LIT) orelse IsStringType( c, wdt ) orelse cbool( StrSwapKind_( c, wdt, wdn ) >= 1 ) then
+            dim as MirValue dv, nv
+            if NarrowOperandAny_( c, wd, dv ) = false then return false
+            if argCount = 2 then nv = Coerce( c, LowerExpr( c, cast( Tko.NodeId, c.ast->ChildSlot( argFirst + 1 ) ) ), MT_I32, false ) else nv = ConstInt( c, -1, MT_I32 )
+            if nv.kind = cast( uint8, MV_NONE ) then return false
+            dim as containers.Array( of uint32 ) dargs
+            dargs.Push( cast( uint32, dv.kind ) ) : dargs.Push( cast( uint32, dv.id ) )
+            dargs.Push( cast( uint32, nv.kind ) ) : dargs.Push( cast( uint32, nv.id ) )
+            outv = EmitRtl( c, RTL_WIDTH_DEV, dargs )
+            return (outv.kind <> cast( uint8, MV_NONE ))
+        end if
+    end if
 
     '' The declared arity, so a wrong-arity call is left to decline rather than being
     '' handed to the runtime with a short stack.

@@ -5,6 +5,7 @@ namespace Tko.Parse
 '' Defined below: the TEXT of a string literal token, interned. Declared here because
 '' VarItem needs it for a variable's ALIAS and is compiled before it.
 declare function StringLitText( byref p as Tko.ParserState ) as Tko.InternId
+declare function RedimIndexAhead_( byref p as Tko.ParserState ) as boolean   '' parserend.tiko, fbc #355
 
 '' AN EMPTY ALIAS OR LIB STRING IS AN ERROR -- fbc's 304 and 305. 'alias ""' would mangle
 '' to a name with nothing in it, and 'lib ""' would link against a library with no name.
@@ -280,6 +281,16 @@ private function VarItem _
     dim as string ownerPath = ""
     dim as boolean viaArrow = false
     do
+        '' 'redim a( i, j ).v( n )' -- AN ELEMENT on the way to the array (fbc #355, error 54 in fbc
+        '' 1.10): a '( ... )' followed by '.' or '->' indexes the target and is not its bounds.
+        if isRedim andalso (qexpr <> Tko.NODE_NONE) andalso (Peek( p ) = Tko.TK_LPAREN) andalso RedimIndexAhead_( p ) then
+            dim as Tko.Token ixTok = Cur( p )
+            dim as Tko.NodeIdVec ixs
+            Advance( p )
+            do : ixs.Push( cast( uint32, Expression( p ) ) ) : loop while Accept( p, Tko.TK_COMMA )
+            Expect( p, Tko.TK_RPAREN, ")" )
+            qexpr = MakeList( p, Tko.N_CALL, ixTok.loc, qexpr, ixs ) : viaArrow = true   '' an element owns nothing
+        end if
         dim as boolean isDot = (Peek( p ) = Tko.TK_DOT)
         '' 'redim px->array( 1 to 1 )' -- THROUGH A POINTER, which this loop accepted
         '' only with a dot. The arrow ended the item, so the bounds were never read and

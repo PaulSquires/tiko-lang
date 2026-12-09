@@ -445,4 +445,13 @@ private sub CoordA( byref c as GfxContext, _
     c.draw.last_y = fy2
 end sub
 
+'' AN ENTRY POINT'S ERROR, RECORDED. gfxlib2 returns `fb_ErrorSetNum( n )` from GET, PUT,
+'' DRAW STRING, SCREEN and SCREENRES, so ERR reads it and -e -- which throws whatever was
+'' recorded -- reports it. These returned the bare number, so under -e (now checked, fbc
+'' issue #515) a failed GET aborted with "runtime error 0". Returns n.
+private function GfxResult( byval n as long ) as long
+    if n <> 0 then RtlErrorSetNum( n )
+    return n
+end function
+
 end namespace

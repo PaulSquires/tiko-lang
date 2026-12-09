@@ -147,6 +147,27 @@ private function LowerWidthStmt_( byref c as Ctx, byval id as Tko.NodeId ) as bo
         if c.ast->Kind( a0 ) = Tko.N_ELIDED then a0 = Tko.NODE_NONE
     end if
 
+    '' 'width #n [, w]' -- THE FILE FORM (fbc #517; it did not parse). With no width it is the QUERY,
+    '' whose result is the width and not an error: no -e check (fbc 1.10 aborted on it). Nor below.
+    dim as Tko.NodeId a1 = Tko.NODE_NONE
+    if sp->count = 2 then a1 = cast( Tko.NodeId, c.ast->ChildSlot( sp->first + 1 ) )
+    if a1 <> Tko.NODE_NONE then
+        if c.ast->Kind( a1 ) = Tko.N_ELIDED then a1 = Tko.NODE_NONE
+    end if
+    if sp->extra = 1 then
+        if a0 = Tko.NODE_NONE then return false
+        dim as MirValue fv = LowerNumArg_( c, a0, MT_I32 )
+        dim as MirValue wv
+        if a1 <> Tko.NODE_NONE then wv = LowerNumArg_( c, a1, MT_I32 ) else wv = ConstInt( c, -1, MT_I32 )
+        if (fv.kind = cast( uint8, MV_NONE )) orelse (wv.kind = cast( uint8, MV_NONE )) then return false
+        dim as containers.Array( of uint32 ) fargs
+        fargs.Push( cast( uint32, fv.kind ) ) : fargs.Push( cast( uint32, fv.id ) )
+        fargs.Push( cast( uint32, wv.kind ) ) : fargs.Push( cast( uint32, wv.id ) )
+        dim as MirValue fr = EmitRtl( c, RTL_WIDTH_FILE, fargs )
+        if a1 <> Tko.NODE_NONE then EmitRtlErrorCheck_( c, id, fr )
+        return (fr.kind <> cast( uint8, MV_NONE ))
+    end if
+
     '' THE DEVICE FORM, and the first argument being a STRING is what says so.
     if a0 <> Tko.NODE_NONE then
         '' ...ANY string: a 'string * N', a zstring, '*pz', a ustring and a wide value too. Only
@@ -156,18 +177,16 @@ private function LowerWidthStmt_( byref c as Ctx, byval id as Tko.NodeId ) as bo
         dim as boolean isStr = (c.ast->Kind( a0 ) = Tko.N_STRING_LIT)
         if isStr = false then isStr = IsStringType( c, a0t ) orelse IsWideString_( c, a0t ) orelse cbool( StrSwapKind_( c, a0t, a0n ) >= 1 ) orelse TermIsWide_( c, a0 )
         if isStr then
-            if sp->count <> 2 then return false
             dim as MirValue dv
             if NarrowOperandAny_( c, a0, dv ) = false then return false
-            dim as Tko.NodeId a1 = cast( Tko.NodeId, c.ast->ChildSlot( sp->first + 1 ) )
-            if c.ast->Kind( a1 ) = Tko.N_ELIDED then return false
-            dim as MirValue nv = LowerNumArg_( c, a1, MT_I32 )
+            dim as MirValue nv
+            if a1 <> Tko.NODE_NONE then nv = LowerNumArg_( c, a1, MT_I32 ) else nv = ConstInt( c, -1, MT_I32 )
             if nv.kind = cast( uint8, MV_NONE ) then return false
             dim as containers.Array( of uint32 ) dargs
             dargs.Push( cast( uint32, dv.kind ) ) : dargs.Push( cast( uint32, dv.id ) )
             dargs.Push( cast( uint32, nv.kind ) ) : dargs.Push( cast( uint32, nv.id ) )
             dim as MirValue dr = EmitRtl( c, RTL_WIDTH_DEV, dargs )
-            EmitRtlErrorCheck_( c, id, dr )                 '' -e (T68)
+            if a1 <> Tko.NODE_NONE then EmitRtlErrorCheck_( c, id, dr )   '' -e (T68); not the query
             return (dr.kind <> cast( uint8, MV_NONE ))
         end if
     end if

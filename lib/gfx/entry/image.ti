@@ -168,7 +168,7 @@ end sub
 ''
 '' Flags are convention A, NOT B -- GET is a two-point statement.
 ''
-'' THE ARRAY DESCRIPTOR IS ADVISORY. When the destination is an array element
+'' THE ARRAY DESCRIPTOR IS ADVISORY. When the destination is an array or an element
 '' fbc materialises a whole descriptor and passes its address; for a plain
 '' pointer it is NULL. It is the only bound available, and with NULL there is
 '' none -- a caller who under-sizes a plain buffer is not detectable here, and
@@ -182,7 +182,7 @@ function TkoGfxGet alias "fb_GfxGet" ( _
         byval arr as any ptr ) as long
 
     dim as TkoGfx.GfxContext ptr c = TkoGfx.ContextFor( target )
-    if (c = nullptr) orelse (dest = nullptr) then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if (c = nullptr) orelse (dest = nullptr) then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
 
     dim as long x1, y1, x2, y2
     TkoGfx.CoordA( *c, fx1, fy1, fx2, fy2, flags, x1, y1, x2, y2 )
@@ -195,7 +195,7 @@ function TkoGfxGet alias "fb_GfxGet" ( _
     if y1 < 0 then y1 = 0
     if x2 >= c->surf.w then x2 = c->surf.w - 1
     if y2 >= c->surf.h then y2 = c->surf.h - 1
-    if (x1 > x2) orelse (y1 > y2) then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if (x1 > x2) orelse (y1 > y2) then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
 
     dim as long w = x2 - x1 + 1
     dim as long h = y2 - y1 + 1
@@ -203,10 +203,18 @@ function TkoGfxGet alias "fb_GfxGet" ( _
     dim as long pitch = TkoGfx.ImagePitch( w, bpp )
 
     if arr <> nullptr then
-        '' The descriptor's byte size is the one real bound there is.
+        '' The descriptor's byte size is the one real bound there is, and it is
+        '' measured from where the ARRAY starts, `ptr`, to where the image would end,
+        '' `dest` plus header plus rows -- so 'get ..., a( 5 )' has less room than
+        '' 'get ..., a'. gfx_get.c measures from `data`, the address element 0 would
+        '' have, which for a lower bound other than 0 refuses an array that fits and
+        '' passes one that does not (fbc issue #515). Neither is reproduced.
         dim as TkoAbi.FBARRAY ptr a = cptr( TkoAbi.FBARRAY ptr, arr )
-        if a->size < (cast( integer, pitch ) * h + TkoGfx.IMAGE_HEADER_SIZE) then
-            return FB_RTERROR_ILLEGALFUNCTIONCALL
+        dim as ubyte ptr arrEnd = cptr( ubyte ptr, a->ptr_ ) + a->size
+        dim as ubyte ptr imgEnd = cptr( ubyte ptr, dest ) + _
+            (cast( integer, pitch ) * h + TkoGfx.IMAGE_HEADER_SIZE)
+        if (a->size > 0) andalso (imgEnd > arrEnd) then
+            return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
         end if
     end if
 
@@ -251,19 +259,19 @@ function TkoGfxPut alias "fb_GfxPut" ( _
     scope : dim as any ptr ignored = blender : end scope
 
     dim as TkoGfx.GfxContext ptr c = TkoGfx.ContextFor( target )
-    if (c = nullptr) orelse (src = nullptr) then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if (c = nullptr) orelse (src = nullptr) then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
 
     dim as long sw, sh, sbpp, spitch, ssize
     dim as any ptr spx
     if TkoGfx.TkoImageQuery( cptr( TkoAbi.PUT_HEADER ptr, src ), _
                              sw, sh, sbpp, spitch, spx, ssize ) <> 0 then
-        return FB_RTERROR_ILLEGALFUNCTIONCALL
+        return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
     end if
 
     '' A source of a different depth than the destination is not convertible
     '' here -- IMAGECONVERTROW is the statement for that -- and silently
     '' blitting one over the other is how the stale-target defect looked.
-    if sbpp <> c->surf.bpp then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if sbpp <> c->surf.bpp then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
 
     '' PUT is CONVENTION A with one point, so its STEP is bit 1, not bit 0. See
     '' CoordPut in entry/context.ti for the measurement.
@@ -282,7 +290,7 @@ function TkoGfxPut alias "fb_GfxPut" ( _
     if ry1 < 0 then ry1 = 0
     if rx2 >= sw then rx2 = sw - 1
     if ry2 >= sh then ry2 = sh - 1
-    if (rx1 > rx2) orelse (ry1 > ry2) then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if (rx1 > rx2) orelse (ry1 > ry2) then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
 
     '' Clip the DESTINATION rectangle, trimming the source to match rather than
     '' letting a partly off-screen PUT write outside the surface.
@@ -328,10 +336,10 @@ function TkoGfxPut alias "fb_GfxPut" ( _
     case TkoGfx.PUTMODE_BLEND
         TkoPutBlend( sp, dp, w, h, spitch, c->surf.pitch, alpha, nullptr, nullptr )
     case TkoGfx.PUTMODE_CUSTOM
-        if customproc = nullptr then return FB_RTERROR_ILLEGALFUNCTIONCALL
+        if customproc = nullptr then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
         TkoPutCustom( sp, dp, w, h, spitch, c->surf.pitch, 0, customproc, customparam )
     case else
-        return FB_RTERROR_ILLEGALFUNCTIONCALL
+        return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
     end select
 
     TkoGfx.DirtyMark( c->surf, dy, h )

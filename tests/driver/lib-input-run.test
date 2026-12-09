@@ -1,0 +1,12 @@
+'' fbc #146: A LIBRARY NAMED AS AN INPUT goes to the link, as fbc sends it -- 'fbc main.bas
+'' libtw.a' links and prints 42. tiko sent it to the lexer, a TKO0003 warning per line of
+'' archive bytes, and the link then missed TWICE.
+'' TEST: cli
+'' CLEAN: build/.c2t/libinput
+'' STEP: -target windows-x86_64 -lib tests/driver/src/lib-input-twice.bas -o build/.c2t/libinput/libtwice.lib
+'' ARGS: -target windows-x86_64 tests/driver/src/lib-input-main.bas build/.c2t/libinput/libtwice.lib -o build/.c2t/libinput/main.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0003
+'' RUN: build/.c2t/libinput/main.exe
+'' EXPECT-RUN-OUT: 42

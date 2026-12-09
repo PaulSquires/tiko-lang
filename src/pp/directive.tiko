@@ -685,16 +685,7 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
     case "error", "print"
         dim as TokenVec rest
         CollectLine( e, rest, true )
-        dim as string msg = ""
-        for i as int32 = 0 to rest.Count - 1
-            if (rest[i].flags and TF_APOST_TEXT) <> 0 then exit for     '' a comment here too (fbc)
-            if i > 0 then msg += " "
-            if Tk( rest[i] ) = TK_EOL then
-                msg += ":"
-            else
-                msg += PrintSpell_( e, rest[i], 0 )
-            end if
-        next
+        dim as string msg = PrintLineText_( e, rest )   '' macrobuiltin.tiko: fbc's text, #525
         Report( e, iif( word = "error", TKO0309, TKO0315 ), at, msg )
 
     case "assert"

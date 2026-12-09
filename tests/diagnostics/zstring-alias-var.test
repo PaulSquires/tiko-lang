@@ -1,0 +1,8 @@
+'' A variable through an alias of a bare zstring/wstring is TKO0996, as the direct form is
+'' (fbc issue #526). A field, a pointer and a reference through the alias are accepted.
+'' TEST: cli
+'' ARGS: --frontend-only tests/diagnostics/src/zstring-alias-var.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-MAX-DIAG: 2
+'' EXPECT-OUT: zstring-alias-var.bas(6,5): error TKO0996: 'zz' is a bare zstring
+'' EXPECT-OUT: zstring-alias-var.bas(7,8): error TKO0996: 'ww' is a bare wstring

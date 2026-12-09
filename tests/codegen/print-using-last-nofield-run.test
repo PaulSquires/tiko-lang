@@ -1,0 +1,10 @@
+'' rt: PRINT USING whose last value has no field prints nothing from the freed format (fbc issue
+'' #513: fbc wrote a stray byte from freed memory after the line end).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/print-using-last-nofield.bas -o tests/codegen/printusinglast.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/printusinglast.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: bytes: 12
+'' EXPECT-RUN-OUT: --

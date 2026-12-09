@@ -1,0 +1,13 @@
+'' fbc #356: _timezone, _daylight and _tzname from crt/time.bi did not LINK -- 'extern import'
+'' asks for '__imp__timezone', which the UCRT does not export (fbc 1.10 64-bit fails the same
+'' way: undefined '_imp___timezone'). They are the UCRT's accessors now. The values are the
+'' machine's, so the run asserts their shape: whole minutes, 0 or 1, a non-empty name.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/crt-tz-globals.bas -o tests/codegen/crttzglobals.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/crttzglobals.exe
+'' EXPECT-RUN-OUT: [-1]
+'' EXPECT-RUN-OUT: [-1]
+'' EXPECT-RUN-OUT: [-1]
+'' EXPECT-RUN-OUT: [-1]

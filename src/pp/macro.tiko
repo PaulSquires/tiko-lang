@@ -654,28 +654,15 @@ end function
 '' known, and the preprocessor reads a raw source span: it has neither. Emitting the
 '' undecoded bytes would be a different string with nothing to say so.
 ''
-'' A QUOTE IN THE RESULT IS EMITTED RAW, and that is not a defect to route around --
-'' it is the only way the corpus's own idiom works. pp/macro-eval.bas assigns a STRING
-'' through a macro:
+'' A QUOTE IN THE RESULT IS DOUBLED -- tiko's departure (fbc #525). fbc 1.10 writes it raw, so
+'' '__FB_EVAL__( "a""b" )' relexes as a broken literal in both compilers. The corpus idiom
+'' (pp/macro-eval.bas) still works, because __FB_UNQUOTE__ undoubles (Unstringised_):
 ''
 ''     #define tmp __FB_EVAL__( expr )
 ''     __FB_UNQUOTE__( __FB_EVAL__( "#define " + sym + " " + __FB_QUOTE__( tmp ) ) )
-''     assign( "x", "hello" )
 ''
-'' and every step of that was measured with 'fbc64 -pp':
-''
-''     __FB_EVAL__( "hello" )                    $"hello"
-''     __FB_QUOTE__( tmp )                       $"$""hello"""
-''     __FB_EVAL__( "#define x " + that )        $"#define x $"hello""
-''
-'' -- the last one holds two INNER quotes and fbc writes them raw. Declining there
-'' left 'x' undefined, so 'CU_ASSERT_EQUAL( x, "hello" )' reached lowering with a bare
-'' identifier for an argument and the call declined at lowercall.tiko:875.
-''
-'' The broken-relex worry is real but it is fbc's own: measured, 'dim s as string =
-'' __FB_EVAL__( "A" + chr(34) + "B" )' is error 3 plus warning 12 in fbc too. Where
-'' the result feeds __FB_UNQUOTE__ -- which is what the idiom does -- the three tokens
-'' it relexes into rejoin, spacing and all, into the text UNQUOTE wanted.
+'' -- 'fbc64 -pp' gives '$"#define x $"hello""' for the inner EVAL; tiko '$"#define x
+'' $""hello"""', which UNQUOTE reads back as the same '#define x $"hello"'.
 ''
 '' A NEWLINE STILL DECLINES. fbc emits CR/LF raw as well ('__FB_EVAL__( "A" + chr(10)
 '' + "B" )' is two warning 12s and error 42), so BOTH compilers reject that program;
@@ -743,8 +730,6 @@ private function EvalLiteral_ _
     end if
     '' A NEWLINE IN THE RESULT DECLINES -- see the header: fbc emits it raw and errors
     '' on its own output, and a literal spanning a line break is not modelled here.
-    '' A QUOTE DOES NOT: it goes out raw, exactly as fbc writes it, because
-    '' '__FB_UNQUOTE__( __FB_EVAL__( ... __FB_QUOTE__( tmp ) ) )' cannot work otherwise.
     '' A TAB is fine and is emitted raw, which is what fbc does with it.
     for i as int32 = 1 to len( v.str_ )
         dim as int32 ch = asc( mid( v.str_, i, 1 ) )
@@ -753,7 +738,12 @@ private function EvalLiteral_ _
             return ""
         end if
     next
-    return "$" & chr( 34 ) & v.str_ & chr( 34 )
+    '' A QUOTE IS DOUBLED (fbc #525) -- see the header.
+    dim as string dq = ""
+    for i as int32 = 1 to len( v.str_ )
+        dq += mid( v.str_, i, 1 ) : if asc( mid( v.str_, i, 1 ) ) = 34 then dq += chr( 34 )
+    next
+    return "$" & chr( 34 ) & dq & chr( 34 )
 end function
 
 '' ONE ARGUMENT'S TOKENS, MACRO-EXPANDED, as text.
@@ -1354,6 +1344,7 @@ private sub PpSubstitute _
                     for j as int32 = 0 to args.counts[ai] - 1
                         dim as Token at = args.flat[first + j]
                         at.flags or= TF_FROM_MACRO
+                        if j = 0 then at.flags = (at.flags and (not TF_SPACE_BEFORE)) or (bt.flags and TF_SPACE_BEFORE)   '' the parameter's spacing: '"in" x' over G(M1) is 'in hello' (fbc #525)
                         outv.Push( at )
                     next
                 end if

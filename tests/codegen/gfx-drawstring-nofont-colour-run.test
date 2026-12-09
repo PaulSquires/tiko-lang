@@ -1,0 +1,10 @@
+'' gfx: DRAW STRING with no font uses the colour, not the ALPHA/ADD value (fbc issue #522).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-drawstring-nofont-colour.bas -o tests/codegen/gfxdsnofont.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxdsnofont.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 8-bit, colour 5 with ADD, 9: drawn in colour 5
+'' EXPECT-RUN-OUT: 32-bit, red with ALPHA, 128: red pixels 28

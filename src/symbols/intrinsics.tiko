@@ -1307,7 +1307,7 @@ private function IntrinsicTableType_ _
         end if
         if c.types->Kind( rt ) = Tko.TK_BUILTIN then
             if IsStringy_( c.types->BuiltinOf( rt ) ) then
-                if UdtCastsToStr( *c.syms, *c.types, *c.names, st, c.types->BuiltinOf( rt ) ) then return rt   '' a UDT / slice's own cast
+                if UdtCastsToStr( *c.syms, *c.types, *c.names, st, c.types->BuiltinOf( rt ) ) orelse ((nm = "cast") andalso NarrowFixedOrZ_( c, rt, st )) then return rt   '' a UDT / slice's own cast; fbc #524's temporary STRING
                 if st <> rt then return Tko.TYPE_NONE
                 return rt
             end if

@@ -388,6 +388,11 @@ function tkort_PrintUsingStr alias "fb_PrintUsingStr" _
 			tkrt_PrintVoid( fnum, FB_PRINT_NEWLINE )
 		end if
 		tkrt_StrDelete( @ctx->fmtstr )
+		'' ...AND THE CURSOR WITH IT (fbc issue #513). Left pointing into the freed
+		'' format, fb_PrintUsingEnd's hFmtStr printed `chars` bytes of it when the
+		'' last value found no field: 'print using "#"; 5; "x"' wrote a stray byte.
+		ctx->ptr_ = nullptr
+		ctx->chars = 0
 	end if
 
 	tkrt_DelTemp( s )
@@ -504,6 +509,8 @@ function tkort_PrintUsingWstr alias "fb_PrintUsingWstr" _
 			tkrt_PrintVoid( fnum, FB_PRINT_NEWLINE )
 		end if
 		tkrt_StrDelete( @ctx->fmtstr )
+		ctx->ptr_ = nullptr
+		ctx->chars = 0
 	end if
 
 	'' NO TEMP DELETE, unlike the narrow form: wide temps are owned elsewhere.
@@ -642,6 +649,8 @@ function tkort_PrintUsingUStr alias "fb_PrintUsingUStr" _
 			tkrt_PrintVoid( fnum, FB_PRINT_NEWLINE )
 		end if
 		tkrt_StrDelete( @ctx->fmtstr )
+		ctx->ptr_ = nullptr
+		ctx->chars = 0
 	end if
 
 	return tkrt_ErrorSetNum( FB_RTERROR_OK )

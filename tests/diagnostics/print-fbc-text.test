@@ -1,0 +1,16 @@
+'' fbc #525: '#print' prints the text fbc does, measured with fbc 1.10 on every line of the
+'' source. tiko had expanded every object-like macro anywhere, no function-like one, spaced
+'' every token apart and kept a literal's quotes ('M2 ( 1 ) hello'). The last line is the
+'' issue's own: '__FB_EVAL__( "a""b" )' now doubles the quote, where both compilers broke.
+'' TEST: cli
+'' ARGS: -c tests/diagnostics/src/print-fbc-text.bas -o tests/diagnostics/src/print-fbc-text.o
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: note TKO0315: #print hello spaced out
+'' EXPECT-OUT: note TKO0315: #print 1 + 1 M1
+'' EXPECT-OUT: note TKO0315: #print foo M1
+'' EXPECT-OUT: note TKO0315: #print in hello z
+'' EXPECT-OUT: note TKO0315: #print x"y "r"
+'' EXPECT-OUT: note TKO0315: #print a "b" tail
+'' EXPECT-OUT: note TKO0315: #print f(1,2) g ( 3 )
+'' EXPECT-OUT: note TKO0315: #print $"a""b"
+'' EXPECT-NOT: TKO0201

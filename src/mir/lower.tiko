@@ -391,6 +391,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
                     EmitPendingCtorPrologue_( c )
                 else
                     dim as MirValue dv = LowerExpr( c, sp->a )
+                    GfxCheckCallResult( c, id, sp->a, dv )   '' 'screenres( ... )' under -e
                     '' A DISCARDED STRING RESULT IS STILL A CALL, and it is released.
                     '' 'hex( i )' as a statement is, measured:
                     ''
@@ -465,7 +466,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
                         end if
                     end if
                 end if
-            else
+            elseif LowerGfxCheckedStmtCall( c, id ) = false then   '' 'screenres' under -e
                 LowerStmtCall( c, id )
             end if
 

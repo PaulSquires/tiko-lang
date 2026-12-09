@@ -143,6 +143,18 @@ function StrIdentityConvOperand_ _
         ot = c.types->Unqualify( c.types->Inner( ot ) )
     end if
     if IsStringType( c, ot ) then return op
+    '' ...AND A FIXED-LENGTH OR Z STRING IS ONE TOO (fbc #524): 'cast( string, f )' over
+    '' a 'string * 8' or 'zstring * 8' is fbc's same byval-string temporary, and every
+    '' string path already takes either where a string belongs. Narrow target only.
+    if IsUStringType( c, c.types->Unqualify( rt2 ) ) = false then
+        dim as Tko.TypeId el = ot
+        if c.types->Kind( el ) = Tko.TK_ARRAY then el = c.types->Inner( el )
+        if (el <> Tko.TYPE_NONE) andalso (c.types->Kind( el ) = Tko.TK_BUILTIN) then
+            select case c.types->BuiltinOf( el )
+            case Tko.TY_ZSTRING, Tko.TY_FIXSTR : return op
+            end select
+        end if
+    end if
     '' ...AND A UDT WITH A NARROW 'operator cast' IS ITS OWN CAST TO A STRING. Every caller
     '' already takes such a UDT where a string belongs -- 'print b' lowers -- and none took
     '' the spelling that says so: 'print cast( string, b )' and 'dim s as string = cast(

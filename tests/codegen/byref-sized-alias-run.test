@@ -1,0 +1,13 @@
+'' fbc #514: 'dim byref z as zstring = t.zs' over a 'zstring * 4' wrote all twelve bytes of
+'' 'z = "abcdefghijkl"' over the next field (fbc 1.10 too); its uses now take the sized type,
+'' so the store is cut to fit and 'tail' keeps 77. 'var byref f = t.fs' over a 'string * 4'
+'' was TKO0636 ("parameter 'f'") and is now that string: len 4, a cut store.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/byref-sized-alias.bas -o tests/codegen/byrefsizedalias.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/byrefsizedalias.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: abc             3             77
+'' EXPECT-RUN-OUT:  3             77
+'' EXPECT-RUN-OUT: 0123           4             77

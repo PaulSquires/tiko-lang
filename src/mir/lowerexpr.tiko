@@ -227,6 +227,17 @@ function LowerExpr _
             if iop = Tko.KW_WINPUT then iw = RTL_FILE_WSTR_INPUT
             return EmitRtl( c, iw, iargs )
         end if
+        '' 'width( #n )' -- fb_WidthFile( n, -1 ), the file's current width (fbc #517).
+        if ((isp->extra and 8) <> 0) andalso (iop = Tko.KW_WIDTH) then
+            dim as MirValue wn = LowerExpr( c, isp->a )
+            if wn.kind = cast( uint8, MV_NONE ) then return v
+            wn = Coerce( c, wn, MT_I32, false )
+            if wn.kind = cast( uint8, MV_NONE ) then return v
+            dim as containers.Array( of uint32 ) wargs
+            wargs.Push( cast( uint32, wn.kind ) ) : wargs.Push( cast( uint32, wn.id ) )
+            wargs.Push( cast( uint32, MV_CONST_INT ) ) : wargs.Push( cast( uint32, cast( uint64, -1 ) ) )
+            return EmitRtl( c, RTL_WIDTH_FILE, wargs )
+        end if
         return v
 
     case Tko.N_CLOSURE
