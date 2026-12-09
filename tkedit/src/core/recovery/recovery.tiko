@@ -1,0 +1,381 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' recovery -- unsaved buffers kept on disk, so a power cut or a crash loses seconds of typing, not
+' everything since the last save (docs/tkEdit/BACKUP.md, O1). Each tkEdit window keeps a folder:
+'
+'     <config>/recovery/<pid>-<unix ms>-<4 hex>/
+'         owner.lock            fs.FileLock, held while the window lives: the OS frees it when the
+'                               process dies, so a folder whose lock can be taken is an orphan
+'         <docid>.snap          one per modified buffer, written by fs.WriteAtomic (synced)
+'
+' A snapshot is one file, so one atomic write commits it whole:
+'
+'     tkedit-recovery 1
+'     <TOML: path, untitled, encoding, eol, lossy_accepted, base_exists, base_size, base_mtime,
+'            saved_ms, position, first_line, length, fnv64>
+'     ---
+'     <the buffer's text, UTF-8>
+'
+' length and fnv64 (FNV-1a 64 of the body) catch a torn file or a disk that ignored the flush: such
+' a snapshot reads as Damaged, its text salvaged as far as it decodes, never taken as good.
+#module "recovery"
+
+#import "std/fs"
+#import "std/os"
+#import "std/config"
+#import "std/codec"
+#import "std/hash"
+#import "std/uuids"
+#import "std/chrono"
+#import "std/containers"
+#import "tkc/tomlget"
+using containers
+
+public const RECOVERY_DIR = "recovery"
+public const OWNER_LOCK = "owner.lock"
+public const SNAP_EXT = ".snap"
+public const SNAP_MAGIC = "tkedit-recovery"
+public const SNAP_VERSION = 1
+public const POSIX_DIR_MODE = &o700        ' the user's text: nobody else reads the folder
+
+public type Snapshot
+    Path          as ustring       ' "" = an untitled buffer
+    Untitled      as ustring       ' its name until it has a path
+    Encoding      as long          ' docencoding.FileEncoding
+    LineEnding    as long          ' docencoding.LineEnd
+    LossyAccepted as boolean
+    BaseExists    as boolean       ' the file as the buffer last read or wrote it (documents.DiskStamp)
+    BaseSize      as longint
+    BaseModified  as longint
+    SavedMs       as longint       ' when the snapshot was taken
+    Position      as longint
+    FirstLine     as long
+    Text          as ustring
+end type
+
+public enum SnapState explicit
+    Valid = 0
+    Damaged = 1             ' no header, a bad header, or a body whose length or checksum is wrong
+    Newer = 2               ' written by a newer tkEdit: left for it
+end enum
+
+public type Decoded
+    State   as SnapState
+    Snap    as Snapshot
+    Problem as ustring      ' why it is not Valid
+end type
+
+' One snapshot an orphan left.
+public type Found
+    File  as ustring        ' the .snap
+    Owner as long           ' index into Rescue.Dirs
+    Info  as Decoded
+end type
+
+public function NowMs( ) as longint
+    return chrono.WallClock.UtcNow( ).UnixMilliseconds
+end function
+
+' 32 hex digits, random: a buffer's name in the folder for its whole life (Save As, Rename and an
+' untitled buffer's first save keep it).
+public function NewDocId( ) as ustring
+    dim as ustring s = uuids.NewV4( ).ToString( ), o
+    for i as long = 0 to len( s ) - 1
+        if s[i] <> asc( "-" ) then o &= wchr( s[i] )
+    next
+    return o
+end function
+
+public function RootDir( byref configDir as const ustring ) as ustring
+    return fs.PathJoin( configDir, RECOVERY_DIR )
+end function
+
+private sub AppendBytes( byref dst as Array( of ubyte ), byref src as Array( of ubyte ) )
+    dst.Reserve( dst.Count( ) + src.Count( ) )
+    for i as long = 0 to src.Count( ) - 1
+        dst.Push( src[i] )
+    next
+end sub
+
+private function Utf8Bytes( byref s as const ustring ) as Array( of ubyte )
+    dim as Array( of ubyte ) b
+    discard codec.EncodeText( s, codec.Utf8( ), b, false )
+    return b
+end function
+
+' The file's bytes for s.
+public function Encode( byref s as const Snapshot ) as Array( of ubyte )
+    dim as Array( of ubyte ) body = Utf8Bytes( s.Text )
+    dim as config.TomlValue h = config.TomlValue.NewTable( )
+    tomlget.SetStr( h, "path", s.Path )
+    tomlget.SetStr( h, "untitled", s.Untitled )
+    tomlget.SetInt( h, "encoding", s.Encoding )
+    tomlget.SetInt( h, "eol", s.LineEnding )
+    tomlget.SetBool( h, "lossy_accepted", s.LossyAccepted )
+    tomlget.SetBool( h, "base_exists", s.BaseExists )
+    tomlget.SetInt( h, "base_size", s.BaseSize )
+    tomlget.SetInt( h, "base_mtime", s.BaseModified )
+    tomlget.SetInt( h, "saved_ms", s.SavedMs )
+    tomlget.SetInt( h, "position", s.Position )
+    tomlget.SetInt( h, "first_line", s.FirstLine )
+    tomlget.SetInt( h, "length", body.Count( ) )
+    tomlget.SetStr( h, "fnv64", hash.DigestHex( hash.HASH_FNV1A64, body ) )
+    dim as ustring nl = wchr( 10 )
+    dim as ustring head = SNAP_MAGIC & " " & SNAP_VERSION & nl
+    dim as config.ConfigResultText t = config.ToTomlText( h )
+    if t.IsOk( ) then head &= t.Value( )
+    if right( head, 1 ) <> nl then head &= nl
+    head &= "---" & nl
+    dim as Array( of ubyte ) o = Utf8Bytes( head )
+    AppendBytes( o, body )
+    return o
+end function
+
+' Where the header ends: the index of the LF of the first "\n---\n", -1 for none.
+private function HeaderEnd( byref b as Array( of ubyte ) ) as long
+    for i as long = 0 to b.Count( ) - 5
+        if (b[i] = 10) andalso (b[i + 1] = 45) andalso (b[i + 2] = 45) andalso (b[i + 3] = 45) _
+           andalso (b[i + 4] = 10) then return i
+    next
+    return -1
+end function
+
+private function Slice( byref b as Array( of ubyte ), byval first as long, byval count_ as long ) as Array( of ubyte )
+    dim as Array( of ubyte ) o
+    if count_ <= 0 then return o
+    o.Reserve( count_ )
+    for i as long = first to first + count_ - 1
+        o.Push( b[i] )
+    next
+    return o
+end function
+
+private function TextOf( byref b as Array( of ubyte ) ) as ustring
+    if b.Count( ) = 0 then return ""
+    dim as codec.EncResultText t = codec.DecodeText( b, codec.Utf8( ), false )
+    if t.IsOk( ) then return t.Value( )
+    return ""
+end function
+
+private function Damaged( byref d as Decoded, byref why as const ustring ) as Decoded
+    d.State = SnapState.Damaged
+    d.Problem = why
+    return d
+end function
+
+' A snapshot's bytes back. Damaged still carries what could be read (the header's names, the
+' body's text as far as it decodes), so a person can be shown it.
+public function Decode( byref b as Array( of ubyte ) ) as Decoded
+    dim as Decoded d
+    dim as long he = HeaderEnd( b )
+    dim as long firstLf = -1
+    for i as long = 0 to b.Count( ) - 1
+        if b[i] = 10 then
+            firstLf = i
+            exit for
+        end if
+    next
+    if firstLf < 0 then return Damaged( d, "no header" )
+    dim as ustring magic = TextOf( Slice( b, 0, firstLf ) )
+    if left( magic, len( SNAP_MAGIC ) + 1 ) <> SNAP_MAGIC & " " then return Damaged( d, "not a recovery file" )
+    dim as long ver = valint( mid( magic, len( SNAP_MAGIC ) + 2 ) )
+    if ver > SNAP_VERSION then
+        d.State = SnapState.Newer
+        d.Problem = "version " & ver
+        return d
+    end if
+    if ver < 1 then return Damaged( d, "no version" )
+    if he < firstLf then return Damaged( d, "no end of header" )
+    dim as config.ConfigResultToml r = config.ParseToml( TextOf( Slice( b, firstLf + 1, he - firstLf ) ) )
+    if r.IsOk( ) = false then return Damaged( d, "the header does not parse" )
+    dim as config.TomlValue h = r.Value( )
+    with d.Snap
+        .Path = tomlget.GetStr( h, "path" )
+        .Untitled = tomlget.GetStr( h, "untitled" )
+        .Encoding = tomlget.GetInt( h, "encoding", 1 )
+        .LineEnding = tomlget.GetInt( h, "eol", 0 )
+        .LossyAccepted = tomlget.GetBool( h, "lossy_accepted", false )
+        .BaseExists = tomlget.GetBool( h, "base_exists", false )
+        .BaseSize = tomlget.GetInt( h, "base_size", 0 )
+        .BaseModified = tomlget.GetInt( h, "base_mtime", 0 )
+        .SavedMs = tomlget.GetInt( h, "saved_ms", 0 )
+        .Position = tomlget.GetInt( h, "position", 0 )
+        .FirstLine = tomlget.GetInt( h, "first_line", 0 )
+    end with
+    dim as long bodyAt = he + 5
+    dim as Array( of ubyte ) body = Slice( b, bodyAt, b.Count( ) - bodyAt )
+    d.Snap.Text = TextOf( body )
+    if tomlget.GetInt( h, "length", -1 ) <> body.Count( ) then return Damaged( d, "the text is cut short" )
+    if lcase( tomlget.GetStr( h, "fnv64" ) ) <> lcase( hash.DigestHex( hash.HASH_FNV1A64, body ) ) then
+        return Damaged( d, "the text's checksum is wrong" )
+    end if
+    d.State = SnapState.Valid
+    return d
+end function
+
+public function ReadSnapshot( byref path as const ustring ) as Decoded
+    dim as Array( of ubyte ) b
+    if fs.ReadAllBytes( path, b ).IsOk( ) = false then
+        dim as Decoded d
+        return Damaged( d, "unreadable" )
+    end if
+    return Decode( b )
+end function
+
+' The .snap files of a folder (WriteAtomic's temporaries are dot files, left out).
+public function SnapFiles( byref dir_ as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) o
+    if fs.IsDir( dir_ ) = false then return o
+    for each r in fs.ReadDir( dir_ )
+        if r.IsOk( ) = false then continue for
+        dim as fs.DirEntry e = r.Value( )
+        dim as ustring nm = e.Name( )
+        if e.IsFile( ) andalso (left( nm, 1 ) <> ".") andalso (lcase( right( nm, len( SNAP_EXT ) ) ) = SNAP_EXT) then
+            o.Push( fs.PathJoin( dir_, nm ) )
+        end if
+    next
+    return o
+end function
+
+' ---------------------------------------------------------------- this window's folder
+
+public type Journal
+    Dir   as ustring
+    Owner as fs.FileLock
+    declare function Open( byref configDir as const ustring ) as boolean
+    declare function IsOpen( ) as boolean
+    declare function SnapPath( byref docId as const ustring ) as ustring
+    declare function Write( byref docId as const ustring, byref s as const Snapshot ) as boolean
+    declare sub Remove( byref docId as const ustring )
+    declare sub Close( )
+end type
+
+' Makes the folder and takes its lock. False = recovery is off for this run (no folder could be made).
+function Journal.Open( byref configDir as const ustring ) as boolean
+    if this.IsOpen( ) then return true
+    dim as ustring root = RootDir( configDir )
+    if fs.IsDir( root ) = false then
+        if fs.CreateDirAll( root, POSIX_DIR_MODE ).IsOk( ) = false then return false
+    end if
+    dim as ustring tag = NewDocId( )
+    dim as ustring d = fs.PathJoin( root, str( os.ProcessId( ) ) & "-" & str( NowMs( ) ) & "-" & left( tag, 4 ) )
+    if fs.CreateDirAll( d, POSIX_DIR_MODE ).IsOk( ) = false then return false
+    if Owner.Acquire( fs.PathJoin( d, OWNER_LOCK ), true, 0 ).IsOk( ) = false then
+        discard fs.RemoveDirAll( d )
+        return false
+    end if
+    this.Dir = d
+    return true
+end function
+
+function Journal.IsOpen( ) as boolean
+    return len( Dir ) > 0
+end function
+
+function Journal.SnapPath( byref docId as const ustring ) as ustring
+    return fs.PathJoin( Dir, docId & SNAP_EXT )
+end function
+
+function Journal.Write( byref docId as const ustring, byref s as const Snapshot ) as boolean
+    if (this.IsOpen( ) = false) orelse (len( docId ) = 0) then return false
+    dim as Array( of ubyte ) b = Encode( s )
+    return fs.WriteAtomic( this.SnapPath( docId ), b ).IsOk( )
+end function
+
+sub Journal.Remove( byref docId as const ustring )
+    if (this.IsOpen( ) = false) orelse (len( docId ) = 0) then exit sub
+    dim as ustring p = this.SnapPath( docId )
+    if fs.Exists( p ) then discard fs.RemoveFile( p )
+end sub
+
+' A clean exit: nothing to recover, the folder goes.
+sub Journal.Close( )
+    if this.IsOpen( ) = false then exit sub
+    Owner.Release( )
+    discard fs.RemoveDirAll( Dir )
+    Dir = ""
+end sub
+
+' ---------------------------------------------------------------- what dead windows left
+
+' The folders of windows that are gone, each held (its lock taken) from Claim until Finish, so two
+' tkEdits starting together do not both offer the same text.
+public type Rescue
+    Dirs  as Array( of ustring )
+    Locks as Array( of fs.FileLock ptr )
+    Items as Array( of Found )
+    declare destructor( )
+    declare sub Claim( byref configDir as const ustring, byref ownDir as const ustring )
+    declare function CountOf( byval st as SnapState ) as long
+    declare sub Drop( byval i as long )
+    declare sub Finish( )
+end type
+
+destructor Rescue( )
+    this.Finish( )
+end destructor
+
+' Every folder under <config>/recovery but ownDir whose lock can be taken, and its snapshots.
+sub Rescue.Claim( byref configDir as const ustring, byref ownDir as const ustring )
+    dim as ustring root = RootDir( configDir )
+    if fs.IsDir( root ) = false then exit sub
+    dim as Array( of ustring ) cand
+    for each r in fs.ReadDir( root )
+        if r.IsOk( ) = false then continue for
+        dim as fs.DirEntry e = r.Value( )
+        if e.IsDirectory( ) = false then continue for
+        dim as ustring p = fs.PathJoin( root, e.Name( ) )
+        if fs.PathNormalize( p ) <> fs.PathNormalize( ownDir ) then cand.Push( p )
+    next
+    for each p as ustring in cand
+        dim as fs.FileLock ptr lk = new fs.FileLock
+        if lk->Acquire( fs.PathJoin( p, OWNER_LOCK ), true, 0 ).IsOk( ) = false then
+            delete lk                           ' a live window's
+            continue for
+        end if
+        Dirs.Push( p )
+        Locks.Push( lk )
+        for each f as ustring in SnapFiles( p )
+            dim as Found x
+            x.File = f
+            x.Owner = Dirs.Count( ) - 1
+            x.Info = ReadSnapshot( f )
+            Items.Push( x )
+        next
+    next
+end sub
+
+function Rescue.CountOf( byval st as SnapState ) as long
+    dim as long n
+    for each x as Found in Items
+        if x.Info.State = st then n += 1
+    next
+    return n
+end function
+
+' Item i is dealt with (restored or thrown away): its file goes.
+sub Rescue.Drop( byval i as long )
+    if (i < 0) orelse (i >= Items.Count( )) then exit sub
+    if len( Items[i].File ) andalso fs.Exists( Items[i].File ) then discard fs.RemoveFile( Items[i].File )
+    Items[i].File = ""
+end sub
+
+' Lets every claimed folder go; one with no snapshot left is removed.
+sub Rescue.Finish( )
+    for i as long = 0 to Dirs.Count( ) - 1
+        dim as fs.FileLock ptr lk = Locks[i]
+        if lk then
+            lk->Release( )
+            delete lk
+        end if
+        if SnapFiles( Dirs[i] ).Count( ) = 0 then discard fs.RemoveDirAll( Dirs[i] )
+    next
+    Dirs.Clear( )
+    Locks.Clear( )
+    Items.Clear( )
+end sub

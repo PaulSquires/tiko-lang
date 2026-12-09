@@ -14,6 +14,7 @@
 #import "std/outcome"
 #import "std/strings"
 #import "tkc/docencoding"
+#import "tkc/recovery"
 #import "tka/editor"
 #import "tkd/canvas"
 #import "tkd/edits"
@@ -55,6 +56,12 @@ public type Document
     Ignored  as DiskStamp                ' a change the user chose to keep their text over
     Designer as canvas.FormCanvas ptr        ' a .tkform on its design surface: Main is hidden, and holds the text
     Report   as rcanvas.ReportCanvas ptr     ' a .tkreport on the Report Designer's canvas: the same
+    ' crash recovery (tkc/recovery, mainwin's recoverywire)
+    DocId    as ustring                  ' its snapshot's name, for the buffer's whole life
+    SnapDue  as boolean                  ' edited since its last snapshot
+    DueSince as ulongint                 ' SDL ticks: the first edit not in a snapshot
+    EditedAt as ulongint                 ' SDL ticks: the last edit
+    Snapped  as boolean                  ' a snapshot of it is on disk
 
     declare function DisplayName( ) as ustring
     declare function IsNew( ) as boolean
@@ -76,6 +83,7 @@ public type Document
     declare function AttachReport( byval parent as TK_WIDGET ptr, byval id as long ) as boolean
     declare sub DropReport( )
     declare function Surface( ) as TK_WIDGET ptr      ' a designer's frame (form or report), 0 for text
+    declare function Snapshot( byval nowMs as longint ) as recovery.Snapshot   ' the text and how to save it
     declare function SurfaceFocus( ) as TK_WIDGET ptr ' what takes the keyboard on it
 end type
 
@@ -296,4 +304,23 @@ function Document.SurfaceFocus( ) as TK_WIDGET ptr
     if Designer then return Designer->Glass
     if Report then return Report->Glass
     return 0
+end function
+
+' What a crash must not lose: the text as it stands (a designer's last gesture is in Main already),
+' how it is to be saved, and what the disk held when it was last read or written.
+function Document.Snapshot( byval nowMs as longint ) as recovery.Snapshot
+    dim as recovery.Snapshot s
+    s.Path = Path
+    s.Untitled = Untitled
+    s.Encoding = Enc.Encoding
+    s.LineEnding = Main.LineEnding( )
+    s.LossyAccepted = Enc.LossyAccepted
+    s.BaseExists = Stamp.Exists
+    s.BaseSize = Stamp.Size
+    s.BaseModified = Stamp.Modified
+    s.SavedMs = nowMs
+    s.Position = Main.Position( )
+    s.FirstLine = Main.FirstLine( )
+    s.Text = Main.Text( )
+    return s
 end function

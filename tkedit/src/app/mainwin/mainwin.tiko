@@ -45,6 +45,7 @@
 #import "tkc/navhistory"
 #import "tkc/outline"
 #import "tkc/project"
+#import "tkc/recovery"
 #import "tkc/session"
 #import "tkc/settings"
 #import "tkc/tomlget"
@@ -609,6 +610,17 @@ public type Window
     accel as TK_KEYMAP ptr
     diskTimer as long
     inboxTimer as long                  ' reads <config>/inbox while this window is the first tkEdit
+    ' crash recovery (recoverywire; docs/tkEdit/BACKUP.md)
+    Journal as recovery.Journal         ' <config>/recovery/<this window>/: the modified buffers' snapshots
+    recoveryTimer as long
+    offerTimer as long                  ' OfferRecoverySoon: waits for no ask box to be up
+    recoveryFocus as boolean            ' the window had the keyboard at the last tick
+    recoveryFailed as boolean           ' the folder could not be made: off for this run
+    recoveryWarned as boolean           ' a snapshot that failed or was too big has been reported
+    CheckpointOn as boolean             ' session files rewritten while running (main turns it on)
+    lastCheckpoint as ulongint          ' SDL ticks
+    lastSessionText as ustring          ' session.toml as last written
+    lastProjectText as ustring          ' the project's session file as last written
     Guard as fs.FileLock ptr            ' main's instance.lock (ServeInbox); 0 = none
     modalDepth as long                  ' > 0 while an ask box or a file dialog runs
     untitled as long
@@ -843,6 +855,22 @@ public type Window
     declare sub SetEncoding( byval e as docencoding.FileEncoding )
     declare sub SetLineEnding( byval e as docencoding.LineEnd )
     declare sub SaveSession( )
+    declare sub CaptureSession( byref st as session.SessionState )
+    declare sub CaptureProject( byref st as session.SessionState )
+    ' recoverywire
+    declare sub StartRecovery( )
+    declare sub StopRecovery( )
+    declare function EnsureJournal( ) as boolean
+    declare sub MarkEdited( byval w as TK_WIDGET ptr )
+    declare sub PollRecovery( )
+    declare sub SnapshotDoc( byval d as DocRef )
+    declare sub SnapshotAll( )
+    declare sub ForgetSnapshot( byval d as DocRef )
+    declare sub CheckpointSession( )
+    declare sub OfferRecoverySoon( )
+    declare sub OfferRecovery( )
+    declare function RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean ) as long
+    declare function RestoreSnapshot( byref s as const recovery.Snapshot, byval damaged as boolean ) as DocRef
     declare sub RestoreSession( byval reopen as boolean = true )   ' FALSE: the window's place and the recent list only
     declare sub KeepNormalPlace( )
 
@@ -1455,6 +1483,7 @@ function Window.Create( byval forcedScale as single ) as boolean
     diskTimer = tkApp_SetTimer( DISK_CHECK_MS, sub( byval id as long, byval payload as any ptr )
         cast( Window ptr, payload )->CheckDisk( )
     end sub, @this )
+    this.StartRecovery( )
     this.Layout( )
     this.ShowTitle( )
     this.ShowStatus( )
@@ -1484,6 +1513,7 @@ sub Window.Destroy( )
     if inboxTimer then tkApp_KillTimer( inboxTimer )
     inboxTimer = 0
     Guard = 0
+    this.StopRecovery( )                         ' a clean exit: the snapshots go
     if compilerTimer then tkApp_KillTimer( compilerTimer )
     compilerTimer = 0
     if buildTimer then tkApp_KillTimer( buildTimer )
@@ -3154,6 +3184,7 @@ end function
 
 ' A saved config file is applied at once (D15).
 sub Window.AfterSave( byval d as DocRef )
+    this.ForgetSnapshot( d )                     ' on disk now: nothing to recover
     dim as ustring p = lcase( d->Path )
     if d->Designer then
         this.WriteGenerated( d )
@@ -3390,6 +3421,7 @@ function Window.NewView( byref v as editor.CodeView ) as boolean
             if (n->modificationType and (SC_MOD_INSERTTEXT or SC_MOD_DELETETEXT)) then
                 mw->scanDirty = true
                 mw->lastEditTicks = SDL_GetTicks( )
+                mw->MarkEdited( h )              ' a snapshot is due (recoverywire)
                 ' a breakpoint moves with its line: the Breakpoints tab's numbers follow
                 if (n->linesAdded <> 0) andalso (mw->Out.Debug.Bps.Count( ) > 0) then mw->RefreshBreakpointList( )
             end if
@@ -3472,6 +3504,7 @@ function Window.NewDocument( ) as DocRef
     end if
     untitled += 1
     d->Untitled = i18n.Tr( "file.untitled", "untitled" ) & untitled
+    d->DocId = recovery.NewDocId( )
     d->Enc.Encoding = Prefs.NewEncoding
     dim as docencoding.LineEnd e = docencoding.LineEnd.Lf
     select case Prefs.NewLineEnd
@@ -3825,6 +3858,7 @@ function Window.CloseDoc( byval d as DocRef ) as boolean
         if Pane1 = d then Pane1 = nxt
         if Pane2 = d then Pane2 = nxt
     end if
+    this.ForgetSnapshot( d )                     ' saved, or thrown away on purpose
     d->DestroyViews( )
     delete d
     this.Layout( )
@@ -4161,6 +4195,13 @@ end sub
 ' window's place.
 sub Window.SaveSession( )
     dim as session.SessionState st
+    this.CaptureSession( st )
+    lastSessionText = session.SessionText( st ).ValueOr( "" )
+    discard session.SaveSession( this.SessionFile( ), st )
+end sub
+
+' What session.toml holds now: the buffers (or the project's name), the places, the recent files.
+sub Window.CaptureSession( byref st as session.SessionState )
     if ProjOpen then
         st.Project = Proj.Path                  ' its own files are the project's to keep
     else
@@ -4205,7 +4246,6 @@ sub Window.SaveSession( )
     st.RTreeCX = RPalettes.TreeCX
     st.RToolSplit = RPalettes.Pal( 0 ).SplitPm
     st.RTreeSplit = RPalettes.Pal( 1 ).SplitPm
-    discard session.SaveSession( this.SessionFile( ), st )
 end sub
 
 ' The window's place, unless it is maximized, minimized or full screen (that place is not the one to
@@ -4905,10 +4945,8 @@ function Window.SaveProject( ) as boolean
         return false
     end if
     dim as session.SessionState st
-    this.CaptureState( st, Proj.Dir_( ) )
-    st.Project = Proj.Path                      ' which project the session is (Prune reads it)
-    st.Build = this.ProjectBuild( )
-    st.Target = this.ProjectTarget( )
+    this.CaptureProject( st )
+    lastProjectText = session.SessionText( st ).ValueOr( "" )
     dim as fs.FsResultBool w = session.SaveSession( project.SessionPath( ConfigDir, Proj.Path ), st )
     if w.IsOk( ) = false then
         this.SetMessage( strings.Format( i18n.Tr( "message.project_session", "the project's session: {}" ), w.Failure( ).Message( ) ) )
@@ -4916,6 +4954,14 @@ function Window.SaveProject( ) as boolean
     end if
     return true
 end function
+
+' What the project's session file holds now.
+sub Window.CaptureProject( byref st as session.SessionState )
+    this.CaptureState( st, Proj.Dir_( ) )
+    st.Project = Proj.Path                      ' which project the session is (Prune reads it)
+    st.Build = this.ProjectBuild( )
+    st.Target = this.ProjectTarget( )
+end sub
 
 ' The program a build makes: the project file's first (PROJECTS.md §15); "" = none.
 function Window.ProjectTarget( ) as ustring
@@ -5335,6 +5381,7 @@ end function
 ' buffer in front (SourceDoc). Modified source buffers with a path are saved first (settings
 ' save_before_build). The output arrives through PollBuild.
 function Window.StartBuild( byval action as build.BuildAction, byval rebuild as boolean ) as boolean
+    this.SnapshotAll( )                          ' a program under test can take the machine down
     if this.IsBuilding( ) then
         this.SetBuildMessage( i18n.Tr( "build.running", "a build is running" ) )
         return false
@@ -5619,6 +5666,7 @@ end sub
 ' Run: a GUI program directly; a console one in a terminal of its own that waits for a key
 ' (platform.TerminalArgv), with the project's command line.
 sub Window.RunProgram( byref exe as const ustring )
+    this.SnapshotAll( )
     if (len( exe ) = 0) orelse (fs.IsFile( exe ) = false) then
         this.SetBuildMessage( strings.Format( i18n.Tr( "build.nothing_to_run", "nothing to run: build it first ({})" ), exe ) )
         exit sub

@@ -147,6 +147,7 @@ public type SettingsDialog
     FiEncoding as TK_WIDGET ptr
     FiSaveBefore as TK_WIDGET ptr
     FiTrim as TK_WIDGET ptr
+    FiRecovery as TK_WIDGET ptr
     ' [build] default (on the Builds page)
     BuDefault as TK_WIDGET ptr
     ' [build]: running
@@ -327,6 +328,7 @@ sub SettingsDialog.Open( byval owner as TK_FORM ptr, byref s as const settings.E
     Pages.AddSpace( 8 )                   ' room between the combos and the check boxes
     FiSaveBefore = Pages.AddCheck( i18n.Tr( "prefs.save_before_build", "Save before building" ), false )
     FiTrim = Pages.AddCheck( i18n.Tr( "prefs.trim_trailing", "Trim trailing blanks" ), false )
+    FiRecovery = Pages.AddCheck( i18n.Tr( "prefs.recovery", "Keep unsaved text for crash recovery" ), false )
 
     ' ---- Builds: [build] default, then the [[builds]] (Add / Modify open the Build form)
     Pages.Cur = Page.Builds
@@ -428,6 +430,7 @@ sub SettingsDialog.LoadViews( )
     end select
     tkCheckBox_SetChecked( FiSaveBefore, s->SaveBeforeBuild )
     tkCheckBox_SetChecked( FiTrim, s->TrimTrailing )
+    tkCheckBox_SetChecked( FiRecovery, s->Recovery )
 
     tkTextBox_SetText( RuCommandLine, s->CommandLine )
     Pages.Paths( RuWorkingDir ).SetPath( s->WorkingDir )
@@ -551,6 +554,7 @@ function SettingsDialog.Collect( byref why as ustring ) as boolean
     end select
     s->SaveBeforeBuild = tkCheckBox_GetChecked( FiSaveBefore )
     s->TrimTrailing = tkCheckBox_GetChecked( FiTrim )
+    s->Recovery = tkCheckBox_GetChecked( FiRecovery )
 
     s->CommandLine = tkTextBox_GetText( RuCommandLine )
     s->WorkingDir = trim( Pages.Paths( RuWorkingDir ).Path( ) )

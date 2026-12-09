@@ -1,0 +1,120 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+' recoverysuite -- tkc/recovery in a temp config folder: a snapshot round-trips (non-ASCII and
+' astral text, CR LF kept, empty text, every header field); a cut body, a changed byte, a missing
+' header and a newer version are told apart; a live window's folder is not claimed, a dead one's
+' is, once; Drop and Finish remove what was dealt with and keep what was not; Close removes the
+' window's own folder.
+#module "recoverysuite"
+
+#import "std/containers"
+#import "std/fs"
+#import "tkc/recovery"
+#import "../tally"
+using containers
+
+private function Sample( ) as recovery.Snapshot
+    dim as recovery.Snapshot s
+    s.Path = "C:/dev/caf" & wchr( &hE9 ) & "/main.tiko"
+    s.Untitled = "untitled3"
+    s.Encoding = 2
+    s.LineEnding = 0
+    s.LossyAccepted = true
+    s.BaseExists = true
+    s.BaseSize = 18342
+    s.BaseModified = 1765300000
+    s.SavedMs = 1765301234567
+    s.Position = 1520
+    s.FirstLine = 40
+    s.Text = "sub main( )" & wchr( 13, 10 ) & "    print """ & wchr( &h4E2D ) & wchr( &hD83D, &hDE00 ) & """" & wchr( 13, 10 ) & _
+             "---" & wchr( 10 ) & "end sub" & wchr( 13, 10 )
+    return s
+end function
+
+private function Same( byref a as const recovery.Snapshot, byref b as const recovery.Snapshot ) as boolean
+    return (a.Path = b.Path) andalso (a.Untitled = b.Untitled) andalso (a.Encoding = b.Encoding) _
+        andalso (a.LineEnding = b.LineEnding) andalso (a.LossyAccepted = b.LossyAccepted) _
+        andalso (a.BaseExists = b.BaseExists) andalso (a.BaseSize = b.BaseSize) _
+        andalso (a.BaseModified = b.BaseModified) andalso (a.SavedMs = b.SavedMs) _
+        andalso (a.Position = b.Position) andalso (a.FirstLine = b.FirstLine) andalso (a.Text = b.Text)
+end function
+
+public sub Run( byref c as tally.Checker )
+    c.Begin( "recovery" )
+
+    ' the format
+    dim as recovery.Snapshot s = Sample( )
+    dim as Array( of ubyte ) b = recovery.Encode( s )
+    dim as recovery.Decoded d = recovery.Decode( b )
+    c.Check( (d.State = recovery.SnapState.Valid) andalso Same( d.Snap, s ), "a snapshot round-trips, every field and the text (CR LF, '---', non-BMP)" )
+    dim as recovery.Snapshot e
+    d = recovery.Decode( recovery.Encode( e ) )
+    c.Check( (d.State = recovery.SnapState.Valid) andalso (len( d.Snap.Text ) = 0), "an empty buffer round-trips" )
+
+    dim as Array( of ubyte ) cut
+    for i as long = 0 to b.Count( ) - 4
+        cut.Push( b[i] )
+    next
+    d = recovery.Decode( cut )
+    c.Check( d.State = recovery.SnapState.Damaged, "a body cut short is Damaged: " & d.Problem )
+    c.Check( (d.Snap.Path = s.Path) andalso (len( d.Snap.Text ) > 0), "a damaged one still carries its path and what text there is" )
+    dim as Array( of ubyte ) flip = b
+    flip[flip.Count( ) - 2] = flip[flip.Count( ) - 2] xor 1
+    c.Check( recovery.Decode( flip ).State = recovery.SnapState.Damaged, "one changed byte is Damaged (checksum)" )
+    dim as Array( of ubyte ) junk
+    for each ch as ubyte in "hello"
+        junk.Push( ch )
+    next
+    c.Check( recovery.Decode( junk ).State = recovery.SnapState.Damaged, "a file that is not a snapshot is Damaged" )
+    dim as Array( of ubyte ) newer = b
+    newer[len( recovery.SNAP_MAGIC ) + 1] = asc( "9" )
+    c.Check( recovery.Decode( newer ).State = recovery.SnapState.Newer, "a newer version is Newer, not Damaged" )
+
+    c.Check( (len( recovery.NewDocId( ) ) = 32) andalso (recovery.NewDocId( ) <> recovery.NewDocId( )), "doc ids: 32 hex, different each time" )
+
+    ' folders
+    dim as fs.FsResultUStr tmp = fs.CreateTempDir( "recoverysuite" )
+    c.Check( tmp.IsOk( ), "a temp folder" )
+    if tmp.IsOk( ) = false then exit sub
+    dim as ustring cfg = fs.PathJoin( tmp.Value( ), "config" )
+
+    dim as recovery.Journal live, dead
+    c.Check( live.Open( cfg ) andalso dead.Open( cfg ) andalso (live.Dir <> dead.Dir), "two windows, two folders" )
+    c.Check( live.Write( "aaaa", s ), "Write" )
+    c.Check( dead.Write( "bbbb", s ) andalso dead.Write( "cccc", s ), "Write two more" )
+    discard fs.WriteAtomic( fs.PathJoin( dead.Dir, "dddd.snap" ), cut )
+    live.Remove( "aaaa" )
+    c.Check( fs.Exists( live.SnapPath( "aaaa" ) ) = false, "Remove deletes the snapshot" )
+    discard live.Write( "aaaa", s )
+    ' dead "crashes": its lock goes with the process, its folder stays
+    dim as ustring deadDir = dead.Dir
+    dead.Owner.Release( )
+    dead.Dir = ""
+
+    dim as recovery.Rescue r
+    r.Claim( cfg, live.Dir )
+    c.Check( (r.Dirs.Count( ) = 1) andalso (r.Dirs[0] = deadDir), "only the dead window's folder is claimed (not ours, not a live one)" )
+    c.Check( (r.CountOf( recovery.SnapState.Valid ) = 2) andalso (r.CountOf( recovery.SnapState.Damaged ) = 1), "its three snapshots: two valid, one damaged" )
+    dim as recovery.Rescue r2
+    r2.Claim( cfg, "" )
+    c.SameNum( r2.Dirs.Count( ), 0, "a second claim while the first holds it gets nothing (nor the live one)" )
+    r2.Finish( )
+
+    for i as long = 0 to r.Items.Count( ) - 1
+        if r.Items[i].Info.State = recovery.SnapState.Valid then r.Drop( i )
+    next
+    r.Finish( )
+    c.Check( fs.IsDir( deadDir ) andalso (recovery.SnapFiles( deadDir ).Count( ) = 1), "Finish keeps a folder that still holds a snapshot" )
+    r.Claim( cfg, live.Dir )
+    c.SameNum( r.Items.Count( ), 1, "it is offered again next time" )
+    r.Drop( 0 )
+    r.Finish( )
+    c.Check( fs.IsDir( deadDir ) = false, "Finish removes a folder left empty" )
+
+    live.Close( )
+    c.Check( fs.IsDir( fs.PathJoin( cfg, recovery.RECOVERY_DIR ) ) andalso _
+             (recovery.SnapFiles( fs.PathJoin( cfg, recovery.RECOVERY_DIR ) ).Count( ) = 0) andalso _
+             (fs.IsDir( live.SnapPath( "x" ) ) = false), "Close removes the window's folder" )
+    discard fs.RemoveDirAll( tmp.Value( ) )
+end sub

@@ -17,7 +17,8 @@
 '                single_instance, explorer, explorer_side (left | right), explorer_hide_generated
 '     [statusbar] show_project, show_settings, show_keys
 '     [files]    new_eol (native | crlf | lf), new_encoding (utf8 | utf8bom | utf16 | ansi),
-'                save_before_build, trim_trailing
+'                save_before_build, trim_trailing, recovery, recovery_idle_ms, recovery_max_ms,
+'                recovery_max_mb (docs/tkEdit/BACKUP.md)
 '     [compiler] tiko, run_in_terminal: the machine's, with a project too
 '     [build]    default, includes, libs, libpaths, defines = { }, subsystem, command_line,
 '                working_dir, env = { }: a file built WITHOUT a project (docs/tkEdit/PROJECTS.md §5)
@@ -99,6 +100,10 @@ public type EditorSettings
     NewEncoding  as docencoding.FileEncoding = docencoding.FileEncoding.Utf8
     SaveBeforeBuild as boolean = true
     TrimTrailing as boolean
+    Recovery as boolean = true            ' unsaved buffers kept in <config>/recovery, offered back after a crash
+    RecoveryIdleMs as long = 2000         ' a snapshot this long after the last edit
+    RecoveryMaxMs as long = 30000         ' ... or this long after the first unsnapped one, typing or not
+    RecoveryMaxMb as long = 32            ' a buffer bigger than this is not kept
     ' [compiler]
     Tiko         as ustring              ' "" = tiko on PATH, else beside tkEdit (build.SiblingCompiler)
     RunInTerminal as boolean = true
@@ -219,6 +224,10 @@ public function FromToml( byref root as config.TomlValue ) as EditorSettings
     s.NewEncoding = EncodingOf( tomlget.GetStr( f, "new_encoding" ), s.NewEncoding )
     s.SaveBeforeBuild = tomlget.GetBool( f, "save_before_build", s.SaveBeforeBuild )
     s.TrimTrailing = tomlget.GetBool( f, "trim_trailing", s.TrimTrailing )
+    s.Recovery = tomlget.GetBool( f, "recovery", s.Recovery )
+    s.RecoveryIdleMs = Clamp( tomlget.GetInt( f, "recovery_idle_ms", s.RecoveryIdleMs ), 500, 60000 )
+    s.RecoveryMaxMs = Clamp( tomlget.GetInt( f, "recovery_max_ms", s.RecoveryMaxMs ), 5000, 600000 )
+    s.RecoveryMaxMb = Clamp( tomlget.GetInt( f, "recovery_max_mb", s.RecoveryMaxMb ), 1, 1024 )
     dim as config.TomlValue c = tomlget.Table( root, "compiler" )
     s.Tiko = tomlget.GetStr( c, "tiko", s.Tiko )
     s.RunInTerminal = tomlget.GetBool( c, "run_in_terminal", s.RunInTerminal )
@@ -363,6 +372,10 @@ public function ToToml( byref s as const EditorSettings ) as ustring
         KeyLine( "new_encoding", tomlget.Quoted( EncodingText( s.NewEncoding ) ), "utf8 | utf8bom | utf16 | ansi" ) & _
         KeyLine( "save_before_build", BoolText( s.SaveBeforeBuild ) ) & _
         KeyLine( "trim_trailing", BoolText( s.TrimTrailing ) ) & _
+        KeyLine( "recovery", BoolText( s.Recovery ), "unsaved buffers kept, offered back after a crash" ) & _
+        KeyLine( "recovery_idle_ms", str( s.RecoveryIdleMs ), "kept this long after the last edit, 500 .. 60000" ) & _
+        KeyLine( "recovery_max_ms", str( s.RecoveryMaxMs ), "... or this long after the first, typing or not, 5000 .. 600000" ) & _
+        KeyLine( "recovery_max_mb", str( s.RecoveryMaxMb ), "a bigger buffer is not kept, 1 .. 1024" ) & _
         nl & _
         "[compiler]" & nl & _
         KeyLine( "tiko", tomlget.Quoted( s.Tiko ), "'' = tiko on PATH, else a toolchain beside tkEdit" ) & _
