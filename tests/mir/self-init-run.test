@@ -1,0 +1,14 @@
+'' 'VAR' AND 'CONST' START AFTER THEIR INITIALISER (fbc issue #521): 'var i = i' over an outer i
+'' reads the outer one. tiko bound the new i to itself and stopped on TKO0994 ("this N_INTRINSIC
+'' was not compiled"). fbc 1.10.1 prints 5 10 6 4 -1.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/self-init-run.bas -o tests/mir/selfinitrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/selfinitrun.exe
+'' RUN: tests/mir/selfinitrun.exe
+'' EXPECT-RUN-OUT:  5
+'' EXPECT-RUN-OUT:  10
+'' EXPECT-RUN-OUT:  6
+'' EXPECT-RUN-OUT:  4
+'' EXPECT-RUN-OUT: -1

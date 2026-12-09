@@ -26,11 +26,13 @@ case 11
     sink = v                '' the inner one
 end select
 
-'' ---- 2. the initializer SEES ITSELF -- 'dim as long w = w + 1' over an outer w
-''         prints 1 under fbc, so visibility starts AT the declaration, not after it.
+'' ---- 2. the initializer: a DIM's sees ITSELF -- 'dim as long w = w + 1' over an
+''         outer w prints 1 under fbc -- which reads the slot unwritten, so tiko refuses
+''         it (TKO1152, tests/diagnostics/self-init). A VAR starts AFTER its initializer:
+''         'var w = w + 1' reads the OUTER w and fbc prints 12.
 dim as long w = 11
 scope
-    dim as long w = w + 1
+    var w = w + 1
     sink = w
 end scope
 
