@@ -142,6 +142,7 @@ rt_overlay( ) {
     fi
     if [ -f "$_ovl/.tree-rt" ] && ! newer_than "$_ovl/.tree-rt" "$ROOT/lib/rt/src" "$ROOT/lib/rt/build" "$_pkg"; then
         echo "test: runtime -- the tree's lib/rt [$_t], up to date"
+        gfx_overlay "$_t"
         return 0
     fi
     echo "test: runtime -- building the tree's lib/rt [$_t]"
@@ -162,6 +163,30 @@ rt_overlay( ) {
         [ -f "$_a" ] && cp -f "$_a" "$_ovl/"
     done
     : > "$_ovl/.tree-rt"
+    gfx_overlay "$_t"
+}
+# THE GRAPHICS LIBRARY UNDER TEST IS THE TREE'S TOO. The overlay copied the packaged
+# libtkogfx -- on CI the seed's -- so a lib/gfx change was invisible to the suite: 349531653's
+# gfx fixes (#515 #522 #528, the -e checks) passed nowhere and failed CI against seed-11's
+# archive. Built from lib/gfx when lib/gfx or inc/ changes, over the overlay's copy; its own
+# stamp, which a lib/rt rebuild (rm -rf of the overlay) also removes.
+gfx_overlay( ) {
+    _t=$1
+    _ovl="$ROOT/build/obj/rtlib/$_t"
+    _g="$ROOT/lib/gfx"
+    if [ -f "$_ovl/.tree-gfx" ] && ! newer_than "$_ovl/.tree-gfx" "$_g/abi" "$_g/core" "$_g/driver" \
+            "$_g/entry" "$_g/raster" "$_g/src" "$_g/build" "$ROOT/inc"; then
+        echo "test: graphics -- the tree's lib/gfx [$_t], up to date"
+        return 0
+    fi
+    echo "test: graphics -- building the tree's lib/gfx [$_t]"
+    TKOGFX_TIKO="$TIKO" sh "$_g/build/build.sh" Release "$_t" > "$ROOT/build/obj/gfxlib.log" 2>&1 || {
+        tail -5 "$ROOT/build/obj/gfxlib.log" >&2
+        echo "test: lib/gfx did not build for $_t (build/obj/gfxlib.log)" >&2
+        exit 4
+    }
+    cp -f "$_g/lib/$_t/libtkogfx.a" "$_ovl/"
+    : > "$_ovl/.tree-gfx"
 }
 mkdir -p "$ROOT/build/obj"
 case "$(uname -s)" in
