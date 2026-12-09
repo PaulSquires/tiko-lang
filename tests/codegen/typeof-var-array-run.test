@@ -1,0 +1,28 @@
+'' 'typeof( v )' over a 'var' v (discussion #9 bug 1): as an ARRAY'S element it kept no bounds
+'' (TKO1023 on ubound, TKO0695 on redim, TKO0994 on 'arr( 1 )'), and as a generic's type argument
+'' it instantiated nothing (TKO0994 on 'for each' and '[ ]'). Resolve now folds the array's shape
+'' for Check's typeof repair, and answers the typeof itself for an initialiser whose type is not
+'' in doubt (resolvetype.tiko EarlyVarType_). Lines up to the 'Suite' output are fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/typeof-var-array.bas -o tests/codegen/typeofvararray.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/typeofvararray.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  5 1 0
+'' EXPECT-RUN-OUT:  7 2
+'' EXPECT-RUN-OUT:  9 3
+'' EXPECT-RUN-OUT: hello 1
+'' EXPECT-RUN-OUT:  7
+'' EXPECT-RUN-OUT:  7
+'' EXPECT-RUN-OUT:  12 2
+'' EXPECT-RUN-OUT:  4
+'' EXPECT-RUN-OUT:  5
+'' EXPECT-RUN-OUT:  1.25 1
+'' EXPECT-RUN-OUT:  1
+'' EXPECT-RUN-OUT:  1.25 1
+'' EXPECT-RUN-OUT:  2
+'' EXPECT-RUN-OUT:  3
+'' EXPECT-RUN-OUT: abc
+'' EXPECT-RUN-OUT:  1.25
+'' EXPECT-RUN-OUT:  8             8

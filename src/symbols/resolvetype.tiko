@@ -676,6 +676,9 @@ function ResolveTypeRefAt_ _
                         end if
                     end if
                 end if
+                if (ts2->type_ = Tko.TYPE_NONE) andalso (ts2->kind = cast( uint8, Tko.SYM_VARIABLE )) then
+                    base_ = EarlyVarType_( c, ts2, 0 )
+                end if
                 if ts2->type_ <> Tko.TYPE_NONE then
                     base_ = ts2->type_
                     '' A REFERENCE is transparent: 'typeof( n )' over a byref

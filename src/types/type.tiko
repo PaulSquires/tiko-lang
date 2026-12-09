@@ -517,6 +517,23 @@ function TypeContext.ArrayBound _
     return this.boundPool[ti->first + idx]
 end function
 
+'' THE SAME SHAPE OVER ANOTHER ELEMENT: 'dim as typeof( v ) a( 0 to 1 )' over a 'var' v,
+'' whose bounds Resolve folds before Check knows v's type (checkinfer.tiko).
+function TypeContext.ArrayOver( byval shape as TypeId, byval elem as TypeId ) as TypeId
+    if elem = TYPE_NONE then return TYPE_NONE
+    if (shape = TYPE_NONE) orelse (this.Kind( shape ) <> TK_ARRAY) then return elem
+    dim as TypeInfo ptr ti = @this.types[cast( int32, shape )]
+    if ti->dims < 0 then return this.DynArrayOf( elem, this.DynRank( shape ) )
+    dim as containers.Array( of int64 ) bounds
+    for j as int32 = 0 to ti->count - 1
+        bounds.Push( this.boundPool[ti->first + j] )
+    next
+    '' 'ti' is not read past here: ArrayOf may grow the table it points into.
+    dim as int32 rank = ti->dims, elems = ti->elems
+    if bounds.Count = 0 then return this.ArrayOf( elem, rank, elems, nullptr )
+    return this.ArrayOf( elem, rank, elems, @bounds )
+end function
+
 '' 'const T' is the same type with a flag, so const-ness never changes identity of
 '' anything else about it.
 function TypeContext.Qualify( byval t as TypeId, byval fl as uint16 ) as TypeId
