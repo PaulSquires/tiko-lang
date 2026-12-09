@@ -1,0 +1,184 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' recoverypass -- crash recovery in the real window (docs/tkEdit/BACKUP.md P1): a modified buffer is
+' kept after the idle wait, and its snapshot goes on save, on undo to the save point and on close;
+' a clean exit removes the window's folder; a dead window's folder is offered at start -- Yes
+' restores (modified, one undo from the disk), Cancel keeps it for next time, No throws it away;
+' the session file is checkpointed while running.
+#module "selftest"
+
+#import "std/containers"
+#import "std/fs"
+#import "std/strings"
+#import "tkc/recovery"
+#import "tkc/session"
+#import "tka/documents"
+#import "tka/mainwin"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkTest"
+#import "vendor/tkControls/tkMessageBox"
+using containers
+using tkApp
+using tkHost
+using tkTest
+using tkMessageBox
+
+' A window on cfg that keeps snapshots half a second after an edit.
+private function RecoveryWindow( byref mw as mainwin.Window, byref cfg as const ustring, byval sc as single ) as TK_HOST ptr
+    mw.ConfigDir = cfg
+    mw.Ask = @ScriptedAsk
+    mw.Pick = @ScriptedPick
+    if mw.Create( sc ) = false then return 0
+    mw.Show( )
+    mw.Prefs.RecoveryIdleMs = 500
+    dim as TK_HOST ptr h = tkForm_Host( mw.form )
+    tkTest_PumpFor( h, 100 )
+    return h
+end function
+
+private function SnapText( byref mw as mainwin.Window, byval d as DocRef ) as ustring
+    dim as recovery.Decoded x = recovery.ReadSnapshot( mw.Journal.SnapPath( d->DocId ) )
+    if x.State <> recovery.SnapState.Valid then return "<" & x.Problem & ">"
+    return x.Snap.Text
+end function
+
+' A dead window's folder under cfg holding snapshots of s( ): written, then its lock let go.
+private function MakeOrphan( byref cfg as const ustring, s( ) as recovery.Snapshot ) as ustring
+    dim as recovery.Journal j
+    if j.Open( cfg ) = false then return ""
+    for i as long = lbound( s ) to ubound( s )
+        discard j.Write( recovery.NewDocId( ), s( i ) )
+    next
+    dim as ustring d = j.Dir
+    j.Owner.Release( )
+    j.Dir = ""
+    return d
+end function
+
+public sub RecoveryPass( byref t as Tally, byval sc as single )
+    dim as ustring cfg = FreshConfig( )
+    dim as ustring dir_ = Files( )
+    dim as ustring pathA = fs.PathJoin( dir_, "keep a.tiko" )
+    dim as ustring nl = chr( 10 )
+    WriteBytes( pathA, "dim a as long" & nl )
+
+    ' ---- a window's own folder
+    scope
+        dim as mainwin.Window mw
+        dim as TK_HOST ptr h = RecoveryWindow( mw, cfg, sc )
+        t.Check( h <> 0, P( sc, "recovery: main window created" ) )
+        if h = 0 then exit sub
+        t.Check( mw.OpenFile( pathA ), P( sc, "recovery: a file opened" ) )
+        dim as DocRef d = mw.FindOpen( pathA )
+        if d = 0 then
+            mw.Destroy( )
+            exit sub
+        end if
+        d->Main.ReplaceAllText( "dim a as long" & nl & "dim b as long" & nl )
+        tkTest_PumpFor( h, 300 )
+        t.Check( fs.Exists( mw.Journal.SnapPath( d->DocId ) ) = false, P( sc, "recovery: not kept before the idle wait" ) )
+        tkTest_PumpFor( h, 1000 )
+        t.Check( SnapText( mw, d ) = d->Main.Text( ), P( sc, "recovery: kept after the idle wait, the buffer's text: " & SnapText( mw, d ) ) )
+        dim as ustring own = mw.Journal.Dir
+        t.Check( fs.IsFile( fs.PathJoin( own, recovery.OWNER_LOCK ) ), P( sc, "recovery: the window's folder holds its lock" ) )
+
+        t.Check( mw.SaveDoc( d, false ), P( sc, "recovery: saved" ) )
+        t.Check( fs.Exists( mw.Journal.SnapPath( d->DocId ) ) = false, P( sc, "recovery: a save deletes the snapshot" ) )
+
+        d->Main.ReplaceAllText( "changed" & nl )
+        tkTest_PumpFor( h, 1300 )
+        t.Check( d->Snapped andalso fs.Exists( mw.Journal.SnapPath( d->DocId ) ), P( sc, "recovery: kept again after another edit" ) )
+        d->Main.Undo( )
+        tkTest_PumpFor( h, 700 )
+        t.Check( (d->IsModified( ) = false) andalso (fs.Exists( mw.Journal.SnapPath( d->DocId ) ) = false), _
+                 P( sc, "recovery: undone to the save point, the snapshot goes" ) )
+
+        mw.NewBlank( )
+        dim as DocRef u = mw.Active( )
+        t.Check( (u <> 0) andalso u->IsNew( ), P( sc, "recovery: an untitled buffer" ) )
+        if u then
+            u->Main.ReplaceAllText( "untitled text" & nl )
+            tkTest_PumpFor( h, 1300 )
+            t.Check( SnapText( mw, u ) = "untitled text" & nl, P( sc, "recovery: an untitled buffer is kept too: " & SnapText( mw, u ) ) )
+            dim as ustring up = mw.Journal.SnapPath( u->DocId )
+            Answer( MBX_IDNO )
+            t.Check( mw.CloseDoc( u ) andalso (fs.Exists( up ) = false), P( sc, "recovery: Don't Save on close deletes its snapshot" ) )
+        end if
+
+        mw.CheckpointOn = true
+        mw.CheckpointSession( )
+        dim as session.SessionResult sr = session.LoadSession( fs.PathJoin( cfg, session.SESSION_FILE ) )
+        dim as boolean listed = false
+        if sr.IsOk( ) then
+            for each f as session.FileState in sr.Value( ).Files
+                if lcase( fs.PathFileName( f.Path ) ) = "keep a.tiko" then listed = true
+            next
+        end if
+        t.Check( listed, P( sc, "recovery: the session is checkpointed while running" ) )
+
+        d->Main.ReplaceAllText( "left unsaved" & nl )
+        tkTest_PumpFor( h, 1300 )
+        mw.Destroy( )
+        t.Check( fs.IsDir( own ) = false, P( sc, "recovery: a clean exit removes the window's folder, unsaved or not" ) )
+    end scope
+
+    ' ---- what a dead window left
+    dim as recovery.Snapshot s( 0 to 2 )
+    s( 0 ).Path = pathA
+    s( 0 ).Text = "dim a as long" & nl & "' recovered" & nl
+    s( 0 ).Encoding = 1
+    s( 0 ).LineEnding = 2
+    s( 1 ).Untitled = "untitled9"
+    s( 1 ).Text = "never saved" & nl
+    s( 2 ).Path = fs.PathJoin( dir_, "gone.tiko" )
+    s( 2 ).Text = "was deleted" & nl
+    dim as ustring orphan = MakeOrphan( cfg, s( ) )
+    t.Check( recovery.SnapFiles( orphan ).Count( ) = 3, P( sc, "recovery: a dead window's folder with three snapshots" ) )
+
+    scope
+        dim as mainwin.Window mw
+        dim as TK_HOST ptr h = RecoveryWindow( mw, cfg, sc )
+        if h = 0 then exit sub
+        gAsked = 0
+        Answer( MBX_IDCANCEL )
+        mw.OfferRecovery( )
+        t.Check( (gAsked = 1) andalso (recovery.SnapFiles( orphan ).Count( ) = 3) andalso (mw.FindOpen( pathA ) = 0), _
+                 P( sc, "recovery: offered; Cancel keeps it all for next time" ) )
+        Answer( MBX_IDYES )
+        mw.OfferRecovery( )
+        tkTest_PumpFor( h, 100 )
+        dim as DocRef a = mw.FindOpen( pathA )
+        t.Check( (a <> 0) andalso a->IsModified( ) andalso (a->Main.Text( ) = s( 0 ).Text), P( sc, "recovery: Yes restores a file's text, modified" ) )
+        if a then
+            a->Main.Undo( )
+            dim as ustring disk = fs.ReadAllText( pathA ).ValueOr( "?" )
+            t.Check( a->Main.Text( ) = disk, P( sc, "recovery: one undo is the file on disk: " & a->Main.Text( ) ) )
+        end if
+        dim as boolean gotNew = false, gotGone = false
+        for each x as DocRef in mw.Docs
+            if x->IsNew( ) andalso x->IsModified( ) andalso (x->Main.Text( ) = s( 1 ).Text) then gotNew = true
+            if (lcase( x->Path ) = lcase( s( 2 ).Path )) andalso x->IsModified( ) then gotGone = true
+        next
+        t.Check( gotNew, P( sc, "recovery: an untitled buffer comes back untitled" ) )
+        t.Check( gotGone, P( sc, "recovery: a deleted file's buffer keeps its path" ) )
+        t.Check( fs.IsDir( orphan ) = false, P( sc, "recovery: the dead window's folder is gone once restored" ) )
+
+        dim as recovery.Snapshot n( 0 to 0 )
+        n( 0 ).Untitled = "untitled1"
+        n( 0 ).Text = "throw me away" & nl
+        dim as ustring orphan2 = MakeOrphan( cfg, n( ) )
+        dim as long docs = mw.Docs.Count( )
+        Answer( MBX_IDNO )
+        mw.OfferRecovery( )
+        t.Check( (fs.IsDir( orphan2 ) = false) andalso (mw.Docs.Count( ) = docs), P( sc, "recovery: No throws it away, nothing opened" ) )
+        gAsked = 0
+        mw.OfferRecovery( )
+        t.Check( gAsked = 0, P( sc, "recovery: nothing left, nothing asked (our own folder is not offered)" ) )
+        mw.Destroy( )
+    end scope
+end sub

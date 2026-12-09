@@ -1,0 +1,283 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' recoverywire -- crash recovery (docs/tkEdit/BACKUP.md, P1). Every modified buffer is kept in this
+' window's folder (tkc/recovery) a moment after typing stops: [files] recovery_idle_ms after its last
+' edit, or recovery_max_ms after its first unkept one, whichever comes first; at once when the window
+' loses the keyboard and before a build or a run. Saving, closing (Save or Don't Save) and undoing
+' to the save point delete the buffer's snapshot; a clean exit deletes the folder. What a window that
+' died left is offered back at the next start (OfferRecovery): restored text is MODIFIED, not saved,
+' and one undo takes the buffer back to what the disk holds. The session files are rewritten while
+' tkEdit runs too (CheckpointSession), whenever what they would say has changed.
+#module "mainwin"
+
+#import "std/containers"
+#import "std/fs"
+#import "std/strings"
+#import "tkc/i18n"
+#import "tkc/docencoding"
+#import "tkc/project"
+#import "tkc/recovery"
+#import "tkc/session"
+#import "tka/documents"
+#import "vendor/tkControls/tkApp"
+#import "vendor/tkControls/tkMessageBox"
+using containers
+using tkApp
+using tkHost
+using tkMessageBox
+
+const RECOVERY_TICK_MS = 500
+const CHECKPOINT_MS = 15000             ' the session files, at most this often (only when changed)
+const OFFER_NAMES = 5                   ' the offer names this many files, then "(+N more)"
+
+sub Window.StartRecovery( )
+    if recoveryTimer then exit sub
+    recoveryTimer = tkApp_SetTimer( RECOVERY_TICK_MS, sub( byval id as long, byval payload as any ptr )
+        cast( Window ptr, payload )->PollRecovery( )
+    end sub, @this )
+end sub
+
+sub Window.StopRecovery( )
+    if recoveryTimer then tkApp_KillTimer( recoveryTimer )
+    recoveryTimer = 0
+    if offerTimer then tkApp_KillTimer( offerTimer )
+    offerTimer = 0
+    Journal.Close( )
+    for each d as DocRef in Docs
+        d->Snapped = false
+    next
+end sub
+
+' The folder, made the first time it is wanted. False: recovery is off, or the folder could not be
+' made (said once; tried again only in the next run).
+function Window.EnsureJournal( ) as boolean
+    if Prefs.Recovery = false then return false
+    if Journal.IsOpen( ) then return true
+    if recoveryFailed then return false
+    if Journal.Open( ConfigDir ) then return true
+    recoveryFailed = true
+    this.SetMessage( strings.Format( i18n.Tr( "message.recovery_off", "unsaved text cannot be kept for recovery: {} could not be made" ), recovery.RootDir( ConfigDir ) ) )
+    return false
+end function
+
+' A view's text changed (SCN_MODIFIED: typing, undo, redo, a designer's gesture, a replace).
+sub Window.MarkEdited( byval w as TK_WIDGET ptr )
+    dim as DocRef d = this.DocOfWidget( w )
+    if d = 0 then exit sub
+    dim as ulongint now_ = SDL_GetTicks( )
+    if d->SnapDue = false then d->DueSince = now_
+    d->SnapDue = true
+    d->EditedAt = now_
+end sub
+
+sub Window.PollRecovery( )
+    dim as ulongint now_ = SDL_GetTicks( )
+    if CheckpointOn andalso (modalDepth = 0) andalso (now_ - lastCheckpoint >= CHECKPOINT_MS) then
+        lastCheckpoint = now_
+        this.CheckpointSession( )
+    end if
+    if Prefs.Recovery = false then
+        if Journal.IsOpen( ) then                ' turned off while running: the folder goes
+            Journal.Close( )
+            for each d as DocRef in Docs
+                d->Snapped = false
+            next
+        end if
+        exit sub
+    end if
+    dim as boolean focused = false
+    if form then focused = (SDL_GetWindowFlags( tkForm_Host( form )->win ) and SDL_WINDOW_INPUT_FOCUS) <> 0
+    dim as boolean leaving = recoveryFocus andalso (focused = false)
+    recoveryFocus = focused
+    for each d as DocRef in Docs
+        if d->IsModified( ) = false then
+            if d->Snapped then this.ForgetSnapshot( d )   ' undone to the save point
+            d->SnapDue = false
+            continue for
+        end if
+        if (d->Snapped = false) andalso (d->SnapDue = false) then    ' modified without a mark: keep it anyway
+            d->SnapDue = true
+            d->DueSince = now_
+            d->EditedAt = now_
+        end if
+        if d->SnapDue = false then continue for
+        if leaving orelse (now_ - d->EditedAt >= Prefs.RecoveryIdleMs) orelse (now_ - d->DueSince >= Prefs.RecoveryMaxMs) then
+            this.SnapshotDoc( d )
+        end if
+    next
+end sub
+
+sub Window.SnapshotDoc( byval d as DocRef )
+    if (d = 0) orelse (this.EnsureJournal( ) = false) then exit sub
+    if d->Main.Length( ) > clngint( Prefs.RecoveryMaxMb ) * 1048576 then
+        d->SnapDue = false                      ' too big: not kept (said once)
+        if recoveryWarned = false then
+            recoveryWarned = true
+            this.SetMessage( strings.Format( i18n.Tr( "message.recovery_too_big", "{0}: bigger than recovery_max_mb ({1} MB), not kept for recovery" ), d->DisplayName( ), Prefs.RecoveryMaxMb ) )
+        end if
+        exit sub
+    end if
+    if Journal.Write( d->DocId, d->Snapshot( recovery.NowMs( ) ) ) then
+        d->Snapped = true
+        d->SnapDue = false
+    else
+        d->EditedAt = SDL_GetTicks( )           ' try again after the next idle wait, not every tick
+        d->DueSince = d->EditedAt
+        if recoveryWarned = false then
+            recoveryWarned = true
+            this.SetMessage( strings.Format( i18n.Tr( "message.recovery_failed", "{}: could not be kept for recovery" ), d->DisplayName( ) ) )
+        end if
+    end if
+end sub
+
+' Every modified buffer, now: the window is losing the keyboard, or a program is about to run.
+sub Window.SnapshotAll( )
+    if Prefs.Recovery = false then exit sub
+    for each d as DocRef in Docs
+        if d->IsModified( ) andalso (d->SnapDue orelse (d->Snapped = false)) then this.SnapshotDoc( d )
+    next
+end sub
+
+sub Window.ForgetSnapshot( byval d as DocRef )
+    if d = 0 then exit sub
+    if d->Snapped then Journal.Remove( d->DocId )
+    d->Snapped = false
+    d->SnapDue = false
+end sub
+
+' session.toml (and an open project's session file), written only when what they would say changed.
+sub Window.CheckpointSession( )
+    dim as session.SessionState st
+    this.CaptureSession( st )
+    dim as ustring t = session.SessionText( st ).ValueOr( "" )
+    if len( t ) andalso (t <> lastSessionText) then
+        if session.SaveSession( this.SessionFile( ), st ).IsOk( ) then lastSessionText = t
+    end if
+    if ProjOpen = false then exit sub
+    dim as session.SessionState ps
+    this.CaptureProject( ps )
+    dim as ustring pt = session.SessionText( ps ).ValueOr( "" )
+    if len( pt ) andalso (pt <> lastProjectText) then
+        if session.SaveSession( project.SessionPath( ConfigDir, Proj.Path ), ps ).IsOk( ) then lastProjectText = pt
+    end if
+end sub
+
+' main, after the session is restored: the offer comes once the loop runs and no ask box is up (the
+' compiler's question may be first); the session checkpoints start then too.
+sub Window.OfferRecoverySoon( )
+    CheckpointOn = true
+    if offerTimer then exit sub
+    offerTimer = tkApp_SetTimer( 50, sub( byval id as long, byval payload as any ptr )
+        dim as Window ptr mw = payload
+        if mw->modalDepth > 0 then exit sub
+        tkApp_KillTimer( id )
+        mw->offerTimer = 0
+        mw->OfferRecovery( )
+    end sub, @this )
+end sub
+
+' What windows that died left: restore it all (Yes), throw it away (No), or ask again next time
+' (Cancel). A snapshot from a newer tkEdit is left for it, unmentioned.
+sub Window.OfferRecovery( )
+    discard this.EnsureJournal( )
+    dim as recovery.Rescue r
+    r.Claim( ConfigDir, Journal.Dir )
+    dim as long n = r.CountOf( recovery.SnapState.Valid ) + r.CountOf( recovery.SnapState.Damaged )
+    if n = 0 then
+        r.Finish( )
+        exit sub
+    end if
+    dim as ustring names
+    dim as long shown
+    for each x as recovery.Found in r.Items
+        if x.Info.State = recovery.SnapState.Newer then continue for
+        if shown = OFFER_NAMES then
+            names &= " " & strings.Format( i18n.Tr( "status.more", "(+{} more)" ), n - shown )
+            exit for
+        end if
+        dim as ustring nm = x.Info.Snap.Untitled
+        if len( x.Info.Snap.Path ) then nm = fs.PathFileName( x.Info.Snap.Path )
+        if len( nm ) = 0 then nm = "?"
+        if shown > 0 then names &= ", "
+        names &= nm
+        shown += 1
+    next
+    select case Ask( form, strings.Format( i18n.Tr( "ask.recover", "tkEdit closed without saving {0} file(s): {1}. Restore the unsaved text? No throws it away; Cancel asks again next time." ), n, names ), MBX_BTN_YESNOCANCEL )
+    case MBX_IDYES : discard this.RecoverFrom( r, true )
+    case MBX_IDNO : discard this.RecoverFrom( r, false )
+    end select
+    r.Finish( )
+end sub
+
+' Restores (or, bringBack = false, throws away) every snapshot r holds but a newer tkEdit's; each one
+' dealt with is deleted. Returns how many were restored.
+function Window.RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean ) as long
+    dim as long n, bad
+    for i as long = 0 to r.Items.Count( ) - 1
+        dim as recovery.Decoded info = r.Items[i].Info
+        if info.State = recovery.SnapState.Newer then continue for
+        if bringBack then
+            dim as boolean damaged = (info.State = recovery.SnapState.Damaged)
+            if this.RestoreSnapshot( info.Snap, damaged ) = 0 then continue for    ' kept for next time
+            n += 1
+            if damaged then bad += 1
+        end if
+        r.Drop( i )
+    next
+    if bringBack then
+        dim as ustring m = strings.Format( i18n.Tr( "message.recovered", "{} file(s) restored from recovery, not saved yet" ), n )
+        if bad then m &= "; " & strings.Format( i18n.Tr( "message.recovered_damaged", "{} damaged, opened as untitled: check them" ), bad )
+        this.SetMessage( m )
+    end if
+    return n
+end function
+
+' One snapshot back in a buffer: its file's (opened if need be), a new untitled one for an untitled
+' buffer or a file that is gone (its path kept, so Save writes it back), or -- damaged -- an untitled
+' one with what text there is. The text replaces the buffer's as one undoable change.
+function Window.RestoreSnapshot( byref s as const recovery.Snapshot, byval damaged as boolean ) as DocRef
+    dim as DocRef d = 0
+    if (damaged = false) andalso (len( s.Path ) > 0) andalso fs.IsFile( s.Path ) then
+        d = this.FindOpen( s.Path )
+        if d = 0 then
+            if this.OpenFile( s.Path ) then d = this.FindOpen( s.Path )
+        end if
+        if d = 0 then return 0
+        if d->IsModified( ) then return 0      ' already changed in this run: not overwritten
+        this.ShowDoc( d )
+    else
+        this.NewBlank( )
+        d = this.Active( )
+        if (d = 0) orelse (d->IsNew( ) = false) then return 0
+        if (damaged = false) andalso (len( s.Path ) > 0) then
+            d->Path = s.Path
+            d->ApplyHighlight( )
+        end if
+    end if
+    if d->Main.Text( ) = s.Text then return d  ' the disk already holds it
+    if damaged = false then
+        d->Enc.Encoding = cast( docencoding.FileEncoding, s.Encoding )
+        d->Enc.LossyAccepted = s.LossyAccepted
+        d->Enc.LineEnding = cast( docencoding.LineEnd, s.LineEnding )
+        d->Main.SetLineEnding( d->Enc.LineEnding, false )
+    end if
+    d->Main.ReplaceAllText( s.Text )
+    if d->Designer then
+        if d->Designer->LoadText( d->Main.Text( ) ) = false then d->DropDesigner( )
+    end if
+    if d->Report then
+        if d->Report->LoadText( d->Main.Text( ) ) = false then d->DropReport( )
+    end if
+    d->Main.SetPosition( s.Position )
+    d->Main.SetFirstLine( s.FirstLine )
+    this.SnapshotDoc( d )                       ' kept in this window's folder from the start
+    this.Layout( )
+    this.ShowTitle( )
+    this.ShowStatus( )
+    return d
+end function
