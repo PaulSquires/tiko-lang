@@ -5,6 +5,7 @@
 ''
 '' Measured: '#print typeof( frac( x ) )' is INTEGER for every integer width, SINGLE for
 '' a single and DOUBLE for a double -- the same row abs, int and fix are in.
+'' SGN of a variable is LONG, printed by fb_PrintInt as fbc's C does (intrinsics.tiko).
 dim as double d = -2.7
 dim as single s = -2.7
 dim as long l = -5

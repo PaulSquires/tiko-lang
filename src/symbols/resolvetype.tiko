@@ -683,6 +683,12 @@ function ResolveTypeRefAt_ _
                     if c.types->Kind( base_ ) = Tko.TK_REFERENCE then
                         base_ = c.types->Inner( base_ )
                     end if
+                    '' ...AND SO IS 'this', which BindThis types as the POINTER the ABI passes:
+                    '' 'typeof( this )' is the UDT -- fbc's 'sizeof( typeof( this ) )' is the
+                    '' type's size and '#print typeof( this )' its name. tiko gave the pointer.
+                    if (ts2->kind = cast( uint8, Tko.SYM_PARAMETER )) andalso (c.types->Kind( base_ ) = Tko.TK_POINTER) then
+                        if ts2->name = c.names->Fold( c.names->GetString( "this" ) ) then base_ = c.types->Inner( base_ )
+                    end if
                 end if
             end if
         end if

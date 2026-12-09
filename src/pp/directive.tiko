@@ -683,6 +683,9 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
     '' '#print a: b' prints 'a: b' and '#error a: b' reports 'a: b'. Stopping at the
     '' colon handed 'b' to the parser as a statement of its own.
     case "error", "print"
+        '' ...EXCEPT '#print typeof( i )': fbc prints the TYPE, only Check knows it -- to the parser as '#assert' (pptypeof.tiko).
+        dim as Token tyt
+        if PeekOnLine( e, tyt ) andalso (Tk( tyt ) = KW_TYPEOF) andalso PeekTokAhead( e, tyt ) andalso (Tk( tyt ) = TK_LPAREN) then EmitTok( e, hashTok ) : EmitTok( e, w ) : exit select
         dim as TokenVec rest
         CollectLine( e, rest, true )
         dim as string msg = PrintLineText_( e, rest )   '' macrobuiltin.tiko: fbc's text, #525

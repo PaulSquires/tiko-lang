@@ -143,6 +143,24 @@ private function DeclaredBelow_ _
     return true
 end function
 
+'' '#print typeof( x )' (symbols/pptypeof.tiko), resolved at its own scope. A BARE NAME nothing
+'' declares, or one declared below, is fbc's error 42 there as anywhere -- measured, fbc 1.10.1:
+'' '#print typeof( nope )' and '#print typeof( j )' above 'dim j as long'. The name is not an
+'' N_IDENT, so undeclared.tiko never sees it; and bit 2 of 'extra' says nothing is printed.
+sub ResolvePpTypeof_( byref c as Ctx, byval id as Tko.NodeId, byval here as Tko.ScopeId )
+    dim as Tko.NodeId tr = StmtOf( c, id )->a
+    if ResolveTypeRef( c, tr, here ) = Tko.TYPE_NONE then PendExprTypeRef_( c, tr, here )
+    if c.ast->Kind( tr ) <> Tko.N_TYPEREF then return
+    dim as Tko.InternId nm = StmtOf( c, tr )->rawName
+    if nm = 0 then return
+    dim as Tko.SymbolId sid = c.info->RefOf( tr )
+    if sid <> Tko.SYMBOL_NONE then
+        if DeclaredBelow_( c, sid, tr, here ) = false then return
+    end if
+    c.diags->Report( Tko.TKO0743, Tko.PointRange( c.ast->Loc( tr ) ), c.names->Spelling( nm ) )
+    StmtOf( c, id )->extra or= 2
+end sub
+
 '' The symbol a use at 'use' can see: 'sid' itself, or -- when that one is declared below
 '' the use -- whatever the same name means past it, which is what fbc binds. So the walk
 '' LookupTyped makes is made again, passing over what is declared below: each scope's own

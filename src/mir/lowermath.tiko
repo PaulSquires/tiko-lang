@@ -195,10 +195,11 @@ function LowerMathCall_ _
         dim as containers.Array( of uint32 ) aa
         aa.Push( cast( uint32, v0.kind ) ) : aa.Push( cast( uint32, v0.id ) )
         outv = EmitRtl( c, r, aa )
-        '' fb_SGN* answer an int32; sgn over an integer is INTEGER -- SIGN-extended here, as
-        '' a -1 must stay -1 whatever widens it next (difflane seed 235).
-        if cbool( nm = "sgn" ) andalso cbool( outv.kind <> cast( uint8, MV_NONE ) ) andalso (isFlt = false) then
-            outv = Coerce( c, outv, MT_I64, false )
+        '' fb_SGN* answer an int32: LONG, or a folded constant's INTEGER / float -- SIGN-extended
+        '' to the node's type, as a -1 must stay -1 whatever widens it next (difflane seed 235).
+        if cbool( nm = "sgn" ) andalso cbool( outv.kind <> cast( uint8, MV_NONE ) ) then
+            dim as MirType sw = LowerType( c.info->TypeOf_( id ), *c.types )
+            if sw <> MT_VOID then outv = Coerce( c, outv, sw, false )
         end if
         return (outv.kind <> cast( uint8, MV_NONE ))
     end if

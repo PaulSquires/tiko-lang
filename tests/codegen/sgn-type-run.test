@@ -1,6 +1,6 @@
-'' RUN: sgn over any integer is INTEGER and over a float keeps the float's type, as fbc
-'' types it: it was LONG for all, so 'hex( sgn( clng( -4 ) ), 11 )' printed 000FFFFFFFF and
-'' 'sgn( d ) / 4' integer-divided. Found by build/difflane.sh, seed 235.
+'' RUN: sgn of a CONSTANT folds, and fbc types the fold as INTEGER (or the float's own type), so
+'' 'hex( sgn( clng( -4 ) ), 11 )' is FFFFFFFFFFF; sgn of a VARIABLE is LONG (intrinsic-result-values).
+'' 'sgn( d ) / 4' is a float division either way. Found by build/difflane.sh, seed 235.
 '' Output identical to fbc-modern's.
 '' TEST: cli
 '' ARGS: -target windows-x86_64 tests/codegen/src/sgn-type.bas -o tests/codegen/sgntype.exe

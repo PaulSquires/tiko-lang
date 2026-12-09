@@ -511,7 +511,12 @@ private function ExprIntrinsicType_ _
     case "sgn"
         if isPtr then return Tko.TYPE_NONE
         if isNum = false then return Tko.TYPE_NONE
-        '' A FLOAT keeps its type, ANY INTEGER is INTEGER -- measured; LONG broke 'hex( sgn( l ), 11 )'.
+        '' LONG, measured over every width and both floats -- UNLESS the argument is a CONSTANT, which fbc
+        '' folds: then a float keeps its type and an integer is INTEGER ('hex( sgn( clng( -4 ) ), 11 )').
+        dim as Tko.NodeId sa = cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ) : dim as float64 sd
+        dim as boolean sk = ((c.src <> nullptr) andalso ConstOf128( *c.ast, sa, *c.src, *c.names, c.types->target.pointerBits, c.syms, Tko.SCOPE_GLOBAL, 0, c.types, c.info ).known) orelse ConstFloatOf( *c.ast, sa, sd, 0, c.syms, c.info->ScopeOf( sa ), c.names )
+        if (sk = false) andalso (c.ast->Kind( sa ) = Tko.N_IDENT) andalso (c.info->RefOf( sa ) <> Tko.SYMBOL_NONE) then sk = (c.syms->SymbolAt( c.info->RefOf( sa ) )->kind = cast( uint8, Tko.SYM_CONSTANT ))   '' a FLOAT one ConstFloatOf cannot bind
+        if sk = false then return c.types->Builtin( Tko.TY_LONG )
         if (c.types->Kind( c.types->Unqualify( a0 ) ) = Tko.TK_BUILTIN) andalso IsFloat_( ab ) then return c.types->Unqualify( a0 )
         return c.types->Builtin( Tko.TY_INTEGER )
     '' BIT / BITSET / BITRESET are LONGINT whatever they are given. Measured, over a
@@ -634,20 +639,15 @@ private function ExprIntrinsicType_ _
         if ab = Tko.TY_SINGLE then return c.types->Builtin( Tko.TY_SINGLE )
         return c.types->Builtin( Tko.TY_DOUBLE )
 
-    '' The argument's PROMOTED type: any integer gives INTEGER, a float gives itself.
-    ''
-    '' FRAC IS IN THIS ROW, measured -- '#print typeof( frac( x ) )' is INTEGER for
-    '' every integer width, SINGLE for a single and DOUBLE for a double, exactly as
-    '' abs/int/fix are. (frac of an integer is always 0; the TYPE is still INTEGER.)
-    '' Untyped, 'print frac( d )' declined the whole statement -- PRINT classifies an
-    '' item by its type and had none -- while 'dim as double r = frac( d )' lowered,
-    '' because that one is typed by its DESTINATION. The lowering was there all along.
+    '' The argument's PROMOTED type, measured for all four ('frac' too, though it is 0 over an
+    '' integer): a float gives itself, UINTEGER and ULONGINT give UINTEGER, any other integer
+    '' INTEGER. Untyped, 'print frac( d )' declined; INTEGER, 'print abs( u )' printed signed.
     case "abs", "int", "fix", "frac"
         if ab = Tko.TY_NONE then return iif( c.types->Kind( a0 ) = Tko.TK_ENUM, c.types->Builtin( Tko.TY_INTEGER ), Tko.TYPE_NONE )   '' an ENUM is INTEGER, measured (T53); untyped, 'print abs( e )' vanished
         if IsFloat_( ab ) then return c.types->Builtin( ab )
         '' tiko's int128 KEEPS its type: INTEGER would truncate it (no fbc measurement exists).
         if (ab = Tko.TY_INT128) orelse (ab = Tko.TY_UINT128) then return c.types->Builtin( ab )
-        if IsInt_( ab ) then return c.types->Builtin( Tko.TY_INTEGER )
+        if IsInt_( ab ) then return c.types->Builtin( iif( (ab = Tko.TY_UINTEGER) orelse (ab = Tko.TY_ULONGINT), Tko.TY_UINTEGER, Tko.TY_INTEGER ) )
         return Tko.TYPE_NONE
 
     '' A string function keeps the string KIND it was given.

@@ -486,6 +486,24 @@ function WidthFileExpr_( byref p as Tko.ParserState ) as Tko.NodeId
     if Accept( p, Tko.TK_RPAREN ) = false then return ErrorNode( p, Tko.TKO0401 )
     return KeepIntrinsicTokens( p, MakeStmt( p, Tko.N_INTRINSIC, t.loc, sp ), tok0 )
 end function
+'' '#print typeof( ... )' WITH NO WHOLE GROUP ON ITS LINE -- 'typeof( j' is fbc's error 7, 'typeof( )'
+'' its 9 -- asked BEFORE TypeRef, which would consume a broken group in silence and, unclosed, the
+'' lines after it. The cursor is on 'typeof'. 0 when the group is whole. Here for the parser's cap.
+function PpTypeofGroupErr_( byref p as Tko.ParserState ) as Tko.DiagId
+    dim as int32 depth = 0, i = p.pos + 1
+    if (HasTok( p, i ) = false) orelse (cast( Tko.TokenKind, p.toks->At( i ).kind ) <> Tko.TK_LPAREN) then return Tko.TKO0401
+    if HasTok( p, i + 1 ) andalso (cast( Tko.TokenKind, p.toks->At( i + 1 ).kind ) = Tko.TK_RPAREN) then return Tko.TKO0400
+    while HasTok( p, i )
+        select case cast( Tko.TokenKind, p.toks->At( i ).kind )
+        case Tko.TK_LPAREN : depth += 1
+        case Tko.TK_RPAREN : depth -= 1 : if depth = 0 then return 0
+        case Tko.TK_EOL, Tko.TK_EOF : exit while
+        end select
+        i += 1
+    wend
+    return Tko.TKO0401
+end function
+
 '' Intern the text of the string literal at the cursor, WITHOUT advancing. The
 '' literal pool records the span with the quotes already stripped, and the case is
 '' preserved: an ALIAS keeps exactly the spelling that was written. Moved here from

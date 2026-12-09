@@ -1286,8 +1286,7 @@ private function TypeOfUncached_ _
         '' slot, 'p[i] = 5' declined outright -- 432 statements in one corpus file.
         ''
         '' In -lang fb '[ ]' is only ever pointer indexing, so the type is the pointee.
-        dim as Tko.ListPayload ptr xp = _
-            c.ast->ListOf( id )
+        dim as Tko.ListPayload ptr xp = c.ast->ListOf( id )
         if xp->target <> Tko.NODE_NONE then
             dim as Tko.TypeId pt = TypeOf_( c, xp->target )
             if pt <> Tko.TYPE_NONE then
@@ -1304,8 +1303,7 @@ private function TypeOfUncached_ _
                     '' Only the ARRAY spelling had a case, so 's[i]' over a plain
                     '' string was UNTYPED -- and an untyped target is what makes an
                     '' assignment decline rather than store somewhere wrong.
-                    dim as Tko.BuiltinType sb = _
-                        c.types->BuiltinOf( c.types->Unqualify( pt ) )
+                    dim as Tko.BuiltinType sb = c.types->BuiltinOf( c.types->Unqualify( pt ) )
                     if (sb = Tko.TY_USTRING) orelse (sb = Tko.TY_FIXUSTR) then
                         t = c.types->Builtin( Tko.TY_USHORT )
                     else
@@ -1377,6 +1375,8 @@ private function TypeOfUncached_ _
                         end if
                     end if
                 end if
+                '' A CONST STRING's character is CONST, measured: 'cs[ k ]' is CONST UBYTE, '@cs[ k ]' CONST UBYTE PTR.
+                if (t <> Tko.TYPE_NONE) andalso (c.types->Kind( pt ) <> Tko.TK_POINTER) andalso (c.types->Kind( pt ) <> Tko.TK_UDT) andalso (c.types->IsConst( pt ) orelse ((c.types->Kind( pt ) = Tko.TK_ARRAY) andalso c.types->IsConst( c.types->Inner( pt ) ))) then t = c.types->Qualify( t, Tko.TF_CONST )
             end if
         end if
 

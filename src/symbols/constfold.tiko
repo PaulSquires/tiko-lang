@@ -1252,9 +1252,10 @@ function ConstOf128 _
         '' which is the honest one for them.
         if syms = nullptr then return CVNone_( )
         if depth >= 16 then return CVNone_( )
-        dim as Tko.InternId inm = _
-            ast.IdentOf( id )->name
-        dim as Tko.SymbolId csid = syms->Lookup( scope_, inm )
+        dim as Tko.InternId inm = ast.IdentOf( id )->name
+        '' A caller with 'info' after Resolve has the name's BINDING, which needs no scope (intrinsics.tiko 'sgn').
+        dim as Tko.SymbolId csid = iif( info <> nullptr, info->RefOf( id ), Tko.SYMBOL_NONE )
+        if csid = Tko.SYMBOL_NONE then csid = syms->Lookup( scope_, inm )
         if csid = Tko.SYMBOL_NONE then return CVNone_( )
         dim as Tko.Symbol ptr cs = syms->SymbolAt( csid )
         if cs = nullptr then return CVNone_( )

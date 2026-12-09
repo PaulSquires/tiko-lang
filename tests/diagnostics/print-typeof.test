@@ -1,0 +1,36 @@
+'' '#print typeof( x )' PRINTS THE TYPE, at that point in that scope -- fbc's; tiko printed the
+'' line as written (found investigating fbc #529). The preprocessor passes the line to the parser
+'' and Check reports it (symbols/pptypeof.tiko). Every expected text is fbc 1.10.1's; the inner
+'' 'h' of a SCOPE is its own STRING, and 'typeof( this )' is the UDT, not the pointer tiko gave.
+'' A pointer to a bare ZSTRING is 'ZSTRING * 8 PTR' -- fbc's own suite records that spelling.
+'' TEST: cli
+'' ARGS: -c tests/diagnostics/src/print-typeof.bas -o tests/diagnostics/src/print-typeof.o
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: note TKO0315: #print INTEGER
+'' EXPECT-OUT: note TKO0315: #print STRING
+'' EXPECT-OUT: note TKO0315: #print ZSTRING * 5
+'' EXPECT-OUT: note TKO0315: #print WSTRING * 3
+'' EXPECT-OUT: note TKO0315: #print STRING * 4
+'' EXPECT-OUT: note TKO0315: #print CONST INTEGER CONST PTR
+'' EXPECT-OUT: note TKO0315: #print T
+'' EXPECT-OUT: note TKO0315: #print T
+'' EXPECT-OUT: note TKO0315: #print NS.Q
+'' EXPECT-OUT: note TKO0315: #print E
+'' EXPECT-OUT: note TKO0315: #print SINGLE
+'' EXPECT-OUT: note TKO0315: #print DOUBLE
+'' EXPECT-OUT: note TKO0315: #print FUNCTION(AS INTEGER) AS LONG
+'' EXPECT-OUT: note TKO0315: #print SUB(AS SHORT, BYREF AS DOUBLE)
+'' EXPECT-OUT: note TKO0315: #print TYPEOF(SUB(AS SHORT, BYREF AS DOUBLE)) PTR
+'' EXPECT-OUT: note TKO0315: #print DOUBLE
+'' EXPECT-OUT: note TKO0315: #print ZSTRING * 4
+'' EXPECT-OUT: note TKO0315: #print INTEGER PTR
+'' EXPECT-OUT: note TKO0315: #print STRING
+'' EXPECT-OUT: note TKO0315: #print INTEGER
+'' EXPECT-OUT: note TKO0315: #print W
+'' EXPECT-OUT: note TKO0315: #print W PTR
+'' EXPECT-OUT: note TKO0315: #print ZSTRING * 8 PTR
+'' EXPECT-OUT: note TKO0315: #print WSTRING * 4 PTR
+'' EXPECT-OUT: note TKO0315: #print FUNCTION() BYREF AS LONG
+'' EXPECT-OUT: note TKO0315: #print SUB(() AS INTEGER, AS ZSTRING)
+'' EXPECT-OUT: note TKO0315: #print ZSTRING
+'' EXPECT-NOT: TKO0315: #print typeof
