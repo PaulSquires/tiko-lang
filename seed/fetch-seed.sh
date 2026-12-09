@@ -84,8 +84,20 @@ fi
 
 OUTD="$DEST/$HOST"
 rm -rf "$OUTD"; mkdir -p "$OUTD"
+# A .zip needs unzip, which Git for Windows no longer ships: the GitHub windows runner's
+# Git Bash answered 'unzip: command not found' (Dec 2026, seed-11). Windows' own tar.exe
+# is bsdtar and reads zip; Git Bash's tar is GNU tar and does not, so it is named by path.
+unzip_seed( ) {
+    if command -v unzip > /dev/null 2>&1; then
+        ( cd "$OUTD" && unzip -q "$DL/$ASSET" )
+    elif [ -n "$SYSTEMROOT" ] && [ -x "$(cygpath -u "$SYSTEMROOT" 2>/dev/null)/System32/tar.exe" ]; then
+        ( cd "$OUTD" && "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$DL/$ASSET")" )
+    else
+        fail "no unzip (and no Windows tar.exe) to unpack $ASSET"
+    fi
+}
 case "$ASSET" in
-    *.zip)    ( cd "$OUTD" && unzip -q "$DL/$ASSET" ) ;;
+    *.zip)    unzip_seed || fail "cannot unpack $ASSET" ;;
     *.tar.gz) tar -xzf "$DL/$ASSET" -C "$OUTD" ;;
     *) fail "unknown archive type: $ASSET" ;;
 esac
