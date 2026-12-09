@@ -791,7 +791,19 @@ sub PageSet.Layout( byval x0 as long, byval y0 as long, byval pw as long, byval 
     dim as long gap = tkForm_Scale( Form, PS_GAP ), capW = tkForm_Scale( Form, PS_LABEL_W )
     dim as long bw = tkForm_Scale( Form, PS_BTN_W )
     dim as long colW = (pw - gap) \ 2
-    if capW > colW \ 2 then capW = colW \ 2               ' one caption width: full rows' controls line up with half rows'
+    ' one caption width per page, so full rows' controls line up with half rows': PS_LABEL_W, or the
+    ' widest caption when that is wider (a translation, a long label), up to 2/3 of a column -- past
+    ' that the caption is cut with an ellipsis, so the control keeps a third
+    if capW > colW \ 2 then capW = colW \ 2
+    dim as long widest = 0
+    for i as long = 0 to Rows.Count( ) - 1
+        if (Rows[i].Page <> Cur) orelse (Rows[i].Lbl = 0) orelse (Rows[i].ListIdx >= 0) then continue for
+        dim as long lw, lh
+        tkLabel_GetIdealSize( Rows[i].Lbl, lw, lh )
+        if lw > widest then widest = lw
+    next
+    if widest + gap > capW then capW = widest + gap
+    if capW > (colW * 2) \ 3 then capW = (colW * 2) \ 3
     dim as long y = 0, col = 0, lineH = 0
     for i as long = 0 to Rows.Count( ) - 1
         dim as PageRow r = Rows[i]
