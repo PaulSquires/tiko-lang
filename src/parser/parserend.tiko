@@ -5,6 +5,7 @@
 
 #import "std/containers"
 #include once "parser/parser.ti"
+#include once "parser/intrinsics.ti"
 #include once "support/text.ti"
 
 namespace Tko.Parse
@@ -109,6 +110,56 @@ function ErrAssignStmt_ _
     if HasTok( p, p.pos + 1 ) = false then return false
     dim as Tko.TokenKind nk = cast( Tko.TokenKind, p.toks->At( p.pos + 1 ).kind )
     return ((nk = Tko.TK_EQ) orelse (nk = Tko.TK_FATARROW))
+end function
+
+'' 'err = n', the statement (parser.tiko says why it is one). Its TOKENS ARE KEPT in a member body:
+'' over a FIELD named err it is the field's assignment, which RewriteShadowedIntrinsic_ reads again.
+function ErrAssignNode_( byref p as Tko.ParserState ) as Tko.NodeId
+    dim as int32 tok0 = p.pos
+    dim as Tko.SourceLoc at = Cur( p ).loc
+    Advance( p )
+    Advance( p )
+    dim as Tko.StmtPayload erp
+    erp.op = cast( uint16, Tko.KW_ERR )
+    erp.a = Expression( p )
+    dim as Tko.NodeId n = MakeStmt( p, Tko.N_INTRINSIC, at, erp )
+    if p.memberDepth > 0 then p.ast->RecordTokens( n, tok0, p.pos - 1 )
+    return n
+end function
+
+'' A FUNCTION INTRINSIC'S NAME BEING ASSIGNED -- 'len = 7', 'str &= "x"' -- is a FIELD of that name,
+'' written unqualified in a method (discussion #9). Measured, fbc-modern 1.20, 2026-12-09: every
+'' one of the 93 keywords fbc takes as a field name assigns and reads the field there. No function
+'' intrinsic begins a statement, nor does a statement one with '=>' or 'op=' after it (plain '='
+'' is the branch above), so the token settles it; Resolve decides what the name is. 'err = n' is a statement of its own (ErrAssignStmt_).
+function BuiltinNameAssigned_ _
+    ( byref p as Tko.ParserState, byval k as Tko.TokenKind ) as boolean
+
+    if (p.memberDepth = 0) orelse (k = Tko.KW_ERR) orelse (Tko.KeywordClassOf( k ) <> Tko.KWCLASS_INTRINSIC) then return false
+    if HasTok( p, p.pos + 1 ) = false then return false   '' a statement one too: 'width => 8', 'color += 1'
+    select case cast( Tko.TokenKind, p.toks->At( p.pos + 1 ).kind )
+    case Tko.TK_EQ, Tko.TK_FATARROW, Tko.TK_PLUSEQ, Tko.TK_MINUSEQ, Tko.TK_STAREQ, _
+         Tko.TK_SLASHEQ, Tko.TK_BSLASHEQ, Tko.TK_CARETEQ, Tko.TK_AMPEQ
+        return true
+    end select
+    return false
+end function
+
+'' ...AND READ: 'print input', 'n = open + 1', 'q = threadcall' in a method. The other function
+'' intrinsics already read as a name when no '(' follows; these four parse their own forms, which
+'' always go on with a '(', a callee or a channel -- so anything else after one, in a member body,
+'' is the field. Measured with the assignments above.
+function BuiltinNameRead_( byref p as Tko.ParserState, byval k as Tko.TokenKind ) as boolean
+    if p.memberDepth = 0 then return false
+    select case k
+    case Tko.KW_INPUT, Tko.KW_WINPUT, Tko.KW_OPEN, Tko.KW_THREADCALL
+    case else : return false
+    end select
+    if HasTok( p, p.pos + 1 ) = false then return true
+    select case cast( Tko.TokenKind, p.toks->At( p.pos + 1 ).kind )
+    case Tko.TK_LPAREN, Tko.TK_IDENT, Tko.TK_DOT, Tko.TK_HASH, Tko.KW_BASE : return false
+    end select
+    return true
 end function
 
 '' TOKENS LEFT ON THE LINE AFTER A WHOLE STATEMENT are fbc's error 3, "Expected

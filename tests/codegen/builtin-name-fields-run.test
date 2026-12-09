@@ -1,0 +1,15 @@
+'' A field named like a built-in, written unqualified in a method (discussion #9 bug 4): 'err = x'
+'' set the runtime error number (a string one was TKO0994), and 'len = 7', 'str &= ...', reads of
+'' 'input' / 'open' / 'threadcall' and 'width => 8' were refused. Output is fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/builtin-name-fields.bas -o tests/codegen/builtinnamefields.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/builtinnamefields.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: Bad: x
+'' EXPECT-RUN-OUT:  9             2            ab             12
+'' EXPECT-RUN-OUT:  5             6             12            8
+'' EXPECT-RUN-OUT:  9             2            ab
+'' EXPECT-RUN-OUT:  5
+'' EXPECT-RUN-OUT:  4
