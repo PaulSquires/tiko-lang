@@ -1196,13 +1196,13 @@ sub InitSharedGlobal _
                 return
             end if
         end if
-        '' ...UNLESS THE MODULE INITIALISER IS GOING TO CONSTRUCT IT. A constructor call
-        '' is not foldable to bytes and never will be; it was recorded above and is
-        '' emitted in EmitModuleInit_, so declining here would count a statement that is
-        '' in fact lowered.
+        '' ...UNLESS THE MODULE INITIALISER IS GOING TO CONSTRUCT IT. A constructor call is not
+        '' foldable to bytes and never will be, nor is a field list over a type holding a string;
+        '' both are emitted in EmitModuleInit_, so declining here would count a lowered statement.
         dim as int32 mInit = c.ix.modInitAt.Find( cast( uint32, g ) + 1 )
         if mInit >= 0 then
             if cast( Tko.NodeId, c.modInitCall[mInit] ) <> Tko.NODE_NONE then return
+            if NoteFieldListInit_( c, mInit, sid, init ) then return   '' lowermodinit.tiko
         end if
         SkipHere( c )
         return

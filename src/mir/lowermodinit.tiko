@@ -64,6 +64,13 @@ sub EmitModuleInit_( byref c as Ctx )
 
             if c.types->Kind( gt ) = Tko.TK_UDT then
                 if isCtor then
+                    '' A FIELD LIST over a type holding a string -- NoteFieldListInit_.
+                    if i < c.modInitCall.Count then
+                        if FieldListInit_( c, gt, cast( Tko.NodeId, c.modInitCall[i] ) ) then
+                            EmitFieldListInit_( c, ga, gt, cast( Tko.NodeId, c.modInitCall[i] ) )
+                            continue for
+                        end if
+                    end if
                     '' A NAMED CONSTRUCTOR FIRST. See the note in InitSharedGlobal: the
                     '' declaration chose one, and the zero-arity lookup below would run
                     '' a different constructor and drop the arguments.
@@ -123,6 +130,11 @@ sub EmitModuleInit_( byref c as Ctx )
                     dim as Tko.NodeId lic = cast( Tko.NodeId, c.modInitCall[i] )
                     if ArrayCtorList_( c, gt, lic ) then
                         EmitArrayCtorList_( c, ga, gt, lic )
+                        continue for
+                    end if
+                    '' ...AND A LIST OF FIELD LISTS -- NoteFieldListInit_.
+                    if FieldListInit_( c, gt, lic ) then
+                        EmitFieldListInit_( c, ga, gt, lic )
                         continue for
                     end if
                 end if
@@ -257,6 +269,95 @@ sub EmitArrayCtorList_ _
         if ok = false then SkipHere( c )
     next
     EmitArrayElemsAt_( c, ga, at, true, lp->count )
+end sub
+
+'' A FIELD LIST OVER A TYPE HOLDING A VAR-LEN STRING, IN STATIC STORAGE -- A TIKO EXTENSION
+'' (discussion #9). fbc refuses all of these with its error 24:
+''
+''     dim shared as T one = ( "x" )
+''     dim shared as T arr( 0 to 1 ) = { ( "x" ), ( "y" ) }
+''
+'' A string is not a byte image, so the aggregate folder cannot write one into the global and
+'' the declaration declined -- an internal error, while the same line as a local, or as a static
+'' in a procedure, was built by code. Here it is built by code too: in the module initialiser,
+'' in declaration order, by the local brace list's own rules (LowerUdtElemInit_,
+'' LowerUdtArrayInit_), and destroyed in the finaliser like any constructed global. Check has
+'' already asked for constants (TKO0778), so nothing it reads is set later by the program.
+'' Called where InitSharedGlobal would decline: what folds still folds.
+function FieldListInit_ _
+    ( byref c as Ctx, byval t as Tko.TypeId, byval init as Tko.NodeId ) as boolean
+
+    if (t = Tko.TYPE_NONE) orelse (init = Tko.NODE_NONE) then return false
+    dim as Tko.TypeId u = c.types->Unqualify( t )
+    select case c.ast->Kind( init )
+    case Tko.N_TUPLE, Tko.N_PAREN
+        return c.types->Kind( u ) = Tko.TK_UDT
+    case Tko.N_INITIALIZER
+        if (c.types->Kind( u ) <> Tko.TK_ARRAY) orelse c.types->IsDynArray( u ) then return false
+        return c.types->Kind( c.types->Unqualify( c.types->Inner( u ) ) ) = Tko.TK_UDT
+    end select
+    return false
+end function
+
+'' Records the list as the global's construction, for EmitModuleInit_. True when it was one.
+function NoteFieldListInit_ _
+    ( byref c as Ctx, byval mInit as int32, byval sid as Tko.SymbolId, byval init as Tko.NodeId ) as boolean
+
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if s = nullptr then return false
+    if FieldListInit_( c, s->type_, init ) = false then return false
+    c.modInitCall[mInit] = cast( uint32, init )
+    return true
+end function
+
+'' The list's construction, at the global's address. AN ELEMENT THE LIST DOES NOT NAME is
+'' default-constructed first, as the module initialiser builds any array of the type; the named
+'' ones are built once, from their lists.
+sub EmitFieldListInit_ _
+    ( byref c as Ctx, byref ga as MirValue, byval t as Tko.TypeId, byval init as Tko.NodeId )
+
+    dim as int32 sm = c.strTemps.Count, wm = c.wstrTemps.Count, um = c.udtTemps.Count
+    dim as Tko.TypeId u = c.types->Unqualify( t )
+    dim as boolean ok = false
+    if c.types->Kind( u ) = Tko.TK_UDT then
+        ok = LowerUdtElemInit_( c, ga, u, init )
+    else
+        dim as Tko.TypeId el = c.types->Unqualify( c.types->Inner( u ) )
+        dim as int32 n = c.types->ElemCount( u )
+        dim as int32 esz = SizeOfType( c, el )
+        if (n > 0) andalso (esz > 0) andalso ArrayElemNeedsInit_( c, u ) then
+            dim as ubyte named( 0 to n - 1 )
+            if c.types->types[cast( int32, u )].dims > 1 then
+                dim as containers.Array( of uint32 ) leaves, lidx
+                ArrayInitLeaves_( c, u, init, leaves, lidx )
+                for k as int32 = 0 to lidx.Count - 1
+                    if cast( int32, lidx[k] ) < n then named( cast( int32, lidx[k] ) ) = 1
+                next
+            else
+                dim as int32 listed = c.ast->ListOf( init )->count
+                for k as int32 = 0 to iif( listed < n, listed, n ) - 1 : named( k ) = 1 : next
+            end if
+            dim as Tko.SymbolId ct = StructorWithArity( c, StructorOf( c, el, "__ctor" ), 0 )
+            for k as int32 = 0 to n - 1
+                if named( k ) <> 0 then continue for
+                dim as MirInst fa
+                fa.op = cast( uint16, M_FIELD_ADDR ) : fa.ty = cast( uint8, MT_PTR )
+                fa.a = ga : fa.imm = k * esz
+                dim as MirValue ea = Emit( c, fa )
+                if ea.kind = cast( uint8, MV_NONE ) then continue for
+                if ct <> Tko.SYMBOL_NONE then
+                    dim as containers.Array( of uint32 ) none_
+                    EmitStructorCall( c, ct, -1, @ea, @none_ )
+                else
+                    CallImplicitCtor_( c, el, ea )
+                end if
+            next
+        end if
+        ok = LowerUdtArrayInit_( c, -1, u, init, @ga )
+    end if
+    '' Each list's temporaries die here, since no statement end follows.
+    ReleaseUdtTemps_( c, um ) : ReleaseWstrTemps_( c, wm ) : ReleaseStrTemps_( c, sm )
+    if ok = false then SkipHere( c )
 end sub
 
 '' The priority a module structor WROTE, from the parser's side table, or 0 for none.

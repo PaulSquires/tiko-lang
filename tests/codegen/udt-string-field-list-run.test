@@ -1,0 +1,27 @@
+'' A FIELD LIST OVER A TYPE HOLDING A VAR-LEN STRING (discussion #9), a tiko extension: fbc
+'' refuses each with its error 24. 'dim shared' arrays of one were an internal error (TKO0994,
+'' N_VAR); scalars were TKO0757; a static scalar in a procedure lost its text. Every storage
+'' class now builds: shared and namespace ones in the module initialiser, statics under their
+'' guard, locals where declared, and a destructor runs in reverse at exit.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/udt-string-field-list.bas -o tests/codegen/udtstringfieldlist.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/udtstringfieldlist.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: xy
+'' EXPECT-RUN-OUT: uxuy
+'' EXPECT-RUN-OUT: print 1[?]
+'' EXPECT-RUN-OUT: input 2[]
+'' EXPECT-RUN-OUT: cls 3[c]
+'' EXPECT-RUN-OUT: konst
+'' EXPECT-RUN-OUT: abcd
+'' EXPECT-RUN-OUT: inner 3
+'' EXPECT-RUN-OUT: ns0ns1
+'' EXPECT-RUN-OUT: qs8
+'' EXPECT-RUN-OUT: changed
+'' EXPECT-RUN-OUT: la0la1lssa1ss
+'' EXPECT-RUN-OUT: la0la1lssa1ss+
+'' EXPECT-RUN-OUT: n0n1
+'' EXPECT-RUN-OUT: dtor n1
+'' EXPECT-RUN-OUT: dtor n0

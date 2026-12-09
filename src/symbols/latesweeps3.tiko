@@ -1159,12 +1159,8 @@ private sub CheckAggregateInitFields_( byref c as Ctx )
         '' structs/derived-ptr-assign.bas writes exactly that, and the differential scan
         '' caught this rule refusing it -- the same distinction TKO0746 needed.
         if DeclaresAnywhere_( c, ValueType_( c, s->type_ ), "__ctor" ) then continue for
-        dim as Symbol ptr sf = UdtHoldsKind_( c, s->type_, true, 0 )
-        if sf <> nullptr then
-            c.diags->Report( TKO0757, PointRange( c.ast->Loc( item ) ), _
-                             c.names->Spelling( s->name ) )
-            continue for
-        end if
+        '' A VAR-LEN STRING FIELD IS FILLED BY CODE, a tiko extension (discussion #9; fbc's error 24
+        '' at every storage class, which was TKO0757 here): mir/lowermodinit.tiko's FieldListInit_.
         if (c.ast->Kind( ip->b ) <> N_INITIALIZER) andalso (UdtHasCtorField_( c, s->type_, 0 ) <> nullptr) then
             c.diags->Report( TKO0965, PointRange( c.ast->Loc( item ) ), c.names->Spelling( s->name ) )
             continue for
@@ -1223,22 +1219,24 @@ end sub
 
 '' Filled from the image: no constructor runs over it, written or implicit. Anything this
 '' does not recognise answers no, which only ever means not judged.
+'' 'strOk': a var-len string FIELD counts -- filled by code (discussion #9), but from the constants
+'' any static needs: 'dim shared as T t = ( sv )' would read sv before the program set it.
 private function LoaderFilled_ _
-    ( byref c as Ctx, byval t as TypeId, byval depth as int32 ) as boolean
+    ( byref c as Ctx, byval t as TypeId, byval depth as int32, byval strOk as boolean = false ) as boolean
 
     if (t = TYPE_NONE) orelse (depth > 8) then return false
     dim as TypeId u = c.types->Unqualify( t )
     if c.types->IsDynArray( u ) then return false
     select case c.types->Kind( u )
     case TK_ARRAY
-        return LoaderFilled_( c, c.types->Inner( u ), depth + 1 )
+        return LoaderFilled_( c, c.types->Inner( u ), depth + 1, strOk )
     case TK_POINTER
         return true
     case TK_BUILTIN
         '' A VAR-LEN STRING cannot be initialised at all -- TKO0628, fbc's 87.
         select case c.types->BuiltinOf( u )
         case TY_STRING, TY_USTRING
-            return false
+            return strOk andalso (depth > 0)
         end select
         return true
     case TK_UDT
@@ -1269,7 +1267,7 @@ private function LoaderFilled_ _
                     end if
                 end if
             end if
-            if LoaderFilled_( c, f->type_, depth + 1 ) = false then return false
+            if LoaderFilled_( c, f->type_, depth + 1, strOk ) = false then return false
         end if
         cur = f->nextInScope
     wend
@@ -1445,7 +1443,9 @@ private sub CheckStaticInitConst_( byref c as Ctx )
             c.ast->StmtOf( item )
         if ip->b = NODE_NONE then continue for
         if StaticStorage_( c, s ) = false then continue for
-        if LoaderFilled_( c, s->type_, 0 ) = false then continue for
+        dim as NodeKind ik = c.ast->Kind( ip->b )
+        dim as boolean fieldList = (ik = N_TUPLE) orelse (ik = N_PAREN) orelse (ik = N_INITIALIZER)
+        if LoaderFilled_( c, s->type_, 0, fieldList ) = false then continue for
         dim as TypeId vt = c.types->Unqualify( s->type_ )
         if c.types->Kind( vt ) = TK_ARRAY then vt = c.types->Unqualify( c.types->Inner( vt ) )
 

@@ -1,8 +1,8 @@
-'' WHAT AN AGGREGATE INITIALIZER CANNOT FILL -- both fbc's error 24, and the two halves
-'' differ in exactly one way, which was measured: a VAR-LEN STRING field is refused
-'' wherever the variable lives, while a BITFIELD is refused only when the storage is
-'' static. A local aggregate is filled by generated code rather than by the loader, and
-'' fbc will do that for a bitfield but not for a string.
+'' WHAT AN AGGREGATE INITIALIZER CANNOT FILL. A BITFIELD is refused only when the storage
+'' is static (fbc's error 24): a local aggregate is filled by generated code rather than by
+'' the loader, and fbc will do that for a bitfield. A VAR-LEN STRING field fbc refuses
+'' wherever the variable lives; tiko fills it by code at every storage class (discussion #9,
+'' a tiko extension -- was TKO0757), from the constants any static initializer needs.
 type HasString
     s as string
 end type
@@ -28,14 +28,15 @@ end type
 constructor HasStringAndCtor( byval n as integer )
 end constructor
 dim shared viaCtor as HasStringAndCtor = ( 5678 )
-'' Refused: a var-len string field, from a literal or a variable, at any storage.
+'' Accepted (tiko extension): a var-len string field, from a literal, at any storage.
 dim shared fromLiteral as HasString = ( "123" )
+'' Refused: static storage, from a variable -- TKO0778, as any static's initializer.
 dim shared fromVar as HasString = ( sv )
 '' Refused: a bitfield in static storage, written either way.
 dim shared bitStatic as HasBitfield = ( 1, 0 )
 var shared bitTypeIni = type<HasBitfield>( 1, 0 )
 sub localScope( )
-    '' Refused here too: the string does not care where the variable lives.
+    '' Accepted (tiko extension), as the shared one is.
     dim localString as HasString = ( "123" )
     '' Accepted: a LOCAL bitfield is filled by generated code.
     dim localBits as HasBitfield = ( 1, 0 )

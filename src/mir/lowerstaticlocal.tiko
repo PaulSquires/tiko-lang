@@ -283,6 +283,12 @@ function LowerStaticLocalInit_ _
             if ctors <> Tko.SYMBOL_NONE then constructed = LowerConvCtorInit_( c, -1, t, init_, @ga )
         end select
     end if
+    '' ...OR A FIELD LIST over a type holding a string, a tiko extension (lowermodinit.tiko's
+    '' FieldListInit_): 'static as T v = ( "x" )' was default-constructed and the text lost.
+    if (constructed = false) andalso isUdt andalso FieldListInit_( c, t, init_ ) then
+        constructed = LowerUdtElemInit_( c, ga, t, init_ )
+        if constructed = false then SkipHere( c )
+    end if
     if constructed = false then
         if isUdt then
             dim as Tko.SymbolId ct = StructorWithArity( c, ctors, 0 )
