@@ -11,12 +11,16 @@
 ' restores (modified, one undo from the disk), Cancel keeps it for next time, No throws it away;
 ' the session file is checkpointed while running. P2: a modified buffer another program rewrites
 ' reloads with its edits one undo away; a WriteAtomic temporary beside an open file is offered too.
+' P3: with backup_generations set, a save keeps the version it replaces (pruned); File > Earlier
+' Versions... lists them and restores one as an undoable change.
 #module "selftest"
 
 #import "std/containers"
 #import "std/fs"
 #import "std/strings"
 #import "tkc/recovery"
+#import "tkc/backups"
+#import "tkc/cmdids"
 #import "tkc/session"
 #import "tka/documents"
 #import "tka/mainwin"
@@ -24,6 +28,7 @@
 #import "vendor/tkControls/tkTest"
 #import "vendor/tkControls/tkMessageBox"
 using containers
+using cmdids
 using tkApp
 using tkHost
 using tkTest
@@ -227,6 +232,45 @@ public sub RecoveryPass( byref t as Tally, byval sc as single )
         Answer( MBX_IDNO )
         mw.OfferRecovery( )
         t.Check( (fs.Exists( tmpC ) = false) andalso ((dc = 0) orelse (dc->Main.Text( ) = "old c" & nl)), P( sc, "recovery: No deletes a cut-off save, the buffer untouched" ) )
+        mw.Destroy( )
+    end scope
+
+    ' ---- P3: earlier versions kept on save (off by default), File > Earlier Versions... restores one
+    scope
+        dim as mainwin.Window mw
+        dim as TK_HOST ptr h = RecoveryWindow( mw, cfg, sc )
+        if h = 0 then exit sub
+        dim as ustring pathV = fs.PathJoin( dir_, "versions v.tiko" )
+        WriteBytes( pathV, "v0" & nl )
+        dim as DocRef dv = 0
+        if mw.OpenFile( pathV ) then dv = mw.FindOpen( pathV )
+        t.Check( dv <> 0, P( sc, "versions: file opened" ) )
+        if dv = 0 then
+            mw.Destroy( )
+            exit sub
+        end if
+        t.Check( mw.Prefs.BackupGenerations = 0, P( sc, "versions: off by default" ) )
+        dv->Main.ReplaceAllText( "v1" & nl )
+        discard mw.SaveDoc( dv, false )
+        t.Check( backups.List( cfg, pathV ).Count( ) = 0, P( sc, "versions: off, a save keeps nothing" ) )
+        t.Check( mw.CanRun( Cmd.FileVersions ) andalso mw.Execute( Cmd.FileVersions ) andalso (mw.Chooser.IsOpen( ) = false) andalso _
+                 (instr( mw.Message, "backup_generations" ) > 0), P( sc, "versions: none kept, off: the note says how to turn it on: " & mw.Message ) )
+
+        mw.Prefs.BackupGenerations = 2
+        for i as long = 2 to 4
+            dv->Main.ReplaceAllText( "v" & i & nl )
+            t.Check( mw.SaveDoc( dv, false ), P( sc, "versions: saved v" & i ) )
+        next
+        dim as Array( of backups.Version ) vs = backups.List( cfg, pathV )
+        t.Check( (vs.Count( ) = 2) andalso (fs.ReadAllText( vs[0].File ).ValueOr( "" ) = "v3" & nl) andalso (fs.ReadAllText( vs[1].File ).ValueOr( "" ) = "v2" & nl), _
+                 P( sc, strings.Format( "versions: each save kept the version it replaced, pruned to 2 ({})", vs.Count( ) ) ) )
+        t.Check( mw.Execute( Cmd.FileVersions ) andalso mw.Chooser.IsOpen( ) andalso (mw.Choosing = mainwin.PickKind.Versions) andalso (mw.Chooser.ShownCount( ) = 2), _
+                 P( sc, "versions: the command lists them" ) )
+        mw.Chosen( 1 )
+        t.Check( (dv->Main.Text( ) = "v2" & nl) andalso dv->IsModified( ) andalso (fs.ReadAllText( pathV ).ValueOr( "" ) = "v4" & nl), _
+                 P( sc, "versions: the older one restored, modified, the file untouched" ) )
+        dv->Main.Undo( )
+        t.Check( (dv->Main.Text( ) = "v4" & nl) andalso (dv->IsModified( ) = false), P( sc, "versions: one undo is the text it replaced" ) )
         mw.Destroy( )
     end scope
 end sub

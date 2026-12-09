@@ -1,0 +1,82 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' backupwire -- earlier versions (docs/tkEdit/BACKUP.md O3, P3). With [files] backup_generations > 0
+' (off by default, author 2026-12-09), SaveDoc first keeps the version on disk in <config>/backups
+' (tkc/backups). File > Earlier Versions... lists the active file's, newest first; picking one puts
+' its text in the buffer as ONE UNDOABLE CHANGE, not saved: Ctrl+Z is the text it replaced.
+#module "mainwin"
+
+#import "std/containers"
+#import "std/fs"
+#import "std/outcome"
+#import "std/strings"
+#import "tkc/i18n"
+#import "tkc/backups"
+#import "tkc/cmdids"
+#import "tkc/docencoding"
+#import "tka/documents"
+using containers
+using outcome
+using cmdids
+
+' Before path is written over: FALSE when a version should have been kept and was not.
+function Window.KeepVersion( byref path as const ustring ) as boolean
+    return backups.Keep( ConfigDir, path, Prefs.BackupGenerations )
+end function
+
+' File > Earlier Versions...: the active file's, in the chooser -- or a note that there are none.
+sub Window.ShowVersions( )
+    dim as DocRef d = this.Active( )
+    if (d = 0) orelse (len( d->Path ) = 0) then exit sub
+    Versions = backups.List( ConfigDir, d->Path )
+    VersionsOf = d->Path
+    if Versions.Count( ) = 0 then
+        if Prefs.BackupGenerations <= 0 then
+            this.SetMessage( strings.Format( i18n.Tr( "message.no_versions_off", "{0}: no earlier versions kept; backup_generations in settings.toml is 0" ), d->DisplayName( ) ) )
+        else
+            this.SetMessage( strings.Format( i18n.Tr( "message.no_versions", "{0}: no earlier versions kept yet; one is kept each time it is saved" ), d->DisplayName( ) ) )
+        end if
+        exit sub
+    end if
+    this.OpenChooser( PickKind.Versions )
+end sub
+
+' The version picked: its text replaces the buffer's as one undoable change (read as a file is, so
+' its encoding is found; the buffer keeps its own encoding and line ending for the next save).
+function Window.RestoreVersion( byval tag as long ) as boolean
+    if (tag < 0) orelse (tag >= Versions.Count( )) then return false
+    dim as DocRef d = this.FindOpen( VersionsOf )
+    if d = 0 then return false
+    dim as backups.Version v = Versions[tag]
+    dim as Result( of docencoding.LoadedText, fs.FsError ) r = docencoding.LoadFile( v.File )
+    if r.IsOk( ) = false then
+        this.SetMessage( fs.PathFileName( v.File ) & ": " & r.Failure( ).Message( ) )
+        return false
+    end if
+    this.ShowDoc( d )
+    dim as ustring stamp = backups.LocalStamp( v.Ms )
+    if d->Main.Text( ) = r.Value( ).Text then
+        this.SetMessage( strings.Format( i18n.Tr( "message.version_same", "{0}: the version of {1} is what the buffer holds" ), d->DisplayName( ), stamp ) )
+        return true
+    end if
+    d->Main.ReplaceAllText( r.Value( ).Text )
+    if d->Designer then
+        if d->Designer->LoadText( d->Main.Text( ) ) = false then d->DropDesigner( )
+    end if
+    if d->Report then
+        if d->Report->LoadText( d->Main.Text( ) ) = false then d->DropReport( )
+    end if
+    dim as ustring undoKey = this.ShortcutText( Cmd.Undo )
+    if len( undoKey ) = 0 then undoKey = i18n.Tr( "menu.Undo", "Undo" )
+    this.SetMessage( strings.Format( i18n.Tr( "message.version_restored", "{0}: the version of {1} restored, not saved; {2} brings back what it replaced" ), _
+                     d->DisplayName( ), stamp, undoKey ) )
+    this.Layout( )
+    this.ShowTitle( )
+    this.ShowStatus( )
+    return true
+end function

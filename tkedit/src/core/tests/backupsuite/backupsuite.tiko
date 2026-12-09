@@ -1,0 +1,68 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+' backupsuite -- tkc/backups in a temp config folder: off keeps nothing; a save keeps the version on
+' disk; an unchanged file is not kept twice; the store is pruned to the generations asked for,
+' newest kept; versions list newest first; another file's versions and stray names are ignored.
+#module "backupsuite"
+
+#import "std/containers"
+#import "std/fs"
+#import "tkc/backups"
+#import "../tally"
+using containers
+
+public sub Run( byref c as tally.Checker )
+    c.Begin( "backups" )
+
+    dim as longint ms
+    c.Check( backups.VersionTime( "main.tiko.1765301234567.bak", "main.tiko", ms ) andalso (ms = 1765301234567), "a version's name gives its time" )
+    c.Check( (backups.VersionTime( "main.tiko.176530123456.bak", "main.tiko", ms ) = false) andalso _
+             (backups.VersionTime( "main.tiko.17653012345x7.bak", "main.tiko", ms ) = false) andalso _
+             (backups.VersionTime( "other.tiko.1765301234567.bak", "main.tiko", ms ) = false), "12 digits, a non-digit, another file's: not versions" )
+    c.Check( len( backups.LocalStamp( 1765301234567 ) ) = 19, "a local stamp is yyyy-mm-dd hh:mm:ss: " & backups.LocalStamp( 1765301234567 ) )
+
+    dim as fs.FsResultUStr tmp = fs.CreateTempDir( "tkbak" )
+    c.Check( tmp.IsOk( ), "temp folder" )
+    if tmp.IsOk( ) = false then exit sub
+    dim as ustring cfg = fs.PathJoin( tmp.Value( ), "config" )
+    dim as ustring src = fs.PathJoin( tmp.Value( ), "proj" )
+    discard fs.CreateDirAll( src )
+    dim as ustring pa = fs.PathJoin( src, "a.tiko" )
+    dim as ustring pb = fs.PathJoin( src, "b.tiko" )
+
+    discard fs.WriteAllText( pa, "v1" )
+    c.Check( backups.Keep( cfg, pa, 0 ) andalso (fs.Exists( fs.PathJoin( cfg, "backups" ) ) = false), "generations 0: nothing kept, no store made" )
+    c.Check( backups.Keep( cfg, fs.PathJoin( src, "none.tiko" ), 5 ) andalso (fs.Exists( fs.PathJoin( cfg, "backups" ) ) = false), "no file on disk: nothing kept" )
+
+    c.Check( backups.Keep( cfg, pa, 3, 1000 ), "kept" )
+    dim as Array( of backups.Version ) vs = backups.List( cfg, pa )
+    c.Check( (vs.Count( ) = 1) andalso (vs[0].Ms = 1000) andalso (fs.ReadAllText( vs[0].File ).ValueOr( "" ) = "v1") andalso (vs[0].Size = 2), _
+             "the version on disk is kept, its time and size" )
+    c.Check( fs.ReadAllText( fs.PathJoin( backups.FolderOf( cfg, pa ), "folder.txt" ) ).ValueOr( "" ) = src, "folder.txt names the file's folder" )
+    discard backups.Keep( cfg, pa, 3, 2000 )
+    c.Check( backups.List( cfg, pa ).Count( ) = 1, "unchanged on disk: not kept twice" )
+
+    for i as long = 2 to 5
+        discard fs.WriteAllText( pa, "v" & i )
+        discard backups.Keep( cfg, pa, 3, 1000 * i + 500 )
+    next
+    vs = backups.List( cfg, pa )
+    c.Check( (vs.Count( ) = 3) andalso (fs.ReadAllText( vs[0].File ).ValueOr( "" ) = "v5") andalso (fs.ReadAllText( vs[2].File ).ValueOr( "" ) = "v3") andalso _
+             (vs[0].Ms > vs[1].Ms) andalso (vs[1].Ms > vs[2].Ms), "pruned to 3, newest first" )
+    discard fs.WriteAllText( pa, "v6" )
+    discard backups.Keep( cfg, pa, 3, 10 )
+    vs = backups.List( cfg, pa )
+    c.Check( (vs.Count( ) = 3) andalso (fs.ReadAllText( vs[0].File ).ValueOr( "" ) = "v6") andalso (vs[0].Ms = 5501), "a clock that stepped back still sorts newest first" )
+
+    discard fs.WriteAllText( pb, "b1" )
+    discard backups.Keep( cfg, pb, 3, 9000 )
+    discard fs.WriteAllText( fs.PathJoin( backups.FolderOf( cfg, pa ), "a.tiko.junk.bak" ), "x" )
+    c.Check( (backups.List( cfg, pa ).Count( ) = 3) andalso (backups.List( cfg, pb ).Count( ) = 1), "another file's versions and a stray name are not listed" )
+    c.Check( (backups.Prune( cfg, pa, 1 ) = 2) andalso (backups.List( cfg, pa ).Count( ) = 1), "Prune keeps the newest" )
+#if defined( TIKO_OS_WINDOWS )
+    c.Check( backups.FolderOf( cfg, pa ) = backups.FolderOf( cfg, ucase( pa ) ), "Windows: a folder's case does not change its store" )
+#endif
+
+    discard fs.RemoveDirAll( tmp.Value( ) )
+end sub
