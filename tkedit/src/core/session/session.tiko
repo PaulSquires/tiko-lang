@@ -7,7 +7,8 @@
 '
 ' session -- what was open and where (docs/tkEdit/CONFIG.md): the buffers, each one's caret,
 ' first line, bookmarks and folds, the active buffer, the split and the build configuration; in
-' session.toml also the main window's place ([window], in SDL's window coordinates).
+' session.toml also the main window's place ([window], in SDL's window coordinates) and the Settings
+' dialog's last page ([window] settings_page).
 ' session.toml (in the config folder) holds it when no project is open; a project's own session
 ' file (in the config folder's projects/) holds the same tables. The app writes these files; nobody
 ' edits them, so they are written through std/config (which drops comments).
@@ -72,6 +73,7 @@ public type SessionState
     OutW       as long                 ' 0 = none kept
     OutH       as long
     ExplorerCX as long                 ' the explorer's width, unscaled; 0 = the default
+    SettingsPage as long               ' session.toml [window]: the page Settings was last left on, 0 = the first
     FloatToolbox as boolean            ' session.toml [designer]: the form designer's floating palettes
     ToolX      as long
     ToolY      as long
@@ -211,6 +213,8 @@ public function FromToml( byref root as config.TomlValue ) as SessionState
     if (st.OutW < 50) orelse (st.OutH < 50) then st.OutW = 0 : st.OutH = 0
     st.ExplorerCX = tomlget.GetInt( w, "explorer_width", 0 )
     if (st.ExplorerCX < 60) orelse (st.ExplorerCX > 4000) then st.ExplorerCX = 0
+    st.SettingsPage = tomlget.GetInt( w, "settings_page", 0 )
+    if (st.SettingsPage < 0) orelse (st.SettingsPage > 99) then st.SettingsPage = 0
     return st
 end function
 
@@ -239,6 +243,7 @@ public sub IntoToml( byref root as config.TomlValue, byref st as SessionState )
         tomlget.SetBool( w, "maximized", st.WinMax )
         if st.OutputCY > 0 then tomlget.SetInt( w, "output_height", st.OutputCY )
         if st.ExplorerCX > 0 then tomlget.SetInt( w, "explorer_width", st.ExplorerCX )
+        if st.SettingsPage > 0 then tomlget.SetInt( w, "settings_page", st.SettingsPage )
         if st.FloatOutput orelse (st.OutW > 0) then
             tomlget.SetBool( w, "output_float", st.FloatOutput )
             tomlget.SetInt( w, "output_x", st.OutX )

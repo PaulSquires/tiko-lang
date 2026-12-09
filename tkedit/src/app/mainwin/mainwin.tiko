@@ -687,6 +687,7 @@ public type Window
     ItemsDlg as itemsdlg.ItemsEditor ptr
     KeysDlg as keysdlg.KeysDialog ptr
     SettingsDlg as settingsdlg.SettingsDialog ptr   ' the Settings dialog while it is open (PROJECTS.md §9.2)
+    SettingsPage as long                ' the page it was last left on: File > Settings... opens there (session.toml)
     ProjectDlg as projectdlg.ProjectDialog ptr      ' the Project dialog while it is open (§9.3)
     NewProjDlg as projectdlg.NewProjectDialog ptr   ' New Project while it is open (§9.4)
     declare sub OpenKeys( )                                      ' the Keyboard Shortcuts dialog, not yet modal
@@ -2245,7 +2246,7 @@ function Window.Execute( byval id as Cmd ) as boolean
     case Cmd.FileDuplicate : this.DuplicateActive( )
     case Cmd.FileVersions : this.ShowVersions( )
     case Cmd.Settings
-        this.OpenSettings( )
+        this.OpenSettings( SettingsPage )
         if SettingsDlg then this.FinishSettings( SettingsDlg->RunModal( ) )
     case Cmd.SettingsFile : this.OpenSettingsText( )
     case Cmd.KeyboardShortcuts
@@ -2995,6 +2996,7 @@ sub Window.FinishSettings( byval how as settingsdlg.Outcome )
     dim as settingsdlg.SettingsDialog ptr dlg = SettingsDlg
     SettingsDlg = 0
     dim as settings.EditorSettings st = dlg->Work
+    SettingsPage = dlg->CurPage                 ' however it ended, Cancel too
     dlg->Close( )
     delete dlg
     if how = settingsdlg.Outcome.Cancelled then
@@ -4245,6 +4247,7 @@ sub Window.CaptureSession( byref st as session.SessionState )
     st.WinMax = (SDL_GetWindowFlags( tkForm_Host( form )->win ) and SDL_WINDOW_MAXIMIZED) <> 0
     if OutCY <> outputpane.PANE_CY then st.OutputCY = OutCY
     if SideCX <> explorer.PANEL_CX then st.ExplorerCX = SideCX
+    st.SettingsPage = SettingsPage
     this.KeepOutputPlace( )
     st.FloatOutput = OutPlace.On_
     st.OutX = OutPlace.X : st.OutY = OutPlace.Y : st.OutW = OutPlace.W : st.OutH = OutPlace.H
@@ -4342,6 +4345,7 @@ sub Window.RestoreSession( byval reopen as boolean )
     OutPlace.X = st.OutX : OutPlace.Y = st.OutY : OutPlace.W = st.OutW : OutPlace.H = st.OutH
     Out.SetFloating( OutPlace.On_ )
     if st.ExplorerCX > 0 then SideCX = st.ExplorerCX
+    SettingsPage = iif( st.SettingsPage < settingsdlg.PAGE_COUNT, st.SettingsPage, 0 )
     ' files named on the command line come instead of the last session's files or project
     ' (author 2026-10-27): the caller passes reopen = FALSE and opens them itself
     if reopen then
