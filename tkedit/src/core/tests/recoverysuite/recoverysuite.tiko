@@ -112,6 +112,27 @@ public sub Run( byref c as tally.Checker )
     r.Finish( )
     c.Check( fs.IsDir( deadDir ) = false, "Finish removes a folder left empty" )
 
+    ' saves cut off: WriteAtomic's temporaries
+    dim as ustring hx = "0123456789abcdef"
+    c.Check( recovery.IsLeftoverName( ".a.tiko." & hx & ".tmp", "a.tiko" ) andalso recovery.IsLeftoverName( ".A.TIKO." & hx & ".tmp", "a.tiko" ), _
+             "WriteAtomic's temporary name is recognised" )
+    c.Check( (recovery.IsLeftoverName( ".a.tiko.0123456789abcde.tmp", "a.tiko" ) = false) andalso _
+             (recovery.IsLeftoverName( ".a.tiko.0123456789abcdeg.tmp", "a.tiko" ) = false) andalso _
+             (recovery.IsLeftoverName( ".b.tiko." & hx & ".tmp", "a.tiko" ) = false), "not 15 hex digits, not a non-hex one, not another file's" )
+    dim as ustring lod = fs.PathJoin( tmp.Value( ), "left" )
+    discard fs.CreateDirAll( lod )
+    discard fs.WriteAllText( fs.PathJoin( lod, "a.tiko" ), "old" )
+    discard fs.WriteAllText( fs.PathJoin( lod, "b.tiko" ), "b" )
+    discard fs.WriteAllText( fs.PathJoin( lod, ".a.tiko." & hx & ".tmp" ), "new" )
+    discard fs.WriteAllText( fs.PathJoin( lod, ".c.tiko." & hx & ".tmp" ), "not asked about" )
+    dim as Array( of ustring ) asked
+    asked.Push( fs.PathJoin( lod, "a.tiko" ) )
+    asked.Push( fs.PathJoin( lod, "b.tiko" ) )
+    asked.Push( fs.PathJoin( lod, "A.tiko" ) )
+    dim as Array( of recovery.Leftover ) lefts = recovery.LeftoversOf( asked )
+    c.Check( (lefts.Count( ) = 1) andalso (fs.PathFileName( lefts[0].Tmp ) = ".a.tiko." & hx & ".tmp") andalso _
+             (lcase( fs.PathFileName( lefts[0].Target ) ) = "a.tiko"), "LeftoversOf: the asked-about file's temporary, once, the folder read once" )
+
     live.Close( )
     c.Check( fs.IsDir( fs.PathJoin( cfg, recovery.RECOVERY_DIR ) ) andalso _
              (recovery.SnapFiles( fs.PathJoin( cfg, recovery.RECOVERY_DIR ) ).Count( ) = 0) andalso _

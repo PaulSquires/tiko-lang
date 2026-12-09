@@ -10,13 +10,15 @@
 ' edit, or recovery_max_ms after its first unkept one, whichever comes first; at once when the window
 ' loses the keyboard and before a build or a run. Saving, closing (Save or Don't Save) and undoing
 ' to the save point delete the buffer's snapshot; a clean exit deletes the folder. What a window that
-' died left is offered back at the next start (OfferRecovery): restored text is MODIFIED, not saved,
+' died left is offered back at the next start (OfferRecovery), with any save that was cut off before
+' its rename (a WriteAtomic temporary beside an open or recent file): restored text is MODIFIED, not saved,
 ' and one undo takes the buffer back to what the disk holds. The session files are rewritten while
 ' tkEdit runs too (CheckpointSession), whenever what they would say has changed.
 #module "mainwin"
 
 #import "std/containers"
 #import "std/fs"
+#import "std/outcome"
 #import "std/strings"
 #import "tkc/i18n"
 #import "tkc/docencoding"
@@ -27,6 +29,7 @@
 #import "vendor/tkControls/tkApp"
 #import "vendor/tkControls/tkMessageBox"
 using containers
+using outcome
 using tkApp
 using tkHost
 using tkMessageBox
@@ -181,43 +184,70 @@ sub Window.OfferRecoverySoon( )
     end sub, @this )
 end sub
 
-' What windows that died left: restore it all (Yes), throw it away (No), or ask again next time
-' (Cancel). A snapshot from a newer tkEdit is left for it, unmentioned.
+' The files whose folders may hold a save that was cut off (O7): the open buffers' and the recent ones.
+function Window.LeftoverCandidates( ) as Array( of ustring )
+    dim as Array( of ustring ) o
+    for each d as DocRef in Docs
+        if len( d->Path ) then o.Push( d->Path )
+    next
+    for each p as ustring in Recent.Items( )
+        o.Push( p )
+    next
+    return o
+end function
+
+' What windows that died left, and saves cut off before their rename (WriteAtomic's .tmp beside an
+' open or recent file): restore it all (Yes), throw it away (No), or ask again next time (Cancel).
+' A snapshot from a newer tkEdit is left for it, unmentioned.
 sub Window.OfferRecovery( )
     discard this.EnsureJournal( )
     dim as recovery.Rescue r
     r.Claim( ConfigDir, Journal.Dir )
-    dim as long n = r.CountOf( recovery.SnapState.Valid ) + r.CountOf( recovery.SnapState.Damaged )
+    dim as Array( of ustring ) cand = this.LeftoverCandidates( )
+    dim as Array( of recovery.Leftover ) lefts = recovery.LeftoversOf( cand )
+    dim as long n = r.CountOf( recovery.SnapState.Valid ) + r.CountOf( recovery.SnapState.Damaged ) + lefts.Count( )
     if n = 0 then
         r.Finish( )
         exit sub
     end if
-    dim as ustring names
-    dim as long shown
+    dim as Array( of ustring ) all_
     for each x as recovery.Found in r.Items
         if x.Info.State = recovery.SnapState.Newer then continue for
-        if shown = OFFER_NAMES then
-            names &= " " & strings.Format( i18n.Tr( "status.more", "(+{} more)" ), n - shown )
-            exit for
-        end if
         dim as ustring nm = x.Info.Snap.Untitled
         if len( x.Info.Snap.Path ) then nm = fs.PathFileName( x.Info.Snap.Path )
         if len( nm ) = 0 then nm = "?"
-        if shown > 0 then names &= ", "
-        names &= nm
-        shown += 1
+        all_.Push( nm )
     next
+    for each lo as recovery.Leftover in lefts
+        all_.Push( fs.PathFileName( lo.Target ) )
+    next
+    dim as ustring names
+    for i as long = 0 to all_.Count( ) - 1
+        if i = OFFER_NAMES then
+            names &= " " & strings.Format( i18n.Tr( "status.more", "(+{} more)" ), all_.Count( ) - i )
+            exit for
+        end if
+        if i > 0 then names &= ", "
+        names &= all_[i]
+    next
+    dim as long bad, got
     select case Ask( form, strings.Format( i18n.Tr( "ask.recover", "tkEdit closed without saving {0} file(s): {1}. Restore the unsaved text? No throws it away; Cancel asks again next time." ), n, names ), MBX_BTN_YESNOCANCEL )
-    case MBX_IDYES : discard this.RecoverFrom( r, true )
-    case MBX_IDNO : discard this.RecoverFrom( r, false )
+    case MBX_IDYES
+        got = this.RecoverFrom( r, true, bad ) + this.RecoverLeftovers( lefts, true )
+        dim as ustring m = strings.Format( i18n.Tr( "message.recovered", "{} file(s) restored from recovery, not saved yet" ), got )
+        if bad then m &= "; " & strings.Format( i18n.Tr( "message.recovered_damaged", "{} damaged, opened as untitled: check them" ), bad )
+        this.SetMessage( m )
+    case MBX_IDNO
+        discard this.RecoverFrom( r, false, bad )
+        discard this.RecoverLeftovers( lefts, false )
     end select
     r.Finish( )
 end sub
 
 ' Restores (or, bringBack = false, throws away) every snapshot r holds but a newer tkEdit's; each one
-' dealt with is deleted. Returns how many were restored.
-function Window.RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean ) as long
-    dim as long n, bad
+' dealt with is deleted. Returns how many were restored; bad = how many of those were damaged.
+function Window.RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean, byref bad as long ) as long
+    dim as long n
     for i as long = 0 to r.Items.Count( ) - 1
         dim as recovery.Decoded info = r.Items[i].Info
         if info.State = recovery.SnapState.Newer then continue for
@@ -229,11 +259,35 @@ function Window.RecoverFrom( byref r as recovery.Rescue, byval bringBack as bool
         end if
         r.Drop( i )
     next
-    if bringBack then
-        dim as ustring m = strings.Format( i18n.Tr( "message.recovered", "{} file(s) restored from recovery, not saved yet" ), n )
-        if bad then m &= "; " & strings.Format( i18n.Tr( "message.recovered_damaged", "{} damaged, opened as untitled: check them" ), bad )
-        this.SetMessage( m )
-    end if
+    return n
+end function
+
+' A save that never landed, back in its file's buffer as one undoable change (read as a file is:
+' docencoding finds its encoding); bringBack = false deletes them. A temporary that cannot be read,
+' or whose buffer holds other unsaved text, is kept for next time.
+function Window.RecoverLeftovers( byref lefts as Array( of recovery.Leftover ), byval bringBack as boolean ) as long
+    dim as long n
+    for each lo as recovery.Leftover in lefts
+        if bringBack then
+            dim as Result( of docencoding.LoadedText, fs.FsError ) lr = docencoding.LoadFile( lo.Tmp )
+            if lr.IsOk( ) = false then continue for
+            dim as docencoding.LoadedText t = lr.Value( )
+            dim as DocRef open_ = this.FindOpen( lo.Target )
+            if (open_ <> 0) andalso open_->IsModified( ) then
+                if open_->Main.Text( ) <> t.Text then continue for
+            else
+                dim as recovery.Snapshot s
+                s.Path = lo.Target
+                s.Text = t.Text
+                s.Encoding = t.Encoding
+                s.LineEnding = docencoding.ChooseLineEnd( t.Text, false, docencoding.LineEnd.CrLf, docencoding.LineEnd.CrLf )
+                s.Position = -1                  ' the caret stays where the file opens
+                if this.RestoreSnapshot( s, false ) = 0 then continue for
+                n += 1
+            end if
+        end if
+        discard fs.RemoveFile( lo.Tmp )
+    next
     return n
 end function
 
@@ -273,8 +327,10 @@ function Window.RestoreSnapshot( byref s as const recovery.Snapshot, byval damag
     if d->Report then
         if d->Report->LoadText( d->Main.Text( ) ) = false then d->DropReport( )
     end if
-    d->Main.SetPosition( s.Position )
-    d->Main.SetFirstLine( s.FirstLine )
+    if s.Position >= 0 then
+        d->Main.SetPosition( s.Position )
+        d->Main.SetFirstLine( s.FirstLine )
+    end if
     this.SnapshotDoc( d )                       ' kept in this window's folder from the start
     this.Layout( )
     this.ShowTitle( )

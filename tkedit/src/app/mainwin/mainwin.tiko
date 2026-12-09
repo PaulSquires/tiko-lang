@@ -869,7 +869,9 @@ public type Window
     declare sub CheckpointSession( )
     declare sub OfferRecoverySoon( )
     declare sub OfferRecovery( )
-    declare function RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean ) as long
+    declare function RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean, byref bad as long ) as long
+    declare function LeftoverCandidates( ) as Array( of ustring )
+    declare function RecoverLeftovers( byref lefts as Array( of recovery.Leftover ), byval bringBack as boolean ) as long
     declare function RestoreSnapshot( byref s as const recovery.Snapshot, byval damaged as boolean ) as DocRef
     declare sub RestoreSession( byval reopen as boolean = true )   ' FALSE: the window's place and the recent list only
     declare sub KeepNormalPlace( )
@@ -4087,7 +4089,16 @@ sub Window.CheckDisk( )
         if d->ChangedOnDisk( ) = false then continue for
         if fs.IsFile( d->Path ) then
             dim as boolean wasForm = (d->Surface( ) <> 0)
-            discard d->Reload( )
+            if d->IsModified( ) then
+                ' still no question (author 2026-10-27), but the edits are one undo away (BACKUP.md R4)
+                if d->ReloadUndoable( ).IsOk( ) then
+                    dim as ustring undoKey = this.ShortcutText( Cmd.Undo )
+                    if len( undoKey ) = 0 then undoKey = i18n.Tr( "menu.Undo", "Undo" )
+                    this.SetMessage( strings.Format( i18n.Tr( "message.reloaded_undo", "{0}: changed on disk and reloaded; {1} brings back your unsaved edits" ), d->DisplayName( ), undoKey ) )
+                end if
+            else
+                discard d->Reload( )
+            end if
             if wasForm andalso (d->Surface( ) = 0) then this.Layout( )   ' it no longer reads as a form: its text shows
         else
             d->Ignored = documents.StampOf( d->Path )

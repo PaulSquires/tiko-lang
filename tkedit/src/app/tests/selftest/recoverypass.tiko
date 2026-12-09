@@ -9,7 +9,8 @@
 ' kept after the idle wait, and its snapshot goes on save, on undo to the save point and on close;
 ' a clean exit removes the window's folder; a dead window's folder is offered at start -- Yes
 ' restores (modified, one undo from the disk), Cancel keeps it for next time, No throws it away;
-' the session file is checkpointed while running.
+' the session file is checkpointed while running. P2: a modified buffer another program rewrites
+' reloads with its edits one undo away; a WriteAtomic temporary beside an open file is offered too.
 #module "selftest"
 
 #import "std/containers"
@@ -179,6 +180,53 @@ public sub RecoveryPass( byref t as Tally, byval sc as single )
         gAsked = 0
         mw.OfferRecovery( )
         t.Check( gAsked = 0, P( sc, "recovery: nothing left, nothing asked (our own folder is not offered)" ) )
+        mw.Destroy( )
+    end scope
+
+    ' ---- P2: another program rewrites a modified buffer's file (R4); a save cut off (O7)
+    scope
+        dim as mainwin.Window mw
+        dim as TK_HOST ptr h = RecoveryWindow( mw, cfg, sc )
+        if h = 0 then exit sub
+        dim as ustring pathB = fs.PathJoin( dir_, "reload b.tiko" )
+        WriteBytes( pathB, "one" & nl )
+        dim as DocRef b = 0
+        if mw.OpenFile( pathB ) then b = mw.FindOpen( pathB )
+        t.Check( b <> 0, P( sc, "recovery: R4 file opened" ) )
+        if b = 0 then
+            mw.Destroy( )
+            exit sub
+        end if
+        b->Main.ReplaceAllText( "mine" & nl )
+        WriteBytes( pathB, "theirs, longer" & nl )
+        b->Stamp.Size = 0                       ' whatever the clock's resolution, it reads as changed
+        gAsked = 0
+        mw.CheckDisk( )
+        t.Check( (gAsked = 0) andalso (b->Main.Text( ) = "theirs, longer" & nl) andalso (b->IsModified( ) = false), _
+                 P( sc, "recovery: a modified buffer changed on disk reloads, nothing asked" ) )
+        t.Check( instr( mw.Message, "reload b.tiko" ) > 0, P( sc, "recovery: a note says the edits are one undo away: " & mw.Message ) )
+        b->Main.Undo( )
+        t.Check( (b->Main.Text( ) = "mine" & nl) andalso b->IsModified( ), P( sc, "recovery: one undo brings the unsaved edits back" ) )
+
+        dim as ustring pathC = fs.PathJoin( dir_, "cut c.tiko" )
+        WriteBytes( pathC, "old c" & nl )
+        t.Check( mw.OpenFile( pathC ), P( sc, "recovery: O7 file opened" ) )
+        dim as ustring tmpC = fs.PathJoin( dir_, ".cut c.tiko.0123456789abcdef.tmp" )
+        WriteBytes( tmpC, "new c" & nl )
+        gAsked = 0
+        Answer( MBX_IDYES )
+        mw.OfferRecovery( )
+        dim as DocRef dc = mw.FindOpen( pathC )
+        t.Check( (gAsked = 1) andalso (dc <> 0) andalso (fs.Exists( tmpC ) = false), P( sc, "recovery: a save cut off is offered; Yes deletes its temporary" ) )
+        if dc then
+            t.Check( (dc->Main.Text( ) = "new c" & nl) andalso dc->IsModified( ), P( sc, "recovery: its text restored, modified" ) )
+            dc->Main.Undo( )
+            t.Check( dc->Main.Text( ) = "old c" & nl, P( sc, "recovery: one undo is the file on disk again" ) )
+        end if
+        WriteBytes( tmpC, "newer c" & nl )
+        Answer( MBX_IDNO )
+        mw.OfferRecovery( )
+        t.Check( (fs.Exists( tmpC ) = false) andalso ((dc = 0) orelse (dc->Main.Text( ) = "old c" & nl)), P( sc, "recovery: No deletes a cut-off save, the buffer untouched" ) )
         mw.Destroy( )
     end scope
 end sub

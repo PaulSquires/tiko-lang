@@ -69,6 +69,7 @@ public type Document
     declare function Text( ) as ustring
     declare function Load( byref path as const ustring ) as TextResult    ' into Main
     declare function Reload( ) as TextResult
+    declare function ReloadUndoable( ) as TextResult      ' a modified buffer: one undo brings its edits back
     declare function Save( byref path as const ustring, byval acceptLoss as boolean ) as TextResult
     declare function WriteCopy( byref path as const ustring, byval acceptLoss as boolean ) as TextResult   ' this buffer stays as it is
     declare function MustConfirmLoss( ) as boolean
@@ -167,6 +168,34 @@ function Document.Reload( ) as TextResult
         end if
     end if
     return r
+end function
+
+' Load again from Path as ONE UNDOABLE CHANGE at a new save point: the buffer shows the disk and is
+' unmodified, and Ctrl+Z brings back what it held (a modified buffer another program rewrote:
+' docs/tkEdit/BACKUP.md R4, author 2026-12-09). The caret's line is kept.
+function Document.ReloadUndoable( ) as TextResult
+    dim as Result( of docencoding.LoadedText, fs.FsError ) r = docencoding.LoadFile( Path )
+    if r.IsOk( ) = false then return Fail( of boolean, ustring )( r.Failure( ).Message( ) )
+    dim as docencoding.LoadedText t = r.Value( )
+    dim as long first = Main.FirstLine( )
+    dim as longint pos_ = Main.Position( )
+    Enc.Encoding = t.Encoding
+    Enc.LossyAccepted = false
+    Enc.LineEnding = docencoding.ChooseLineEnd( t.Text, false, Enc.LineEnding, Enc.LineEnding )
+    Main.ReplaceAllText( t.Text )
+    Main.SetLineEnding( Enc.LineEnding, false )
+    Main.SetSavePoint( )
+    Main.SetPosition( pos_ )
+    Main.SetFirstLine( first )
+    Stamp = StampOf( Path )
+    Ignored = Stamp
+    if Designer then
+        if Designer->LoadText( Main.Text( ) ) = false then this.DropDesigner( )
+    end if
+    if Report then
+        if Report->LoadText( Main.Text( ) ) = false then this.DropReport( )
+    end if
+    return Ok( of boolean, ustring )( true )
 end function
 
 ' Would saving now lose characters the user has not agreed to lose? (The caller asks.)
