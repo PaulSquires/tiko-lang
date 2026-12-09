@@ -67,6 +67,16 @@ private function PageFits_( byval d as settingsdlg.SettingsDialog ptr, byval pg 
             return false
         end if
     next
+    ' every caption whole: the caption column is as wide as the page's widest (dlgparts.PageSet.Layout)
+    for each r as dlgparts.PageRow in d->Pages.Rows
+        if (r.Page <> pg) orelse (r.Lbl = 0) orelse (r.ListIdx >= 0) then continue for
+        dim as long lw, lh
+        tkLabel_GetIdealSize( r.Lbl, lw, lh )
+        if r.Lbl->cw < lw then
+            why = strings.Format( "the caption '{0}' cut: {1} of its {2}", tkLabel_GetText( r.Lbl ), r.Lbl->cw, lw )
+            return false
+        end if
+    next
     return true
 end function
 
