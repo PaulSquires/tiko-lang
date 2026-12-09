@@ -1,0 +1,15 @@
+'' gfx: GET's destination array bounds the image (fbc issue #515). tiko passed no descriptor, so a
+'' field array too small for the image was written past its end; fbc measures from element 0, so
+'' it refuses 'a(1 to 52)', which fits. Each line below is what a correct bound gives.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-get-array-bound.bas -o tests/codegen/gfxgetarraybound.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxgetarraybound.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: too small field: guard = &h12345678
+'' EXPECT-RUN-OUT: exact fit: a(52) = &hFFAABBCC
+'' EXPECT-RUN-OUT: element 2 of exact fit: guard = &h12345678 b(2) = 0
+'' EXPECT-RUN-OUT: dynamic exact fit: d(52) = &hFFAABBCC
+'' EXPECT-RUN-OUT: dynamic too small: d(1) = 0

@@ -1,0 +1,15 @@
+'' fbc #524: 'cast( string, x )' over a constant, a zstring or a 'string * N' is a temporary
+'' STRING (the author's decision; fbc 1.10 refuses each as error 20). The diagnostics side is
+'' tests/diagnostics/cast-string-operand.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/cast-string-narrow.bas -o tests/codegen/caststrnarrow.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/caststrnarrow.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: [lit]
+'' EXPECT-RUN-OUT: [ks]
+'' EXPECT-RUN-OUT: [zz] 2
+'' EXPECT-RUN-OUT: -1-1
+'' EXPECT-RUN-OUT: zzks
+'' EXPECT-RUN-OUT: --

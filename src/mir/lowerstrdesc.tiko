@@ -48,7 +48,25 @@ function StrDescriptorOf_ _
 
     '' A STRING-TO-STRING 'cast' IS THE IDENTITY -- see StrIdentityConvOperand_.
     dim as Tko.NodeId sic = StrIdentityConvOperand_( c, id )
-    if sic <> Tko.NODE_NONE then id = Unparen_( c, sic )
+    if sic <> Tko.NODE_NONE then
+        '' ...BUT OVER A 'string * N' OR A ZSTRING IT IS A TEMPORARY STRING (fbc #524): that
+        '' operand has no descriptor, so it is built the way 'dim t as string = f' is, and
+        '' released with the statement's other string temporaries.
+        dim as Tko.TypeId sct = c.types->Unqualify( c.info->TypeOf_( sic ) )
+        if c.types->Kind( sct ) = Tko.TK_REFERENCE then sct = c.types->Unqualify( c.types->Inner( sct ) )
+        if (IsStringType( c, sct ) = false) andalso (c.types->Kind( sct ) <> Tko.TK_UDT) then
+            dim as int32 fcs = NewTempLocal( c, MT_AGG, c.types->target.stringBytes )
+            if fcs < 0 then return false
+            c.f->locals[fcs].frontendType = c.types->Builtin( Tko.TY_STRING )
+            if LowerStringInit( c, fcs, sic, sic ) = false then return false
+            c.strTemps.Push( cast( uint32, fcs ) )
+            outv.kind = cast( uint8, MV_LOCAL )
+            outv.ty = cast( uint8, MT_PTR )
+            outv.id = fcs
+            return true
+        end if
+        id = Unparen_( c, sic )
+    end if
 
     '' 'cast( ustring, x )' OVER A UDT OR A USLICE is x's USTRING conversion, in a temporary
     '' initialised as 'dim u as ustring = x' is -- which picks the ustring cast -- and released

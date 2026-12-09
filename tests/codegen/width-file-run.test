@@ -1,0 +1,16 @@
+'' fbc #517: WIDTH on a file and a device. Built with -e: 'width #1' alone (the query) returned
+'' 20 and fbc 1.10 threw it as an error; it takes no check now. The output is fbc's own for the
+'' same program without -e: 0 20 20 80 40 0, and the 40-character line unwrapped.
+'' TEST: cli
+'' ARGS: -e -target windows-x86_64 tests/codegen/src/width-file.bas -o tests/codegen/widthfile.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/widthfile.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  0
+'' EXPECT-RUN-OUT:  20
+'' EXPECT-RUN-OUT:  20
+'' EXPECT-RUN-OUT:  80
+'' EXPECT-RUN-OUT:  40
+'' EXPECT-RUN-OUT:  0
+'' EXPECT-RUN-OUT: [0123456789012345678901234567890123456789]

@@ -10,7 +10,8 @@
 ''   3C7 / 3C8   set the DAC index (the real chip separates read and write
 ''               index; this does not -- both ports do exactly the same thing)
 ''   3C9         the DAC data port: read or write R, then G, then B
-''   3DA         input status. Waits for vsync and returns 8
+''   3DA         input status. Bit 3 alternates: clear at once, then set after
+''               a vsync wait (fbc issue #528 -- see VgaPortIn)
 ''
 '' THE THREE STATE VARIABLES ARE SHARED BETWEEN IN AND OUT.
 ''
@@ -59,6 +60,9 @@ type VgaPortState
     idx   as long
     shift as long
     color as long
+    '' The next 3DA read finds bit 3 SET (in retrace). Not a C static: fbc's
+    '' 3DA has no state at all, which is issue #528.
+    retrace as long
 end type
 
 '' The C's static initialisers, which are also what a fresh process starts at.
@@ -66,6 +70,7 @@ private sub VgaPortInit( byref st as VgaPortState )
     st.idx   = 0
     st.shift = 2
     st.color = 0
+    st.retrace = 0
 end sub
 
 '' Advance to the next DAC entry after a completed three-byte transfer. The wrap
@@ -103,8 +108,19 @@ private function VgaPortIn( _
         return v
 
     case VGA_PORT_INPUT_STATUS
-        vsynced = 1
-        return 8
+        '' BIT 3 ALTERNATES, as the real one does: set only during the retrace.
+        '' gfxlib2 waits for vsync and answers 8 on EVERY read, so QB's usual
+        ''     WAIT &h3DA, 8, 8   ' wait for a retrace in progress to end
+        ''     WAIT &h3DA, 8      ' then for the next to begin
+        '' never got past its first line (fbc issue #528, which proposes this).
+        '' A read out of retrace answers 0 at once; the next waits and answers 8.
+        '' So 'WAIT &h3DA, 8' is still one vsync from any state.
+        st.retrace xor= 1
+        if st.retrace = 0 then
+            vsynced = 1
+            return 8
+        end if
+        return 0
     end select
 
     return -1

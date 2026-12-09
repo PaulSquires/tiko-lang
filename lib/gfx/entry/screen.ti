@@ -74,6 +74,8 @@ private function ScreenOpen( byval mode as long, byval w as long, byval h as lon
     '' A second SCREEN replaces the first, as it does in fbc.
     ConsoleShutdownIfLive( )
     ScreenTeardown( )
+    '' A new mode starts out of retrace (fbc issue #528): its first 3DA read is 0.
+    ThePorts.retrace = 0
 
     '' The pitch is the width in bytes, unpadded -- set_mode's own
     '' `pitch = w * bpp`, and what SCREENINFO reports.
@@ -293,12 +295,12 @@ function TkoGfxScreen alias "fb_GfxScreen" ( _
     end if
 
     if TkoGfx.ModeSupported( mode ) = 0 then
-        return FB_RTERROR_ILLEGALFUNCTIONCALL
+        return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
     end if
 
     if num_pages <= 0 then num_pages = TkoGfx.ModeTable(mode).num_pages
-    return TkoGfx.ScreenOpen( mode, TkoGfx.ModeTable(mode).w, TkoGfx.ModeTable(mode).h, _
-                              TkoGfx.ScreenDepthFor( mode, depth ), num_pages, flags )
+    return TkoGfx.GfxResult( TkoGfx.ScreenOpen( mode, TkoGfx.ModeTable(mode).w, TkoGfx.ModeTable(mode).h, _
+                              TkoGfx.ScreenDepthFor( mode, depth ), num_pages, flags ) )
 end function
 
 '' SCREENRES w, h [, depth [, num_pages [, flags [, refresh ]]]]
@@ -317,9 +319,9 @@ function TkoGfxScreenRes alias "fb_GfxScreenRes" ( _
         dim as long ignored = refresh
     end scope
 
-    if (w <= 0) orelse (h <= 0) then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if (w <= 0) orelse (h <= 0) then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
     if num_pages <= 0 then num_pages = 1
-    return TkoGfx.ScreenOpen( 0, w, h, iif( depth > 0, depth, 8 ), num_pages, flags )
+    return TkoGfx.GfxResult( TkoGfx.ScreenOpen( 0, w, h, iif( depth > 0, depth, 8 ), num_pages, flags ) )
 end function
 
 '' SCREEN's QB form -- `SCREEN mode, colorswitch, activepage, visiblepage`

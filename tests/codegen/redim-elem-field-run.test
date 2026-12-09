@@ -1,0 +1,11 @@
+'' fbc #355: 'redim a( 2, 3 ).v( 5 )' -- a '( ... )' followed by '.' or '->' in a REDIM target is
+'' an element index, not the bounds. Was TKO0420 (fbc 1.10: error 54); now the parenthesised
+'' spelling's result, which fbc gives for '(a( 2, 3 ).v)( 5 )': 5 4 7 0, and -1 untouched.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/redim-elem-field.bas -o tests/codegen/redimelemfield.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/redimelemfield.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  5              4             7             0
+'' EXPECT-RUN-OUT: -1

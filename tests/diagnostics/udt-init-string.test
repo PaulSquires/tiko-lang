@@ -1,0 +1,11 @@
+'' A string initializing a numeric field of a plain UDT, or a number a string field, is
+'' TKO0653 (fbc issue #519; fbc's error 24 for the forms it catches). '*zp' in a numeric
+'' field is fbc's first character (issue #111) and is accepted.
+'' TEST: cli
+'' ARGS: --frontend-only tests/diagnostics/src/udt-init-string.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-MAX-DIAG: 4
+'' EXPECT-OUT: udt-init-string.bas(12,19): error TKO0653: 'v1' and its initializer disagree about being a string
+'' EXPECT-OUT: udt-init-string.bas(13,22): error TKO0653: 'v2' and its initializer disagree about being a string
+'' EXPECT-OUT: udt-init-string.bas(14,19): error TKO0653: 'v3' and its initializer disagree about being a string
+'' EXPECT-OUT: udt-init-string.bas(15,24): error TKO0653: 'n1' and its initializer disagree about being a string

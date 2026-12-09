@@ -51,9 +51,10 @@ end sub
 ''   THE DEFAULT MODE IS 0 (TRANS), not PUT's XOR. Same numbering, different
 ''   default, and taking PUT's default here makes every string invert.
 ''
-''   `ALPHA, n` OVERWRITES THE COLOUR ARGUMENT with the alpha value, silently
-''   discarding a colour that was written. So in mode 9 the colour slot is not a
-''   colour -- reading it as one draws in whatever the alpha happened to be.
+''   `ALPHA, n` OVERWRITES THE COLOUR ARGUMENT with the alpha value in fbc's call,
+''   silently discarding a colour that was written. tiko's compiler does so only
+''   when a font is given (fbc issue #522); an fbc-compiled caller still does it
+''   always, and draws in the alpha's value, as it does against gfxlib2.
 ''
 '' NOT IMPLEMENTED, and each is a real gap rather than a default:
 ''
@@ -96,16 +97,19 @@ function TkoGfxDrawString alias "fb_GfxDrawString" ( _
     RtlStrDelTemp( text )
 
     dim as TkoGfx.GfxContext ptr c = TkoGfx.ContextFor( target )
-    if c = nullptr then return FB_RTERROR_ILLEGALFUNCTIONCALL
+    if c = nullptr then return TkoGfx.GfxResult( FB_RTERROR_ILLEGALFUNCTIONCALL )
     if len( s ) = 0 then return 0
 
     dim as long x, y
     TkoGfx.CoordB( *c, fx, fy, flags, x, y )
 
-    '' In mode 9 the colour slot holds the ALPHA, not a colour, so a defaulted
-    '' or overwritten colour both come from the context.
+    '' WITH A FONT, in mode 9 the colour slot holds the ALPHA, not a colour, so a
+    '' defaulted or overwritten colour both come from the context. WITHOUT ONE the
+    '' slot is the colour whatever the method: tiko's compiler keeps it there (fbc
+    '' issue #522), and the built-in font ignores the method, as the manual says.
     dim as ulong col
-    if (mode = TkoGfx.PUTMODE_BLEND) orelse ((flags and TkoGfx.COORD_COLOR_DEF) <> 0) then
+    if ((font_ <> nullptr) andalso (mode = TkoGfx.PUTMODE_BLEND)) orelse _
+       ((flags and TkoGfx.COORD_COLOR_DEF) <> 0) then
         col = c->draw.fg_color
     else
         col = TkoGfx.FixColor( c->surf.bpp, colour )     '' see ResolveColor

@@ -1,0 +1,11 @@
+'' gfx: under -e, SCREEN, SCREENRES, GET, PUT and DRAW STRING throw the error their call returns
+'' (fbc's rtlErrorCheck, measured with -e -gen gcc -r); tiko checked none of them. The library
+'' records the error (fb_ErrorSetNum), so the abort names it rather than "runtime error 0".
+'' TEST: cli
+'' ARGS: -e -target windows-x86_64 tests/codegen/src/gfx-errchk.bas -o tests/codegen/gfxerrchk.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxerrchk.exe
+'' EXPECT-RUN-EXIT: 1
+'' EXPECT-RUN-OUT: runtime error 1 (illegal function call) at line 9

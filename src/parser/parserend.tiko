@@ -5,6 +5,7 @@
 
 #import "std/containers"
 #include once "parser/parser.ti"
+#include once "support/text.ti"
 
 namespace Tko.Parse
 
@@ -454,6 +455,66 @@ function KnownProc_( byref p as Tko.ParserState, byval member as boolean, byval 
         ix->seen += 1
     wend
     return ix->ids.Contains( nm )
+end function
+
+'' True when the '(' under the cursor closes on a ')' followed by '.' or '->'  (fbc #355): 'redim a( i ).v( n )'. Here for decl.tiko's unit cap.
+function RedimIndexAhead_( byref p as Tko.ParserState ) as boolean
+    dim as int32 depth = 0
+    for i as int32 = p.pos to p.toks->Count - 2
+        dim as Tko.TokenKind k = cast( Tko.TokenKind, p.toks->At( i ).kind )
+        if (k = Tko.TK_EOL) orelse (k = Tko.TK_EOF) then return false
+        depth += iif( k = Tko.TK_LPAREN, 1, iif( k = Tko.TK_RPAREN, -1, 0 ) )
+        if (k = Tko.TK_RPAREN) andalso (depth = 0) then k = cast( Tko.TokenKind, p.toks->At( i + 1 ).kind ) : return (k = Tko.TK_DOT) orelse (k = Tko.TK_ARROW)
+    next
+    return false
+end function
+
+'' 'width( #n )' IN AN EXPRESSION -- the file's current width (fbc #517: it did not parse). The
+'' node is the N_INTRINSIC the statement builds, bit 8 of 'extra' marking the expression form as
+'' 'input( n, #f )' does. Here, not in expr.tiko, for the parser unit's line cap.
+function WidthFileAhead_( byref p as Tko.ParserState ) as boolean
+    if HasTok( p, p.pos + 2 ) = false then return false
+    return (cast( Tko.TokenKind, p.toks->At( p.pos + 1 ).kind ) = Tko.TK_LPAREN) andalso (cast( Tko.TokenKind, p.toks->At( p.pos + 2 ).kind ) = Tko.TK_HASH)
+end function
+function WidthFileExpr_( byref p as Tko.ParserState ) as Tko.NodeId
+    dim as Tko.Token t = Cur( p )
+    dim as int32 tok0 = p.pos
+    dim as Tko.StmtPayload sp
+    sp.op = cast( uint16, Tko.KW_WIDTH ) : sp.extra = 9
+    Advance( p ) : Advance( p ) : Advance( p )         '' 'width', '(', '#'
+    sp.a = Expression( p )
+    if Accept( p, Tko.TK_RPAREN ) = false then return ErrorNode( p, Tko.TKO0401 )
+    return KeepIntrinsicTokens( p, MakeStmt( p, Tko.N_INTRINSIC, t.loc, sp ), tok0 )
+end function
+'' Intern the text of the string literal at the cursor, WITHOUT advancing. The
+'' literal pool records the span with the quotes already stripped, and the case is
+'' preserved: an ALIAS keeps exactly the spelling that was written. Moved here from
+'' declparam.tiko when decoding pushed the parser unit past its line cap.
+function StringLitText( byref p as Tko.ParserState ) as Tko.InternId
+    dim as Tko.Token t = Cur( p )
+    if p.litPool = nullptr then return 0
+    if cast( int32, t.literal ) >= p.litPool->Count then return 0
+    dim as Tko.Literal ptr lit = @(*p.litPool)[cast( int32, t.literal )]
+    if lit->textLength <= 0 then return 0
+    '' The literal's OWN file. Taking it from t.loc breaks for any token produced by
+    '' macro expansion, whose loc points at the use site rather than at the text.
+    dim as Tko.SourceFile ptr f = p.src->FileAt( cast( Tko.FileId, lit->textFile ) )
+    if f = nullptr then return 0
+    if (lit->textOffset + lit->textLength) > f->text.Count then return 0
+    '' AN ESCAPED LITERAL IS DECODED, as it is anywhere else: 'alias !"B\66"' names BB, the
+    '' escape being decimal. The raw span went through and the emitter read its backslash
+    '' as LLVM's hex escape, so the symbol was Bf (fbc issue #475; fbc keeps it raw).
+    if lit->strKind = cast( uint8, Tko.STRK_ESCAPED ) then
+        dim as string raw = space( lit->textLength )
+        for i as int32 = 0 to lit->textLength - 1
+            raw[i] = f->text[lit->textOffset + i]
+        next
+        dim as boolean wasWide = false
+        dim as string dec = Tko.Text.DecodeEscapedBody( raw, wasWide )
+        if len( dec ) = 0 then return 0
+        return p.names->Get( strptr( dec ), len( dec ) )
+    end if
+    return p.names->Get( @f->text[lit->textOffset], lit->textLength )
 end function
 
 end namespace

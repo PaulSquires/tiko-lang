@@ -1101,6 +1101,10 @@ function LowerLen _
     end if
 
     dim as Tko.TypeId at = c.info->TypeOf_( a )
+    '' A STRING 'cast' Check left untyped is a STRING -- see StrIdentityConvOperand_.
+    if (at = Tko.TYPE_NONE) andalso (isSizeof = false) then
+        if StrIdentityConvOperand_( c, Unparen_( c, a ) ) <> Tko.NODE_NONE then at = c.types->Builtin( Tko.TY_STRING )
+    end if
     if at = Tko.TYPE_NONE then return false
 
     '' 'sizeof( this )' IS THE OBJECT'S SIZE, NOT THE POINTER'S. 'this' is bound as
@@ -1245,7 +1249,12 @@ function LowerLen _
         '' A BARE FUNCTION NAME IS A CALL, asked before LowerAddr's CODE ADDRESS: fbc
         '' measures 'len( inkey )' as 'fb_StrLen( fb_Inkey( ), -1ll )'.
         dim as MirValue sa
-        if LowerBareProcCall_( c, Unparen_( c, a ), MT_PTR, sa ) = false then sa = LowerAddr( c, a )
+        '' A STRING 'cast' IS StrDescriptorOf_'s: over a 'string * N' or a zstring it is a
+        '' temporary (fbc #524), and LowerAddr would hand back the buffer.
+        if StrIdentityConvOperand_( c, Unparen_( c, a ) ) <> Tko.NODE_NONE then
+        elseif LowerBareProcCall_( c, Unparen_( c, a ), MT_PTR, sa ) = false then
+            sa = LowerAddr( c, a )
+        end if
         if sa.kind = cast( uint8, MV_NONE ) then
             if StrDescriptorOf_( c, a, sa ) = false then return false
             zn = -1

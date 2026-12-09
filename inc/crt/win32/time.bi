@@ -36,9 +36,21 @@ declare function __p__timezone () as long ptr
 declare function __p__tzname () as byte ptr ptr
 #endif
 
+#ifdef __FB_MSVC__
+	'' THE UCRT EXPORTS NO _daylight, _timezone OR _tzname DATA, so 'extern import' left
+	'' '__imp__timezone' undefined at the link (fbc #356). Its <time.h> reaches each through
+	'' an accessor, and so does this: '_timezone' is '*__timezone( )', '_tzname' a 'char **'.
+	declare function __daylight () as long ptr
+	declare function __timezone () as long ptr
+	declare function __tzname () as zstring ptr ptr
+	#define _daylight (*__daylight( ))
+	#define _timezone (*__timezone( ))
+	#define _tzname (__tzname( ))
+#else
 extern import _daylight as long
 extern import _timezone as long
 extern import _tzname as zstring * 2
+#endif
 
 end extern
 

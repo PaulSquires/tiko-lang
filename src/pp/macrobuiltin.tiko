@@ -481,24 +481,39 @@ function Stringised_( byref t as string ) as string
     return r + """"
 end function
 
-'' A TOKEN OF '#print' / '#error' AS fbc SHOWS IT: an object-like macro is EXPANDED --
-'' measured, '#define K 5' then '#print K' prints 5 where tiko printed K (audit F-68).
-'' A function-like macro or a builtin is shown as written; the depth stops a cycle.
-private function PrintSpell_( byref e as PpEngine, byref t as Token, byval depth as int32 ) as string
-    if (Tk( t ) = TK_IDENT) andalso (depth < 32) then
-        dim as PpMacro ptr m = MacroFor( e, cast( InternId, t.literal ) )
-        if m <> nullptr then
-            if (m->isFunc = false) andalso (m->builtin = PPB_NONE) then
-                dim as string r = ""
-                for k as int32 = 0 to m->body.Count - 1
-                    if k > 0 then r += " "
-                    r += PrintSpell_( e, m->body[k], depth + 1 )
-                next
-                return r
-            end if
+'' THE TEXT OF '#print' / '#error' AS fbc SHOWS IT (fbc #525; tests/diagnostics/print-fbc-text has
+'' the measured lines): the raw line with each run of blanks one space; only a LEADING macro
+'' expands, function-like and builtin too, and again while one leads (its arguments expanded);
+'' a LEADING literal shows its value; a comment ends it. tiko expanded every object-like macro
+'' anywhere and nothing else, spaced every token apart and kept a literal's quotes.
+private function PrintLineText_( byref e as PpEngine, byref rest as TokenVec ) as string
+    dim as TokenVec ptr raw = new TokenVec
+    dim as boolean tailSp = false
+    for i as int32 = 0 to rest.Count - 1
+        tailSp = ((rest[i].flags and TF_SPACE_BEFORE) <> 0) andalso (raw->Count > 0)
+        if (rest[i].flags and TF_APOST_TEXT) <> 0 then exit for else tailSp = false : raw->Push( rest[i] )
+    next
+    dim as int32 baseDepth = e.frames.Count, savedFloor = e.frameFloor   '' as ExpandedArgText_
+    e.frameFloor = baseDepth
+    PushFrame( e, raw, INTERN_NONE, FILE_NONE, true )
+    dim as string outp = ""
+    dim as int32 n = 0
+    dim as Token t
+    while (e.frames.Count > baseDepth) andalso PeekTok( e, t ) andalso (e.frames.Count > baseDepth)
+        if (n = 0) andalso (Tk( t ) = TK_IDENT) then
+            dim as PpMacro ptr mm = MacroFor( e, cast( InternId, t.literal ) )
+            if (mm <> nullptr) andalso (IsHidden( e, cast( InternId, t.literal ) ) = false) then if PpExpand( e, mm, t ) then continue while
         end if
-    end if
-    return SpellOf( e, t )
+        Advance( e )
+        if (n > 0) andalso ((t.flags and TF_SPACE_BEFORE) <> 0) then outp += " "
+        dim as string sp = iif( Tk( t ) = TK_EOL, ":", SpellOf( e, t ) )
+        dim as boolean uok = false
+        if (n = 0) andalso (Tk( t ) = TK_STRING_LIT) then dim as string u = Unstringised_( sp, uok ) : if uok then sp = u
+        outp += sp : n += 1
+    wend
+    e.frameFloor = savedFloor
+    while e.frames.Count > baseDepth : PopFrame( e ) : wend
+    return outp & iif( tailSp, " ", "" )
 end function
 
 '' THE WHITESPACE BETWEEN TWO ARGUMENT TOKENS, AS WRITTEN, when both come straight from one

@@ -1,0 +1,105 @@
+'' udtinitstr.tiko -- A FIELD LIST THAT PUTS A STRING INTO A NUMBER, or a number into a
+'' string: fbc issue #519. Its own unit (build/sources.txt), called from sem.tiko.
+''
+'' 'dim v as Vec = ( "A" )' over 'type Vec : x as integer : y as integer' compiled and
+'' stored the literal's ADDRESS in x -- and '( 1, "A" )' and '( "A", 2 )' in y and x. fbc
+'' refuses the second with error 24 and the third with error 7, and drops the string from
+'' the first (issue #519 asks for 24 there too). 'dim n as integer = "x"' is already
+'' TKO0653; this is the same question asked field by field.
+''
+'' Only a PLAIN type is asked: one that needs construction takes its list as constructor
+'' arguments, which is overload resolution's question. The pairing stops at the first field
+'' that is itself a UDT or an array, whose own list a flat initializer may be filling, and
+'' at a pointer, which a string literal may legitimately initialize. A DEREF in a numeric
+'' field is fbc's '*zstringptr' read as its first character (issue #111) and is left alone.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+private sub UdtInitStrOne_ _
+    ( byref c as Ctx, byval s as Symbol ptr, byval t as TypeId, byval init as NodeId )
+
+    if TcNeedsCtor_( c, t, 0 ) then exit sub
+    if TcTuple_( c, t ) then exit sub      '' a tuple's elements are TKO0831's (tupleconv.tiko)
+    dim as Symbol ptr ts = UdtSymbolOf_( c, t )
+    if (ts = nullptr) orelse (ts->inner = SCOPE_NONE) then exit sub
+    dim as SymScope ptr sc = c.syms->ScopeAt( ts->inner )
+    if sc = nullptr then exit sub
+    dim as ListPayload ptr lp = c.ast->ListOf( init )
+    if lp->count < 1 then exit sub
+
+    dim as SymbolId cur = sc->firstSym
+    dim as int32 k = 0
+    for guard as int32 = 0 to 9999
+        if (cur = SYMBOL_NONE) orelse (k >= lp->count) then exit for
+        dim as Symbol ptr f = c.syms->SymbolAt( cur )
+        if f = nullptr then exit for
+        cur = f->nextInScope
+        if f->kind <> cast( uint8, SYM_FIELD ) then continue for
+        if f->type_ = TYPE_NONE then exit for
+        dim as TypeId ft = c.types->Unqualify( f->type_ )
+        '' A FIXED-LENGTH STRING IS AN ARRAY of its character to the type table, so the
+        '' string question is asked before the array one.
+        dim as boolean fStr = IsStringyType_( c, ft )
+        if fStr = false then
+            select case c.types->Kind( ft )
+            case TK_UDT, TK_ARRAY, TK_POINTER, TK_TUPLE : exit for
+            end select
+            if c.types->IsDynArray( ft ) then exit for
+        end if
+
+        dim as NodeId e = cast( NodeId, c.ast->ChildSlot( lp->first + k ) )
+        k += 1
+        if e = NODE_NONE then exit for
+        dim as TypeId vt = c.info->TypeOf_( e )
+        if vt = TYPE_NONE then continue for
+        vt = c.types->Unqualify( vt )
+        dim as boolean vStr = IsStringyType_( c, vt )
+        if vStr = false then
+            select case c.types->Kind( vt )
+            case TK_UDT, TK_ARRAY, TK_POINTER, TK_TUPLE : exit for
+            end select
+        end if
+        if fStr = vStr then continue for
+        if c.ast->Kind( e ) = N_DEREF then continue for
+        c.diags->Report( TKO0653, PointRange( c.ast->Loc( e ) ), c.names->Spelling( s->name ) )
+        exit sub     '' one report per declaration
+    next
+end sub
+
+sub CheckUdtInitStrings_( byref c as Ctx )
+    for i as int32 = 0 to c.syms->symbols.Count - 1
+        dim as Symbol ptr s = @c.syms->symbols[i]
+        if s->kind <> cast( uint8, SYM_VARIABLE ) then continue for
+        if (s->flags and SYMF_BUILTIN) <> 0 then continue for
+        if (s->flags and SYMF_BYREF) <> 0 then continue for
+        if s->payload = 0 then continue for
+        dim as NodeId item = cast( NodeId, s->payload )
+        if c.ast->Kind( item ) <> N_VAR_ITEM then continue for
+        dim as StmtPayload ptr ip = c.ast->StmtOf( item )
+        if (ip->a = NODE_NONE) orelse (ip->b = NODE_NONE) then continue for
+        select case c.ast->Kind( ip->b )
+        case N_TUPLE
+            '' 'type<T>( ... )' names its type, and is declshape.tiko's.
+            if (c.ast->Flags( ip->b ) and NF_TYPE_LITERAL) <> 0 then continue for
+        case N_PAREN
+        case else
+            continue for
+        end select
+        dim as TypeId t = c.info->TypeOf_( ip->a )
+        if t = TYPE_NONE then continue for
+        t = c.types->Unqualify( t )
+        if c.types->Kind( t ) <> TK_UDT then continue for
+        UdtInitStrOne_( c, s, t, ip->b )
+    next
+end sub
+
+end namespace

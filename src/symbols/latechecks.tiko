@@ -76,6 +76,13 @@ sub CheckFixLenParams_( byref c as Ctx )
         end if
         if interesting = false then continue for
         if s->type_ = TYPE_NONE then continue for
+        '' ...BUT 'var byref r = fs' over a 'string * N' WROTE no type: it is that string's alias
+        '' and keeps its N (fbc #514; fbc 1.10 typed it zero-length). A spelled one stays refused.
+        if (sk = SYM_VARIABLE) andalso (s->payload <> 0) then
+            if c.ast->Kind( cast( NodeId, s->payload ) ) = N_VAR_ITEM then
+                if c.ast->StmtOf( cast( NodeId, s->payload ) )->a = NODE_NONE then continue for
+            end if
+        end if
         dim as TypeId u = c.types->Unqualify( s->type_ )
         '' A REFERENCE parameter carries the reference; the fixed string is inside it.
         if c.types->Kind( u ) = TK_REFERENCE then

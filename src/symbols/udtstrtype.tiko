@@ -34,3 +34,35 @@ private function UdtStringCastType_ _
     '' that answered here instead is gone; it could only disagree with the call.
     return Tko.TYPE_NONE
 end function
+
+'' THE CHARACTER BUILTIN OF A 'zstring | wstring | string * N', or TY_NONE -- fbc #514 and #524 below.
+private function FixedCharElem_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.BuiltinType
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->Kind( t ) <> Tko.TK_ARRAY then return Tko.TY_NONE
+    dim as Tko.TypeId el = c.types->Inner( t )
+    if (el = Tko.TYPE_NONE) orelse (c.types->ElemCount( t ) <= 0) then return Tko.TY_NONE
+    if c.types->Kind( el ) <> Tko.TK_BUILTIN then return Tko.TY_NONE
+    return c.types->BuiltinOf( el )
+end function
+'' 'cast( string, <zstring | string * N> )' IS A TEMPORARY STRING: fbc #524 (latesweeps4 accepts it).
+private function NarrowFixedOrZ_( byref c as Ctx, byval rt as Tko.TypeId, byval st as Tko.TypeId ) as boolean
+    if (c.types->BuiltinOf( rt ) <> Tko.TY_STRING) orelse (st = Tko.TYPE_NONE) then return false
+    dim as Tko.TypeId u = c.types->Unqualify( st )
+    if (c.types->Kind( u ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( u ) = Tko.TY_ZSTRING) then return true
+    return (FixedCharElem_( c, st ) = Tko.TY_ZSTRING) orelse (FixedCharElem_( c, st ) = Tko.TY_FIXSTR)
+end function
+'' A BYREF ZSTRING / WSTRING BOUND TO A '* N' IS USED AS THAT '* N' (fbc #514): a store through it wrote
+'' past the '* N' (fbc 1.10 too). Its USES take the initialiser's type; the SYMBOL stays ZSTRING for 'typeof'.
+private function SizedStrAliasType_( byref c as Ctx, byval s as Tko.Symbol ptr, byval t as Tko.TypeId ) as Tko.TypeId
+    if (s = nullptr) orelse (t = Tko.TYPE_NONE) then return t
+    if (s->kind <> cast( uint8, Tko.SYM_VARIABLE )) orelse ((s->flags and Tko.SYMF_BYREF) = 0) orelse (s->payload = 0) orelse (c.types->Kind( t ) <> Tko.TK_BUILTIN) then return t
+    dim as Tko.BuiltinType b = c.types->BuiltinOf( t )
+    if ((b <> Tko.TY_ZSTRING) andalso (b <> Tko.TY_WSTRING)) orelse (c.ast->Kind( cast( Tko.NodeId, s->payload ) ) <> Tko.N_VAR_ITEM) then return t
+    dim as Tko.NodeId init = StmtOf( c, cast( Tko.NodeId, s->payload ) )->b
+    if (init = Tko.NODE_NONE) orelse (c.constDepth >= CONST_DEPTH_MAX) then return t
+    c.constDepth += 1 : dim as Tko.TypeId it = TypeOf_( c, init ) : c.constDepth -= 1
+    if (it = Tko.TYPE_NONE) orelse (FixedCharElem_( c, it ) <> b) then return t
+    it = c.types->Unqualify( it ) : if c.types->Kind( it ) = Tko.TK_REFERENCE then it = c.types->Unqualify( c.types->Inner( it ) )
+    return it
+end function

@@ -104,6 +104,24 @@ sub CheckDeclShape_ ( byref c as Ctx, byval id as NodeId )
                 c.diags->Report( TKO0996, PointRange( c.ast->Loc( item ) ), nm, bw )
                 continue for
             end if
+            '' ...AND THROUGH AN ALIAS, for a VARIABLE (fbc issue #526): 'type Z as zstring :
+            '' dim x as Z' was one byte, room for the terminator alone. fbc passes it; the
+            '' issue asks for the direct form's 28. A FIELD and an EXTERN keep the alias's
+            '' one byte, which headers rely on -- winddk.bi's 'StackSize as CCHAR'.
+            if (op <> KW_EXTERN) andalso (ip->a <> NODE_NONE) then
+                dim as TypeId at = c.info->TypeOf_( ip->a )
+                if at <> TYPE_NONE then at = c.types->Unqualify( at )
+                if (at <> TYPE_NONE) andalso (c.types->Kind( at ) = TK_BUILTIN) then
+                    select case c.types->BuiltinOf( at )
+                    case TY_ZSTRING : bw = "zstring"
+                    case TY_WSTRING : bw = "wstring"
+                    end select
+                end if
+                if len( bw ) then
+                    c.diags->Report( TKO0996, PointRange( c.ast->Loc( item ) ), nm, bw )
+                    continue for
+                end if
+            end if
         end if
         '' 'redim shared' INSIDE A SCOPE OR A PROCEDURE over an array declared elsewhere --
         '' 'common array( )' above it, say -- is fbc's 96 (61 in a procedure), as a new one

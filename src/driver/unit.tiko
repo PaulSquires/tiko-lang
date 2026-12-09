@@ -900,4 +900,14 @@ function CompileUnit _
     return false
 end function
 
+'' A LIBRARY NAMED AS AN INPUT -- 'tiko main.bas libtw.a' -- goes to the LINK, as fbc sends it (fbc
+'' #146, measured: fbc 1.10 links it and prints 42). It went to the lexer as source, a warning per
+'' line of archive bytes. '.a' covers '.dll.a'; '.lib' is lld-link's, '.so' and '.dylib' the ELF and
+'' Mach-O links'. A '.dll' stays out: #foreignlib's import-library step is what makes one linkable.
+function IsLibInput_( byref path_ as string ) as boolean
+    dim as string lp = Tko.Text.LowerAscii( path_ )
+    if (right( lp, 2 ) = ".a") orelse (right( lp, 4 ) = ".lib") then return true
+    return (right( lp, 3 ) = ".so") orelse (right( lp, 6 ) = ".dylib")
+end function
+
 end namespace
