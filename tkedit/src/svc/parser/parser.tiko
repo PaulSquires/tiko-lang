@@ -324,8 +324,13 @@ public type Scanner
     Requests as Channel( of any ptr ) = Channel( of any ptr )( 64 )
     Answers as Channel( of any ptr ) = Channel( of any ptr )( 64 )
     running as boolean
-    queued as long
+    queued as long                       ' sent or waiting in backlog, not yet Polled
     thread as any ptr                    ' the worker, joined by Stop
+    ' Jobs not sent yet: Queue never blocks on a full Requests. It did: a session of 129+ files queued
+    ' a scan each with no Poll between, the worker stopped on a full Answers, and the window hung
+    ' (2026-12-09). A file queued again while its job waits here replaces that job.
+    backlog as Array( of any ptr )
+    declare sub Flush_( )
     declare function Start( byref libDir as const ustring ) as boolean
     declare sub Queue( byref path as const ustring, byref text as const ustring, byval useText as boolean, _
                        byref o as const ScanOptions, byval gen as long = 0 )
@@ -372,10 +377,28 @@ end function
 sub Scanner.Queue( byref path as const ustring, byref text as const ustring, byval useText as boolean, _
                    byref o as const ScanOptions, byval gen as long )
     if running = false then exit sub
+    for i as long = 0 to backlog.Count( ) - 1
+        dim as ScanJob ptr w = backlog[i]
+        if w->Path = path then
+            w->Text = text : w->UseText = useText : w->Options = o : w->Gen = gen
+            this.Flush_( )
+            exit sub
+        end if
+    next
     dim as ScanJob ptr j = new ScanJob
     j->Path = path : j->Text = text : j->UseText = useText : j->Options = o : j->Gen = gen
     queued += 1
-    Requests.Send( j )
+    backlog.Push( j )
+    this.Flush_( )
+end sub
+
+' Hands the worker what fits in Requests, oldest first.
+sub Scanner.Flush_( )
+    while backlog.Count( ) > 0
+        dim as any ptr j = backlog[0]
+        if Requests.TrySend( j ) = false then exit while
+        backlog.Remove( 0 )
+    wend
 end sub
 
 ' The scans that finished since the last call.
@@ -392,6 +415,7 @@ function Scanner.Poll( byref done as Array( of Finished ) ) as long
         queued -= 1
         n += 1
     wend
+    this.Flush_( )                       ' room again for what waits
     return n
 end function
 
@@ -404,8 +428,23 @@ end function
 ' than hanging the close.
 sub Scanner.Stop( )
     if running = false then exit sub
-    Requests.Send( 0 )
+    for each j as any ptr in backlog
+        delete cast( ScanJob ptr, j )
+    next
+    queued -= backlog.Count( )
+    backlog.Clear( )
+    ' the marker may not fit while the worker waits on a full Answers: take answers until it does
     dim as any ptr p
+    dim as any ptr marker = 0
+    dim as double t0 = timer
+    while Requests.TrySend( marker ) = false
+        if Answers.TryReceive( p ) then
+            if p then delete cast( ScanJob ptr, p )
+        else
+            if timer - t0 > 30 then exit while
+            sleep 1
+        end if
+    wend
     dim as boolean ended = false
     while Answers.ReceiveFor( p, 30000 )
         if p = 0 then
