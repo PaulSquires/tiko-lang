@@ -1,0 +1,146 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' backups -- the version a save replaces, kept (docs/tkEdit/BACKUP.md O3, P3). Off unless
+' [files] backup_generations > 0 (author 2026-12-09). Nothing is written beside the user's files:
+'
+'     <config>/backups/<16 hex>/          FNV-1a 64 of the file's folder (lower case on Windows)
+'         folder.txt                      that folder, for a person browsing the store
+'         <name>.<13-digit unix ms>.bak   one per save, newest kept, the rest pruned
+'
+' A copy is taken only when the file on disk differs from the newest one kept, so saving an
+' unchanged buffer again keeps nothing new. Not a power-loss feature: fs.WriteAtomic already
+' leaves the old file or the new one; this keeps the one before.
+#module "backups"
+
+#import "std/fs"
+#import "std/hash"
+#import "std/chrono"
+#import "std/containers"
+using containers
+
+' One kept version, its time the moment it was kept (UTC unix ms).
+public type Version
+    File as ustring
+    Ms   as longint
+    Size as longint
+end type
+
+private const MS_DIGITS = 13
+
+private function Folded( byref s as const ustring ) as ustring
+#if defined( TIKO_OS_WINDOWS )
+    return lcase( s )
+#else
+    return s
+#endif
+end function
+
+' The store folder for path's folder (not created).
+public function FolderOf( byref configDir as const ustring, byref path as const ustring ) as ustring
+    dim as ustring key = hash.DigestHex( hash.HASH_FNV1A64, Folded( fs.PathParent( path ) ) )
+    return fs.PathJoin( fs.PathJoin( configDir, "backups" ), lcase( key ) )
+end function
+
+' Is nm a version of a file named fname? Gives its time in ms.
+public function VersionTime( byref nm as const ustring, byref fname as const ustring, byref ms as longint ) as boolean
+    dim as long n = len( fname )
+    if (n = 0) orelse (len( nm ) <> n + 1 + MS_DIGITS + 4) then return false
+    if Folded( left( nm, n + 1 ) ) <> Folded( fname & "." ) then return false
+    if lcase( right( nm, 4 ) ) <> ".bak" then return false
+    dim as longint v = 0
+    for i as long = n + 1 to n + MS_DIGITS
+        dim as long ch = nm[i]
+        if (ch < asc( "0" )) orelse (ch > asc( "9" )) then return false
+        v = v * 10 + (ch - asc( "0" ))
+    next
+    ms = v
+    return true
+end function
+
+' path's kept versions, newest first.
+public function List( byref configDir as const ustring, byref path as const ustring ) as Array( of Version )
+    dim as Array( of Version ) o
+    dim as ustring dir_ = FolderOf( configDir, path )
+    if fs.IsDir( dir_ ) = false then return o
+    dim as ustring fname = fs.PathFileName( path )
+    for each r in fs.ReadDir( dir_ )
+        if r.IsOk( ) = false then continue for
+        dim as fs.DirEntry e = r.Value( )
+        if e.IsFile( ) = false then continue for
+        dim as Version v
+        if VersionTime( e.Name( ), fname, v.Ms ) = false then continue for
+        v.File = fs.PathJoin( dir_, e.Name( ) )
+        dim as fs.FsResultInfo st = fs.Stat( v.File )
+        if st.IsOk( ) then v.Size = st.Value( ).Size( )
+        ' newest first: insertion into a short list
+        dim as long at = o.Count( )
+        for i as long = 0 to o.Count( ) - 1
+            if v.Ms > o[i].Ms then
+                at = i
+                exit for
+            end if
+        next
+        o.Insert( at, v )
+    next
+    return o
+end function
+
+' Deletes all but the newest keep versions of path. Returns how many were deleted.
+public function Prune( byref configDir as const ustring, byref path as const ustring, byval keep as long ) as long
+    dim as Array( of Version ) vs = List( configDir, path )
+    dim as long n
+    for i as long = iif( keep < 0, 0, keep ) to vs.Count( ) - 1
+        if fs.RemoveFile( vs[i].File ).IsOk( ) then n += 1
+    next
+    return n
+end function
+
+private function SameBytes( byref a as const ustring, byref b as const ustring ) as boolean
+    dim as Array( of ubyte ) x, y
+    if fs.ReadAllBytes( a, x ).IsOk( ) = false then return false
+    if fs.ReadAllBytes( b, y ).IsOk( ) = false then return false
+    if x.Count( ) <> y.Count( ) then return false
+    return hash.DigestHex( hash.HASH_FNV1A64, x ) = hash.DigestHex( hash.HASH_FNV1A64, y )
+end function
+
+' Before path is overwritten: keeps the version on disk (when it differs from the newest kept)
+' and prunes to generations. generations <= 0 or no file on disk: nothing. FALSE when the copy
+' could not be made -- the caller saves anyway and says so.
+public function Keep( byref configDir as const ustring, byref path as const ustring, byval generations as long, _
+                      byval nowMs as longint = 0 ) as boolean
+    if (generations <= 0) orelse (len( path ) = 0) orelse (fs.IsFile( path ) = false) then return true
+    dim as ustring dir_ = FolderOf( configDir, path )
+    if fs.CreateDirAll( dir_ ).IsOk( ) = false then return false
+    dim as ustring marker = fs.PathJoin( dir_, "folder.txt" )
+    if fs.IsFile( marker ) = false then discard fs.WriteAllText( marker, fs.PathParent( path ) )
+    dim as Array( of Version ) vs = List( configDir, path )
+    if (vs.Count( ) > 0) andalso SameBytes( path, vs[0].File ) then
+        discard Prune( configDir, path, generations )
+        return true
+    end if
+    if nowMs <= 0 then nowMs = chrono.WallClock.UtcNow( ).UnixMilliseconds
+    if (vs.Count( ) > 0) andalso (nowMs <= vs[0].Ms) then nowMs = vs[0].Ms + 1   ' clock stepped back, or same ms
+    dim as ustring target
+    do
+        target = fs.PathJoin( dir_, fs.PathFileName( path ) & "." & right( string( MS_DIGITS, "0" ) & str( nowMs ), MS_DIGITS ) & ".bak" )
+        if fs.Exists( target ) = false then exit do
+        nowMs += 1
+    loop
+    if fs.CopyFile( path, target, false ).IsOk( ) = false then return false
+    discard Prune( configDir, path, generations )
+    return true
+end function
+
+' A version's time as the local "yyyy-mm-dd hh:mm:ss".
+public function LocalStamp( byval ms as longint ) as ustring
+    dim as chrono.DateTime t = chrono.DateTime.FromUnixMilliseconds( ms ).ToLocal( )
+    dim as chrono.LocalDate d = t.GetDate( )
+    dim as chrono.LocalTime c = t.GetTimeOfDay( )
+    return right( "000" & str( d.Year ), 4 ) & "-" & right( "0" & str( d.Month ), 2 ) & "-" & right( "0" & str( d.Day ), 2 ) & " " & _
+           right( "0" & str( c.Hour ), 2 ) & ":" & right( "0" & str( c.Minute ), 2 ) & ":" & right( "0" & str( c.Second ), 2 )
+end function

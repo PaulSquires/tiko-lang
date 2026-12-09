@@ -46,6 +46,7 @@
 #import "tkc/outline"
 #import "tkc/project"
 #import "tkc/recovery"
+#import "tkc/backups"
 #import "tkc/session"
 #import "tkc/settings"
 #import "tkc/tomlget"
@@ -219,6 +220,7 @@ public enum PickKind explicit
     Symbols             ' Ctrl+P: files and definitions
     Functions           ' F4: the procedures of the buffer, or of every open buffer
     NewItem             ' File > New: a blank file, a starter, a form or a project
+    Versions            ' File > Earlier Versions...: the active file's kept versions (backupwire)
 end enum
 
 ' One Find in Project match.
@@ -610,6 +612,9 @@ public type Window
     accel as TK_KEYMAP ptr
     diskTimer as long
     inboxTimer as long                  ' reads <config>/inbox while this window is the first tkEdit
+    ' earlier versions (backupwire): the list File > Earlier Versions... shows, and whose
+    Versions as Array( of backups.Version )
+    VersionsOf as ustring
     ' crash recovery (recoverywire; docs/tkEdit/BACKUP.md)
     Journal as recovery.Journal         ' <config>/recovery/<this window>/: the modified buffers' snapshots
     recoveryTimer as long
@@ -868,6 +873,10 @@ public type Window
     declare sub ForgetSnapshot( byval d as DocRef )
     declare sub CheckpointSession( )
     declare sub OfferRecoverySoon( )
+    ' backupwire
+    declare function KeepVersion( byref path as const ustring ) as boolean
+    declare sub ShowVersions( )
+    declare function RestoreVersion( byval tag as long ) as boolean
     declare sub OfferRecovery( )
     declare function RecoverFrom( byref r as recovery.Rescue, byval bringBack as boolean, byref bad as long ) as long
     declare function LeftoverCandidates( ) as Array( of ustring )
@@ -1990,7 +1999,7 @@ end function
 function Window.IsImplemented( byval id as Cmd ) as boolean
     select case id
     case Cmd.FileNew, Cmd.FileOpen, Cmd.FileRecent, Cmd.FileClose, Cmd.FileCloseAll, Cmd.FileSave, _
-         Cmd.FileSaveAs, Cmd.FileSaveAll, Cmd.FileRename, Cmd.FileDuplicate, Cmd.Settings, Cmd.SettingsFile, Cmd.KeyboardShortcuts, _
+         Cmd.FileSaveAs, Cmd.FileSaveAll, Cmd.FileRename, Cmd.FileDuplicate, Cmd.FileVersions, Cmd.Settings, Cmd.SettingsFile, Cmd.KeyboardShortcuts, _
          Cmd.ThemeFile, Cmd.AppExit
         return true
     case Cmd.FormAlignLefts, Cmd.FormAlignCenters, Cmd.FormAlignRights, Cmd.FormAlignTops, Cmd.FormAlignMiddles, _
@@ -2050,6 +2059,9 @@ function Window.CanRun( byval id as Cmd ) as boolean
         ' the open project's tiko.toml is what the project is
         if (id = Cmd.FileRename) andalso ProjOpen andalso fs.PathEquals( d->Path, Proj.Path ) then return false
         return true
+    case Cmd.FileVersions                      ' a buffer with a file: its versions, if any were kept
+        dim as DocRef d = this.Active( )
+        return (d <> 0) andalso (len( d->Path ) > 0)
     case Cmd.FormTheme, Cmd.FormResources, Cmd.FormLanguages, Cmd.ProjectFile : return ProjOpen
     case Cmd.FileCloseAll : if ProjOpen then return true   ' it closes the project too, files open or not
     end select
@@ -2231,6 +2243,7 @@ function Window.Execute( byval id as Cmd ) as boolean
     case Cmd.FileSaveAll : this.SaveAll( )
     case Cmd.FileRename : this.RenameActive( )
     case Cmd.FileDuplicate : this.DuplicateActive( )
+    case Cmd.FileVersions : this.ShowVersions( )
     case Cmd.Settings
         this.OpenSettings( )
         if SettingsDlg then this.FinishSettings( SettingsDlg->RunModal( ) )
@@ -2392,6 +2405,7 @@ public function MenuSub( byval id as Cmd ) as long
     case Cmd.FormVSpaceEqual, Cmd.FormVSpaceIncrease, Cmd.FormVSpaceDecrease, Cmd.FormVSpaceRemove : return 5
     case Cmd.FormCenterHorz, Cmd.FormCenterVert : return 6
     ' File
+    case Cmd.FileRename, Cmd.FileDuplicate, Cmd.FileVersions : return 7    ' author 2026-12-09: File stays short
     case Cmd.Settings, Cmd.SettingsFile, Cmd.KeyboardShortcuts, Cmd.ThemeFile : return 8
     ' Edit
     case Cmd.SelectLine, Cmd.DeleteLine, Cmd.DuplicateLine, Cmd.MoveLineUp, Cmd.MoveLineDown, _
@@ -2427,6 +2441,7 @@ private function MenuSubTitle( byval n as long ) as ustring
     case 4 : return i18n.Tr( "menubar.h_spacing", "Horizontal Spacing" )
     case 5 : return i18n.Tr( "menubar.v_spacing", "Vertical Spacing" )
     case 6 : return i18n.Tr( "menubar.center_form", "Center in Form" )
+    case 7 : return i18n.Tr( "menubar.file_actions", "File Actions" )
     case 8 : return i18n.Tr( "menubar.options", "Options" )
     case 9 : return i18n.Tr( "menubar.line", "Line" )
     case 10 : return i18n.Tr( "menubar.block", "Block" )
@@ -3774,6 +3789,7 @@ function Window.SaveDoc( byval d as DocRef, byval newName as boolean ) as boolea
                 MBX_BTN_OKCANCEL ) <> MBX_IDOK then return false
         accept_ = true
     end if
+    dim as boolean kept = this.KeepVersion( path )   ' the version this replaces (backupwire; off by default)
     dim as documents.TextResult r = d->Save( path, accept_ )
     if r.IsOk( ) = false then
         this.SetMessage( fs.PathFileName( path ) & ": " & r.Failure( ) )
@@ -3782,6 +3798,7 @@ function Window.SaveDoc( byval d as DocRef, byval newName as boolean ) as boolea
     Recent.Add( path )
     Message = SaveNote                          ' what reconciling a form had to say
     SaveNote = ""
+    if kept = false then Message = strings.Format( i18n.Tr( "message.backup_failed", "{0}: saved, but the earlier version could not be kept in the backups folder" ), fs.PathFileName( path ) )
     this.AfterSave( d )
     this.QueueScan( d )
     this.ShowTitle( )
@@ -4501,6 +4518,11 @@ sub Window.OpenChooser( byval kind as PickKind, byval atTop as boolean )
             if len( d->Path ) then dir_ = fs.PathParent( d->Path )
             rows.Push( Row( mark, d->DisplayName( ), dir_, i ) )
         next
+    case PickKind.Versions
+        Chooser.Cue = strings.Format( i18n.Tr( "cue.versions", "Restore an earlier version of {0}" ), fs.PathFileName( VersionsOf ) )
+        for i as long = 0 to Versions.Count( ) - 1
+            rows.Push( Row( " ", backups.LocalStamp( Versions[i].Ms ), text.FormatKBSize( Versions[i].Size ), i ) )
+        next
     case PickKind.Recent
         Chooser.Cue = i18n.Tr( "cue.recent", "Open recent file" )
         ' a file that is not on disk is not offered; it stays in the list, so it is back if the file
@@ -4639,6 +4661,7 @@ sub Window.Chosen( byval tag as long )
     select case kind
     case PickKind.Buffers
         if (tag >= 0) andalso (tag < Mru.Count( )) then this.ShowDoc( Mru[tag] )
+    case PickKind.Versions : discard this.RestoreVersion( tag )
     case PickKind.Recent
         dim as ustring p = Recent.Item( tag )
         if len( p ) then this.OpenFile( p )
