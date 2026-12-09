@@ -74,6 +74,74 @@ private sub CheckInitOrder_( byref c as Ctx )
     next
 end sub
 
+'' A VARIABLE READ IN ITS OWN INITIALISER -- 'dim as integer i = i', 'dim byref r as integer
+'' = r' -- TKO1152. fbc 1.10.1 compiles both (issue #521): a DIM's name is visible from the
+'' declaration on, so the initialiser reads the slot it is about to fill -- stack garbage,
+'' or for the BYREF an uninitialised pointer. 'var j = j' is fbc's own error 42 (a VAR
+'' starts after its initialiser; MarkShadow_), and a STATIC or SHARED one is TKO0725
+'' already. Measured, fbc reads the NEW variable in every one of these, so each is refused:
+''
+''     dim i as integer = i + 1        dim t as T = ( t.a )      dim a( 2 ) as integer = { 1, a( 0 ), 3 }
+''
+'' What does not read the value stays legal, as fbc has it: 'sizeof( n )', 'len( n )',
+'' 'typeof', lbound/ubound of the array, '@p' and varptr/strptr/procptr ('dim p as any ptr = @p' points at itself),
+'' and a lambda's body or capture, which runs or binds later. An expression shape this
+'' walk does not know is passed over, never reported.
+private function SelfRead_ _
+    ( byref c as Ctx, byval n as NodeId, byval sid as SymbolId, byval depth as int32 ) as NodeId
+
+    if (n = NODE_NONE) orelse (depth > 64) then return NODE_NONE
+    select case c.ast->Kind( n )
+    case N_IDENT
+        if c.info->RefOf( n ) = sid then return n
+    case N_MEMBER
+        return SelfRead_( c, c.ast->BinaryOf( n )->lhs, sid, depth + 1 )
+    case N_BINARY
+        dim as BinaryPayload ptr bp = c.ast->BinaryOf( n )
+        dim as NodeId l = SelfRead_( c, bp->lhs, sid, depth + 1 )
+        if l <> NODE_NONE then return l
+        return SelfRead_( c, bp->rhs, sid, depth + 1 )
+    case N_UNARY, N_DEREF
+        return SelfRead_( c, c.ast->UnaryOf( n )->operand, sid, depth + 1 )
+    case N_CALL, N_INDEX, N_PAREN, N_TUPLE, N_INITIALIZER
+        dim as ListPayload ptr lp = c.ast->ListOf( n )
+        if (c.ast->Kind( n ) = N_CALL) andalso (lp->target <> NODE_NONE) then
+            if c.ast->Kind( lp->target ) = N_IDENT then
+                select case lcase( c.names->Spelling( c.ast->IdentOf( lp->target )->name ) )
+                case "sizeof", "len", "typeof", "varptr", "strptr", "procptr", "offsetof", _
+                     "lbound", "ubound"
+                    return NODE_NONE
+                end select
+            end if
+            dim as NodeId t = SelfRead_( c, lp->target, sid, depth + 1 )
+            if t <> NODE_NONE then return t
+        end if
+        for i as int32 = 0 to lp->count - 1
+            dim as NodeId e = SelfRead_( c, c.ast->ChildAt( lp->first, i ), sid, depth + 1 )
+            if e <> NODE_NONE then return e
+        next
+    end select
+    return NODE_NONE
+end function
+
+private sub CheckSelfInit_( byref c as Ctx )
+    for i as int32 = 1 to c.syms->symbols.Count - 1
+        dim as Symbol ptr s = @c.syms->symbols[i]
+        if s->kind <> cast( uint8, SYM_VARIABLE ) then continue for
+        '' Written in this source: a generic instance's or a synthesized one has no declAt.
+        if s->declAt = 0 then continue for
+        if (s->flags and (SYMF_STATIC or SYMF_SHARED)) <> 0 then continue for
+        if s->payload = 0 then continue for
+        dim as NodeId item = cast( NodeId, s->payload )
+        if c.ast->Kind( item ) <> N_VAR_ITEM then continue for
+        dim as NodeId init_ = c.ast->StmtOf( item )->b
+        if init_ = NODE_NONE then continue for
+        dim as NodeId leaf = SelfRead_( c, init_, cast( SymbolId, i ), 0 )
+        if leaf = NODE_NONE then continue for
+        c.diags->Report( TKO1152, PointRange( c.ast->Loc( leaf ) ), c.names->Spelling( s->name ) )
+    next
+end sub
+
 '' A CONSTANT CYCLE -- 'const A = B', 'const B = A' -- which a module can write, its
 '' constants having no order, and fold never: TKO0867, naming the cycle once, at the first
 '' constant of it in declaration order. Classic code cannot write one, the later name being

@@ -6,8 +6,9 @@
 '' static's '@@main$s' -- while every read below one names the inner. The broken
 '' compiler sent all of them to the inner slot, which nothing has written yet.
 ''
-'' 'dim as long w = w + 1' is the boundary and is kept deliberately: its initializer
-'' reads '@w$5', the variable being declared, because fbc prints 1 for it and not 12.
+'' 'var w = w + 1' is the boundary and is kept deliberately: its initializer reads '@w',
+'' the OUTER w, because a VAR starts after its initializer and fbc prints 12. The DIM
+'' spelling read '@w$5' (fbc prints 1) and is now TKO1152 -- tests/diagnostics/self-init.
 '' TEST: cli
 '' ARGS: --dump-ir tests/mir/src/shadowing-local-not-visible-above.bas
 '' EXPECT-EXIT: 0

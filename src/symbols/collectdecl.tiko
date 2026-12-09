@@ -251,13 +251,22 @@ end sub
 private sub MarkShadow_ _
     ( byref w as Walker, byval sid as Tko.SymbolId, byval scope_ as Tko.ScopeId, _
       byval nm as Tko.InternId, byval k as Tko.SymbolKind, byval dflags as uint16, _
-      byval item as Tko.NodeId, byval ip as Tko.StmtPayload ptr )
+      byval item as Tko.NodeId, byval ip as Tko.StmtPayload ptr, _
+      byval afterInit as boolean )
 
     if sid = Tko.SYMBOL_NONE then return
     '' THE LOWEST NODE THIS DECLARATION OWNS, not the statement that holds it -- see the
     '' ShadowFrom call below for why.
+    ''
+    '' ...EXCEPT A 'VAR' OR A 'CONST', which starts AFTER its initialiser: the item, built
+    '' once the initialiser was parsed. Measured on fbc 1.10.1: 'var j = j' and 'const C =
+    '' C' are error 42, and with an outer i, 'var i = i' and 'var i = i + 1' read the OUTER
+    '' i -- where 'dim as integer i = i' reads the new one (fbc issue #521; TKO1152 refuses
+    '' that). tiko-lang took the initialiser's root node as the start, so 'var j = j'
+    '' compiled reading itself, and 'var i = i' over an outer i and 'const C = C' bound
+    '' themselves and died in lowering (TKO0994).
     dim as Tko.NodeId lo = item
-    if ip <> nullptr then
+    if (ip <> nullptr) andalso (afterInit = false) then
         if (ip->a <> Tko.NODE_NONE) andalso (ip->a < lo) then lo = ip->a
         if (ip->b <> Tko.NODE_NONE) andalso (ip->b < lo) then lo = ip->b
         if (ip->c <> Tko.NODE_NONE) andalso (ip->c < lo) then lo = ip->c

@@ -1,13 +1,14 @@
 '' A name used above its declaration is undeclared there: 16 of fbc's error 42 and one
 '' error 8 ('procptr', line 13), on fbc-modern 1.20 and 1.10.1 alike, on exactly these
 '' lines and naming exactly these names (2026-09-19). Everything from line 67 on is
-'' accepted by both and must stay so: a declaration's own initialiser, recursion and a
-'' function's result, 'sizeof' of a type inside it, an outer name past a later inner one,
-'' and a TYPE past a later value of the same spelling (tests/mir/udt-arg-shapes.bas).
+'' accepted by both and must stay so -- recursion and a function's result, 'sizeof' of a
+'' type inside it, an outer name past a later inner one, and a TYPE past a later value of
+'' the same spelling (tests/mir/udt-arg-shapes.bas) -- except line 71, 'dim as integer
+'' self1 = self1 + 1': fbc compiles it reading the slot unwritten (issue #521); TKO1152.
 '' TEST: cli
 '' ARGS: --dump-ir tests/diagnostics/src/declared-below.bas
 '' EXPECT-EXIT: 1
-'' EXPECT-MAX-DIAG: 17
+'' EXPECT-MAX-DIAG: 18
 '' EXPECT-OUT: declared-below.bas(6,1): error TKO0743: 'x1' is not declared
 '' EXPECT-OUT: declared-below.bas(7,28): error TKO0743: 'tlater' is not declared
 '' EXPECT-OUT: declared-below.bas(8,7): error TKO0743: 'k1' is not declared
@@ -25,3 +26,4 @@
 '' EXPECT-OUT: declared-below.bas(22,24): error TKO0743: 'vlocal' is not declared
 '' EXPECT-OUT: declared-below.bas(31,11): error TKO0743: 'g3' is not declared
 '' EXPECT-OUT: declared-below.bas(62,12): error TKO0743: 'k3' is not declared
+'' EXPECT-OUT: declared-below.bas(71,24): error TKO1152: 'self1' is read in its own initialiser, before it has a value

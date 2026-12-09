@@ -1226,6 +1226,9 @@
     '' MUST-USE (claude-docs ERRORS-0.2.0.md section 4.2): a call statement that drops an Optional, a Result or a
     '' 'mustuse' type -- symbols/mustuse.tiko. %0 the type, %1 the procedure.
     DIAG( TKO1151, SEV_WARNING, "the '%0' that '%1( )' returns is discarded: check it, propagate it with '?', or write 'discard %1( ... )'" )
+    '' A DIM read in its OWN initialiser -- 'dim as integer i = i' (fbc issue #521, which fbc compiles):
+    '' the slot is read before it is written. symbols/initorder.tiko.
+    DIAG( TKO1152, SEV_ERROR,   "'%0' is read in its own initialiser, before it has a value" )
 
     '' 'TIKO TEST' AND 'TIKO DOC' (docs/tiko-test-doc RFC-0001). 1200-1202: the 'test' block
     '' (parser/testblock.tiko); 1203-1206 and 1211: the 'test' subcommand (build/testcmd.tiko,

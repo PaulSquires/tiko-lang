@@ -64,9 +64,10 @@ const K3 = 2
 extern g1 as integer
 dim shared as integer g1, g2, g3
 
-'' ACCEPTED: a declaration sees itself from its own initialiser, and a procedure or a
-'' type sees itself from inside; an earlier name is found past a later one in an inner
-'' scope, and a TYPE past a later value of the same spelling.
+'' ACCEPTED: a procedure or a type sees itself from inside; an earlier name is found past
+'' a later one in an inner scope, and a TYPE past a later value of the same spelling.
+'' A DIM sees itself from its own initialiser too, and fbc compiles the next line -- but
+'' it reads the slot before writing it (fbc issue #521), which tiko refuses: TKO1152.
 dim as integer self1 = self1 + 1
 function recurse( byval d as integer ) as integer
     if d > 0 then return recurse( d - 1 )

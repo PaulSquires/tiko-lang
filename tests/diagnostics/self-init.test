@@ -1,0 +1,15 @@
+'' A VARIABLE READ IN ITS OWN INITIALISER (fbc issue #521). fbc 1.10.1 compiles every DIM form
+'' and reads the slot before it is written; tiko refuses them, TKO1152. 'var v = v' and
+'' 'const C = C' are fbc's error 42 (TKO0743). sizeof, len, '@' and varptr of the variable do
+'' not read it and stay legal, as does 'var k = 1, m = k + 1'.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/self-init.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: self-init.bas(8,24): error TKO1152: 'i' is read in its own initialiser, before it has a value
+'' EXPECT-OUT: self-init.bas(9,30): error TKO1152: 'r' is read in its own initialiser, before it has a value
+'' EXPECT-OUT: self-init.bas(10,24): error TKO1152: 'j' is read in its own initialiser, before it has a value
+'' EXPECT-OUT: self-init.bas(11,21): error TKO1152: 't1' is read in its own initialiser, before it has a value
+'' EXPECT-OUT: self-init.bas(12,36): error TKO1152: 'arr' is read in its own initialiser, before it has a value
+'' EXPECT-OUT: self-init.bas(13,13): error TKO0743: 'v' is not declared
+'' EXPECT-OUT: self-init.bas(20,11): error TKO0743: 'c' is not declared
+'' EXPECT-MAX-DIAG: 7
