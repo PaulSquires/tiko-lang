@@ -683,6 +683,23 @@ sub RunPass( byval fScale as single )
     tkTest_Check( "a blink re-render < 16 ms", fBlink < 16, str( fBlink ) )
     gGate &= GateLine( fScale, fLoad, fScroll, fType, nBlinks, fBlink )
 
+    ' ---- hidden, an editor gives up its view texture: shown again it re-renders the same picture
+    tkCodeEdit_Send( ed, SCI_SETCARETPERIOD, 0 )
+    tkHost_SetFocus( h, 0 )
+    tkHost_RenderTo( h, false )
+    scope
+        dim as TKRECT a
+        tkWidget_AbsRect( ed, a )
+        dim as ulongint hv0 = tkTest_HashRect( h, a.left, a.top, a.right - a.left, a.bottom - a.top )
+        dim as long nP1 = tkCodeEdit_PaintCount( ed )
+        tkWidget_Show( ed, false ) : tkHost_RenderTo( h, false )
+        tkWidget_Show( ed, true ) : tkHost_RenderTo( h, false )
+        dim as ulongint hv1 = tkTest_HashRect( h, a.left, a.top, a.right - a.left, a.bottom - a.top )
+        tkTest_Check( "hidden then shown: re-rendered (its texture went), the same picture", _
+                      (tkCodeEdit_PaintCount( ed ) = nP1 + 1) andalso (hv1 = hv0), _
+                      str( tkCodeEdit_PaintCount( ed ) - nP1 ) & " paints, same " & (hv1 = hv0) )
+    end scope
+
     ' ---- settings by name, and the notifications as events of their own ------------------------
     dim as TK_WIDGET ptr e2 = tkCodeEdit_Create( tkHost_Root( h ), 101 )
     tkWidget_SetPos( e2, tkHost_Scale( h, 10 ), tkHost_Scale( h, 420 ), tkHost_Scale( h, 500 ), tkHost_Scale( h, 150 ) )

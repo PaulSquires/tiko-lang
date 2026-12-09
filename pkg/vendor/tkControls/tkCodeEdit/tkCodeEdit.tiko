@@ -1706,6 +1706,18 @@ private function CeProc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bo
         tkWidget_Invalidate( w )
         return true
 
+    case TKM_SHOW
+        ' hidden: the view texture goes (a window-sized render target per editor -- an editor
+        ' keeping a buffer per open file held ~32 MB of video memory each, maximised at 4K); shown
+        ' again, the next paint makes a new one and re-renders
+        if (m->bFlag = false) andalso (t->view.tex <> 0) then
+            if gCur = @t->view then gCur = 0
+            SDL_DestroyTexture( t->view.tex )
+            t->view.tex = 0
+            t->bDirty = true
+        end if
+        return false
+
     case TKM_KEYDOWN
         if tkWidget_IsEnabled( w ) = false then return false
         dim as long k = SciKey( m->key )

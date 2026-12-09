@@ -72,6 +72,7 @@ public type SymbolSet
     declare function FirstChild( byval i as long ) as long
     declare function NextSibling( byval i as long ) as long
     m_head as Map( of ustring, long )
+    m_files as Map( of ustring, boolean )   ' every file a non-generic record is in, uppercased (HasFile)
     m_next as Array( of long )
     m_child as Array( of long )
     m_sibling as Array( of long )
@@ -110,6 +111,7 @@ end function
 
 sub SymbolSet.Index( )
     m_head.Clear( )
+    m_files.Clear( )
     dim as long n = Syms.Count( )
     m_next.Clear( ) : m_child.Clear( ) : m_sibling.Clear( )
     for i as long = 0 to n - 1
@@ -121,6 +123,7 @@ sub SymbolSet.Index( )
         dim as long h
         if m_head.TryGet( k, h ) then m_next[i] = h
         m_head.Put( k, i )
+        if ((Syms[i].Flags and FLAG_GENERIC) = 0) andalso (len( Syms[i].File ) > 0) then m_files.Put( ucase( Syms[i].File ), true )
         dim as long p = Syms[i].Parent
         if (p >= 0) andalso (p < n) then
             m_sibling[i] = m_child[p]
@@ -314,9 +317,16 @@ public type Database
     declare function QualifiedName( byref r as const SymRef ) as ustring              ' "Point.Area"
     declare function HasFile( byref file as const ustring ) as boolean                ' a set mentions it
     m_sets as Array( of SymbolSet )
+    ' Definitions( ) and Procedures( ), kept until a set comes or goes: F4 over every open buffer
+    ' asked for both once per buffer, each a walk of every set (2026-12-09, many files open)
+    m_listsOk as boolean
+    m_defs as Array( of SymRef )
+    m_procs as Map( of ustring, Array( of SymRef ) )    ' uppercased file -> its procedures, by line
+    declare sub BuildLists_( )
 end type
 
 sub Database.Install( byref s as SymbolSet )
+    m_listsOk = false
     dim as SymbolSet copy_ = s
     copy_.Root = ucase( copy_.Root )
     copy_.Index( )
@@ -332,6 +342,7 @@ sub Database.Install( byref s as SymbolSet )
 end sub
 
 sub Database.Remove( byref root as const ustring )
+    m_listsOk = false
     for i as long = 0 to m_sets.Count( ) - 1
         if m_sets[i].Root = ucase( root ) then
             m_sets.Remove( i )
@@ -341,6 +352,7 @@ sub Database.Remove( byref root as const ustring )
 end sub
 
 sub Database.Clear( )
+    m_listsOk = false
     m_sets.Clear( )
 end sub
 
@@ -656,8 +668,11 @@ function Database.CompletionItems( byref prefix as const ustring, byref file as 
     dim as Array( of Completion ) found
     dim as ustring pre = lcase( prefix )
     dim as long n = len( pre )
+    dim as ustring fu = ucase( file )
     for k as long = 0 to m_sets.Count( ) - 1
-        dim as long p = this.EnclosingProc( k, file, ln )
+        ' locals only where a set holds the file: each set's walk was per keystroke
+        dim as long p = -1
+        if (m_sets[k].Root = fu) orelse m_sets[k].m_files.Contains( fu ) then p = this.EnclosingProc( k, file, ln )
         if p >= 0 then
             dim as long c = m_sets[k].FirstChild( p )
             while c >= 0
@@ -950,9 +965,11 @@ private function KeyOf( byref y as const Sym ) as ustring
     return ucase( y.File ) & "|" & ln & "|" & lcase( y.Name )
 end function
 
-function Database.Definitions( ) as Array( of SymRef )
-    dim as Array( of SymRef ) out_
+sub Database.BuildLists_( )
+    m_defs.Clear( )
+    m_procs.Clear( )
     dim as Map( of ustring, boolean ) seen
+    dim as Map( of ustring, Array( of long ) ) procLines
     for k as long = 0 to m_sets.Count( ) - 1
         for i as long = 0 to m_sets[k].Syms.Count( ) - 1
             dim byref as Sym y = m_sets[k].Syms[i]
@@ -963,28 +980,39 @@ function Database.Definitions( ) as Array( of SymRef )
             dim as SymRef r
             r.SetNo = k
             r.Index = i
-            out_.Push( r )
+            m_defs.Push( r )
+            if (y.Kind <> SymKind.SubProc) andalso (y.Kind <> SymKind.FunctionProc) then continue for
+            ' a file's procedures by line: an insertion keeps the source order
+            dim as ustring f = ucase( y.File )
+            if m_procs.Contains( f ) = false then
+                dim as Array( of SymRef ) none_
+                dim as Array( of long ) noLines
+                m_procs.Put( f, none_ )
+                procLines.Put( f, noLines )
+            end if
+            dim byref as Array( of SymRef ) out_ = m_procs[f]
+            dim byref as Array( of long ) lines = procLines[f]
+            dim as long at = out_.Count( )
+            while (at > 0) andalso (lines[at - 1] > y.BodyLine)
+                at -= 1
+            wend
+            out_.Insert( at, r )
+            lines.Insert( at, y.BodyLine )
         next
     next
-    return out_
+    m_listsOk = true
+end sub
+
+function Database.Definitions( ) as Array( of SymRef )
+    if m_listsOk = false then this.BuildLists_( )
+    return m_defs
 end function
 
 function Database.Procedures( byref file as const ustring ) as Array( of SymRef )
-    dim as ustring want = ucase( file )
+    if m_listsOk = false then this.BuildLists_( )
     dim as Array( of SymRef ) out_
-    dim as Array( of long ) lines
-    for each r as SymRef in this.Definitions( )
-        dim byref as Sym y = this.Item( r )
-        if (y.Kind <> SymKind.SubProc) andalso (y.Kind <> SymKind.FunctionProc) then continue for
-        if ucase( y.File ) <> want then continue for
-        ' by line: an insertion keeps the source order
-        dim as long at = out_.Count( )
-        while (at > 0) andalso (lines[at - 1] > y.BodyLine)
-            at -= 1
-        wend
-        out_.Insert( at, r )
-        lines.Insert( at, y.BodyLine )
-    next
+    dim as ustring want = ucase( file )
+    if m_procs.Contains( want ) then out_ = m_procs[want]
     return out_
 end function
 
@@ -1010,10 +1038,7 @@ end function
 function Database.HasFile( byref file as const ustring ) as boolean
     dim as ustring want = ucase( file )
     for k as long = 0 to m_sets.Count( ) - 1
-        if m_sets[k].Root = want then return true
-        for each y as Sym in m_sets[k].Syms
-            if ((y.Flags and FLAG_GENERIC) = 0) andalso (ucase( y.File ) = want) then return true
-        next
+        if (m_sets[k].Root = want) orelse m_sets[k].m_files.Contains( want ) then return true
     next
     return false
 end function

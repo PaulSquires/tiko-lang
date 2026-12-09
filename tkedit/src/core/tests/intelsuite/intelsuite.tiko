@@ -222,6 +222,13 @@ public sub Run( byref c as tally.Checker )
     c.SameNum( db.SetCount( ), 1, "installing the same root replaces it" )
     db.Remove( "C:\P\MAIN.TIKO" )
     c.SameNum( db.SetCount( ), 0, "remove" )
+    ' the lists are kept between calls: a set that goes takes its entries with it
+    c.Check( (db.Definitions( ).Count( ) = 0) andalso (db.Procedures( "c:\p\main.tiko" ).Count( ) = 0) andalso _
+             (db.HasFile( "c:\p\main.tiko" ) = false), "after remove: no definitions, procedures or file" )
+    db.Install( st )
+    c.Check( (db.Definitions( ).Count( ) = 4) andalso (db.Procedures( "C:\P\MAIN.TIKO" ).Count( ) = 2), "installed again: listed again" )
+    db.Clear( )
+    c.SameNum( db.Definitions( ).Count( ), 0, "clear: none listed" )
 
     c.Begin( "autoinsert" )
     dim as long b
