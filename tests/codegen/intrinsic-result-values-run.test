@@ -1,0 +1,13 @@
+'' THE VALUES the intrinsic result types change, fbc 1.10.1's output. ABS / INT / FIX over a
+'' UINTEGER or ULONGINT are UINTEGER and print unsigned (tiko printed ' 1' and negatives); SGN of
+'' a variable is LONG -- 4 bytes, and 'hex' gives 8 digits -- while SGN of a constant folds to
+'' INTEGER. 'sgn( d ) / 2' stays a float division.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/intrinsic-result-values.bas -o tests/codegen/intrresvals.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/intrresvals.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 1 9223372036854775808 18446744073709551615 9223372036854775808
+'' EXPECT-RUN-OUT: -1  4 -0.5
+'' EXPECT-RUN-OUT: FFFFFFFF 000FFFFFFFF FFFFFFFFFFFFFFFF

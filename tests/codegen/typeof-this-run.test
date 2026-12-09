@@ -1,0 +1,9 @@
+'' 'typeof( this )' IS THE UDT. tiko typed it as the POINTER the ABI passes (BindThis), so
+'' 'dim q as typeof( this )' was 8 bytes over a 16-byte type, and '#print typeof( this )' said
+'' 'W PTR' where fbc says W. fbc 1.10.1 prints 16 16 16.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/typeof-this.bas -o tests/codegen/typeofthis.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/typeofthis.exe
+'' EXPECT-RUN-OUT:  16 16 16

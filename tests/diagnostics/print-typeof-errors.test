@@ -1,0 +1,14 @@
+'' '#print typeof' errors, each one fbc 1.10.1's: an undeclared name and one declared BELOW are its
+'' 42 (TKO0743), an unclosed group its 7 (TKO0401), an empty one its 9 (TKO0400); '#error typeof'
+'' reports the type as its error, "error: LONG". A broken group does not swallow the next line.
+'' Parse errors print before Check's: tiko reports by phase, fbc by line.
+'' TEST: cli
+'' ARGS: -c tests/diagnostics/src/print-typeof-errors.bas -o tests/diagnostics/src/print-typeof-errors.o
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: (6,8): error TKO0401: expected ')'
+'' EXPECT-OUT: (7,8): error TKO0400: expected an expression
+'' EXPECT-OUT: (3,8): error TKO0743: 'nope' is not declared
+'' EXPECT-OUT: (4,8): error TKO0743: 'k' is not declared
+'' EXPECT-OUT: (8,1): error TKO0309: #error: LONG
+'' EXPECT-MAX-DIAG: 5
+'' EXPECT-NOT: #print LONG

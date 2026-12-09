@@ -1,0 +1,22 @@
+'' THE RESULT TYPES fbc gives the maths intrinsics and a CONST string's character, each one fbc
+'' 1.10.1's '#print typeof': SGN is LONG unless its argument is a constant, which fbc folds (then
+'' INTEGER, or the float's own type); ABS / INT / FIX / FRAC keep UINTEGER over a UINTEGER or
+'' ULONGINT and are INTEGER over any other integer; a CONST string's character is CONST. tiko had
+'' SGN as INTEGER or the float, the unsigned four as INTEGER, and dropped the CONST. And a 'var'
+'' operand ('a') printed nothing.
+'' TEST: cli
+'' ARGS: -c tests/diagnostics/src/intrinsic-result-types.bas -o tests/diagnostics/src/intrinsic-result-types.o
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: note TKO0315: #print LONG
+'' EXPECT-OUT: note TKO0315: #print LONG
+'' EXPECT-OUT: note TKO0315: #print INTEGER
+'' EXPECT-OUT: note TKO0315: #print SINGLE
+'' EXPECT-OUT: note TKO0315: #print LONG
+'' EXPECT-OUT: note TKO0315: #print UINTEGER
+'' EXPECT-OUT: note TKO0315: #print UINTEGER
+'' EXPECT-OUT: note TKO0315: #print UINTEGER
+'' EXPECT-OUT: note TKO0315: #print UINTEGER
+'' EXPECT-OUT: note TKO0315: #print INTEGER
+'' EXPECT-OUT: note TKO0315: #print CONST UBYTE
+'' EXPECT-OUT: note TKO0315: #print CONST UBYTE PTR
+'' EXPECT-OUT: note TKO0315: #print CONST UBYTE PTR

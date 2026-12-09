@@ -1149,6 +1149,11 @@ function Statement( byref p as Tko.ParserState ) as Tko.NodeId
             Advance( p )
             p.typeofOk = true : sp.a = Expression( p ) : p.typeofOk = false
             n = MakeStmt( p, Tko.N_ASSERT, t.loc, sp )
+        elseif ((Peek( p ) = Tko.KW_PRINT) orelse (Peek( p ) = Tko.KW_ERROR)) andalso NextTokIs_( p, Tko.KW_TYPEOF ) then
+            sp.extra = iif( Peek( p ) = Tko.KW_ERROR, 1, 0 ) : Advance( p )   '' '#print typeof( x )': pptypeof.tiko
+            dim as Tko.DiagId gerr = PpTypeofGroupErr_( p )   '' 'typeof( j' / 'typeof( )': fbc's 7 / 9
+            if gerr <> 0 then n = ErrorNode( p, gerr, ")" ) : Sync( p ) : return n
+            sp.a = TypeRef( p ) : n = MakeStmt( p, Tko.N_PP_TYPEOF, t.loc, sp )
         elseif (hw = "undef") andalso NextTokIs_( p, Tko.TK_IDENT ) then
             n = UndefStmt_( p, t )
         else

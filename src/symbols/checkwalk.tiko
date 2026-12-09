@@ -86,8 +86,8 @@ private sub WalkAll( byref c as Ctx )
             '' well the case for it was written -- the cache is what lowering reads,
             '' and nothing ever filled it. A missing case here is invisible: the type
             '' function has the answer and no one asks it.
-            ''
             TypeOf_( c, n )
+        case Tko.N_PP_TYPEOF : TypeOf_( c, c.ast->StmtOf( n )->a )   '' '#print typeof( x )': pptypeof.tiko
 
         case Tko.N_INTRINSIC
             '' AN INTRINSIC THAT CAN BE AN EXPRESSION, and only those. The case in

@@ -1,0 +1,169 @@
+'' pptypeof.tiko -- '#print typeof( x )' and '#error typeof( x )'. Its own unit
+'' (build/sources.txt), called from the late sweeps (latesweeps2.tiko).
+''
+'' fbc prints the TYPE of what 'typeof' names, at that point in that scope: '#print typeof( i )'
+'' over 'dim i as integer' is INTEGER, and inside 'scope : dim h as string' the inner h's STRING.
+'' tiko printed the line as written. The preprocessor cannot know a type, so it passes the line
+'' through to the parser as it does '#assert' (pp/directive.tiko); the node is N_PP_TYPEOF.
+''
+'' The text is fbc's, measured on fbc 1.10.1, 2026-12-09:
+''
+''     INTEGER   STRING   ZSTRING * 5   WSTRING * 3   STRING * 4   ANY PTR   T PTR
+''     NS.Q (qualified, uppercased)   MYTYPE (an alias prints its target)   E (an enum)
+''     CONST INTEGER CONST PTR (each level's own CONST)
+''     SINGLE (for an array, fixed or dynamic: its ELEMENT)
+''     FUNCTION(AS INTEGER) AS LONG   SUB(AS SHORT, BYREF AS DOUBLE)   SUB()
+''     FUNCTION(BYVAL AS STRING, AS MYTYPE, AS LONG) AS MYTYPE -- the mode only where it is not
+''         the type's default: BYREF for a scalar, BYVAL for a STRING or a UDT
+''     TYPEOF(SUB()) PTR (a pointer to a procedure pointer)
+''
+''     ZSTRING * 8 PTR, WSTRING * 4 PTR -- a pointer to a bare string counts the POINTER's size in
+''         characters; fbc's own suite records it (warnings/r/win64/pp-print-typeof.txt), and on
+''         Linux, where a wide character is 4 bytes, WSTRING * 2 PTR
+''
+'' One difference: no CDECL, which tiko's procedure types do not record (x86-64 has one convention).
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "symbols/mangle.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+declare function FbTypeText_( byref c as Ctx, byval t as TypeId, byval depth as int32 ) as string
+
+'' A UDT's or an enum's name, qualified by its namespaces as the source writes them: NS.Q.
+private function FbNamedType_( byref c as Ctx, byval t as TypeId ) as string
+    dim as InternId tn = c.types->NameOf( t )
+    if tn = 0 then return Tko.Text.UpperAscii( c.types->Name( t ) )
+    dim as ScopeId ds = cast( ScopeId, c.types->DeclScopeOf( t ) )
+    dim as SymbolId ts = c.syms->LookupLocalTyped( ds, tn, true )
+    if ts = SYMBOL_NONE then return Tko.Text.UpperAscii( c.names->Spelling( tn ) )
+    return Tko.Mangle.SourceQualifiedName( *c.syms, ts, *c.names )
+end function
+
+'' A STRING, a bare ZSTRING or WSTRING and a UDT are passed BYREF unless written otherwise;
+'' everything else BYVAL. fbc spells the mode only where it is not that default.
+private function FbDefaultByref_( byref c as Ctx, byval t as TypeId ) as boolean
+    dim as TypeId u = c.types->Unqualify( t )
+    if c.types->Kind( u ) = TK_UDT then return true
+    if c.types->Kind( u ) <> TK_BUILTIN then return false
+    select case c.types->BuiltinOf( u )
+    case TY_STRING, TY_ZSTRING, TY_WSTRING : return true
+    end select
+    return false
+end function
+
+private function FbProcText_( byref c as Ctx, byval pt as TypeId, byval depth as int32 ) as string
+    dim as string ps = ""
+    for i as int32 = 0 to c.types->ProcParamCount( pt ) - 1
+        dim as TypeId a = c.types->ProcParam( pt, i )
+        dim as string mode = ""
+        if c.types->Kind( a ) = TK_REFERENCE then
+            a = c.types->Inner( a )
+            if c.types->IsDynArray( a ) then mode = "() " else if FbDefaultByref_( c, a ) = false then mode = "BYREF "   '' an array: 'SUB(() AS INTEGER)'
+        elseif FbDefaultByref_( c, a ) then
+            mode = "BYVAL "
+        end if
+        ps &= iif( i > 0, ", ", "" ) & mode & "AS " & FbTypeText_( c, a, depth + 1 )
+    next
+    dim as TypeId rt = c.types->Unqualify( c.types->Inner( pt ) )
+    if (c.types->Kind( rt ) = TK_BUILTIN) andalso (c.types->BuiltinOf( rt ) = TY_VOID) then return "SUB(" & ps & ")"
+    '' A BYREF RESULT is a reference, and fbc says so: 'FUNCTION() BYREF AS BYTE'.
+    if c.types->Kind( c.types->Inner( pt ) ) = TK_REFERENCE then return "FUNCTION(" & ps & ") BYREF AS " & FbTypeText_( c, c.types->Inner( c.types->Inner( pt ) ), depth + 1 )
+    return "FUNCTION(" & ps & ") AS " & FbTypeText_( c, c.types->Inner( pt ), depth + 1 )
+end function
+
+private function IsProcPtr_( byref c as Ctx, byval t as TypeId ) as boolean
+    dim as TypeId u = c.types->Unqualify( t )
+    if c.types->Kind( u ) <> TK_POINTER then return false
+    return (c.types->Kind( c.types->Unqualify( c.types->Inner( u ) ) ) = TK_PROC)
+end function
+
+function FbTypeText_( byref c as Ctx, byval t as TypeId, byval depth as int32 ) as string
+    if (t = TYPE_NONE) orelse (depth > 32) then return ""
+    dim as string cpre = iif( c.types->IsConst( t ), "CONST ", "" )
+    select case c.types->Kind( t )
+    case TK_REFERENCE
+        return FbTypeText_( c, c.types->Inner( t ), depth + 1 )
+    case TK_TYPEDEF
+        return FbTypeText_( c, c.types->Inner( t ), depth + 1 )
+    case TK_PROC
+        return FbProcText_( c, t, depth )
+    case TK_POINTER
+        '' A PROCEDURE TYPE IS ALREADY A POINTER (parser/typeref.tiko), and fbc spells it
+        '' without one: 'dim f as sub( )' is SUB(), and '@f' is TYPEOF(SUB()) PTR.
+        dim as TypeId inn = c.types->Inner( t )
+        if c.types->Kind( c.types->Unqualify( inn ) ) = TK_PROC then return FbProcText_( c, c.types->Unqualify( inn ), depth )
+        dim as string s = FbTypeText_( c, inn, depth + 1 )
+        if IsProcPtr_( c, inn ) then s = "TYPEOF(" & s & ")"
+        dim as TypeId iu = c.types->Unqualify( inn )
+        if c.types->Kind( iu ) = TK_BUILTIN then
+            dim as int32 pb = c.types->target.pointerBits \ 8
+            if c.types->BuiltinOf( iu ) = TY_ZSTRING then s &= " * " & pb
+            if c.types->BuiltinOf( iu ) = TY_WSTRING then s &= " * " & (pb \ c.types->target.wcharBytes)
+        end if
+        return s & iif( c.types->IsConst( t ), " CONST", "" ) & " PTR"
+    case TK_ARRAY
+        dim as TypeId el = c.types->Unqualify( c.types->Inner( t ) )
+        if c.types->Kind( el ) = TK_BUILTIN then
+            dim as int32 n = c.types->ElemCount( t )
+            select case c.types->BuiltinOf( el )
+            case TY_ZSTRING : return cpre & "ZSTRING * " & n
+            case TY_WSTRING : return cpre & "WSTRING * " & n
+            case TY_USTRING : return cpre & "USTRING * " & n
+            case TY_FIXSTR  : return cpre & "STRING * " & n
+            case TY_FIXUSTR : return cpre & "USTRING * " & n
+            end select
+        end if
+        return FbTypeText_( c, c.types->Inner( t ), depth + 1 )   '' an array prints its element
+    case TK_BUILTIN
+        return cpre & Tko.Text.UpperAscii( BuiltinName( c.types->BuiltinOf( t ) ) )
+    case TK_UDT, TK_ENUM
+        return cpre & FbNamedType_( c, c.types->Unqualify( t ) )
+    end select
+    return cpre & Tko.Text.UpperAscii( c.types->Name( c.types->Unqualify( t ) ) )
+end function
+
+'' A BARE ZSTRING OR WSTRING is one character out of a 'typeof' (ResolveTypeRefAt_), so the TYPEREF
+'' says 'ZSTRING * 1' where fbc prints ZSTRING for 'typeof( zstring )', a 'byref as zstring' and an
+'' alias of one. The operand's own type says which: a nested TYPEREF's, or the named symbol's.
+private function PpOperandType_( byref c as Ctx, byval tr as NodeId, byval t as TypeId ) as TypeId
+    if c.types->Kind( t ) <> TK_ARRAY then return t
+    if c.types->ElemCount( t ) <> 1 then return t
+    dim as StmtPayload ptr tp = c.ast->StmtOf( tr )
+    dim as TypeId ot = TYPE_NONE
+    if tp->b <> NODE_NONE then
+        if c.ast->Kind( tp->b ) = N_TYPEREF then ot = c.info->TypeOf_( tp->b )
+    elseif tp->rawName <> 0 then
+        dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( tr ) )
+        if s <> nullptr then ot = s->type_
+    end if
+    if ot = TYPE_NONE then return t
+    if c.types->Kind( ot ) = TK_REFERENCE then ot = c.types->Inner( ot )
+    return ot
+end function
+
+sub ReportPpTypeof_ ( byref c as Ctx, byval id as NodeId )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    if (sp->a = NODE_NONE) orelse ((sp->extra and 2) <> 0) then exit sub   '' 2: Resolve said why (TKO0743)
+    dim as TypeId t = c.info->TypeOf_( sp->a )
+    '' A 'var' is typed after Resolve bound the TYPEREF, so its own symbol has the type by now.
+    dim as StmtPayload ptr tp = c.ast->StmtOf( sp->a )
+    if (t = TYPE_NONE) andalso (tp->rawName <> 0) andalso (c.info->RefOf( sp->a ) <> SYMBOL_NONE) then
+        dim as Symbol ptr vs = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+        if vs <> nullptr then t = vs->type_
+        if (t <> TYPE_NONE) andalso (c.types->Kind( t ) = TK_REFERENCE) then t = c.types->Inner( t )
+    end if
+    if t = TYPE_NONE then exit sub          '' the name's own diagnostic says why (fbc's error 42)
+    t = PpOperandType_( c, sp->a, t )
+    dim as DiagId d = iif( (sp->extra and 1) <> 0, TKO0309, TKO0315 )
+    c.diags->Report( d, PointRange( c.ast->Loc( id ) ), FbTypeText_( c, t, 0 ) )
+end sub
+
+end namespace
