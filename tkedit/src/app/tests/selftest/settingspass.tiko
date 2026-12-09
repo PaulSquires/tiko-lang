@@ -16,6 +16,7 @@
 #import "std/strings"
 #import "tkc/cmdids"
 #import "tkc/settings"
+#import "tkc/session"
 #import "tkc/tomlget"
 #import "tka/mainwin"
 #import "tka/settingsdlg"
@@ -264,9 +265,21 @@ public sub SettingsPass( byref t as Tally, byval sc as single )
     d = mw.SettingsDlg
     if d then
         tkNumericUpDown_SetValue( d->EdTab, 2 )
+        d->ShowPage( settingsdlg.Page.Files )
         mw.FinishSettings( settingsdlg.Outcome.Cancelled )
     end if
     t.Check( (mw.SettingsDlg = 0) andalso (fs.ReadAllText( sf ).ValueOr( "" ) = before) andalso (mw.Prefs.TabSize = 8), _
              P( sc, "settings: Cancel changed nothing" ) )
+
+    ' ---- the page it was left on, Cancel or not, is where it opens next, after a restart too
+    dim as session.SessionState ss
+    mw.CaptureSession( ss )
+    t.Check( (mw.SettingsPage = settingsdlg.Page.Files) andalso (ss.SettingsPage = settingsdlg.Page.Files), _
+             P( sc, "settings: the page left on is kept, for session.toml too" ) )
+    mw.OpenSettings( mw.SettingsPage )         ' what File > Settings... does
+    d = mw.SettingsDlg
+    t.Check( (d <> 0) andalso (d->CurPage = settingsdlg.Page.Files) andalso (tkListTree_GetCurSel( d->PageList ) = settingsdlg.Page.Files), _
+             P( sc, "settings: it opens on that page" ) )
+    if d then mw.FinishSettings( settingsdlg.Outcome.Cancelled )
     mw.Destroy( )
 end sub
