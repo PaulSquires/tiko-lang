@@ -1,20 +1,12 @@
-tests/diagnostics/src/aggregate-init-fields.bas(32,12): error TKO0757: 'fromliteral' holds a var-len string, which an initializer list cannot fill
+tests/diagnostics/src/aggregate-init-fields.bas(36,12): error TKO0758: 'bitstatic' has static storage and holds a bitfield, which its initializer cannot fill
      |
-  32 | dim shared fromLiteral as HasString = ( "123" )
+  36 | dim shared bitStatic as HasBitfield = ( 1, 0 )
      |            ^
-tests/diagnostics/src/aggregate-init-fields.bas(33,12): error TKO0757: 'fromvar' holds a var-len string, which an initializer list cannot fill
+tests/diagnostics/src/aggregate-init-fields.bas(37,12): error TKO0758: 'bittypeini' has static storage and holds a bitfield, which its initializer cannot fill
      |
-  33 | dim shared fromVar as HasString = ( sv )
+  37 | var shared bitTypeIni = type<HasBitfield>( 1, 0 )
      |            ^
-tests/diagnostics/src/aggregate-init-fields.bas(35,12): error TKO0758: 'bitstatic' has static storage and holds a bitfield, which its initializer cannot fill
+tests/diagnostics/src/aggregate-init-fields.bas(34,37): error TKO0778: 'fromvar' has static storage and must be initialised from a constant expression
      |
-  35 | dim shared bitStatic as HasBitfield = ( 1, 0 )
-     |            ^
-tests/diagnostics/src/aggregate-init-fields.bas(36,12): error TKO0758: 'bittypeini' has static storage and holds a bitfield, which its initializer cannot fill
-     |
-  36 | var shared bitTypeIni = type<HasBitfield>( 1, 0 )
-     |            ^
-tests/diagnostics/src/aggregate-init-fields.bas(39,9): error TKO0757: 'localstring' holds a var-len string, which an initializer list cannot fill
-     |
-  39 |     dim localString as HasString = ( "123" )
-     |         ^
+  34 | dim shared fromVar as HasString = ( sv )
+     |                                     ^
