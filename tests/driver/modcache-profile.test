@@ -1,13 +1,13 @@
 '' A -profile BUILD DOES NOT REUSE A PLAIN BUILD'S MODULES: every procedure calls mcount, so prof=1
 '' is on the options line of the key and the second build misses on it. (A plain build's key has
-'' no prof= at all: it is written only when set.)
+'' no prof= at all: it is written only when set.) Compile only, so it runs on any host: a
+'' module is compiled into the cache by -c as by a link.
 '' TEST: cli
 '' ENV: TIKO_MODCACHE=build/.mct-prof/cache
-'' HOSTS: linux
 '' CLEAN: build/.mct-prof
 '' COPY: tests/driver/src/modcache => build/.mct-prof
-'' STEP: -v -i build/.mct-prof/libs build/.mct-prof/app/main.bas -o build/.mct-prof/app
-'' ARGS: -profile -v -i build/.mct-prof/libs build/.mct-prof/app/main.bas -o build/.mct-prof/app
+'' STEP: -v -target linux-x86_64 -c -i build/.mct-prof/libs build/.mct-prof/app/main.bas -o build/.mct-prof/app.o
+'' ARGS: -profile -v -target linux-x86_64 -c -i build/.mct-prof/libs build/.mct-prof/app/main.bas -o build/.mct-prof/app.o
 '' EXPECT-EXIT: 0
 '' EXPECT-OUT: module acme.leaf: miss (options
 '' EXPECT-OUT: module acme.middle: miss (options
