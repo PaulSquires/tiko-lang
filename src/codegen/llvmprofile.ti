@@ -1,0 +1,30 @@
+'' llvmprofile.ti -- -profile (gprof): the mcount call that opens each definition.
+''
+'' THE EMITTER WRITES THE CALL ITSELF. clang 23 would add it from
+'' "instrument-function-entry-inlined"="mcount", after inlining; clang 18 ignores that attribute
+'' in IR (measured: no mcount call at -O0 or -O2), and LLVM 18 is the oldest tiko supports. So
+'' llvmemit's FrameAttr_ makes every definition 'noinline' -- an inlined copy of an explicit
+'' call would count its calls against the procedure it was inlined into -- and
+'' "frame-pointer"="all", since glibc's mcount reads the caller's return address through the
+'' frame (x86-64: 8(%rbp)).
+''
+'' x86-64 Linux: 'mcount', no arguments. aarch64 Linux: '_mcount' with the procedure's return
+'' address, what clang 23 emits there ('mov x0, x30; bl _mcount'). Measured end to end on WSL
+'' (clang 18) and linux-arm64 (clang 23): gmon.out written, gprof's call counts exact.
+
+#ifndef __TKO_LLVMPROFILE_BI__
+#define __TKO_LLVMPROFILE_BI__
+
+namespace Tko.Codegen
+
+    '' The entry block's opening lines, indented and ending in chr( 10 ). 'dbgSuffix' is what
+    '' each body line carries under -g ("" without), as llvmemit's Line writes it.
+    declare function McountEntry( byval arm64 as boolean, byref dbgSuffix as string ) as string
+
+    '' The declarations McountEntry's calls need, for those in 'called' (llvmemit's
+    '' CalledNames). A program that declares mcount itself ('@"mcount"') already has it.
+    declare function McountDecls( byref called as containers.Set( of string ) ) as string
+
+end namespace
+
+#endif

@@ -1,0 +1,6 @@
+'' Without -profile there is no mcount call and nothing is held out of line.
+'' TEST: cli
+'' ARGS: -target linux-x86_64 --emit-ir tests/driver/src/profile.tiko -o tests/driver/src/profile-off.ll
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-NOT-HAS: tests/driver/src/profile-off.ll :: mcount
+'' EXPECT-FILE-NOT-HAS: tests/driver/src/profile-off.ll :: noinline

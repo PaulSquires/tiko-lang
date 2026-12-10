@@ -27,7 +27,7 @@ private sub PpDefineMore_( byref e as PpEngine )
         PpDefineValue( e, "__FB_OPTIMIZE__", str( e.cfg->optLevel ) )
         if e.cfg->isMainModule then PpDefineValue( e, "__FB_MAIN__", "" )
     end if
-    PpDefineValue( e, "__FB_PROFILE__", "0" )
+    PpDefineValue( e, "__FB_PROFILE__", iif( (e.cfg <> nullptr) andalso e.cfg->profile, "1", "0" ) )   '' 1: -profile, as fbc-modern 1.20 (measured)
     PpDefineValue( e, "__FB_VECTORIZE__", "0" )
     PpDefineBuiltinMacro( e, "__FB_ARGC__", PPB_SELF, false )
     PpDefineBuiltinMacro( e, "__FB_ARGV__", PPB_SELF, false )

@@ -63,6 +63,7 @@ constructor DriverOptions( )
     this.debugInfo = false
     this.threadSafe = false
     this.sanitizeAddress = false
+    this.profile = false
     this.tikoChecks = 0
     this.guiSubsystem = false
     this.stackSize = 2097152
@@ -847,6 +848,10 @@ function Parse _
                 diags.ReportGlobal( Tko.TKO0106, value, "-fsanitize" )
                 ok = false
             end if
+        '' -profile, fbc's spelling: gprof (mcount calls, frame pointers, gcrt1.o, symbols kept).
+        '' NOT allowed in a #cmdline, as -fsanitize: it changes the link, not only the code.
+        case Tko.OPT_PROFILE
+            opts.profile = true
         case Tko.OPT_SUBSYS
             select case Tko.Text.LowerAscii( value )
             case "gui"     : opts.guiSubsystem = true
@@ -1063,6 +1068,13 @@ function Parse _
     end if
     if opts.sanitizeAddress andalso Tko.TargetIsWindows( opts.target ) andalso (Tko.TargetLayoutFor( opts.target ).isMsvc = false) then
         diags.ReportGlobal( Tko.TKO0179, opts.targetName )
+        ok = false
+    end if
+    '' -profile ON LINUX ALONE: glibc's gcrt1.o and mcount are what write gmon.out. macOS has no
+    '' gprof, the msvc link has no mcount, Android's Bionic none, and the MinGW toolchain ships no
+    '' gcrt2.o / libgmon.a.
+    if opts.profile andalso (Tko.TargetOs( opts.target ) <> Tko.OS_LINUX) then
+        diags.ReportGlobal( Tko.TKO0181, opts.targetName )
         ok = false
     end if
 

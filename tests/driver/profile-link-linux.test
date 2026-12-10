@@ -1,0 +1,9 @@
+'' -profile ON THE LINK: '-pg', which has clang's driver take gcrt1.o (the start-up that writes
+'' gmon.out), and no '-s' -- gprof names procedures from the symbol table, as fbc keeps it under
+'' -profile. The fixture has no fbrt0.o, so the line is printed and the link stops: exit 5.
+'' TEST: cli
+'' ARGS: -profile -v -target linux-x86_64 tests/driver/src/elf-lib-group.bas -p tests/driver/src/elfgroup -o tests/driver/src/elfgroup/never.out
+'' EXPECT-EXIT: 5
+'' EXPECT-OUT: -fuse-ld=lld -pg
+'' EXPECT-NOT: -fuse-ld=lld -s
+'' EXPECT-NO-FILE: tests/driver/src/elfgroup/never.out

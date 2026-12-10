@@ -1,0 +1,7 @@
+'' -profile is gprof, and gprof is glibc's: every target but linux-x86_64 and linux-arm64 is
+'' refused, TKO0181 -- macOS has no gprof, the msvc and Android links no mcount, and the MinGW
+'' toolchain ships no gcrt2.o.
+'' TEST: cli
+'' ARGS: -profile -target windows-x86_64 -c tests/driver/src/profile.tiko -o tests/driver/src/profile-win.o
+'' EXPECT-EXIT: 2
+'' EXPECT-OUT: error TKO0181: -profile is not available for target 'windows-x86_64'

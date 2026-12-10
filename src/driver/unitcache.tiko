@@ -348,6 +348,7 @@ function LinkSignature _
     next
     sig &= "mt " & iif( Tko.LinkThreadSafe( ctx ), 1, 0 ) & nl
     sig &= "asan " & iif( ctx.options.sanitizeAddress, 1, 0 ) & nl   '' the ASan runtime is linked or not
+    if ctx.options.profile then sig &= "profile 1" & nl              '' -pg on the link: gcrt1.o, symbols kept
     return sig
 end function
 
