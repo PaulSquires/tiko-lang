@@ -629,6 +629,8 @@ function UStrResultArgTemp_ _
         '' ...AND 'cast( ustring, x )' over a UDT / uslice: LowerStrRvalue builds its USTRING
         '' too. LowerExpr took it for x itself and passed the UDT's bytes as a descriptor.
         if UStrUdtCastOperand_( c, an ) <> Tko.NODE_NONE then intrin = true
+        '' ...AND 'move( u )': LowerStrRvalue hands over u's descriptor (LowerStrMove_).
+        if IsStrMoveCall_( c, an ) then intrin = true
         if intrin then
             '' The intrinsic's descriptor comes from LowerStrRvalue; LowerExpr has no arm
             '' for it and answered nothing, so the argument declined back to vr itself.

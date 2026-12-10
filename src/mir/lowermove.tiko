@@ -25,8 +25,9 @@ namespace Tko.Mir
 
 '' Is node 'id' the builtin 'move( x )' -- a call, one argument, its head the unbound name
 '' 'move'? A program's own procedure called Move binds its symbol and is not this; Check
-'' typed the call, or it would not have got this far.
-function IsMoveCall_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+'' typed the call, or it would not have got this far. Whatever x's type: IsMoveCall_ is
+'' the UDT move, IsStrMoveCall_ the string one.
+private function IsMoveBuiltin_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     if id = Tko.NODE_NONE then return false
     if c.ast->Kind( id ) <> Tko.N_CALL then return false
     dim as Tko.ListPayload ptr lp = c.ast->ListOf( id )
@@ -36,6 +37,20 @@ function IsMoveCall_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     if c.info->RefOf( id ) <> Tko.SYMBOL_NONE then return false
     if lcase( c.names->Spelling( c.ast->IdentOf( lp->target )->name ) ) <> "move" then return false
     return (c.info->TypeOf_( id ) <> Tko.TYPE_NONE)
+end function
+
+'' 'move( x )' OVER AN OBJECT OF A TYPE -- relocated by LowerMoveTemp_ and adopted by the
+'' sinks below. A string is not one: see IsStrMoveCall_.
+function IsMoveCall_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+    if IsMoveBuiltin_( c, id ) = false then return false
+    return (IsStringType( c, c.types->Unqualify( c.info->TypeOf_( id ) ) ) = false)
+end function
+
+'' 'move( s )' OVER A VAR-LENGTH STRING, either width. Check refused every other string:
+'' 'string * N', zstring and wstring have no descriptor to hand over.
+function IsStrMoveCall_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+    if IsMoveBuiltin_( c, id ) = false then return false
+    return IsStringType( c, c.types->Unqualify( c.info->TypeOf_( id ) ) )
 end function
 
 '' The object 'move( x )' moves from: x, through any parentheses.
@@ -106,6 +121,68 @@ function LowerMoveTemp_( byref c as Ctx, byval id as Tko.NodeId ) as MirValue
         c.udtTempTypes.Push( cast( uint32, t ) )
     end if
     return dst
+end function
+
+'' Does 'move( s )'s argument HAVE AN ADDRESS -- a variable, a parameter, a field, an
+'' element, a dereference -- or is it a value? Check asks the same (checkmove.tiko
+'' MoveSourceHasAddress_) to warn TKO1276 about the second; parentheses are gone already.
+private function StrMoveHasAddress_( byref c as Ctx, byval n as Tko.NodeId ) as boolean
+    if n = Tko.NODE_NONE then return false
+    dim as Tko.NodeId h = n
+    select case c.ast->Kind( n )
+    case Tko.N_DEREF, Tko.N_INDEX
+        return true
+    case Tko.N_IDENT, Tko.N_MEMBER
+    case Tko.N_CALL
+        h = c.ast->ListOf( n )->target   '' 'a( i )' is spelled as a call; its head is an array
+        if h = Tko.NODE_NONE then return false
+    case else
+        return false
+    end select
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( h ) )
+    if s = nullptr then return false
+    select case cast( Tko.SymbolKind, s->kind )
+    case Tko.SYM_VARIABLE, Tko.SYM_PARAMETER, Tko.SYM_FIELD
+        return (c.ast->Kind( h ) <> Tko.N_MEMBER) orelse (cast( Tko.SymbolKind, s->kind ) = Tko.SYM_FIELD)
+    end select
+    return false
+end function
+
+'' 'move( s )' OVER A STRING LOWERED: a TEMPORARY DESCRIPTOR holding s's buffer, s left
+'' empty. That is exactly what a function's string result is on its way out --
+''
+''     vr = fb_StrAllocTempResult( &S )        '' the block handed over, S zeroed
+''
+'' -- so every sink that already takes a call's string result takes this one, and the
+'' runtime's own rule does the rest: fb_StrAssign and fb_StrInit ADOPT a temporary's block
+'' rather than copy it, and a byval argument is built with fb_StrAssign. Where nothing
+'' adopts it ('len( move( s ) )'), the entry point that reads it deletes it, as it deletes
+'' any temporary. Nothing is relocated by hand and no sink needed a case of its own.
+function LowerStrMove_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    if IsStrMoveCall_( c, id ) = false then return false
+    dim as Tko.NodeId a = MoveArg_( c, id )
+    if a = Tko.NODE_NONE then return false
+    dim as MirValue src
+    if StrMoveHasAddress_( c, a ) then
+        src = LowerAddr( c, a )
+    else
+        '' A VALUE IS MOVED ALREADY (TKO1276 warned): it is built into a descriptor of its
+        '' own the way 'dim t as string = value' builds one -- which adopts a temporary's
+        '' block -- and that descriptor is the one handed over. The hand-over zeroes it, so
+        '' nothing is left to release.
+        dim as int32 slot = NewTempLocal( c, MT_AGG, c.types->target.stringBytes )
+        if slot < 0 then return false
+        c.f->locals[slot].frontendType = c.types->Unqualify( c.info->TypeOf_( id ) )
+        src.kind = cast( uint8, MV_LOCAL ) : src.ty = cast( uint8, MT_PTR ) : src.id = slot
+        ZeroStrDescriptor( c, src )
+        if LowerStringInit( c, slot, a, a ) = false then return false
+    end if
+    if src.kind = cast( uint8, MV_NONE ) then return false
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, src.kind ) ) : args.Push( cast( uint32, src.id ) )
+    dim as RtlId r = iif( IsUStringType( c, c.info->TypeOf_( id ) ), RTL_USTR_TEMP_RESULT, RTL_STR_TEMP_RESULT )
+    outv = EmitRtl( c, r, args )
+    return (outv.kind <> cast( uint8, MV_NONE ))
 end function
 
 '' A SINK'S HALF: 'move( x )' as the source of an object at 'dst' that holds nothing yet --

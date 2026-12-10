@@ -1,0 +1,28 @@
+'' RUN: 'move( s )' over a var-length string, both widths (RFC 0018, the string amendment): dim,
+'' assignment, a byval argument, 'return move( p )', a byref parameter, Array Push and Insert, a
+'' field, an element, len, a concatenation, a self-move, two temporaries (TKO1276, passed through)
+'' and a ustring. Each moved buffer must arrive by ADDRESS ("same") and each source read back "".
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/move-string.bas -o tests/codegen/movestring.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/movestring.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: dim:    same []
+'' EXPECT-RUN-OUT: assign: same []
+'' EXPECT-RUN-OUT: byval:  same one
+'' EXPECT-RUN-OUT: after:  []
+'' EXPECT-RUN-OUT: return: same []
+'' EXPECT-RUN-OUT: byref:  same []
+'' EXPECT-RUN-OUT: Push:   same [] three
+'' EXPECT-RUN-OUT: Insert: same [] four
+'' EXPECT-RUN-OUT: field:  same []
+'' EXPECT-RUN-OUT: elem:   same []
+'' EXPECT-RUN-OUT: len:     5 []
+'' EXPECT-RUN-OUT: concat: nine! []
+'' EXPECT-RUN-OUT: self:   self
+'' EXPECT-RUN-OUT: temp:   made
+'' EXPECT-RUN-OUT: chain:  made+
+'' EXPECT-RUN-OUT: ustr:   same [] wide
+'' EXPECT-RUN-OUT: uPush:  same [] wide
+'' EXPECT-RUN-OUT: reuse:  reused

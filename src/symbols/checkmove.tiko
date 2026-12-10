@@ -282,12 +282,20 @@ sub CheckMoveCall_ ( byref c as Ctx, byval id as NodeId )
     dim as TypeId at = c.info->TypeOf_( a )
     if at = TYPE_NONE then return   '' an untyped argument has been reported already
     if c.types->Kind( c.types->Unqualify( at ) ) = TK_REFERENCE then at = c.types->Inner( c.types->Unqualify( at ) )
-    if c.types->Kind( c.types->Unqualify( at ) ) <> TK_UDT then
+    '' A VAR-LENGTH STRING MOVES TOO, either width: its descriptor's block is handed over and
+    '' the string left empty (lowermove.tiko LowerStrMove_). 'string * N', zstring and
+    '' wstring hold their characters in place, and have nothing to hand over.
+    dim as TypeId ut = c.types->Unqualify( at )
+    dim as boolean isStr = false
+    if c.types->Kind( ut ) = TK_BUILTIN then
+        isStr = (c.types->BuiltinOf( ut ) = TY_STRING) orelse (c.types->BuiltinOf( ut ) = TY_USTRING)
+    end if
+    if (isStr = false) andalso (c.types->Kind( ut ) <> TK_UDT) then
         c.diags->Report( TKO1274, PointRange( c.ast->Loc( a ) ), c.types->Name( at ) )
         return
     end if
     '' A 'nomove' TYPE IS NEVER RELOCATED (V5) -- its address is known somewhere else.
-    if Tko.Moves.IsNoMoveType( *c.ast, *c.syms, *c.types, at ) then
+    if (isStr = false) andalso Tko.Moves.IsNoMoveType( *c.ast, *c.syms, *c.types, at ) then
         c.diags->Report( TKO1277, PointRange( c.ast->Loc( a ) ), c.types->Name( at ) )
         return
     end if
