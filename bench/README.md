@@ -163,10 +163,11 @@ clang -O2 sieve.c -o sieve_c
 
 ## Moves (RFC 0018)
 
-`moves.tiko` measures what moving instead of copying is worth, in four workloads: returning a
+`moves.tiko` measures what moving instead of copying is worth, in six workloads: returning a
 200,000-string array from a function (20 times), pushing 1,000,000 records built by a function,
-300,000 `Map.Put` of a function's result, and 1,000,000 records through a 64-slot buffered
-channel. Each line prints its time and a checksum, which both builds must agree on.
+300,000 `Map.Put` of a function's result, 1,000,000 records through a 64-slot buffered
+channel, and 1,000,000 records pushed from a variable, once copied (`Push( r )`) and once moved
+(`Push( move( r ) )`). Each line prints its time and a checksum, which both builds must agree on.
 
 Built at `-O2 -mt` on Windows 11 (windows-x86_64), best of three runs, 2026-11-28. *Before* is
 the compiler at master `61a0e6813` over master's std (byref container sinks, every copy made);
@@ -181,4 +182,18 @@ the compiler at master `61a0e6813` over master's std (byref container sinks, eve
 
 The channel is bound by its lock: a copy of one record is small next to a mutex round trip per
 send and per receive.
+
+What the three ways of handing `Array.Push` a value cost, from the same build at `-O2 -mt`,
+best of three runs, 2026-12-09 (a `tiko 0.2.0` development build). Each record holds a string of
+about 60 bytes; all three build it with the same function:
+
+| Workload | the call | time | |
+| --- | --- | ---: | ---: |
+| `push-records` | `recs.Push( MakeRec( i ) )`: the temporary is handed over | 0.204 s | 1.00x |
+| `push-move` | `recs.Push( move( r ) )`: `r` is moved in and left empty | 0.214 s | 1.05x |
+| `push-lvalue` | `recs.Push( r )`: `r` is copied and stays usable | 0.240 s | 1.18x |
+
+The copy is one string allocation and copy per element, about 26 ns here: worth avoiding in a
+hot loop, small next to building the record. `push-move` is slower than `push-records` by the
+named variable's own construction and destruction, most likely (not traced).
 

@@ -1,4 +1,4 @@
-'' moves.tiko -- RFC 0018: what moving instead of copying is worth, in four workloads.
+'' moves.tiko -- RFC 0018: what moving instead of copying is worth, in six workloads.
 ''
 '' Each prints its elapsed seconds and a checksum (so the work cannot be optimised away and
 '' both compilers can be seen to agree). Built at -O2 with -mt; compare the P0 compiler over
@@ -72,3 +72,29 @@ scope
     next
 end scope
 print using "channel        ##.### s  sum &"; timer - t0; sum
+
+'' 5. 1,000,000 records pushed from a variable: Push( r ) copies r, which stays usable
+t0 = timer : sum = 0
+scope
+    dim as containers.Array( of Rec ) recs
+    for i as int32 = 0 to 999999
+        dim as Rec r = MakeRec( i )
+        recs.Push( r )
+        sum += r.id
+    next
+    sum += recs.Count( ) + len( recs[ 999999 ].name )
+end scope
+print using "push-lvalue    ##.### s  sum &"; timer - t0; sum
+
+'' 6. the same, moved in: Push( move( r ) ) copies nothing and leaves r empty
+t0 = timer : sum = 0
+scope
+    dim as containers.Array( of Rec ) recs
+    for i as int32 = 0 to 999999
+        dim as Rec r = MakeRec( i )
+        sum += r.id
+        recs.Push( move( r ) )
+    next
+    sum += recs.Count( ) + len( recs[ 999999 ].name )
+end scope
+print using "push-move      ##.### s  sum &"; timer - t0; sum
