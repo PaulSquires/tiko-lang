@@ -1,0 +1,17 @@
+'' A wide temporary from 'wstring( n, c )' or a non-constant 'wchr( )' that feeds a ustring is
+'' released, as fbc releases it (the source's header). Every sink must print flat.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/ustring-wide-temp-leak-run.bas -o tests/mir/ustringwidetempleakrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/ustringwidetempleakrun.exe
+'' RUN: tests/mir/ustringwidetempleakrun.exe
+'' EXPECT-RUN-OUT: init wstr flat
+'' EXPECT-RUN-OUT: init wstring fill1 flat
+'' EXPECT-RUN-OUT: assign wstring fill1 flat
+'' EXPECT-RUN-OUT: init wstring fill2 flat
+'' EXPECT-RUN-OUT: init wchr flat
+'' EXPECT-RUN-OUT: assign wchr flat
+'' EXPECT-RUN-OUT: init concat flat
+'' EXPECT-RUN-OUT: assign concat flat
+'' EXPECT-RUN-OUT:  401 120 65

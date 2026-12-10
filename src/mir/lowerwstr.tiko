@@ -1318,8 +1318,9 @@ function LowerWideRvalueB_ _
             if av.kind = cast( uint8, MV_NONE ) then return false
             wca.Push( cast( uint32, av.kind ) ) : wca.Push( cast( uint32, av.id ) )
         next
-        outv = EmitRtl( c, RTL_WSTR_CHR, wca )
-        return (outv.kind <> cast( uint8, MV_NONE ))
+        '' ...AND A NON-CONSTANT ONE IS AN ALLOCATION THE CALLER OWNS, deleted by fbc after
+        '' its consumer. EmitRtl alone dropped it: 'dim as ustring u = wchr( n, 66 )' leaked.
+        return WideConcatStep_( c, wca, RTL_WSTR_CHR, outv )
     end if
 
     '' 'wspace( n )' -- THE WIDE TWIN OF SPACE. fb_WstrSpace was in the runtime table

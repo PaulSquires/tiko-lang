@@ -7,7 +7,9 @@ func i32 main(i32 $0, ptr $1) {
   local agg c size 24
   local agg w size 16
   local agg v size 16
+  local ptr $tmp6
   local agg u size 16
+  local ptr $tmp8
   local i32 n
   local i32 m
   entry0:
@@ -40,50 +42,60 @@ func i32 main(i32 $0, ptr $1) {
     %25 = trunc %24
     %26 = const i64 3
     %27 = call.rtl ptr fb_WstrFill1(%26, %25)
-    %28 = call.rtl ptr fb_WstrAssign(@w, 8, %27)
-    %29 = alloca ptr u
-    %30 = call.rtl ptr memset(@u, 0, 16)
-    %31 = const i64 3
-    %32 = call.rtl ptr fb_WstrFill2(%31, @v)
-    %33 = call.rtl ptr fb_WstrAssign(@u, 8, %32)
-    %34 = alloca ptr n
-    %35 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str0, 1)
-    %36 = const i64 3
-    %37 = call.rtl ptr fb_StrFill2(%36, %35)
-    %38 = call.rtl i64 fb_StrLen(%37, -1)
-    %39 = trunc %38
-    store @n, %39
-    %40 = alloca ptr m
+    %28 = alloca ptr $tmp6
+    store @$tmp6, %27
+    %29 = load @$tmp6
+    %30 = call.rtl ptr fb_WstrAssign(@w, 8, %29)
+    %31 = load @$tmp6
+    call.rtl void fb_WstrDelete(%31)
+    %32 = alloca ptr u
+    %33 = call.rtl ptr memset(@u, 0, 16)
+    %34 = const i64 3
+    %35 = call.rtl ptr fb_WstrFill2(%34, @v)
+    %36 = alloca ptr $tmp8
+    store @$tmp8, %35
+    %37 = load @$tmp8
+    %38 = call.rtl ptr fb_WstrAssign(@u, 8, %37)
+    %39 = load @$tmp8
+    call.rtl void fb_WstrDelete(%39)
+    %40 = alloca ptr n
     %41 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str0, 1)
     %42 = const i64 3
     %43 = call.rtl ptr fb_StrFill2(%42, %41)
     %44 = call.rtl i64 fb_StrLen(%43, -1)
     %45 = trunc %44
-    store @m, %45
+    store @n, %45
+    %46 = alloca ptr m
+    %47 = call.rtl ptr fb_StrAllocTempDescZEx(@@$str0, 1)
+    %48 = const i64 3
+    %49 = call.rtl ptr fb_StrFill2(%48, %47)
+    %50 = call.rtl i64 fb_StrLen(%49, -1)
+    %51 = trunc %50
+    store @m, %51
     call.rtl void fb_PrintString(0, @a, 2)
     call.rtl void fb_PrintString(0, @b, 2)
     call.rtl void fb_PrintString(0, @c, 2)
     call.rtl void fb_PrintWstr(0, @w, 2)
     call.rtl void fb_PrintWstr(0, @u, 2)
-    %46 = load @n
-    call.rtl void fb_PrintInt(0, %46, 2)
-    %47 = load @m
-    call.rtl void fb_PrintInt(0, %47, 1)
-    %48 = const i64 24
-    call.rtl void fb_PrintLongint(0, %48, 2)
-    %49 = const i64 2
-    call.rtl void fb_PrintLongint(0, %49, 2)
-    %50 = const i64 24
-    call.rtl void fb_PrintLongint(0, %50, 2)
-    %51 = const i64 8
-    call.rtl void fb_PrintLongint(0, %51, 1)
+    %52 = load @n
+    call.rtl void fb_PrintInt(0, %52, 2)
+    %53 = load @m
+    call.rtl void fb_PrintInt(0, %53, 1)
+    %54 = const i64 24
+    call.rtl void fb_PrintLongint(0, %54, 2)
+    %55 = const i64 2
+    call.rtl void fb_PrintLongint(0, %55, 2)
+    %56 = const i64 24
+    call.rtl void fb_PrintLongint(0, %56, 2)
+    %57 = const i64 8
+    call.rtl void fb_PrintLongint(0, %57, 1)
     call.rtl void fb_StrDelete(@c)
     call.rtl void fb_StrDelete(@b)
     call.rtl void fb_StrDelete(@a)
-    %52 = const i32 0
-    call.rtl void fb_End(%52)
-    %53 = load @$tmp0
-    ret %53
+    %58 = const i32 0
+    call.rtl void fb_End(%58)
+    %59 = load @$tmp0
+    ret %59
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare ptr fb_StrAllocTempDescZEx(ptr $0, i64 $1)
@@ -94,6 +106,7 @@ declare ptr fb_SPACE(i64 $0)
 declare ptr memset(ptr $0, i32 $1, i64 $2)
 declare ptr fb_WstrAssign(ptr $0, i64 $1, ptr $2)
 declare ptr fb_WstrFill1(i64 $0, i32 $1)
+declare void fb_WstrDelete(ptr $0)
 declare ptr fb_WstrFill2(i64 $0, ptr $1)
 declare i64 fb_StrLen(ptr $0, i64 $1)
 declare void fb_PrintString(i32 $0, ptr $1, i32 $2)
@@ -103,4 +116,4 @@ declare void fb_PrintLongint(i32 $0, i64 $1, i32 $2)
 declare void fb_StrDelete(ptr $0)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 1 functions, 1 blocks, 72 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 1 functions, 1 blocks, 82 insts, 0 statements not lowered, 0 scope imbalance
