@@ -1,7 +1,7 @@
 # Networking
 
 The `std/net` module talks to other machines. It has three parts: IP
-addresses and host lookup, TCP and UDP sockets, and URLs. Like `std/fs`, every
+addresses and host lookup, TCP, UDP and Unix sockets, and URLs. Like `std/fs`, every
 operation that can fail returns a `Result`, so a refused connection or a
 malformed address is a value you look at, not a crash.
 
@@ -30,6 +30,7 @@ The pages in this section:
 - [Addresses](addresses.md): IPv4 and IPv6, ports, and looking up a name.
 - [TCP](tcp.md): a connection, which reads and writes like a file.
 - [UDP](udp.md): single messages, sent and received whole.
+- [Unix Sockets](unix.md): a connection to a program on this machine, through a file.
 - [URLs](urls.md): taking URLs apart, resolving links, query strings.
 - [HTTP](http.md): fetching a web page, with `http` or `https`.
 

@@ -216,6 +216,7 @@
   - [Addresses](net/addresses.md)
   - [TCP](net/tcp.md)
   - [UDP](net/udp.md)
+  - [Unix Sockets](net/unix.md)
   - [URLs](net/urls.md)
   - [HTTP](net/http.md)
 - [Libraries](libraries/index.md)

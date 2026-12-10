@@ -1,0 +1,38 @@
+#import "std/net"
+#import "std/fs"
+
+'' A Unix socket's address is a path. The temporary directory suits an
+'' example; a real server's socket usually lives under /run.
+var path = fs.TempDir( ).Value( ) & "/tiko-example.sock"
+
+'' replaceStale removes a socket file an earlier run left behind -- never a
+'' regular file, and never one a live server is using.
+dim server as net.UnixListener
+var bound = server.Bind( path, 128, true )
+print "bound: "; bound.IsOk( ); ", file there: "; fs.Exists( path )
+
+dim client as net.UnixStream
+print "connected: "; client.Connect( path, 2000 ).IsOk( )
+dim conn as net.UnixStream
+discard server.Accept( conn, 2000 )
+
+'' After the address, it is TcpStream's story: an fs.Stream both ways.
+discard client.WriteUtf8( "ping" )
+dim as string buf = space( 4 )
+discard conn.ReadExact( cptr( ubyte ptr, strptr( buf ) ), 4 )
+print "server read: "; buf
+
+'' The server's end is the file; the client's end has no path at all.
+print "server end is the file: "; cbool( conn.LocalPath( ).ValueOr( "" ) = path )
+print "client end is unnamed: "; cbool( conn.PeerPath( ).ValueOr( "?" ) = "" )
+
+'' A path longer than the system allows is refused before any socket exists.
+dim other as net.UnixStream
+var r = other.Connect( string( 200, "x" ) )
+if r.IsOk( ) = false then print "too long: "; cbool( r.Failure( ).Code( ) = net.NET_PATH_TOO_LONG )
+
+'' Closing the listener removes its file.
+discard client.Close( )
+discard conn.Close( )
+discard server.Close( )
+print "file there after Close: "; fs.Exists( path )

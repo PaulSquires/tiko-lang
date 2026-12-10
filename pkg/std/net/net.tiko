@@ -4,7 +4,7 @@
 #import "std/fs"
 using containers
 using outcome
-'' std/net -- IP addresses, name resolution, TCP and UDP sockets, URLs
+'' std/net -- IP addresses, name resolution, TCP, UDP and Unix domain sockets, URLs
 ''
 ''     #import "std/net"
 ''
@@ -29,6 +29,9 @@ using outcome
 ''                 TcpListener: Bind, then Accept (with a timeout).
 ''   UDP           UdpSocket: Bind or Connect, SendTo / ReceiveFrom, Send / Receive.
 ''                 A datagram larger than the buffer is NET_MESSAGE_TOO_LONG.
+''   Unix sockets  UnixListener and UnixStream: the same as TcpListener and TcpStream, at a
+''                 path on the file system instead of an address -- what a server behind
+''                 nginx's 'proxy_pass http://unix:/run/app.sock' listens on.
 ''   URLs          Url (RFC 3986, Go net/url's leniency), Url.Resolve (RFC 3986
 ''                 section 5.2), QueryValues (an ordered multimap), ParseQuery.  URLs
 ''                 need no sockets and touch no network state.
@@ -50,6 +53,17 @@ using outcome
 '' restarted server can bind during TIME_WAIT); writes use MSG_NOSIGNAL, so a write
 '' to a reset peer is an error and never SIGPIPE.  A v6 zone read back from the OS
 '' is the interface number on both systems.
+''
+'' UNIX DOMAIN SOCKETS.  Linux, macOS, Android, and Windows 10 1803 or later (earlier is
+'' NET_NOT_SUPPORTED); stream sockets only.  The path is UTF-8 and must fit the system's
+'' sun_path with its NUL -- 107 bytes on Linux and Windows, 103 on macOS -- or it is
+'' NET_PATH_TOO_LONG.  Bind creates the socket file and Close removes it, as Go does; a server
+'' that crashed leaves it behind, and the next Bind is NET_ADDRESS_IN_USE unless replaceStale
+'' says to remove it -- which happens only when the file is a socket and a connect to it is
+'' refused, never to a regular file and never under a live server.  The file's permissions are
+'' the process umask's: a server that nginx connects to sets them after Bind (nginx needs write
+'' access).  A client's own end has no path, so an accepted stream's PeerPath is "".  No
+'' abstract (Linux '@name') addresses, no datagrams and no peer credentials yet.
 
 '' -------------------------------------------------------------- errors
 
@@ -73,6 +87,10 @@ public enum NetErrorCode
     NET_INVALID_ARGUMENT        '' a negative size, a null buffer
     NET_INVALID_URL             '' text that is not a URL or a query
     NET_UNKNOWN                 '' mapped to nothing; OsCode( ) is the real answer
+    '' APPENDED FOR UNIX DOMAIN SOCKETS: the enum is append-only.
+    NET_PATH_TOO_LONG           '' a Unix socket path longer than the system's sun_path holds
+    NET_NOT_FOUND               '' Connect: no socket file at that path
+    NET_NOT_SUPPORTED           '' no Unix domain sockets here (Windows before 10 1803)
 end enum
 
 public function NetErrorMessage( byval c as NetErrorCode ) as ustring
@@ -96,6 +114,9 @@ public function NetErrorMessage( byval c as NetErrorCode ) as ustring
     case NET_INVALID_ARGUMENT      : return "invalid argument"
     case NET_INVALID_URL           : return "invalid URL"
     case NET_UNKNOWN               : return "operating system call failed"
+    case NET_PATH_TOO_LONG         : return "socket path too long"
+    case NET_NOT_FOUND             : return "no such socket file"
+    case NET_NOT_SUPPORTED         : return "not supported on this system"
     end select
     return "unknown error"
 end function
@@ -210,6 +231,7 @@ public type NetResultIp    as Result( of IpAddress, NetError )
 public type NetResultAddr  as Result( of SocketAddress, NetError )
 public type NetAddrList    as Array( of SocketAddress )
 public type NetResultAddrs as Result( of NetAddrList, NetError )
+public type NetResultPath  as Result( of ustring, NetError )       '' a Unix socket's path
 
 public declare function ParseIp( byref s as const ustring ) as NetResultIp
 public declare function Ipv4( byval a as ubyte, byval b as ubyte, byval c as ubyte, byval d as ubyte ) as IpAddress
@@ -285,4 +307,47 @@ public type UdpSocket
 private:
     declare constructor( byref other as const UdpSocket )
     declare operator let( byref other as const UdpSocket )
+end type
+
+'' A Unix domain socket's stream: TcpStream's calls, at a path.  netunix.tiko.
+public type UnixStream extends fs.Stream
+    declare constructor( )
+    declare destructor( ) override
+    declare function Connect( byref path as const ustring, byval timeoutMs as int32 = -1 ) as NetResultBool
+    declare function Close( ) as NetResultBool
+    declare function Shutdown( byval how as ShutdownHow ) as NetResultBool
+    declare function SetReadTimeout ( byval ms as int32 ) as NetResultBool   '' <= 0: none; expiry is fs.FS_TIMED_OUT
+    declare function SetWriteTimeout( byval ms as int32 ) as NetResultBool
+    declare function LocalPath( ) as NetResultPath    '' "" for a client's own end
+    declare function PeerPath ( ) as NetResultPath    '' "" for an accepted client
+    declare const function IsOpen( ) as boolean
+    declare const function CanRead ( ) as boolean override
+    declare const function CanWrite( ) as boolean override
+    declare const function CanSeek ( ) as boolean override
+    declare function Read ( byval buf as ubyte ptr, byval n as longint ) as fs.FsResultI64 override
+    declare function Write( byval buf as const ubyte ptr, byval n as longint ) as fs.FsResultI64 override
+    declare function Flush( ) as fs.FsResultBool override            '' nothing is buffered
+
+    '' Internal (UnixListener.Accept fills it).  The SOCKET or descriptor; -1 when closed.
+    as integer hFd
+    as int32 hReadMs, hWriteMs                    '' applied at Connect / Accept too
+private:
+    declare constructor( byref other as const UnixStream )
+    declare operator let( byref other as const UnixStream )
+end type
+
+public type UnixListener
+    declare constructor( )
+    declare destructor( )
+    '' replaceStale: remove a socket file nothing listens on first (see the banner).
+    declare function Bind( byref path as const ustring, byval backlog as int32 = 128, byval replaceStale as boolean = FALSE ) as NetResultBool
+    declare function Accept( byref conn as UnixStream, byval timeoutMs as int32 = -1 ) as NetResultBool   '' NET_TIMED_OUT on expiry
+    declare function LocalPath( ) as NetResultPath
+    declare function Close( ) as NetResultBool        '' also removes the socket file Bind made
+    declare const function IsOpen( ) as boolean
+    as integer hFd
+    as ustring hPath                              '' the file Bind made; "" when none
+private:
+    declare constructor( byref other as const UnixListener )
+    declare operator let( byref other as const UnixListener )
 end type

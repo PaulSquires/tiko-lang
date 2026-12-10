@@ -1,0 +1,11 @@
+'' std/net's Unix domain sockets build for macos-arm64: netunix.tiko's sockaddr_un there is
+'' sys/posix's 106-byte one, sun_len first and a 104-byte sun_path. Nothing runs on this host, so the
+'' module is compiled for the target and not linked (the run is std-net-unix-run on Windows,
+'' and on Linux and macOS by hand).
+'' TEST: cli
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.unixcc-macos/mc
+'' CLEAN: build/.unixcc-macos
+'' ARGS: -target macos-arm64 -c tests/codegen/src/std-net-unix.tiko -o build/.unixcc-macos/main.o
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0

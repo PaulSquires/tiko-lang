@@ -1,0 +1,146 @@
+'' std/net Unix domain sockets (UnixListener, UnixStream) in one thread: the kernel finishes a
+'' connect before Accept, so one thread plays both sides, as std-net-p11 does over TCP.  Bind,
+'' Connect with and without a timeout, Accept and its timeout, writes both ways, EOF after
+'' Shutdown, LocalPath / PeerPath, Close removing the file, replaceStale over a dead socket
+'' file and its refusal over a regular file, a live server's path, the path errors, a missing
+'' path, and the closed and already-open errors.  The sockets live in build/.unixsock-test
+'' (relative: the runner starts it at the repository's root), not in %TEMP% -- an app that
+'' virtualizes AppData makes AF_UNIX's reparse points there unreachable.  The same source runs
+'' on Linux in WSL.
+#import "std/net"
+#import "std/fs"
+#import "std/containers"
+using containers
+
+dim shared as integer fails = 0
+
+sub Check( byref what as string, byval ok as boolean )
+    if ok = false then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+function Code( byref r as net.NetResultBool ) as net.NetErrorCode
+    if r.IsOk( ) then return net.NET_OK
+    return r.Failure( ).Code( )
+end function
+
+function ReadText( byref s as net.UnixStream, byval n as int32 ) as string
+    dim as ubyte buf( 0 to 255 )
+    if s.ReadExact( @buf( 0 ), n ).IsOk( ) = false then return "<read failed>"
+    dim as string t = ""
+    for i as int32 = 0 to n - 1
+        t &= chr( buf( i ) )
+    next
+    return t
+end function
+
+sub Main_( )
+    dim as ustring dir_ = "build/.unixsock-test"
+    discard fs.RemoveDirAll( dir_ )
+    Check( "mkdir", fs.CreateDirAll( dir_ ).IsOk( ) )
+    dim as ustring p = dir_ & "/app.sock"
+
+    '' ------------------------------------------------------------ errors before a socket
+    dim idle as net.UnixStream
+    dim as ubyte one
+    Check( "Read closed", idle.Read( @one, 1 ).Failure( ).Code( ) = fs.FS_CLOSED )
+    Check( "Shutdown closed", Code( idle.Shutdown( net.SHUTDOWN_BOTH ) ) = net.NET_CLOSED )
+    Check( "PeerPath closed", idle.PeerPath( ).Failure( ).Code( ) = net.NET_CLOSED )
+    Check( "CanSeek", idle.CanSeek( ) = false )
+    Check( "Connect empty", Code( idle.Connect( "" ) ) = net.NET_INVALID_ADDRESS )
+    Check( "Connect missing", Code( idle.Connect( dir_ & "/none.sock", 2000 ) ) = net.NET_NOT_FOUND )
+    Check( "Connect missing, blocking", Code( idle.Connect( dir_ & "/none.sock" ) ) = net.NET_NOT_FOUND )
+    Check( "Connect too long", Code( idle.Connect( dir_ & "/" & string( 120, "x" ) ) ) = net.NET_PATH_TOO_LONG )
+    dim unbound as net.UnixListener
+    dim as net.UnixStream s0
+    Check( "Accept closed", Code( unbound.Accept( s0 ) ) = net.NET_CLOSED )
+    Check( "Bind too long", Code( unbound.Bind( dir_ & "/" & string( 120, "x" ) ) ) = net.NET_PATH_TOO_LONG )
+    Check( "message", net.NetErrorMessage( net.NET_PATH_TOO_LONG ) = "socket path too long" )
+
+    '' ------------------------------------------------------------ a connection
+    dim l as net.UnixListener
+    dim br as net.NetResultBool = l.Bind( p )
+    Check( "Bind", br.IsOk( ) )
+    if br.IsOk( ) = false then print br.Failure( ).Message( ) : return
+    Check( "file made", fs.Exists( p ) )
+    Check( "Bind again", Code( l.Bind( p ) ) = net.NET_ALREADY_OPEN )
+    Check( "LocalPath", l.LocalPath( ).ValueOr( "?" ) = p )
+    Check( "Accept times out", Code( l.Accept( s0, 100 ) ) = net.NET_TIMED_OUT )
+
+    dim c as net.UnixStream
+    Check( "Connect", c.Connect( p, 2000 ).IsOk( ) )
+    Check( "Connect again", Code( c.Connect( p ) ) = net.NET_ALREADY_OPEN )
+    dim srv as net.UnixStream
+    Check( "Accept", l.Accept( srv, 2000 ).IsOk( ) )
+    Check( "Accept into open", Code( l.Accept( srv, 0 ) ) = net.NET_ALREADY_OPEN )
+    Check( "client PeerPath", c.PeerPath( ).ValueOr( "?" ) = p )
+    Check( "client LocalPath", c.LocalPath( ).ValueOr( "?" ) = "" )
+    Check( "accepted PeerPath", srv.PeerPath( ).ValueOr( "?" ) = "" )
+    Check( "accepted LocalPath", srv.LocalPath( ).ValueOr( "?" ) = p )
+
+    Check( "write c", c.WriteUtf8( "ping" ).IsOk( ) )
+    Check( "read srv", ReadText( srv, 4 ) = "ping" )
+    Check( "write srv", srv.WriteUtf8( "pong!" ).IsOk( ) )
+    Check( "read c", ReadText( c, 5 ) = "pong!" )
+
+    '' a read timeout is fs.FS_TIMED_OUT, as on a TcpStream
+    Check( "SetReadTimeout", c.SetReadTimeout( 100 ).IsOk( ) )
+    Check( "read times out", c.Read( @one, 1 ).Failure( ).Code( ) = fs.FS_TIMED_OUT )
+
+    '' EOF after the peer shuts its write side
+    Check( "Shutdown", srv.Shutdown( net.SHUTDOWN_WRITE ).IsOk( ) )
+    dim as Array( of ubyte ) rest
+    dim rr as fs.FsResultI64 = c.ReadToEnd( rest )
+    Check( "EOF", rr.IsOk( ) andalso ( rr.Value( ) = 0 ) )
+
+    '' a second client, connected without a timeout
+    dim c2 as net.UnixStream
+    Check( "Connect blocking", c2.Connect( p ).IsOk( ) )
+    dim srv2 as net.UnixStream
+    Check( "Accept 2", l.Accept( srv2, 2000 ).IsOk( ) )
+    Check( "second client", c2.WriteUtf8( string( 100, "z" ) ).IsOk( ) andalso ( ReadText( srv2, 100 ) = string( 100, "z" ) ) )
+
+    '' ------------------------------------------------------------ a live server's path
+    dim l2 as net.UnixListener
+    Check( "Bind over live", Code( l2.Bind( p ) ) = net.NET_ADDRESS_IN_USE )
+    Check( "replaceStale spares live", Code( l2.Bind( p, 128, true ) ) = net.NET_ADDRESS_IN_USE )
+    Check( "live file kept", fs.Exists( p ) )
+
+    discard c.Close( ) : discard srv.Close( ) : discard c2.Close( ) : discard srv2.Close( )
+    Check( "Close", l.Close( ).IsOk( ) )
+    Check( "Close removes file", fs.Exists( p ) = false )
+    Check( "IsOpen", l.IsOpen( ) = false andalso c.IsOpen( ) = false )
+
+    '' ------------------------------------------------------------ a stale socket file
+    '' A listener whose Close forgets its path leaves the file, as a crashed server would.
+    dim crashed as net.UnixListener
+    Check( "Bind crashed", crashed.Bind( p ).IsOk( ) )
+    crashed.hPath = ""
+    discard crashed.Close( )
+    Check( "stale file left", fs.Exists( p ) )
+    dim l3 as net.UnixListener
+    Check( "Bind over stale", Code( l3.Bind( p ) ) = net.NET_ADDRESS_IN_USE )
+    dim stale as net.UnixStream
+    Check( "Connect stale refused", Code( stale.Connect( p, 2000 ) ) = net.NET_CONNECTION_REFUSED )
+    Check( "replaceStale", l3.Bind( p, 128, true ).IsOk( ) )
+    dim c3 as net.UnixStream
+    Check( "Connect after replace", c3.Connect( p, 2000 ).IsOk( ) )
+    discard c3.Close( )
+    discard l3.Close( )
+    Check( "Close removes replaced", fs.Exists( p ) = false )
+
+    '' ------------------------------------------------------------ a regular file
+    dim as ustring reg = dir_ & "/regular.sock"
+    Check( "write regular", fs.WriteAllText( reg, "data" ).IsOk( ) )
+    dim l4 as net.UnixListener
+    Check( "replaceStale refuses regular", Code( l4.Bind( reg, 128, true ) ) = net.NET_ADDRESS_IN_USE )
+    Check( "regular kept", fs.ReadAllText( reg ).ValueOr( "" ) = "data" )
+
+    discard fs.RemoveDirAll( dir_ )
+end sub
+
+Main_( )
+if fails = 0 then print "ok"
+end iif( fails = 0, 0, 1 )

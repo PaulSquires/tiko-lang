@@ -6,7 +6,7 @@
 '' so SIGPIPE is kept off per socket with SO_NOSIGPIPE, which was.
 ''
 ''   hLastErr( )            *__error( )
-''   hSocket( v6, type_ )   socket( ), then FD_CLOEXEC and SO_NOSIGPIPE
+''   hSocket( af, type_ )   socket( ), then FD_CLOEXEC and SO_NOSIGPIPE
 ''   hAccept( fd )          accept( ), then the same on the new socket
 ''   TKN_MSG_NOSIGNAL       0
 ''   hRecvDgram( ... )      recvmsg( ); the full length when MSG_TRUNC comes back set
@@ -51,8 +51,8 @@ private function hSocketFlags_( byval fd as long ) as long
     return fd
 end function
 
-function hSocket( byval v6 as boolean, byval type_ as long ) as integer
-    dim as long fd = tknd_socket( iif( v6, AF_INET6, AF_INET ), type_, 0 )
+function hSocket( byval af as long, byval type_ as long ) as integer
+    dim as long fd = tknd_socket( af, type_, 0 )
     if( fd < 0 ) then return -1
     return hSocketFlags_( fd )
 end function

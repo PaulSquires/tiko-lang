@@ -1,0 +1,11 @@
+'' RUN: std/tls over a std/net UnixStream -- a server thread on a UnixListener shakes hands with
+'' the test PKI and echoes 100 000 bytes; the client verifies the leaf by name.  TlsStream takes
+'' any fs.Stream, so nothing in std/tls knows about Unix sockets.  The same source runs on Linux.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -mt tests/codegen/src/std-net-unix-tls.tiko -o tests/codegen/stdnetunixtls.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdnetunixtls.exe
+'' RUN: tests/codegen/stdnetunixtls.exe
+'' EXPECT-RUN-OUT: ok
+'' EXPECT-RUN-EXIT: 0
