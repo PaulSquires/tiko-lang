@@ -13,7 +13,8 @@ What it writes, all under wiki/:
                            the same task tables, between <!-- finder:start --> and <!-- finder:end -->
   <function page>.md       a missing or one-sentence lead under the title becomes its summary;
                            a lead of several sentences or lines is left as the author wrote it
-  Keyword-Index.md         every A-Z entry gains its page's summary
+  Keyword-Index.md         every A-Z entry gains its page's summary, or its one-sentence lead;
+                           with neither, the summary already in its row is kept
 
 Data, under tools/wikifinder/:
   areas.tsv                area and from rows
@@ -471,8 +472,10 @@ def keyword_index(d, summaries, leads):
     def flush():
         if entries:
             out.extend(["| Name | What it does | Category |", "|---|---|---|"])
-            for name, page, cat in entries:
-                s = summaries.get(page) or leads.get(page, "")
+            for name, page, cat, old in entries:
+                # A page whose lead is a quote or a listing yields no lead: keep the
+                # summary written into its row by hand rather than blanking it.
+                s = summaries.get(page) or leads.get(page, "") or old
                 c = "[%s](%s)" % (cat, by_title[cat]) if cat in by_title else cat
                 out.append("| [%s](%s) | %s | %s |" % (name, page, s, c))
             out.append("")
@@ -489,7 +492,8 @@ def keyword_index(d, summaries, leads):
             if m:
                 cat = m.group("cat") or ""
                 cm = re.match(r"\[(.+?)\]\(.+?\)$", cat)
-                entries.append((m.group("name"), m.group("page"), cm.group(1) if cm else cat))
+                old = (m.groupdict().get("sum") or "").strip()
+                entries.append((m.group("name"), m.group("page"), cm.group(1) if cm else cat, old))
                 continue
             if line.startswith("| Name |") or line.startswith("|---"):
                 continue
