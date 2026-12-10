@@ -1,0 +1,9 @@
+'' -profile on linux-arm64: glibc's '_mcount' takes the procedure's return address, as clang's -pg
+'' passes it there ('mov x0, x30; bl _mcount', clang 23).
+'' TEST: cli
+'' ARGS: -profile -target linux-arm64 --emit-ir tests/driver/src/profile.tiko -o tests/driver/src/profile-arm64.ll
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: tests/driver/src/profile-arm64.ll :: declare void @_mcount(ptr)
+'' EXPECT-FILE-HAS: tests/driver/src/profile-arm64.ll :: %mcount.ra = call ptr @llvm.returnaddress(i32 0)
+'' EXPECT-FILE-HAS: tests/driver/src/profile-arm64.ll :: call void @_mcount(ptr %mcount.ra)
+'' EXPECT-FILE-HAS: tests/driver/src/profile-arm64.ll :: noinline "frame-pointer"="all"

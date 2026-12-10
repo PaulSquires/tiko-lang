@@ -1,0 +1,9 @@
+'' -profile OPENS EVERY DEFINITION WITH A CALL TO mcount, and keeps it out of line with its frame
+'' pointer. clang 23 would add the call itself from "instrument-function-entry-inlined", but clang 18
+'' ignores that attribute in IR (measured), so the emitter writes the call.
+'' TEST: cli
+'' ARGS: -profile -target linux-x86_64 --emit-ir tests/driver/src/profile.tiko -o tests/driver/src/profile.ll
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: tests/driver/src/profile.ll :: declare void @mcount()
+'' EXPECT-FILE-HAS: tests/driver/src/profile.ll :: uwtable(sync) noinline "frame-pointer"="all"
+'' EXPECT-FILE-HAS: tests/driver/src/profile.ll :: call void @mcount()

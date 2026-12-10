@@ -51,7 +51,7 @@ tiko-rt:
 | `_ZN10fb_Object$C1Ev`, `__fb_ZTS6Object` (win64, linux) | `oop_object.c`, on every target |
 | `fb_ThreadCall` (all three) | `src/thread/call.tiko`: NULL, as fbc-modern's own `DISABLE_FFI` build returns. The compiler warns at every THREADCALL |
 | `fb_hIn`, `fb_hOut` (linux) | `src/sys/ports.tiko` with `portinsn.c` |
-| `fb_InitProfileCycles`, `fb_EndProfileCycles`, `fb_ProfileGetCyclesProfiler` | **Not provided, deliberately.** Only compiled code built with `-profile` calls them; the LLVM backend emits none, and tiko has no `-profile` in any spelling (RFC-0006 section 14) |
+| `fb_InitProfileCycles`, `fb_EndProfileCycles`, `fb_ProfileGetCyclesProfiler` | **Not provided, deliberately.** Only code built with fbc's `-profgen cycles` calls them, and tiko has no `-profgen` (RFC-0006 section 14). tiko's `-profile` is gprof's: it calls glibc's `mcount` and none of these |
 | `__fb_keytable` (win64) | **Not provided.** Only fbc's `libfbgfx` refers to it. tiko links `libtkogfx` on windows-x86_64 and no graphics library on win64 |
 
 So the closed list is five files of tiko-rt's own C:

@@ -112,9 +112,10 @@ Those spelled differently:
 
 Everything else is `TKO0100: unknown option`, because tiko has one backend, one dialect and its own
 linker driver: `-a`, `-arch`, `-asm`, `-b`, `-export`, `-forcelang`, `-gen`, `-include`, `-lang`,
-`-map`, `-nodeflibs`, `-noerrline`, `-nolib`, `-noobjinfo`, `-nostrip`, `-pic`, `-prefix`,
-`-print`, `-profile`, `-profgen`, `-showincludes`, `-static`, `-strip`, `-sysroot`, `-t`, `-title`,
-`-vec`, `-Wa`, `-Wc` and `-Wl`. Appendix C lists tiko's own options.
+`-map`, `-nodeflibs`, `-noerrline`, `-nolib`, `-noobjinfo`, `-nostrip`, `-prefix`, `-print`,
+`-profgen`, `-showincludes`, `-static`, `-strip`, `-sysroot`, `-title`, `-vec`, `-Wa` and `-Wc`.
+`-pic`, `-t`, `-Wl` and `-profile` (gprof, on Linux) are accepted. Appendix C lists tiko's own
+options.
 
 ## Diagnostics
 

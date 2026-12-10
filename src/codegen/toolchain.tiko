@@ -858,6 +858,9 @@ function LinkExe _
     '' -fsanitize=address ON AN ELF OR MACH-O LINK: clang's driver adds the runtime itself --
     '' whole-archive libclang_rt.asan on Linux, the dylib and its rpaths on macOS ('clang -###').
     if t.sanitizeAddress andalso (target.layout.isMsvc = false) then cmd += " -fsanitize=address"
+    '' -profile ON AN ELF LINK: clang's driver swaps the start-up object for gcrt1.o, PIE or not
+    '' ('clang -### -pg'), and gcrt1.o's monstartup / _mcleanup write gmon.out.
+    if t.profile andalso (target.objFormat = OBJ_ELF) then cmd += " -pg"
     if macho then
         if t.stripSymbols then cmd += " -Wl,-S -Wl,-x"
     elseif (target.layout.isMsvc = false) andalso t.stripSymbols then

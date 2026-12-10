@@ -1,0 +1,28 @@
+'' llvmprofile.tiko -- see the header.
+
+#import "std/containers"
+#include once "codegen/llvmprofile.ti"
+
+namespace Tko.Codegen
+
+function McountEntry( byval arm64 as boolean, byref dbgSuffix as string ) as string
+    if arm64 then
+        return "  %mcount.ra = call ptr @llvm.returnaddress(i32 0)" & dbgSuffix & chr( 10 ) & _
+               "  call void @_mcount(ptr %mcount.ra)" & dbgSuffix & chr( 10 )
+    end if
+    return "  call void @mcount()" & dbgSuffix & chr( 10 )
+end function
+
+function McountDecls( byref called as containers.Set( of string ) ) as string
+    dim as string r = ""
+    if called.Contains( "mcount" ) andalso (called.Contains( chr( 34 ) & "mcount" ) = false) then
+        r += "declare void @mcount()" & chr( 10 )
+    end if
+    if called.Contains( "_mcount" ) andalso (called.Contains( chr( 34 ) & "_mcount" ) = false) then
+        r += "declare void @_mcount(ptr)" & chr( 10 )
+    end if
+    if called.Contains( "llvm.returnaddress" ) then r += "declare ptr @llvm.returnaddress(i32) nounwind" & chr( 10 )
+    return r
+end function
+
+end namespace
