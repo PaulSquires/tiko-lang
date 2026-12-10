@@ -7,7 +7,7 @@
 '' more. The Darwin sibling (netdarwin.tiko) must provide:
 ''
 ''   hLastErr( ) as long                  errno -- *__error( )
-''   hSocket( v6, type_ ) as integer      a socket nothing inherits, -1 on failure --
+''   hSocket( af, type_ ) as integer      a socket nothing inherits, -1 on failure --
 ''                                        socket( ), fcntl( F_SETFD, FD_CLOEXEC ), and
 ''                                        setsockopt( SOL_SOCKET, SO_NOSIGPIPE, 1 )
 ''   hAccept( fd ) as long                accept( fd, NULL, NULL ) likewise: FD_CLOEXEC
@@ -50,8 +50,8 @@ function hLastErr( ) as long
 end function
 
 '' SOCK_CLOEXEC: no child process inherits it.
-function hSocket( byval v6 as boolean, byval type_ as long ) as integer
-    dim as long fd = tknl_socket( iif( v6, AF_INET6, AF_INET ), type_ or SOCK_CLOEXEC, 0 )
+function hSocket( byval af as long, byval type_ as long ) as integer
+    dim as long fd = tknl_socket( af, type_ or SOCK_CLOEXEC, 0 )
     if( fd < 0 ) then return -1
     return fd
 end function

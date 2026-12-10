@@ -31,7 +31,7 @@ libraries in `inc/fb`; that directory is gone, and its code lives here.
 | `std/os` | `Args`, `GetEnv`/`SetEnv`/`Environment`/`ExpandEnv`, host facts, `ExitWith`, `CatchInterrupt` and the interrupt flag | |
 | `std/hardware` | what machine this is: `GetSystem` (maker, model, serial number, UUID, board), `GetFirmware` (vendor, version, ISO release date), `GetCpu` (name, cores, threads, hybrid split, max MHz), `GetDisks` and `DiskOf` (model, serial, size, sector sizes, bus, SSD), `GetSmbios` and its decoders; Windows, Linux and macOS (sysctl and IOKit: no SMBIOS there), no rights needed except Linux's serial, UUID and raw table | |
 | `std/process` | `Command`, `Child`, `PipeStream`, `ExitStatus`, `Run`, `Capture`, `Shell` | |
-| `std/net` | `IpAddress`, `SocketAddress`, `Resolve`, `TcpStream` (an `fs.Stream`), `TcpListener`, `UdpSocket`; `Url`, `QueryValues`, `ParseUrl`, `ParseQuery` | |
+| `std/net` | `IpAddress`, `SocketAddress`, `Resolve`, `TcpStream` (an `fs.Stream`), `TcpListener`, `UdpSocket`, `UnixStream` (an `fs.Stream`), `UnixListener`; `Url`, `QueryValues`, `ParseUrl`, `ParseQuery` | |
 | `std/tls` | `TlsStream` (an `fs.Stream`: `ConnectHost`, `Connect`, `Accept`), `TlsConfig`; SChannel on Windows, OpenSSL 3 loaded at run time on Linux | |
 | `std/http` | `Client` (`Fetch`, `Head`, `Post`, `Send`, `Open`), `Request`, `Response`, `ResponseStream`, `Headers`; `Fetch`, `Post` | |
 | `std/config` | INI and TOML files: `LoadToml`/`ParseToml`, `TomlValue` and `Path`, `LoadIni`/`ParseIni`, `ConfigError`; and writing both back | |

@@ -78,6 +78,7 @@ end extern
 const TKN_AF_UNSPEC = 0
 const TKN_AF_INET = 2
 const TKN_AF_INET6 = 23
+const TKN_AF_UNIX = 1                  '' afunix.h; Windows 10 1803 and later
 const TKN_SOCK_STREAM = 1
 const TKN_SOCK_DGRAM = 2
 const TKN_IPPROTO_TCP = 6
@@ -102,13 +103,13 @@ const TKN_EMSGSIZE = 10040
 
 dim shared as long tkn_wsaState        '' 0 not started, 1 starting, 2 started
 
-private function hLastErr( ) as long
+function hLastErr( ) as long
     return tkn_WSAGetLastError( )
 end function
 
 '' WSAStartup once per process, whichever thread gets there first; never
 '' cleaned up.  0, or the WSAStartup error.
-private function hStartup( ) as long
+function hStartup( ) as long
     if( FB.AtomicLoadLong( @tkn_wsaState ) = 2 ) then return 0
     if( FB.AtomicCasLong( @tkn_wsaState, 0, 1 ) = 0 ) then
         dim as ubyte wsa( 0 to 511 )
@@ -123,10 +124,10 @@ private function hStartup( ) as long
 end function
 
 '' A socket nothing inherits (rule 2): -1 on failure.
-private function hSocket( byval v6 as boolean, byval type_ as long ) as integer
+function hSocket( byval af as long, byval type_ as long ) as integer
     if( hStartup( ) <> 0 ) then return -1
     '' WSA_FLAG_OVERLAPPED (what socket( ) gives) or WSA_FLAG_NO_HANDLE_INHERIT
-    dim as uinteger s = tkn_WSASocketW( iif( v6, TKN_AF_INET6, 2 ), type_, 0, nullptr, 0, &h81 )
+    dim as uinteger s = tkn_WSASocketW( af, type_, 0, nullptr, 0, &h81 )
     if( s = cast( uinteger, -1 ) ) then return -1
     if( type_ = 2 ) then
         '' SIO_UDP_CONNRESET off: an ICMP port-unreachable must not fail the next recvfrom
@@ -137,7 +138,7 @@ private function hSocket( byval v6 as boolean, byval type_ as long ) as integer
     return cast( integer, s )
 end function
 
-private sub hCloseFd( byval fd as integer )
+sub hCloseFd( byval fd as integer )
     tkn_closesocket( cast( uinteger, fd ) )
 end sub
 
@@ -147,7 +148,7 @@ private function hSetBlocking( byval fd as integer, byval on_ as boolean ) as bo
 end function
 
 '' 1 ready (or failed: see SO_ERROR), 0 timed out, -1 error.  ms < 0 waits for ever.
-private function hWait( byval fd as integer, byval forWrite as boolean, byval ms as long ) as long
+function hWait( byval fd as integer, byval forWrite as boolean, byval ms as long ) as long
     dim as TknFdSet a, x
     a.cnt = 1 : a.fd = cast( uinteger, fd )
     x.cnt = 1 : x.fd = cast( uinteger, fd )
@@ -168,7 +169,7 @@ private function hWait( byval fd as integer, byval forWrite as boolean, byval ms
     return iif( rc = 0, 0, 1 )
 end function
 
-private function hTimeoutOpt( byval fd as integer, byval nm as long, byval ms as long ) as boolean
+function hTimeoutOpt( byval fd as integer, byval nm as long, byval ms as long ) as boolean
     dim as ulong v = iif( ms > 0, ms, 0 )
     return ( tkn_setsockopt( cast( uinteger, fd ), TKN_SOL_SOCKET, nm, @v, 4 ) = 0 )
 end function
@@ -214,6 +215,7 @@ end extern
 const TKN_AF_UNSPEC = AF_UNSPEC
 const TKN_AF_INET = AF_INET
 const TKN_AF_INET6 = AF_INET6
+const TKN_AF_UNIX = AF_UNIX
 const TKN_SOCK_STREAM = SOCK_STREAM
 const TKN_SOCK_DGRAM = SOCK_DGRAM
 const TKN_IPPROTO_TCP = IPPROTO_TCP
@@ -232,11 +234,11 @@ const TKN_EINTR = EINTR
 const TKN_EINPROGRESS = EINPROGRESS
 const TKN_EMSGSIZE = EMSGSIZE
 
-private function hStartup( ) as long
+function hStartup( ) as long
     return 0
 end function
 
-private sub hCloseFd( byval fd as integer )
+sub hCloseFd( byval fd as integer )
     tkn_close( fd )
 end sub
 
@@ -247,7 +249,7 @@ private function hSetBlocking( byval fd as integer, byval on_ as boolean ) as bo
     return ( tkn_fcntl( fd, F_SETFL, fl ) = 0 )
 end function
 
-private function hWait( byval fd as integer, byval forWrite as boolean, byval ms as long ) as long
+function hWait( byval fd as integer, byval forWrite as boolean, byval ms as long ) as long
     dim as double deadline = timer + ms / 1000
     do
         dim as struct_pollfd p
@@ -266,7 +268,7 @@ private function hWait( byval fd as integer, byval forWrite as boolean, byval ms
     loop
 end function
 
-private function hTimeoutOpt( byval fd as integer, byval nm as long, byval ms as long ) as boolean
+function hTimeoutOpt( byval fd as integer, byval nm as long, byval ms as long ) as boolean
     dim as struct_timeval tv
     if( ms > 0 ) then
         tv.tv_sec = ms \ 1000
@@ -305,7 +307,7 @@ private function hSoError( byval fd as integer ) as long
     return v
 end function
 
-private function hMapErr( byval e as long ) as NetErrorCode
+function hMapErr( byval e as long ) as NetErrorCode
     select case e
 #ifdef __FB_WIN32__
     case 10061               : return NET_CONNECTION_REFUSED
@@ -333,6 +335,8 @@ private function hMapErr( byval e as long ) as NetErrorCode
     case EMSGSIZE                    : return NET_MESSAGE_TOO_LONG
     case ENOTCONN, EPIPE             : return NET_NOT_CONNECTED
     case EAFNOSUPPORT                : return NET_INVALID_ADDRESS
+    case ENOENT                      : return NET_NOT_FOUND       '' a Unix socket path
+    case ENAMETOOLONG                : return NET_PATH_TOO_LONG
 #else
     #error "net/netsock: no backend for this target"
 #endif
@@ -341,7 +345,7 @@ private function hMapErr( byval e as long ) as NetErrorCode
 end function
 
 '' Stream I/O reports fs.FsError.
-private function hFsFail( byval e as long, byref op as const ustring ) as fs.FsResultI64
+function hFsFail( byval e as long, byref op as const ustring ) as fs.FsResultI64
     dim as fs.FsErrorCode c = fs.FS_UNKNOWN
     select case e
 #ifdef __FB_WIN32__
@@ -362,11 +366,11 @@ private function hFsFail( byval e as long, byref op as const ustring ) as fs.FsR
     return Fail( of longint, fs.FsError )( fs.FsError( c, e, op, "" ) )
 end function
 
-private function hFailBool( byval e as long, byref op as const ustring, byref subj as const ustring ) as NetResultBool
+function hFailBool( byval e as long, byref op as const ustring, byref subj as const ustring ) as NetResultBool
     return NetFail( of boolean )( hMapErr( e ), e, op, subj )
 end function
 
-private function hOkBool( ) as NetResultBool
+function hOkBool( ) as NetResultBool
     return Ok( of boolean, NetError )( TRUE )
 end function
 
@@ -506,7 +510,7 @@ end function
 
 '' connect( ), with a timeout when ms >= 0 (rule 4): non-blocking, wait, SO_ERROR,
 '' blocking again.  0, or the OS error (TKN_ETIMEDOUT when the time ran out).
-private function hConnect( byval fd as integer, byval sa as const ubyte ptr, byval n as long, byval ms as long ) as long
+function hConnect( byval fd as integer, byval sa as const ubyte ptr, byval n as long, byval ms as long ) as long
     if( ms < 0 ) then
         if( tkn_connect( fd, sa, n ) = 0 ) then return 0
         dim as long e = hLastErr( )
@@ -638,10 +642,11 @@ function TcpStream.Flush( ) as fs.FsResultBool
     return Ok( of boolean, fs.FsError )( TRUE )
 end function
 
-'' The timeouts set before Connect / Accept, applied to the new socket.
-private sub hApplyTimeouts( byref s as TcpStream )
-    if( s.hReadMs > 0 ) then hTimeoutOpt( s.hFd, TKN_SO_RCVTIMEO, s.hReadMs )
-    if( s.hWriteMs > 0 ) then hTimeoutOpt( s.hFd, TKN_SO_SNDTIMEO, s.hWriteMs )
+'' The timeouts set before Connect / Accept, applied to the new socket (TcpStream's and
+'' UnixStream's).
+sub hApplyTimeouts( byval fd as integer, byval readMs as long, byval writeMs as long )
+    if( readMs > 0 ) then hTimeoutOpt( fd, TKN_SO_RCVTIMEO, readMs )
+    if( writeMs > 0 ) then hTimeoutOpt( fd, TKN_SO_SNDTIMEO, writeMs )
 end sub
 
 function TcpStream.Connect( byref addr as const SocketAddress, byval timeoutMs as long = -1 ) as NetResultBool
@@ -650,7 +655,7 @@ function TcpStream.Connect( byref addr as const SocketAddress, byval timeoutMs a
     dim as ubyte sa( 0 to 31 )
     dim as long n = hSockaddr( addr, @sa( 0 ) )
     if( n = 0 ) then return NetFail( of boolean )( NET_INVALID_ADDRESS, 0, "Connect", subj )
-    dim as integer fd = hSocket( addr.Ip.IsV6( ), TKN_SOCK_STREAM )
+    dim as integer fd = hSocket( iif( addr.Ip.IsV6( ), TKN_AF_INET6, TKN_AF_INET ), TKN_SOCK_STREAM )
     if( fd = -1 ) then return hFailBool( hLastErr( ), "Connect", subj )
     dim as long e = hConnect( fd, @sa( 0 ), n, timeoutMs )
     if( e <> 0 ) then
@@ -658,7 +663,7 @@ function TcpStream.Connect( byref addr as const SocketAddress, byval timeoutMs a
         return hFailBool( e, "Connect", subj )
     end if
     this.hFd = fd
-    hApplyTimeouts( this )
+    hApplyTimeouts( this.hFd, this.hReadMs, this.hWriteMs )
     return hOkBool( )
 end function
 
@@ -738,34 +743,44 @@ function TcpStream.PeerAddress( ) as NetResultAddr
     return hName( this.hFd, TRUE, "PeerAddress" )
 end function
 
-function TcpStream.Read( byval buf as ubyte ptr, byval n as longint ) as fs.FsResultI64
-    if( this.hFd = -1 ) then return fs.FsFail( of longint )( fs.FS_CLOSED, "Read", "" )
+'' fs.Stream's Read and Write on a connected stream socket, fd -1 when closed: TcpStream's and
+'' UnixStream's.
+function hStreamRead( byval fd as integer, byval buf as ubyte ptr, byval n as longint ) as fs.FsResultI64
+    if( fd = -1 ) then return fs.FsFail( of longint )( fs.FS_CLOSED, "Read", "" )
     if( ( n < 0 ) orelse ( ( buf = nullptr ) andalso ( n > 0 ) ) ) then
         return fs.FsFail( of longint )( fs.FS_INVALID_ARGUMENT, "Read", "" )
     end if
     if( n = 0 ) then return Ok( of longint, fs.FsError )( 0 )
     if( n > &h40000000 ) then n = &h40000000
     do
-        dim as longint got = tkn_recv( this.hFd, buf, n, 0 )
+        dim as longint got = tkn_recv( fd, buf, n, 0 )
         if( got >= 0 ) then return Ok( of longint, fs.FsError )( got )
         dim as long e = hLastErr( )
         if( e <> TKN_EINTR ) then return hFsFail( e, "Read" )
     loop
 end function
 
-function TcpStream.Write( byval buf as const ubyte ptr, byval n as longint ) as fs.FsResultI64
-    if( this.hFd = -1 ) then return fs.FsFail( of longint )( fs.FS_CLOSED, "Write", "" )
+function hStreamWrite( byval fd as integer, byval buf as const ubyte ptr, byval n as longint ) as fs.FsResultI64
+    if( fd = -1 ) then return fs.FsFail( of longint )( fs.FS_CLOSED, "Write", "" )
     if( ( n < 0 ) orelse ( ( buf = nullptr ) andalso ( n > 0 ) ) ) then
         return fs.FsFail( of longint )( fs.FS_INVALID_ARGUMENT, "Write", "" )
     end if
     if( n = 0 ) then return Ok( of longint, fs.FsError )( 0 )
     if( n > &h40000000 ) then n = &h40000000
     do
-        dim as longint put_ = tkn_send( this.hFd, buf, n, TKN_MSG_NOSIGNAL )
+        dim as longint put_ = tkn_send( fd, buf, n, TKN_MSG_NOSIGNAL )
         if( put_ >= 0 ) then return Ok( of longint, fs.FsError )( put_ )
         dim as long e = hLastErr( )
         if( e <> TKN_EINTR ) then return hFsFail( e, "Write" )
     loop
+end function
+
+function TcpStream.Read( byval buf as ubyte ptr, byval n as longint ) as fs.FsResultI64
+    return hStreamRead( this.hFd, buf, n )
+end function
+
+function TcpStream.Write( byval buf as const ubyte ptr, byval n as longint ) as fs.FsResultI64
+    return hStreamWrite( this.hFd, buf, n )
 end function
 
 '' -------------------------------------------------------------- TcpListener
@@ -790,7 +805,7 @@ function TcpListener.Bind( byref addr as const SocketAddress, byval backlog as l
     dim as ubyte sa( 0 to 31 )
     dim as long n = hSockaddr( addr, @sa( 0 ) )
     if( n = 0 ) then return NetFail( of boolean )( NET_INVALID_ADDRESS, 0, "Bind", subj )
-    dim as integer fd = hSocket( addr.Ip.IsV6( ), TKN_SOCK_STREAM )
+    dim as integer fd = hSocket( iif( addr.Ip.IsV6( ), TKN_AF_INET6, TKN_AF_INET ), TKN_SOCK_STREAM )
     if( fd = -1 ) then return hFailBool( hLastErr( ), "Bind", subj )
 #ifdef __FB_WIN32__
     hSetOpt( fd, TKN_SOL_SOCKET, TKN_SO_EXCLUSIVEADDRUSE, 1 )
@@ -814,35 +829,46 @@ function TcpListener.Bind( byref addr as const SocketAddress, byval backlog as l
     return hOkBool( )
 end function
 
-function TcpListener.Accept( byref conn as TcpStream, byval timeoutMs as long = -1 ) as NetResultBool
-    if( this.hFd = -1 ) then return NetFail( of boolean )( NET_CLOSED, 0, "Accept", "" )
-    if( conn.hFd <> -1 ) then return NetFail( of boolean )( NET_ALREADY_OPEN, 0, "Accept", "" )
+'' accept( ) on the listening socket lfd, waiting at most timeoutMs when that is >= 0: the new
+'' socket, which nothing inherits, in cfd. 0, -1 when the time ran out, or the OS error.
+'' TcpListener's and UnixListener's.
+function hAcceptFd( byval lfd as integer, byval timeoutMs as long, byref cfd as integer ) as long
     do
         if( timeoutMs >= 0 ) then
-            dim as long w = hWait( this.hFd, FALSE, timeoutMs )
-            if( w = 0 ) then return NetFail( of boolean )( NET_TIMED_OUT, 0, "Accept", "" )
-            if( w < 0 ) then return hFailBool( hLastErr( ), "Accept", "" )
+            dim as long w = hWait( lfd, FALSE, timeoutMs )
+            if( w = 0 ) then return -1
+            if( w < 0 ) then return hLastErr( )
         end if
 #ifdef __FB_WIN32__
-        dim as uinteger s = tkn_accept( this.hFd, nullptr, nullptr )
+        dim as uinteger s = tkn_accept( lfd, nullptr, nullptr )
         if( s <> cast( uinteger, -1 ) ) then
             tkn_SetHandleInformation( cast( any ptr, s ), 1, 0 )   '' HANDLE_FLAG_INHERIT off
-            conn.hFd = cast( integer, s )
-            exit do
+            cfd = cast( integer, s )
+            return 0
         end if
 #elseif defined( __FB_UNIX__ )
-        dim as long s = hAccept( this.hFd )
+        dim as long s = hAccept( lfd )
         if( s >= 0 ) then
-            conn.hFd = s
-            exit do
+            cfd = s
+            return 0
         end if
 #else
         #error "net/netsock: no backend for this target"
 #endif
         dim as long e = hLastErr( )
-        if( e <> TKN_EINTR ) then return hFailBool( e, "Accept", "" )
+        if( e <> TKN_EINTR ) then return e
     loop
-    hApplyTimeouts( conn )
+end function
+
+function TcpListener.Accept( byref conn as TcpStream, byval timeoutMs as long = -1 ) as NetResultBool
+    if( this.hFd = -1 ) then return NetFail( of boolean )( NET_CLOSED, 0, "Accept", "" )
+    if( conn.hFd <> -1 ) then return NetFail( of boolean )( NET_ALREADY_OPEN, 0, "Accept", "" )
+    dim as integer s = -1
+    dim as long e = hAcceptFd( this.hFd, timeoutMs, s )
+    if( e = -1 ) then return NetFail( of boolean )( NET_TIMED_OUT, 0, "Accept", "" )
+    if( e <> 0 ) then return hFailBool( e, "Accept", "" )
+    conn.hFd = s
+    hApplyTimeouts( conn.hFd, conn.hReadMs, conn.hWriteMs )
     return hOkBool( )
 end function
 
@@ -875,7 +901,7 @@ end function
 '' Opens the socket for `v6` when it is not open yet.  0, or the OS error.
 private function hUdpOpen( byref u as UdpSocket, byval v6 as boolean ) as long
     if( u.hFd <> -1 ) then return 0
-    dim as integer fd = hSocket( v6, TKN_SOCK_DGRAM )
+    dim as integer fd = hSocket( iif( v6, TKN_AF_INET6, TKN_AF_INET ), TKN_SOCK_DGRAM )
     if( fd = -1 ) then return hLastErr( )
     if( v6 ) then hSetOpt( fd, TKN_IPPROTO_IPV6, TKN_IPV6_V6ONLY, 0 )
     if( u.hReadMs > 0 ) then hTimeoutOpt( fd, TKN_SO_RCVTIMEO, u.hReadMs )

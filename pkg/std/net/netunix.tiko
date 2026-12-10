@@ -1,0 +1,327 @@
+#module "net"
+#import "std/outcome"
+#import "std/fs"
+#ifdef __FB_UNIX__
+#include once "../../sys/posix/posix.ti"
+using posix
+#endif
+using outcome
+'' std/net: netunix -- UnixStream and UnixListener, stream sockets at a path (AF_UNIX).
+''
+'' Everything past the address is TcpStream's and TcpListener's: the same socket calls on an
+'' AF_UNIX descriptor, through netsock.tiko's helpers (hSocket, hConnect, hAcceptFd,
+'' hStreamRead / hStreamWrite, hApplyTimeouts, hMapErr). What is new here is the sockaddr_un,
+'' the socket-file check behind Bind's replaceStale, and Close removing the file Bind made.
+''
+'' sockaddr_un, per system: Linux and Android 'sa_family_t sun_family; char sun_path[108]',
+'' macOS 'uint8 sun_len; sa_family_t sun_family (uint8); char sun_path[104]' (sys/posix's
+'' struct_sockaddr_un on both), Windows afunix.h 'ADDRESS_FAMILY sun_family; char
+'' sun_path[108]', declared here -- std may not include winsock2.bi. The length passed is
+'' the path's offset plus its bytes plus the NUL, as SUN_LEN( ) gives.
+
+#ifdef __FB_WIN32__
+
+const TKN_SUN_PATH_OFF = 2
+const TKN_SUN_PATH_MAX = 108
+const TKN_ATTR_REPARSE_POINT = &h400
+const TKN_REPARSE_TAG_AF_UNIX = &h80000023ul   '' winnt.h IO_REPARSE_TAG_AF_UNIX
+const TKN_EAFNOSUPPORT = 10047
+
+extern "Windows"
+    declare function tknu_FindFirstFileW alias "FindFirstFileW" ( byval p as const any ptr, byval d as any ptr ) as any ptr
+    declare function tknu_FindClose alias "FindClose" ( byval h as any ptr ) as long
+end extern
+
+#elseif defined( __FB_UNIX__ )
+
+const TKN_SUN_PATH_OFF = offsetof( struct_sockaddr_un, sun_path )
+const TKN_SUN_PATH_MAX = sizeof( struct_sockaddr_un ) - offsetof( struct_sockaddr_un, sun_path )
+const TKN_EAFNOSUPPORT = EAFNOSUPPORT
+
+extern "C"
+    declare function tknu_lstat alias "lstat" ( byval p as const zstring ptr, byval st as struct_stat ptr ) as long
+end extern
+
+#else
+    #error "net/netunix: no backend for this target"
+#endif
+
+'' The sockaddr_un for path in buf (at least 112 bytes): its length; 0 for an empty path or one
+'' holding a NUL, -1 when the UTF-8 bytes and their NUL do not fit sun_path.
+private function hUnixSockaddr( byref path as const ustring, byval buf as ubyte ptr ) as int32
+    dim as string u8 = path
+    for i as int32 = 0 to TKN_SUN_PATH_OFF + TKN_SUN_PATH_MAX - 1
+        buf[i] = 0
+    next
+    if( ( len( u8 ) = 0 ) orelse ( instr( u8, chr( 0 ) ) > 0 ) ) then return 0
+    if( len( u8 ) >= TKN_SUN_PATH_MAX ) then return -1
+    dim as int32 n = TKN_SUN_PATH_OFF + len( u8 ) + 1
+#ifdef __FB_WIN32__
+    buf[0] = TKN_AF_UNIX
+#elseif defined( __FB_UNIX__ )
+    dim as struct_sockaddr_un ptr su = cptr( struct_sockaddr_un ptr, buf )
+#ifdef __FB_DARWIN__
+    su->sun_len = n
+#endif
+    su->sun_family = AF_UNIX
+#else
+    #error "net/netunix: no backend for this target"
+#endif
+    for i as int32 = 0 to len( u8 ) - 1
+        buf[TKN_SUN_PATH_OFF + i] = u8[i]
+    next
+    return n
+end function
+
+'' The path of a sockaddr_un of n bytes, as getsockname / getpeername fill it: "" for an
+'' unnamed end.
+private function hUnixPathOf( byval buf as const ubyte ptr, byval n as int32 ) as ustring
+    dim as string u8 = ""
+    for i as int32 = TKN_SUN_PATH_OFF to n - 1
+        if( buf[i] = 0 ) then exit for
+        u8 &= chr( buf[i] )
+    next
+    return u8
+end function
+
+private function hUnixName( byval fd as integer, byval peer as boolean, byref op as const ustring ) as NetResultPath
+    if( fd = -1 ) then return NetFail( of ustring )( NET_CLOSED, 0, op, "" )
+    dim as ubyte buf( 0 to 127 )
+#ifdef __FB_WIN32__
+    dim as long n = 128
+#elseif defined( __FB_UNIX__ )
+    dim as socklen_t n = 128
+#else
+    #error "net/netunix: no backend for this target"
+#endif
+    dim as long rc
+    if( peer ) then rc = tkn_getpeername( fd, @buf( 0 ), @n ) else rc = tkn_getsockname( fd, @buf( 0 ), @n )
+    if( rc <> 0 ) then
+        dim as long e = hLastErr( )
+        return NetFail( of ustring )( hMapErr( e ), e, op, "" )
+    end if
+    return Ok( of ustring, NetError )( hUnixPathOf( @buf( 0 ), iif( n > 128, 128, n ) ) )
+end function
+
+'' A new AF_UNIX stream socket in fd: 0, or the OS error -- NET_NOT_SUPPORTED's when the
+'' system has no AF_UNIX.
+private function hUnixSocket( byref fd as integer ) as long
+    fd = hSocket( TKN_AF_UNIX, TKN_SOCK_STREAM )
+    if( fd = -1 ) then
+        dim as long e = hLastErr( )
+        return iif( e = 0, -1, e )
+    end if
+    return 0
+end function
+
+private function hUnixFail( byval e as long, byref op as const ustring, byref subj as const ustring ) as NetResultBool
+    if( e = TKN_EAFNOSUPPORT ) then return NetFail( of boolean )( NET_NOT_SUPPORTED, e, op, subj )
+    return hFailBool( e, op, subj )
+end function
+
+'' The sockaddr_un's length, or the failure for a path that cannot have one.
+private function hUnixAddr( byref path as const ustring, byval buf as ubyte ptr, byref op as const ustring, _
+        byref r as NetResultBool ) as int32
+    dim as int32 n = hUnixSockaddr( path, buf )
+    if( n = 0 ) then r = NetFail( of boolean )( NET_INVALID_ADDRESS, 0, op, path )
+    if( n = -1 ) then r = NetFail( of boolean )( NET_PATH_TOO_LONG, 0, op, path )
+    return n
+end function
+
+'' 1 when path is a socket file, 0 when it is something else, -1 when there is nothing there
+'' (or it cannot be looked at). The link itself, never what a link names.
+private function hIsSocketFile( byref path as const ustring ) as int32
+#ifdef __FB_WIN32__
+    '' WIN32_FIND_DATAW (592 bytes): dwFileAttributes @0, dwReserved0 @36 -- the reparse tag
+    '' when FILE_ATTRIBUTE_REPARSE_POINT is set.
+    dim as ubyte fd( 0 to 599 )
+    dim as any ptr h = tknu_FindFirstFileW( strptr( path ), @fd( 0 ) )
+    if( h = cast( any ptr, -1 ) ) then return -1
+    tknu_FindClose( h )
+    dim as ulong attrs = *cptr( ulong ptr, @fd( 0 ) )
+    dim as ulong tag = *cptr( ulong ptr, @fd( 36 ) )
+    return iif( ( ( attrs and TKN_ATTR_REPARSE_POINT ) <> 0 ) andalso ( tag = TKN_REPARSE_TAG_AF_UNIX ), 1, 0 )
+#elseif defined( __FB_UNIX__ )
+    dim as string narrow = path
+    dim as struct_stat st
+    if( tknu_lstat( strptr( narrow ), @st ) <> 0 ) then return -1
+    return iif( ( st.st_mode and S_IFMT ) = S_IFSOCK, 1, 0 )
+#else
+    #error "net/netunix: no backend for this target"
+#endif
+end function
+
+'' -------------------------------------------------------------- UnixStream
+
+constructor UnixStream( )
+    this.hFd = -1
+    this.hReadMs = 0
+    this.hWriteMs = 0
+end constructor
+
+destructor UnixStream( )
+    discard this.Close( )
+end destructor
+
+const function UnixStream.IsOpen( ) as boolean
+    return ( this.hFd <> -1 )
+end function
+
+const function UnixStream.CanRead( ) as boolean
+    return ( this.hFd <> -1 )
+end function
+
+const function UnixStream.CanWrite( ) as boolean
+    return ( this.hFd <> -1 )
+end function
+
+const function UnixStream.CanSeek( ) as boolean
+    return FALSE
+end function
+
+function UnixStream.Flush( ) as fs.FsResultBool
+    return Ok( of boolean, fs.FsError )( TRUE )
+end function
+
+function UnixStream.Connect( byref path as const ustring, byval timeoutMs as int32 = -1 ) as NetResultBool
+    if( this.hFd <> -1 ) then return NetFail( of boolean )( NET_ALREADY_OPEN, 0, "Connect", path )
+    dim as ubyte sa( 0 to 127 )
+    dim as NetResultBool bad
+    dim as int32 n = hUnixAddr( path, @sa( 0 ), "Connect", bad )
+    if( n <= 0 ) then return bad
+    dim as integer fd
+    dim as long e = hUnixSocket( fd )
+    if( e <> 0 ) then return hUnixFail( e, "Connect", path )
+    e = hConnect( fd, @sa( 0 ), n, timeoutMs )
+    if( e <> 0 ) then
+        hCloseFd( fd )
+        '' Windows says WSAECONNREFUSED for a path with nothing there (measured, build 26300);
+        '' POSIX says ENOENT, which hMapErr already makes NET_NOT_FOUND.
+        if( ( hMapErr( e ) = NET_CONNECTION_REFUSED ) andalso ( hIsSocketFile( path ) = -1 ) ) then
+            return NetFail( of boolean )( NET_NOT_FOUND, e, "Connect", path )
+        end if
+        return hUnixFail( e, "Connect", path )
+    end if
+    this.hFd = fd
+    hApplyTimeouts( this.hFd, this.hReadMs, this.hWriteMs )
+    return hOkBool( )
+end function
+
+function UnixStream.Close( ) as NetResultBool
+    if( this.hFd <> -1 ) then hCloseFd( this.hFd )
+    this.hFd = -1
+    return hOkBool( )
+end function
+
+function UnixStream.Shutdown( byval how as ShutdownHow ) as NetResultBool
+    if( this.hFd = -1 ) then return NetFail( of boolean )( NET_CLOSED, 0, "Shutdown", "" )
+    if( tkn_shutdown( this.hFd, how ) <> 0 ) then return hFailBool( hLastErr( ), "Shutdown", "" )
+    return hOkBool( )
+end function
+
+function UnixStream.SetReadTimeout( byval ms as int32 ) as NetResultBool
+    this.hReadMs = iif( ms > 0, ms, 0 )
+    if( this.hFd <> -1 ) then
+        if( hTimeoutOpt( this.hFd, TKN_SO_RCVTIMEO, this.hReadMs ) = FALSE ) then return hFailBool( hLastErr( ), "SetReadTimeout", "" )
+    end if
+    return hOkBool( )
+end function
+
+function UnixStream.SetWriteTimeout( byval ms as int32 ) as NetResultBool
+    this.hWriteMs = iif( ms > 0, ms, 0 )
+    if( this.hFd <> -1 ) then
+        if( hTimeoutOpt( this.hFd, TKN_SO_SNDTIMEO, this.hWriteMs ) = FALSE ) then return hFailBool( hLastErr( ), "SetWriteTimeout", "" )
+    end if
+    return hOkBool( )
+end function
+
+function UnixStream.LocalPath( ) as NetResultPath
+    return hUnixName( this.hFd, FALSE, "LocalPath" )
+end function
+
+function UnixStream.PeerPath( ) as NetResultPath
+    return hUnixName( this.hFd, TRUE, "PeerPath" )
+end function
+
+function UnixStream.Read( byval buf as ubyte ptr, byval n as longint ) as fs.FsResultI64
+    return hStreamRead( this.hFd, buf, n )
+end function
+
+function UnixStream.Write( byval buf as const ubyte ptr, byval n as longint ) as fs.FsResultI64
+    return hStreamWrite( this.hFd, buf, n )
+end function
+
+'' -------------------------------------------------------------- UnixListener
+
+constructor UnixListener( )
+    this.hFd = -1
+end constructor
+
+destructor UnixListener( )
+    discard this.Close( )
+end destructor
+
+const function UnixListener.IsOpen( ) as boolean
+    return ( this.hFd <> -1 )
+end function
+
+'' replaceStale removes the file only when it is a socket AND a connect to it is refused: a
+'' live server answers, and a regular file is never touched -- Bind then fails on it with
+'' NET_ADDRESS_IN_USE, as it would without the flag.
+function UnixListener.Bind( byref path as const ustring, byval backlog as int32 = 128, byval replaceStale as boolean = FALSE ) as NetResultBool
+    if( this.hFd <> -1 ) then return NetFail( of boolean )( NET_ALREADY_OPEN, 0, "Bind", path )
+    dim as ubyte sa( 0 to 127 )
+    dim as NetResultBool bad
+    dim as int32 n = hUnixAddr( path, @sa( 0 ), "Bind", bad )
+    if( n <= 0 ) then return bad
+    dim as integer fd
+    dim as long e = hUnixSocket( fd )
+    if( e <> 0 ) then return hUnixFail( e, "Bind", path )
+    if( replaceStale andalso ( hIsSocketFile( path ) = 1 ) ) then
+        dim as integer probe
+        if( hUnixSocket( probe ) = 0 ) then
+            dim as long pe = hConnect( probe, @sa( 0 ), n, 1000 )
+            hCloseFd( probe )
+            if( hMapErr( pe ) = NET_CONNECTION_REFUSED ) then discard fs.RemoveFile( path )
+        end if
+    end if
+    if( tkn_bind( fd, @sa( 0 ), n ) <> 0 ) then
+        e = hLastErr( )
+        hCloseFd( fd )
+        return hUnixFail( e, "Bind", path )
+    end if
+    if( tkn_listen( fd, iif( backlog > 0, backlog, 128 ) ) <> 0 ) then
+        e = hLastErr( )
+        hCloseFd( fd )
+        discard fs.RemoveFile( path )
+        return hUnixFail( e, "Bind", path )
+    end if
+    this.hFd = fd
+    this.hPath = path
+    return hOkBool( )
+end function
+
+function UnixListener.Accept( byref conn as UnixStream, byval timeoutMs as int32 = -1 ) as NetResultBool
+    if( this.hFd = -1 ) then return NetFail( of boolean )( NET_CLOSED, 0, "Accept", "" )
+    if( conn.hFd <> -1 ) then return NetFail( of boolean )( NET_ALREADY_OPEN, 0, "Accept", "" )
+    dim as integer s = -1
+    dim as long e = hAcceptFd( this.hFd, timeoutMs, s )
+    if( e = -1 ) then return NetFail( of boolean )( NET_TIMED_OUT, 0, "Accept", "" )
+    if( e <> 0 ) then return hFailBool( e, "Accept", "" )
+    conn.hFd = s
+    hApplyTimeouts( conn.hFd, conn.hReadMs, conn.hWriteMs )
+    return hOkBool( )
+end function
+
+function UnixListener.LocalPath( ) as NetResultPath
+    return hUnixName( this.hFd, FALSE, "LocalPath" )
+end function
+
+'' The file goes only while it is still a socket: one replaced by something else is left.
+function UnixListener.Close( ) as NetResultBool
+    if( this.hFd <> -1 ) then hCloseFd( this.hFd )
+    this.hFd = -1
+    if( ( len( this.hPath ) > 0 ) andalso ( hIsSocketFile( this.hPath ) = 1 ) ) then discard fs.RemoveFile( this.hPath )
+    this.hPath = ""
+    return hOkBool( )
+end function

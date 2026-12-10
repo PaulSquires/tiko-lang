@@ -1,0 +1,13 @@
+'' RUN: std/net Unix domain sockets -- UnixListener / UnixStream in one thread: Bind, Connect
+'' with and without a timeout, Accept and its timeout, data both ways, EOF after Shutdown,
+'' LocalPath / PeerPath, Close removing the socket file, replaceStale over a dead socket file
+'' (and never over a live server or a regular file), NET_PATH_TOO_LONG, NET_NOT_FOUND.  Windows
+'' 10 1803+ has AF_UNIX; the same source runs on Linux.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-net-unix.tiko -o tests/codegen/stdnetunix.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdnetunix.exe
+'' RUN: tests/codegen/stdnetunix.exe
+'' EXPECT-RUN-OUT: ok
+'' EXPECT-RUN-EXIT: 0

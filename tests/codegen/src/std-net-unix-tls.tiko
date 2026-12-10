@@ -1,0 +1,96 @@
+'' std/tls over a std/net UnixStream: TlsStream takes any fs.Stream, so a TLS server behind a
+'' Unix socket needs nothing of its own.  A server thread accepts on a UnixListener, shakes
+'' hands with the test PKI's leaf (std-tls-pki.ti) and echoes; the client verifies the
+'' leaf by name and sends 100 000 bytes through.  The socket lives in build/ (see
+'' std-net-unix.tiko for why not %TEMP%).
+#import "std/tls"
+#import "std/net"
+#import "std/fs"
+#import "std/containers"
+using containers
+
+#include once "std-tls-pki.ti"
+
+dim shared as integer fails = 0
+
+sub Check( byref what as string, byval ok as boolean )
+    if ok = false then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+type ServerJob
+    as net.UnixListener ptr lis
+    as tls.TlsConfig ptr cfg
+    as boolean served
+end type
+
+sub Server( byval p as any ptr )
+    dim as ServerJob ptr j = p
+    dim c as net.UnixStream
+    if j->lis->Accept( c, 10000 ).IsOk( ) = false then return
+    discard c.SetReadTimeout( 10000 )
+    dim t as tls.TlsStream
+    if t.Accept( c, *j->cfg ).IsOk( ) = false then return
+    j->served = true
+    dim as ubyte ptr b = allocate( 65536 )
+    do
+        dim g as fs.FsResultI64 = t.Read( b, 65536 )
+        if ( g.IsOk( ) = false ) orelse ( g.Value( ) = 0 ) then exit do
+        if t.WriteAll( b, g.Value( ) ).IsOk( ) = false then exit do
+    loop
+    deallocate( b )
+    discard t.Close( )
+end sub
+
+sub Main_( )
+    dim as ustring dir_ = "build/.unixsock-tls-test"
+    discard fs.RemoveDirAll( dir_ )
+    Check( "mkdir", fs.CreateDirAll( dir_ ).IsOk( ) )
+    dim as ustring p = dir_ & "/tls.sock"
+
+    dim roots as tls.TlsConfig
+    Check( "roots", roots.AddRootPem( CA_PEM ).IsOk( ) )
+    dim good as tls.TlsConfig
+    Check( "identity", good.SetIdentityPem( LEAF_PEM, LEAF_KEY ).IsOk( ) )
+
+    dim lis as net.UnixListener
+    Check( "Bind", lis.Bind( p ).IsOk( ) )
+    dim job as ServerJob
+    job.lis = @lis
+    job.cfg = @good
+    dim th as any ptr = threadcreate( @Server, @job, 1024 * 1024 )
+
+    dim c as net.UnixStream
+    Check( "Connect", c.Connect( p, 5000 ).IsOk( ) )
+    discard c.SetReadTimeout( 10000 )
+    dim s as tls.TlsStream
+    Check( "handshake", s.Connect( c, "localhost", roots ).IsOk( ) )
+    dim as Array( of ubyte ) big
+    for i as int32 = 0 to 99999
+        big.Push( cubyte( ( i * 7 ) mod 251 ) )
+    next
+    Check( "write", s.WriteBytes( big ).IsOk( ) )
+    dim as ubyte ptr b = allocate( 100000 )
+    Check( "read", s.ReadExact( b, 100000 ).IsOk( ) )
+    dim as boolean same = true
+    for i as int32 = 0 to 99999
+        if b[i] <> ( ( i * 7 ) mod 251 ) then
+            same = false
+            exit for
+        end if
+    next
+    Check( "echo bytes", same )
+    deallocate( b )
+    Check( "Close", s.Close( ).IsOk( ) )
+    threadwait( th )
+    Check( "served", job.served )
+    discard lis.Close( )
+    Check( "file removed", fs.Exists( p ) = false )
+    discard fs.RemoveDirAll( dir_ )
+end sub
+
+Main_( )
+if fails = 0 then print "ok"
+end iif( fails = 0, 0, 1 )
