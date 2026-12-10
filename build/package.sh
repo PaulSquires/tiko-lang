@@ -914,7 +914,7 @@ print win.UpperCase( "tiko" ); " "; hex( gdiplus.GDIP_ARGB( &hFF, 1, 2, 3 ) )
         _rc=0
         ( cd "$OUT" && TIKO_MODCACHE=".verifysyswin.$_t/cache" "./${BINSUB}tiko$EXT" -target "$_t" -c \
             ".verifysyswin.$_t/guard.tiko" -o ".verifysyswin.$_t/guard.o" ) >"$_tmp/log" 2>&1 || _rc=$?
-        if [ "$_rc" -ne 0 ] && grep -q 'error TKO0309: #error: "sys/win is Windows-only' "$_tmp/log"; then
+        if [ "$_rc" -ne 0 ] && grep -qE 'error TKO0309: #error: "?sys/win is Windows-only' "$_tmp/log"; then   # unquoted since 349531653, as fbc
             VERIFY_LINES="$VERIFY_LINES
   $_t  sys/win PASS -- shipped, and its import stops at the Windows-only guard"
         else

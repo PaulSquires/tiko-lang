@@ -368,7 +368,11 @@ end sub
 function Scanner.Start( byref libDir as const ustring ) as boolean
     if running then return true
     if Lib.Load( libDir ) = false then return false
-    thread = threadcreate( @WorkThread, @this )
+    ' A STACK OF ITS OWN SIZE, as dapclient's reader: threadcreate's default is the OS minimum on
+    ' Linux and macOS (16 KB). The scan's threadwait resolves a symbol lazily, and on x86-64 Linux
+    ' ld.so saves the whole xsave area on this stack there: --selftest died with SIGSEGV in
+    ' _dl_runtime_resolve under DoScan_ (WSL, 0.2.1 packaging). 1 MB, as on Windows.
+    thread = threadcreate( @WorkThread, @this, 1024 * 1024 )
     if thread = 0 then return false
     running = true
     return true
