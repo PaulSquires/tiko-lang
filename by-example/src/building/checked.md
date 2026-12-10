@@ -50,12 +50,6 @@ Stack trace (most recent call first):
 The `debug` [profile](profiles.md) turns both on. Neither is part of `-exx`,
 so a program built with `-exx` alone behaves as under FreeBASIC.
 
-````admonish warning title="Status in this version"
-`-eoverflow` and `-etrace` arrive after tiko 0.2.0, the version these examples
-are checked against: it refuses both options, and its `debug` profile is
-`-g -exx -O0`.
-````
-
 [Arrays](../arrays/index.md) and [Error Handling](../errors/index.md) say more
 about the errors themselves.
 

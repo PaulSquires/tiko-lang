@@ -61,11 +61,6 @@ after `type ParseError mustuse`, every function returning a `ParseError` warns
 when its result is dropped. `-Wno-TKO1151` switches the warning off, except in
 a [strict file](../building/strict.md), where it is an error.
 
-```admonish warning title="Status in this version"
-`TKO1151`, `discard` and `mustuse` arrive after tiko 0.2.0, which compiles the
-first line above without a word and refuses the second.
-```
-
 ### Activities
 
 1. Give `ParsePort` a fourth failure: a port below 1024 is "reserved".

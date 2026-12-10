@@ -63,11 +63,6 @@ key to the failure, and `?` adds nothing.
 | `TKO1332` | an `Optional`'s `?` in a function returning a `Result`, or the reverse |
 | `TKO1333` | a failure the function's failure type cannot be built from |
 
-```admonish warning title="Status in this version"
-The postfix `?` arrives after tiko 0.2.0, the version these examples are
-checked against, which reads `ParsePort( ... )?` as a syntax error.
-```
-
 ### Activities
 
 1. Make `ParseEndpoint` refuse an empty host, and check that `LoadSetting`

@@ -206,11 +206,6 @@ says, as `"no average: "` did, test it and build your own, as before.
 
 At the start of a statement `?` is still `print`.
 
-```admonish warning title="Status in this version"
-The postfix `?` arrives after tiko 0.2.0, the version this book is checked against, which reads
-`Divide( total, n )?` as a syntax error.
-```
-
 ### A result nobody checks
 
 A `Result` that is thrown away is a failure nobody hears about. The compiler says so:
@@ -239,11 +234,6 @@ on with `?`, or write `discard` in front of the call to say the loss is intended
 above, which says nothing. A type of your own can ask for the same treatment: `type ParseError
 mustuse` makes every function returning a `ParseError` warn when its result is dropped. The
 warning is switched off with `-Wno-TKO1151`, and is an error in a strict file (below).
-
-```admonish warning title="Status in this version"
-`TKO1151`, `discard` and `mustuse` arrive after tiko 0.2.0, which compiles the first call above
-without a word and refuses the second.
-```
 
 ## Statements that return an error code
 
@@ -344,10 +334,6 @@ procedure that has something to clean up pays about 5 ns a call for it, so the o
 for the program, not a default: FreeBASIC's rule, and fbc's own tests, expect the error path to
 skip them. A strict file (below) turns it on for its own procedures.
 
-```admonish warning title="Status in this version"
-`-fcleanup-on-error` arrives after tiko 0.2.0, which refuses the option.
-```
-
 ```admonish tip title="Coming from FreeBASIC"
 tiko has no `resume`. In a handler you can inspect the error, clean up and leave; you cannot jump
 back into the code that failed. `resume` is refused as `TKO0409: 'RESUME' is not available in the
@@ -423,11 +409,6 @@ Stack trace (most recent call first):
 
 `tiko build`, `tiko run` and `tiko test` add both under their default `debug` profile (Chapter 31).
 
-```admonish warning title="Status in this version"
-`-eoverflow` and `-etrace` arrive after tiko 0.2.0, the version this book is checked against: its
-`debug` profile is `-g -exx -O0`, and it refuses both options.
-```
-
 ## Strict files
 
 The rules so far are FreeBASIC's, and they let a lot through: `dim as int32 half = total / 2`
@@ -470,10 +451,6 @@ is never refused. In a strict file:
 `#strict` covers the file it is written in, and not the files that file includes, so a header
 written for FreeBASIC stays one, and strict and FreeBASIC code mix in one program. fbc does not
 know the directive: in a file both compilers build, write it inside `#ifdef __TIKO_COMPILER__`.
-
-```admonish warning title="Status in this version"
-`#strict` arrives after tiko 0.2.0, which refuses the directive.
-```
 
 ## Assertions
 

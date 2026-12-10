@@ -42,19 +42,6 @@ the number of values per record. The count comes from the array, so it cannot
 disagree with the table. A table too large for the source belongs in a file
 the program reads.
 
-````admonish warning title="Status in this version"
-The shorter form, with no constructors and each record written as a
-parenthesised list,
-
-```tiko
-dim quiz( 1 to 3 ) as Question = { ( "Capital of France?", "Paris" ), … }
-```
-
-compiles, but the program crashes when it starts, because `Question` has
-`ustring` fields. Until that is fixed, give a record with string fields a
-constructor, as above.
-````
-
 ### Activities
 
 1. Remove one `"Paris"` from the `data` lines and predict what the program

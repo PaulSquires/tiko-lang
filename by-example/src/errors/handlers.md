@@ -92,10 +92,6 @@ the option is the program's choice, not a default: FreeBASIC's rule is that
 the error path skips them. A [strict file](../building/strict.md) turns it on
 for its own procedures.
 
-```admonish warning title="Status in this version"
-`-fcleanup-on-error` arrives after tiko 0.2.0, which refuses the option.
-```
-
 ### Activities
 
 1. Move the `on error goto` and the handler into `Transfer`. What does

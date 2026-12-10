@@ -23,13 +23,16 @@ discard conn.ReadExact( cptr( ubyte ptr, strptr( buf ) ), 4 )
 print "server read: "; buf
 
 '' The server's end is the file; the client's end has no path at all.
-print "server end is the file: "; cbool( conn.LocalPath( ).ValueOr( "" ) = path )
+var mine = conn.LocalPath( ).ValueOr( "" )
+print "server end is the file: "; cbool( mine = path )
 print "client end is unnamed: "; cbool( conn.PeerPath( ).ValueOr( "?" ) = "" )
 
 '' A path longer than the system allows is refused before any socket exists.
 dim other as net.UnixStream
 var r = other.Connect( string( 200, "x" ) )
-if r.IsOk( ) = false then print "too long: "; cbool( r.Failure( ).Code( ) = net.NET_PATH_TOO_LONG )
+if r.IsOk( ) = false then
+    print "too long: "; cbool( r.Failure( ).Code( ) = net.NET_PATH_TOO_LONG )
+end if
 
 '' Closing the listener removes its file.
 discard client.Close( )

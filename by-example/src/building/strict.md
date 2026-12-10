@@ -68,11 +68,6 @@ includes, so a header written for FreeBASIC stays one, and strict and
 FreeBASIC files mix in one program. fbc does not know the directive. In a
 file both compilers build, write it inside `#ifdef __TIKO_COMPILER__`.
 
-```admonish warning title="Status in this version"
-`#strict` arrives after tiko 0.2.0, the version these examples are checked
-against, which refuses the directive.
-```
-
 ### Activities
 
 1. Fix `Mean` with `fix( )` instead of `cint( )`. Which scores give a
