@@ -6,6 +6,7 @@ func i32 main(i32 $0, ptr $1) {
   local agg a size 80
   local i32 n
   local agg b size 80
+  local ptr $tmp4
   local agg s1 size 10
   local agg s2 size 10
   entry0:
@@ -26,30 +27,36 @@ func i32 main(i32 $0, ptr $1) {
     %12 = load @n
     %13 = sext %12
     %14 = call.rtl ptr fb_WstrChr(1, %13)
-    %15 = call.rtl ptr fb_WstrAssign(@b, 20, %14)
-    %16 = alloca ptr s1
-    %17 = call.rtl ptr fb_WstrAssignToA_Init(@s1, 10, @@$wstr1, 0)
-    %18 = alloca ptr s2
-    %19 = call.rtl ptr fb_WstrAssignToA_Init(@s2, 10, @@$wstr2, 0)
+    %15 = alloca ptr $tmp4
+    store @$tmp4, %14
+    %16 = load @$tmp4
+    %17 = call.rtl ptr fb_WstrAssign(@b, 20, %16)
+    %18 = load @$tmp4
+    call.rtl void fb_WstrDelete(%18)
+    %19 = alloca ptr s1
+    %20 = call.rtl ptr fb_WstrAssignToA_Init(@s1, 10, @@$wstr1, 0)
+    %21 = alloca ptr s2
+    %22 = call.rtl ptr fb_WstrAssignToA_Init(@s2, 10, @@$wstr2, 0)
     call.rtl void fb_PrintWstr(0, @a, 2)
     call.rtl void fb_PrintWstr(0, @b, 2)
-    %20 = call.rtl ptr fb_StrAllocTempDescZ(@s1)
-    call.rtl void fb_PrintString(0, %20, 2)
-    %21 = call.rtl ptr fb_StrAllocTempDescZ(@s2)
-    call.rtl void fb_PrintString(0, %21, 1)
-    %22 = const i32 0
-    call.rtl void fb_End(%22)
-    %23 = load @$tmp0
-    ret %23
+    %23 = call.rtl ptr fb_StrAllocTempDescZ(@s1)
+    call.rtl void fb_PrintString(0, %23, 2)
+    %24 = call.rtl ptr fb_StrAllocTempDescZ(@s2)
+    call.rtl void fb_PrintString(0, %24, 1)
+    %25 = const i32 0
+    call.rtl void fb_End(%25)
+    %26 = load @$tmp0
+    ret %26
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare ptr memset(ptr $0, i32 $1, i64 $2)
 declare ptr fb_WstrAssign(ptr $0, i64 $1, ptr $2)
 declare ptr fb_WstrChr(i32 $0, ...)
+declare void fb_WstrDelete(ptr $0)
 declare ptr fb_WstrAssignToA_Init(ptr $0, i64 $1, ptr $2, i64 $3)
 declare void fb_PrintWstr(i32 $0, ptr $1, i32 $2)
 declare ptr fb_StrAllocTempDescZ(ptr $0)
 declare void fb_PrintString(i32 $0, ptr $1, i32 $2)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 1 functions, 1 blocks, 31 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 1 functions, 1 blocks, 36 insts, 0 statements not lowered, 0 scope imbalance

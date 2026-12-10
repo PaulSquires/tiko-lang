@@ -7,12 +7,16 @@ func i32 main(i32 $0, ptr $1) {
   local i32 $tmp0
   local i32 code_
   local agg w size 32
+  local ptr $tmp3
+  local ptr $tmp4
   local agg cur size 24
+  local ptr $tmp6
   local agg x size 24
+  local ptr $tmp8
   local agg s2 size 24
   local agg w2 size 64
-  local agg $tmp7 size 24
-  local ptr $tmp8
+  local agg $tmp11 size 24
+  local ptr $tmp12
   local agg z0 size 8
   local agg w0 size 32
   local ptr pz
@@ -34,103 +38,124 @@ func i32 main(i32 $0, ptr $1) {
     %9 = load @code_
     %10 = sext %9
     %11 = call.rtl ptr fb_WstrChr(1, %10)
-    %12 = call.rtl ptr fb_WstrAssign(@w, 8, %11)
-    %13 = load @code_
-    %14 = sext %13
-    %15 = load @code_
-    %16 = sext %15
-    %17 = call.rtl ptr fb_WstrChr(2, %14, %16)
-    %18 = call.rtl ptr fb_WstrAssign(@w, 8, %17)
-    %19 = alloca ptr cur
-    %20 = call.rtl ptr memset(@cur, 0, 24)
-    %21 = field.addr @cur, 0
-    store %21, 0
-    %22 = field.addr @cur, 8
-    store %22, 0
-    %23 = field.addr @cur, 16
-    store %23, 0
-    %24 = load @code_
-    %25 = sext %24
-    %26 = call.rtl ptr fb_WstrChr(1, %25)
-    %27 = call.rtl ptr fb_WstrToUStr(%26)
-    %28 = call.rtl ptr fb_UStrConcatAssign(@cur, -1, %27, -1, 0)
-    %29 = alloca ptr x
+    %12 = alloca ptr $tmp3
+    store @$tmp3, %11
+    %13 = load @$tmp3
+    %14 = call.rtl ptr fb_WstrAssign(@w, 8, %13)
+    %15 = load @$tmp3
+    call.rtl void fb_WstrDelete(%15)
+    %16 = load @code_
+    %17 = sext %16
+    %18 = load @code_
+    %19 = sext %18
+    %20 = call.rtl ptr fb_WstrChr(2, %17, %19)
+    %21 = alloca ptr $tmp4
+    store @$tmp4, %20
+    %22 = load @$tmp4
+    %23 = call.rtl ptr fb_WstrAssign(@w, 8, %22)
+    %24 = load @$tmp4
+    call.rtl void fb_WstrDelete(%24)
+    %25 = alloca ptr cur
+    %26 = call.rtl ptr memset(@cur, 0, 24)
+    %27 = field.addr @cur, 0
+    store %27, 0
+    %28 = field.addr @cur, 8
+    store %28, 0
+    %29 = field.addr @cur, 16
+    store %29, 0
     %30 = load @code_
     %31 = sext %30
     %32 = call.rtl ptr fb_WstrChr(1, %31)
-    %33 = call.rtl ptr fb_WstrToUStr(%32)
-    %34 = call.rtl ptr fb_UStrInit(@x, -1, %33, -1, 0)
+    %33 = alloca ptr $tmp6
+    store @$tmp6, %32
+    %34 = load @$tmp6
+    %35 = call.rtl ptr fb_WstrToUStr(%34)
+    %36 = call.rtl ptr fb_UStrConcatAssign(@cur, -1, %35, -1, 0)
+    %37 = load @$tmp6
+    call.rtl void fb_WstrDelete(%37)
+    %38 = alloca ptr x
+    %39 = load @code_
+    %40 = sext %39
+    %41 = call.rtl ptr fb_WstrChr(1, %40)
+    %42 = alloca ptr $tmp8
+    store @$tmp8, %41
+    %43 = load @$tmp8
+    %44 = call.rtl ptr fb_WstrToUStr(%43)
+    %45 = call.rtl ptr fb_UStrInit(@x, -1, %44, -1, 0)
+    %46 = load @$tmp8
+    call.rtl void fb_WstrDelete(%46)
     call.rtl void fb_PrintWstr(0, @w, 2)
     call.rtl void fb_PrintUStr(0, @cur, 2)
     call.rtl void fb_PrintUStr(0, @x, 1)
-    %35 = alloca ptr s2
-    %36 = call.rtl ptr fb_StrInit(@s2, -1, @@$str0, 3, 0)
-    %37 = alloca ptr w2
-    %38 = call.rtl ptr memset(@w2, 0, 64)
-    %39 = call.rtl ptr fb_WstrAssign(@w2, 16, @@$wstr1)
-    %40 = alloca ptr $tmp7
-    %41 = field.addr @$tmp7, 0
-    store %41, 0
-    %42 = field.addr @$tmp7, 8
-    store %42, 0
-    %43 = field.addr @$tmp7, 16
-    store %43, 0
-    %44 = call.rtl ptr fb_StrConcat(@$tmp7, @s2, -1, @@$str2, 2)
-    %45 = field.addr @$tmp7, 0
-    %46 = load %45
-    %47 = call.rtl ptr fb_StrToWstr(%46)
-    %48 = alloca ptr $tmp8
-    store @$tmp8, %47
-    %49 = load @$tmp8
-    %50 = call.rtl ptr fb_WstrAssign(@w2, 16, %49)
-    %51 = load @$tmp8
-    call.rtl void fb_WstrDelete(%51)
+    %47 = alloca ptr s2
+    %48 = call.rtl ptr fb_StrInit(@s2, -1, @@$str0, 3, 0)
+    %49 = alloca ptr w2
+    %50 = call.rtl ptr memset(@w2, 0, 64)
+    %51 = call.rtl ptr fb_WstrAssign(@w2, 16, @@$wstr1)
+    %52 = alloca ptr $tmp11
+    %53 = field.addr @$tmp11, 0
+    store %53, 0
+    %54 = field.addr @$tmp11, 8
+    store %54, 0
+    %55 = field.addr @$tmp11, 16
+    store %55, 0
+    %56 = call.rtl ptr fb_StrConcat(@$tmp11, @s2, -1, @@$str2, 2)
+    %57 = field.addr @$tmp11, 0
+    %58 = load %57
+    %59 = call.rtl ptr fb_StrToWstr(%58)
+    %60 = alloca ptr $tmp12
+    store @$tmp12, %59
+    %61 = load @$tmp12
+    %62 = call.rtl ptr fb_WstrAssign(@w2, 16, %61)
+    %63 = load @$tmp12
+    call.rtl void fb_WstrDelete(%63)
     call.rtl void fb_PrintWstr(0, @w2, 1)
-    %52 = alloca ptr z0
-    %53 = call.rtl ptr memset(@z0, 0, 8)
-    %54 = alloca ptr w0
-    %55 = call.rtl ptr memset(@w0, 0, 32)
-    %56 = alloca ptr pz
+    %64 = alloca ptr z0
+    %65 = call.rtl ptr memset(@z0, 0, 8)
+    %66 = alloca ptr w0
+    %67 = call.rtl ptr memset(@w0, 0, 32)
+    %68 = alloca ptr pz
     store @pz, @z0
-    %57 = alloca ptr pw
+    %69 = alloca ptr pw
     store @pw, @w0
-    %58 = call.rtl ptr fb_StrAssign(@z0, 8, @@$str3, 4, 0)
-    %59 = call.rtl ptr fb_WstrAssign(@w0, 8, @@$wstr4)
-    %60 = alloca ptr dv
-    %61 = call.rtl ptr memset(@dv, 0, 8)
-    %62 = alloca ptr nv
-    %63 = call.rtl ptr memset(@nv, 0, 4)
-    %64 = load @pz
-    %65 = load %64
-    %66 = uitofp %65
-    store @dv, %66
-    %67 = load @pz
-    %68 = load %67
-    %69 = zext %68
-    store @nv, %69
-    %70 = load @pw
-    %71 = load %70
-    %72 = uitofp %71
-    store @dv, %72
-    %73 = load @pw
-    %74 = load %73
-    store @nv, %74
-    %75 = load @dv
-    call.rtl void fb_PrintDouble(0, %75, 2)
-    %76 = load @nv
-    call.rtl void fb_PrintInt(0, %76, 1)
+    %70 = call.rtl ptr fb_StrAssign(@z0, 8, @@$str3, 4, 0)
+    %71 = call.rtl ptr fb_WstrAssign(@w0, 8, @@$wstr4)
+    %72 = alloca ptr dv
+    %73 = call.rtl ptr memset(@dv, 0, 8)
+    %74 = alloca ptr nv
+    %75 = call.rtl ptr memset(@nv, 0, 4)
+    %76 = load @pz
+    %77 = load %76
+    %78 = uitofp %77
+    store @dv, %78
+    %79 = load @pz
+    %80 = load %79
+    %81 = zext %80
+    store @nv, %81
+    %82 = load @pw
+    %83 = load %82
+    %84 = uitofp %83
+    store @dv, %84
+    %85 = load @pw
+    %86 = load %85
+    store @nv, %86
+    %87 = load @dv
+    call.rtl void fb_PrintDouble(0, %87, 2)
+    %88 = load @nv
+    call.rtl void fb_PrintInt(0, %88, 1)
     call.rtl void fb_StrDelete(@s2)
     call.rtl void fb_UStrDelete(@x)
     call.rtl void fb_UStrDelete(@cur)
-    %77 = const i32 0
-    call.rtl void fb_End(%77)
-    %78 = load @$tmp0
-    ret %78
+    %89 = const i32 0
+    call.rtl void fb_End(%89)
+    %90 = load @$tmp0
+    ret %90
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare ptr memset(ptr $0, i32 $1, i64 $2)
 declare ptr fb_WstrChr(i32 $0, ...)
 declare ptr fb_WstrAssign(ptr $0, i64 $1, ptr $2)
+declare void fb_WstrDelete(ptr $0)
 declare ptr fb_WstrToUStr(ptr $0)
 declare ptr fb_UStrConcatAssign(ptr $0, i64 $1, ptr $2, i64 $3, i32 $4)
 declare ptr fb_UStrInit(ptr $0, i64 $1, ptr $2, i64 $3, i32 $4)
@@ -139,7 +164,6 @@ declare void fb_PrintUStr(i32 $0, ptr $1, i32 $2)
 declare ptr fb_StrInit(ptr $0, i64 $1, ptr $2, i64 $3, i32 $4)
 declare ptr fb_StrConcat(ptr $0, ptr $1, i64 $2, ptr $3, i64 $4)
 declare ptr fb_StrToWstr(ptr $0)
-declare void fb_WstrDelete(ptr $0)
 declare ptr fb_StrAssign(ptr $0, i64 $1, ptr $2, i64 $3, i32 $4)
 declare void fb_PrintDouble(i32 $0, f64 $1, i32 $2)
 declare void fb_PrintInt(i32 $0, i32 $1, i32 $2)
@@ -147,4 +171,4 @@ declare void fb_StrDelete(ptr $0)
 declare void fb_UStrDelete(ptr $0)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 1 functions, 1 blocks, 105 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 1 functions, 1 blocks, 125 insts, 0 statements not lowered, 0 scope imbalance

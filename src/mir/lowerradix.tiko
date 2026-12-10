@@ -94,11 +94,15 @@ function LowerRadixCall_ _
         dim as containers.Array( of uint32 ) sa
         sa.Push( cast( uint32, n0.kind ) ) : sa.Push( cast( uint32, n0.id ) )
         sa.Push( cast( uint32, fv.kind ) ) : sa.Push( cast( uint32, fv.id ) )
-        if isStr then
-            outv = EmitRtl( c, iif( fillWide, RTL_WSTR_FILL2, RTL_STR_FILL2 ), sa )
-        else
-            outv = EmitRtl( c, iif( fillWide, RTL_WSTR_FILL1, RTL_STR_FILL1 ), sa )
+        '' THE WIDE FILL IS AN ALLOCATION THE CALLER OWNS, and fbc deletes it after the
+        '' consumer: 'TMP = fb_WstrFill1( 4000, 117 ); vr = fb_WstrToUStr( TMP );
+        '' fb_UStrInit( &U, -1, vr, -1, 0 ); fb_WstrDelete( TMP )'. EmitRtl alone dropped the
+        '' pointer, and 'dim as ustring u = wstring( 4000, 117 )' leaked 8 KB per execution.
+        '' WideConcatStep_ parks it in a statement temporary, as whex's result is below.
+        if fillWide then
+            return WideConcatStep_( c, sa, iif( isStr, RTL_WSTR_FILL2, RTL_WSTR_FILL1 ), outv )
         end if
+        outv = EmitRtl( c, iif( isStr, RTL_STR_FILL2, RTL_STR_FILL1 ), sa )
         return (outv.kind <> cast( uint8, MV_NONE ))
     end if
 
