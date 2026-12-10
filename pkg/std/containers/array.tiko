@@ -88,6 +88,10 @@ public type Array( of T )
     declare sub SetCount( byval n as long )
 
     declare sub Push( byval v as T )
+    '' A NEW LAST ELEMENT, default-constructed, handed back by reference to be filled where it
+    '' sits: 'with a.Emplace( ) : .name = "x" : end with'. It takes no constructor arguments.
+    '' The reference is valid until the next call that changes the capacity, as Data( )'s is.
+    declare function Emplace( ) byref as T
     declare function Pop( ) as T
     declare sub Insert( byval i as long, byval v as T )
     declare sub Remove( byval i as long )
@@ -213,6 +217,19 @@ end sub
 '' Remove and return the last element.  It is SWAPPED out, so the slot is left
 '' holding r's default and a popped string's buffer goes with r -- it used to
 '' be copied out and the original left alive in the slot until overwritten.
+'' THE SLOT IS RESET, not trusted: a slot past Count holds a default T unless something was
+'' written there through Data( ) and never committed. A fresh blank is SWAPPED in, as
+'' SetCount does, so T needs no 'let' and a move-only T can be emplaced.
+function Array( of T ).Emplace( ) byref as T
+    if( this.num >= this.Capacity( ) ) then
+        this.Reserve( this.num + 1 )
+    end if
+    dim as T blank
+    swap this.items( this.num ), blank
+    this.num += 1
+    return this.items( this.num - 1 )
+end function
+
 function Array( of T ).Pop( ) as T
     dim as T r
     if( this.num = 0 ) then
