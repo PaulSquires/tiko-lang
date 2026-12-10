@@ -1,0 +1,18 @@
+'' RUN: Array.Emplace( ) (std/containers): a default-constructed last element filled where it sits --
+'' 'with a.Emplace( )', 'a.Emplace( ).f = x', 'a.Emplace( ) = v' -- over a TYPE (0 copies, ctor and
+'' dtor balanced), int32, string, a move-only UniquePtr and Array( of Array ); a Data( ) write past
+'' Count is reset.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/array-emplace.bas -o tests/codegen/arrayemplace.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/arrayemplace.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  4 rec1 1 direct-1
+'' EXPECT-RUN-OUT: copies 0
+'' EXPECT-RUN-OUT: ctor 12 copy 0 dtor 12
+'' EXPECT-RUN-OUT:  2 7 5
+'' EXPECT-RUN-OUT:  2 hello x
+'' EXPECT-RUN-OUT:  0 0
+'' EXPECT-RUN-OUT:  1 has-1
+'' EXPECT-RUN-OUT:  2 2
