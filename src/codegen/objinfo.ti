@@ -42,6 +42,9 @@ namespace Tko.Codegen
     '' The format of an object file, from its first four bytes; known = false for anything
     '' else (LLVM bitcode under '-flto', a short or unreadable file).
     declare function ObjectFormatOf( byref path_ as string, byref known as boolean ) as ObjFormat
+    '' Its length in bytes, -1 when it cannot be opened. Under 4 it is no object of any
+    '' format -- not even bitcode -- whatever the compiler's exit status said (issue #11).
+    declare function ObjectBytes( byref path_ as string ) as int64
     '' "COFF", "ELF" or "Mach-O", for a message.
     declare function ObjFormatName( byval f as ObjFormat ) as string
 
