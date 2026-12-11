@@ -527,7 +527,9 @@ function ByrefConvNeeded_ _
         '' ...OR THE ARGUMENT CASTS TO IT. A byref parameter takes the address of a
         '' temporary holding the converted value, exactly as a byval one takes a copy
         '' of it: UdtConvTemp_ builds the same temporary for both.
-        if HasUdtConvCtor_( c, pu, au ) = false then
+        '' ...OR A CONSTRUCTOR TAKES WHAT IT CASTS TO (UdtCastCtorReaches_): fbc 15 for 'takeDc( e )'
+        '' over 'byref x as const D', where the argument's own address went to the callee.
+        if (HasUdtConvCtor_( c, pu, au ) = false) andalso (UdtCastCtorReaches_( c, pu, au ) = false) then
             dim as boolean bIsRef
             if (UdtCastArgOk_( c, au, pu ) = false) andalso (UdtPtrCast_( c, au, pu, bIsRef ) = Tko.SYMBOL_NONE) then return false
         end if
