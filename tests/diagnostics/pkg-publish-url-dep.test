@@ -1,0 +1,9 @@
+'' TKO1374: a package with a url dependency cannot be published to the index.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/pub1/store
+'' ENV: TIKO_INDEX=file:build/.pkgd/pub1/index
+'' CLEAN: build/.pkgd/pub1
+'' COPY: tests/packages/src => build/.pkgd/pub1
+'' ARGS: publish --check --source file:../../fx/fancy-1.0.0.tar.gz --manifest build/.pkgd/pub1/pub/urldep
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1374: a published package may depend only on index packages; 'tu' is a url dependency

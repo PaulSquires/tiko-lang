@@ -256,6 +256,53 @@ put("ix/toonew/main.tiko", 'print 1\n')
 put("ix/missing/tiko.toml", '[package]\nname = "missing"\n\n[dependencies]\n'
     'nada = { pkg = "nobody/nothing", version = "1.0" }\n')
 put("ix/missing/main.tiko", 'print 1\n')
+# ---------------------------------------------------------------- publishing (K3)
+# pub/fancy: a package ready to publish (paulsquires/fancy 1.0.0, takes textutil 1.1); its
+# archive is fx/fancy-1.0.0.tar.gz, made from the same files, so the trees agree.
+# pub/drift: fancy's manifest and archive, one file changed (TKO1375, the tag is not this tree).
+# pub/urldep: a url dependency (TKO1374). pub/notabove: textutil 1.1.0, below the index's 2.0.0.
+# pubidx/main: the index as on main (fixture index + owners/paulsquires.toml, id 1001);
+# pubidx/pr: main + packages/paulsquires/fancy.toml (1.0.0), archive beside it;
+# pubidx/edit: main with textutil 1.0.0's tree changed -- an edit of a published version.
+fancy_toml = ('[package]\nname = "fancy"\nversion = "1.0.0"\ndescription = "Fancy text"\nlicense = "MIT"\n'
+              'repository = "https://github.com/PaulSquires/tiko-fancy"\nkeywords = ["text"]\ntiko = "0.2.1"\n\n'
+              '[dependencies]\ntu = { pkg = "paulsquires/textutil", version = "1.1" }\n')
+fancy = {
+    "tiko.toml": fancy_toml.encode(),
+    "fancy/fancy.tiko": mod("fancy", '#import "tu/text"\npublic function Banner( ) as string\n'
+                            '    return "*** " & text.Version( ) & " ***"\nend function\n'),
+}
+ids["fancy"] = tree_id(fancy)
+put("fx/fancy-1.0.0.tar.gz", targz("tiko-fancy-1.0.0", fancy))
+for p_, d_ in fancy.items():
+    put("pub/fancy/" + p_, d_)
+    put("pub/drift/" + p_, d_.replace(b"***", b"+++") if p_.endswith(".tiko") else d_)
+put("pub/urldep/tiko.toml", fancy_toml.replace('tu = { pkg = "paulsquires/textutil", version = "1.1" }',
+    'tu = { url = "file:../../fx/lexicon-1.0.0.tar.gz", hash = "%s" }' % ids["lexicon"]))
+put("pub/urldep/fancy/fancy.tiko", mod("fancy", 'public function Banner( ) as string\n    return "x"\nend function\n'))
+put("pub/notabove/tiko.toml", '[package]\nname = "textutil"\nversion = "1.1.0"\ndescription = "Text helpers"\n'
+    'license = "MIT"\nrepository = "https://github.com/PaulSquires/tiko-textutil"\ntiko = "0.2.1"\n')
+put("pub/notabove/text/text.tiko", mod("text", 'public function Version( ) as string\n    return "textutil 1.1.0"\nend function\n'))
+owner_toml = 'kind = "user"\nlogin = "paulsquires"\ngithub-id = 1001\nmaintainers = []\n'
+idx_files = {}
+for dp, _, fns in os.walk(os.path.join(OUT, "index")):
+    for fn in fns:
+        full = os.path.join(dp, fn)
+        idx_files[os.path.relpath(full, os.path.join(OUT, "index")).replace(os.sep, "/")] = open(full, "rb").read()
+for which in ("main", "pr", "edit"):
+    for rp, data in idx_files.items():
+        put("pubidx/%s/%s" % (which, rp), data)
+    put("pubidx/%s/owners/paulsquires.toml" % which, owner_toml)
+with open(os.path.join(OUT, "fx", "fancy-1.0.0.tar.gz"), "rb") as f:
+    put("pubidx/pr/archives/paulsquires-fancy-1.0.0.tar.gz", f.read())
+put("pubidx/pr/packages/paulsquires/fancy.toml",
+    '[package]\nname = "paulsquires/fancy"\ndescription = "Fancy text"\n\n[[version]]\nv = "1.0.0"\ntiko = "0.2.1"\n'
+    'license = "MIT"\nsource = "archives/paulsquires-fancy-1.0.0.tar.gz"\ntree = "%s"\n'
+    'deps = { tu = "paulsquires/textutil@1.1" }\npublished = "2026-12-11"\n' % ids["fancy"])
+tu_entry = idx_files["packages/paulsquires/textutil.toml"].decode()
+put("pubidx/edit/packages/paulsquires/textutil.toml",
+    tu_entry.replace(ids["ix_textutil_1.0.0"], ids["ix_textutil_1.1.0"], 1))
+
 # csv.toml with 1.3.0 yanked as well: written over the index copy by index-yanked.test.
 csv_later = entry("paulsquires/csv", ix["paulsquires/csv"], yank_also=("1.3.0",))
 

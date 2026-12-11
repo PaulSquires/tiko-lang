@@ -1,0 +1,21 @@
+'' PACKAGES K3, 'tiko publish --check': pub/fancy passes every check -- fields, names, index-only
+'' dependencies that resolve (textutil 1.1), a version the index does not have, the archive's tree
+'' equal to the working tree's, and its module compiling as a dependency -- and prints the new
+'' entry; --write puts it in an index checkout, with the owner file. pub/drift's archive is
+'' another tree.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/pub/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/pub/index
+'' CLEAN: build/.pkgt/pub
+'' COPY: tests/packages/src => build/.pkgt/pub
+'' STEP: publish --check --source file:../../fx/fancy-1.0.0.tar.gz --manifest build/.pkgt/pub/pub/fancy
+'' STEP-OUT: paulsquires/fancy 1.0.0 passes every check.
+'' STEP-OUT: deps = { tu = "paulsquires/textutil@1.1" }
+'' STEP: publish --check --source file:../../fx/fancy-1.0.0.tar.gz --manifest build/.pkgt/pub/pub/fancy --write build/.pkgt/pub/index --owner-id 4242
+'' STEP-OUT: wrote packages/paulsquires/fancy.toml
+'' ARGS: publish --check --source file:../../fx/fancy-1.0.0.tar.gz --manifest build/.pkgt/pub/pub/drift
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1375: publish: file:../../fx/fancy-1.0.0.tar.gz: the tag is not this tree
+'' EXPECT-OUT: here only: fancy/fancy.tiko
+'' EXPECT-FILE-HAS: build/.pkgt/pub/index/packages/paulsquires/fancy.toml :: [package]\nname = "paulsquires/fancy"
+'' EXPECT-FILE-HAS: build/.pkgt/pub/index/owners/paulsquires.toml :: login = "paulsquires"\ngithub-id = 4242

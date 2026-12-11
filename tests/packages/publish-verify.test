@@ -1,0 +1,16 @@
+'' PACKAGES K3, 'tiko publish --verify' (the index's CI): pubidx/pr adds paulsquires/fancy 1.0.0 to
+'' pubidx/main -- re-fetched, re-hashed, its manifest and deps compared, resolved and compiled: ok
+'' for its owner (id 1001), refused for another author; pubidx/edit changes a published
+'' textutil version.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/ver/store
+'' CLEAN: build/.pkgt/ver
+'' COPY: tests/packages/src => build/.pkgt/ver
+'' STEP: publish --verify paulsquires/fancy --index file:build/.pkgt/ver/pubidx/pr --base build/.pkgt/ver/pubidx/main --author PaulSquires:1001
+'' STEP-OUT: tiko publish --verify: paulsquires/fancy: ok (1 new version)
+'' STEP-EXIT: 1
+'' STEP: publish --verify paulsquires/fancy --index file:build/.pkgt/ver/pubidx/pr --base build/.pkgt/ver/pubidx/main --author mallory:666
+'' STEP-OUT: the PR's author (mallory, id 666) is not this owner or one of its maintainers
+'' ARGS: publish --verify paulsquires/textutil --index file:build/.pkgt/ver/pubidx/edit --base build/.pkgt/ver/pubidx/main --author paulsquires:1001
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1375: publish: paulsquires/textutil 1.0.0: a published version changed (only 'yanked' may)

@@ -121,6 +121,36 @@ function IndexFile _
     return r
 end function
 
+function EntryVersions( byref text_ as string, byref vers as StrVec, byref why as string ) as boolean
+    vers.Clear( )
+    dim as Tko.Toml.Doc d
+    if Tko.Toml.ReadDoc( text_, d, why ) = false then
+        why = "not an index entry: " & why
+        return false
+    end if
+    for i as int32 = 0 to 100000
+        dim as string p = "version[" & i & "]."
+        dim as string kind, v, tk, src, tree, y
+        if Tko.Toml.DocGet( d, p & "v", kind, v ) = false then exit for
+        if (Tko.Toml.DocGet( d, p & "source", kind, src ) = false) orelse (Tko.Toml.DocGet( d, p & "tree", kind, tree ) = false) then
+            why = "version " & v & " lacks source or tree"
+            return false
+        end if
+        Tko.Toml.DocGet( d, p & "tiko", kind, tk )
+        Tko.Toml.DocGet( d, p & "yanked", kind, y )
+        '' deps = { lname = "owner/name@min", ... }: each a record below the table, in file order.
+        dim as string deps = ""
+        dim as string dp = p & "deps."
+        for k as int32 = 0 to d.path.Count - 1
+            if (left( d.path[k], len( dp ) ) = dp) andalso (d.kind[k] = "s") then
+                deps &= iif( len( deps ) > 0, chr( 1 ), "" ) & mid( d.path[k], len( dp ) + 1 ) & "=" & d.value[k]
+            end if
+        next
+        vers.Push( v & chr( 9 ) & tk & chr( 9 ) & src & chr( 9 ) & tree & chr( 9 ) & iif( y = "true", "1", "" ) & chr( 9 ) & deps )
+    next
+    return true
+end function
+
 function IndexVersions _
     ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
       byref id as string, byref vers as StrVec ) as int32
@@ -151,33 +181,12 @@ function IndexVersions _
         ctx.pkgIndexIds.Push( id ) : ctx.pkgIndexVers.Push( chr( 3 ) )
         return 0
     end if
-    dim as Tko.Toml.Doc d
-    if Tko.Toml.ReadDoc( text_, d, why ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & rel, "not an index entry: " & why )
+    if EntryVersions( text_, vers, why ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & rel, why )
         return -1
     end if
     dim as string all_ = ""
-    for i as int32 = 0 to 100000
-        dim as string p = "version[" & i & "]."
-        dim as string kind, v, tk, src, tree, y
-        if Tko.Toml.DocGet( d, p & "v", kind, v ) = false then exit for
-        if (Tko.Toml.DocGet( d, p & "source", kind, src ) = false) orelse (Tko.Toml.DocGet( d, p & "tree", kind, tree ) = false) then
-            ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & rel, "version " & v & " lacks source or tree" )
-            return -1
-        end if
-        Tko.Toml.DocGet( d, p & "tiko", kind, tk )
-        Tko.Toml.DocGet( d, p & "yanked", kind, y )
-        '' deps = { lname = "owner/name@min", ... }: each a record below the table.
-        dim as string deps = ""
-        dim as string dp = p & "deps."
-        for k as int32 = 0 to d.path.Count - 1
-            if (left( d.path[k], len( dp ) ) = dp) andalso (d.kind[k] = "s") then
-                deps &= iif( len( deps ) > 0, chr( 1 ), "" ) & mid( d.path[k], len( dp ) + 1 ) & "=" & d.value[k]
-            end if
-        next
-        dim as string one = v & chr( 9 ) & tk & chr( 9 ) & src & chr( 9 ) & tree & chr( 9 ) & _
-                            iif( y = "true", "1", "" ) & chr( 9 ) & deps
-        vers.Push( one )
+    for each one as string in vers
         all_ &= iif( len( all_ ) > 0, chr( 3 ), "" ) & one
     next
     ctx.pkgIndexIds.Push( id ) : ctx.pkgIndexVers.Push( all_ )

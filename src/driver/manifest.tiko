@@ -172,7 +172,8 @@ private function Dep_ _
             return "'path' takes no url, hash, git, tag or rev"
         end if
         kind = "path"
-        pth = JoinPath( m.dir_, v )
+        '' AN ABSOLUTE PATH stays as written ('tiko publish' generates one); else below the manifest.
+        if (left( v, 1 ) = "/") orelse (mid( v, 2, 1 ) = ":") then pth = NormPath( v ) else pth = JoinPath( m.dir_, v )
         spec = "path+" & pth
         return ""
     end if
@@ -489,7 +490,8 @@ function LoadManifest _
                         end if
                     case "tiko"
                         if kind <> "s" then why = "[package] tiko is a string, the oldest tiko it builds with" else m.tikoMin = v
-                    case "version", "description", "license", "authors", "repository"
+                    '' keywords and owner: for the index ('tiko publish', PACKAGES-0.2.1 §4.5).
+                    case "version", "description", "license", "authors", "repository", "keywords", "owner"
                     case else
                         why = "unknown key '" & k & "' in [package]"
                     end select

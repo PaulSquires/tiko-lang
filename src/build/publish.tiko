@@ -1,0 +1,767 @@
+'' publish.tiko -- 'tiko publish' and 'tiko new --lib' (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §4.5, §10; phase K3).
+''
+'' 'tiko publish --check' VALIDATES A PACKAGE FOR THE INDEX from its own directory: the
+'' manifest's fields, the names, index-only dependencies that resolve, a version above every
+'' published one, a tag whose archive is this tree, and a compile of every public module as a
+'' dependency. Every check runs, so one pass lists every problem (TKO1374, TKO1375). Then it
+'' prints the index entry -- or writes it into an index checkout (--write <dir>), or opens the
+'' pull request itself (--open-pr, through gh and git).
+''
+'' 'tiko publish --verify owner/name' IS THE INDEX'S CI: run in a checkout of the index with
+'' the PR applied, it re-derives what the PR claims -- every new version's archive fetched and
+'' hashed, its manifest read, its dependencies resolved, its modules compiled -- and checks the
+'' versions already published are unchanged (--base <a checkout of main>) and that the PR's
+'' author may publish under the owner (--author login:id against owners/<owner>.toml).
+
+#import "std/containers"
+#import "std/fs"
+#include once "support/discard.ti"
+#include once "build/build.ti"
+#include once "build/events.ti"
+#include once "build/plan.ti"
+#include once "build/pkgcmd.ti"
+#include once "build/publish.ti"
+#include once "driver/driver.ti"
+#include once "driver/manifest.ti"
+#include once "driver/modresolve.ti"
+#include once "driver/pkglock.ti"
+#include once "driver/pkgstore.ti"
+#include once "driver/pkgindex.ti"
+#include once "driver/pkgmvs.ti"
+#include once "driver/semver.ti"
+#include once "driver/tomlsub.ti"
+#include once "driver/treehash.ti"
+#include once "support/diskcache.ti"
+#include once "support/spawn.ti"
+
+namespace Tko.Build
+
+const PKG_INDEX_REPO as string = "PaulSquires/tiko-packages"
+
+'' What [package] says, read from the TOML itself: Manifest keeps none of it.
+type PubInfo_
+    as string name, owner, version, license, description, tiko, repository, keywords
+end type
+
+private function Q_( byref s as string ) as string
+    dim as string r = ""
+    for i as int32 = 0 to len( s ) - 1
+        select case s[i]
+        case 34 : r &= "\"""
+        case 92 : r &= "\\"
+        case else : r &= chr( s[i] )
+        end select
+    next
+    return """" & r & """"
+end function
+
+private sub Fail_( byref ctx as Tko.CompilerContext, byref nfail as int32, byref what as string, byref why as string )
+    ctx.diags.ReportGlobal( Tko.TKO1375, what, why )
+    nfail += 1
+end sub
+
+private function StoreRoot_( byref mdir as string ) as string
+    dim as string r = Tko.Pkg.StoreRoot( "" )
+    if len( r ) = 0 then r = Tko.Pkg.StoreRoot( Tko.Modules.JoinPath( mdir, "out/pkgstore" ) )
+    return r
+end function
+
+private function Scratch_( byref ctx as Tko.CompilerContext, byref root as string, byref what as string ) as string
+    ctx.pkgTmpSerial += 1
+    return root & "/_tmp/" & what & "-" & hex( clngint( timer * 1000000 ) ) & "-" & ctx.pkgTmpSerial
+end function
+
+'' [package]'s fields; false when the file cannot be read as TOML.
+private function ReadInfo_( byref dir_ as string, byref info as PubInfo_, byref why as string ) as boolean
+    dim as string text_, kind
+    if Tko.DiskCache.ReadAll( Tko.Modules.JoinPath( dir_, Tko.Modules.ManifestName( dir_ ) ), text_ ) = false then
+        why = "cannot read the manifest in " & dir_
+        return false
+    end if
+    dim as Tko.Toml.Doc d
+    if Tko.Toml.ReadDoc( text_, d, why ) = false then return false
+    Tko.Toml.DocGet( d, "package.name", kind, info.name )
+    Tko.Toml.DocGet( d, "package.owner", kind, info.owner )
+    Tko.Toml.DocGet( d, "package.version", kind, info.version )
+    Tko.Toml.DocGet( d, "package.license", kind, info.license )
+    Tko.Toml.DocGet( d, "package.description", kind, info.description )
+    Tko.Toml.DocGet( d, "package.tiko", kind, info.tiko )
+    Tko.Toml.DocGet( d, "package.repository", kind, info.repository )
+    '' keywords: an array of strings, its elements joined by LF.
+    info.keywords = ""
+    dim as string kw
+    if Tko.Toml.DocGet( d, "package.keywords", kind, kw ) andalso (kind = "a") then
+        dim as int32 st = 1
+        while st <= len( kw )
+            dim as int32 e = instr( st, kw, chr( 10 ) )
+            if e = 0 then e = len( kw ) + 1
+            info.keywords &= iif( len( info.keywords ) > 0, ", ", "" ) & Q_( mid( kw, st, e - st ) )
+            st = e + 1
+        wend
+    end if
+    info.name = lcase( info.name )
+    return true
+end function
+
+'' "github.com/<owner>/<repo>" in a repository URL: the owner and the repo, else "".
+private sub GitHubParts_( byref url as string, byref owner as string, byref repo as string )
+    owner = ""
+    repo = ""
+    dim as string low = lcase( url )
+    dim as int32 at = instr( low, "github.com/" )
+    if at = 0 then exit sub
+    dim as string rest = mid( url, at + 11 )
+    dim as int32 sl = instr( rest, "/" )
+    if sl = 0 then exit sub
+    owner = left( rest, sl - 1 )
+    repo = mid( rest, sl + 1 )
+    dim as int32 e = instr( repo, "/" )
+    if e > 0 then repo = left( repo, e - 1 )
+    if lcase( right( repo, 4 ) ) = ".git" then repo = left( repo, len( repo ) - 4 )
+end sub
+
+'' A package or owner name: [a-z][a-z0-9_]* (an owner may hold '-' inside), not reserved.
+private function NameWhy_( byref s as string, byval isOwner as boolean ) as string
+    if len( s ) = 0 then return "is empty"
+    if (s[0] < 97) orelse (s[0] > 122) then return "must start with a lower-case letter"
+    for i as int32 = 0 to len( s ) - 1
+        dim as uint8 c = s[i]
+        dim as boolean ok = ((c >= 97) andalso (c <= 122)) orelse ((c >= 48) andalso (c <= 57)) orelse (c = 95) orelse _
+                            (isOwner andalso (c = 45) andalso (i < len( s ) - 1))
+        if ok = false then return "may hold only " & iif( isOwner, "a-z, 0-9, '_' and '-'", "a-z, 0-9 and '_'" )
+    next
+    if isOwner = false then
+        select case s
+        case "std", "sys", "vendor", "fbx", "main"
+            return "is reserved"
+        end select
+        if left( s, 4 ) = "tiko" then return "is reserved (tiko*)"
+    end if
+    return ""
+end function
+
+'' THE PUBLIC MODULES: each directory below the package holding a non-test .tiko file that
+'' declares '#module', from the tree's own file list (so 'exclude' and .git* are honoured).
+private sub Modules_( byref dir_ as string, byref lines_ as StrVec, byref mods as StrVec )
+    mods.Clear( )
+    for each l as string in lines_
+        dim as int32 sp = instr( l, "  " )
+        if sp = 0 then continue for
+        dim as string p = trim( mid( l, sp + 2 ), any chr( 10, 13 ) )
+        if lcase( right( p, 5 ) ) <> ".tiko" then continue for
+        if lcase( right( p, 10 ) ) = "_test.tiko" then continue for
+        dim as int32 sl = instrrev( p, "/" )
+        if sl = 0 then continue for
+        dim as string md = left( p, sl - 1 )
+        if (left( md, 4 ) = "out/") orelse (md = "out") then continue for
+        dim as boolean have = false
+        for each m as string in mods
+            if m = md then have = true
+        next
+        if have then continue for
+        dim as string text_
+        if Tko.DiskCache.ReadAll( dir_ & "/" & p, text_ ) = false then continue for
+        if instr( lcase( text_ ), "#module" ) = 0 then continue for
+        mods.Push( md )
+    next
+end sub
+
+'' IT COMPILES AS A DEPENDENCY: a project in the store's _tmp takes the package by path and
+'' imports each public module; one in-process front-end run (no link) of it.
+private function CompileCheck_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref pkgDir as string, byref name_ as string, _
+      byref mods as StrVec, byref nfail as int32 ) as boolean
+    if mods.Count = 0 then
+        Fail_( ctx, nfail, name_, "it has no public module (a directory with a '#module' file)" )
+        return false
+    end if
+    dim as string tmp = Scratch_( ctx, root, "pubcheck" )
+    TKO_DISCARD fs.CreateDirAll( tmp )
+    dim as string abs_ = Tko.Modules.AbsPath( pkgDir )
+    for i as int32 = 0 to len( abs_ ) - 1
+        if abs_[i] = 92 then abs_[i] = 47
+    next
+    dim as string main_ = ""
+    for each m as string in mods
+        main_ &= "#import """ & name_ & "/" & m & """" & chr( 10 )
+    next
+    main_ &= "print ""ok""" & chr( 10 )
+    TKO_DISCARD Tko.DiskCache.Commit( tmp & "/tiko.toml", "[package]" & chr( 10 ) & "name = ""pubcheck""" & chr( 10 ) & chr( 10 ) & _
+                                      "[dependencies]" & chr( 10 ) & name_ & " = { path = " & Q_( abs_ ) & " }" & chr( 10 ), 0 )
+    TKO_DISCARD Tko.DiskCache.Commit( tmp & "/main.tiko", main_, 0 )
+    dim as Tko.StrVec args
+    args.Push( tmp & "/main.tiko" )
+    args.Push( "--frontend-only" )
+    args.Push( "--color=never" )
+    if len( ctx.options.pkgIndex ) > 0 then
+        args.Push( "--index" ) : args.Push( ctx.options.pkgIndex )
+    end if
+    dim as int32 rc = Tko.Driver.Run( args )
+    if rc <> 0 then
+        Fail_( ctx, nfail, name_, "importing its modules (" & mods.Count & ") does not compile; the program is " & tmp & "/main.tiko" )
+        return false
+    end if
+    TKO_DISCARD fs.RemoveDirAll( tmp )
+    return true
+end function
+
+'' THE DEPENDENCIES: index ones only (dev ones aside), and they resolve. depsToml is the
+'' entry's 'deps' value ("" when none); depsSet the sorted "lname=id@req" list.
+private function Deps_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref written as string, byref id as string, _
+      byref m as Tko.Modules.Manifest, byref depsToml as string, byref depsSet as StrVec, byref nfail as int32 ) as boolean
+    depsToml = ""
+    depsSet.Clear( )
+    dim as StrVec reqs
+    for k as int32 = 0 to m.depNames.Count - 1
+        dim as string spec = m.depSpecs[k]
+        if m.depKinds[k] <> "pkg" then
+            if m.depDev[k] = "1" then continue for
+            ctx.diags.ReportGlobal( Tko.TKO1374, m.depNames[k], "a " & m.depKinds[k] & " dependency" )
+            nfail += 1
+            continue for
+        end if
+        dim as string dep = Tko.Pkg.IdentityOf( spec )
+        dim as string req = mid( spec, instrrev( spec, "@" ) + 1 )
+        reqs.Push( id & chr( 9 ) & m.depNames[k] & chr( 9 ) & dep & chr( 9 ) & req )
+        if m.depDev[k] = "1" then continue for
+        depsSet.Push( m.depNames[k] & "=" & dep & "@" & req )
+    next
+    '' Sorted, so the entry's order and the comparison do not depend on the manifest's.
+    for i as int32 = 1 to depsSet.Count - 1
+        dim as string k_ = depsSet[i]
+        dim as int32 j = i
+        while (j > 0) andalso (depsSet[j - 1] > k_)
+            depsSet[j] = depsSet[j - 1]
+            j -= 1
+        wend
+        depsSet[j] = k_
+    next
+    for each d as string in depsSet
+        dim as int32 eq = instr( d, "=" )
+        depsToml &= iif( len( depsToml ) > 0, ", ", "" ) & left( d, eq - 1 ) & " = " & Q_( mid( d, eq + 1 ) )
+    next
+    if len( depsToml ) > 0 then depsToml = "{ " & depsToml & " }"
+    if reqs.Count = 0 then return true
+    dim as StrVec keep, sel, links
+    if Tko.Pkg.MvsSelect( ctx, root, written, reqs, keep, sel, links ) = false then
+        nfail += 1
+        return false
+    end if
+    return true
+end function
+
+private function Today_( ) as string
+    dim as string d = date( )       '' mm-dd-yyyy
+    return mid( d, 7, 4 ) & "-" & left( d, 2 ) & "-" & mid( d, 4, 2 )
+end function
+
+'' A program's output, through a log (Spawn.StartLogged); -1 when it would not start.
+private function Run_( byref exe as string, byref args as string, byref logPath as string, byref outText as string ) as int32
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( exe, args, logPath )
+    if p = 0 then return -1
+    dim as int32 rc = Tko.Spawn.Wait( p )
+    outText = ""
+    Tko.DiskCache.ReadAll( logPath, outText )
+    outText = trim( outText, any chr( 9, 10, 13, 32 ) )
+    return rc
+end function
+
+'' WRITE the entry into an index checkout: append the version, or a new file; and the owner
+'' file when there is none (its numeric GitHub id from --owner-id or 'gh api user').
+private function Write_ _
+    ( byref ctx as Tko.CompilerContext, byref a as BuildArgs, byref dir_ as string, byref info as PubInfo_, _
+      byref block as string, byref head as string, byref nfail as int32 ) as boolean
+    dim as string relp = "packages/" & info.owner & "/" & info.name & ".toml"
+    dim as string p = dir_ & "/" & relp, have
+    TKO_DISCARD fs.CreateDirAll( dir_ & "/packages/" & info.owner )
+    if Tko.DiskCache.ReadAll( p, have ) then
+        if right( have, 1 ) <> chr( 10 ) then have &= chr( 10 )
+        have &= chr( 10 ) & block
+    else
+        have = head & chr( 10 ) & block
+    end if
+    if Tko.DiskCache.Commit( p, have, 0 ) = false then
+        Fail_( ctx, nfail, p, "cannot write it" )
+        return false
+    end if
+    dim as string op = dir_ & "/owners/" & info.owner & ".toml"
+    if fs.IsFile( op ) = false then
+        dim as string id = a.pkgOwnerId
+        if len( id ) = 0 then
+            dim as string t
+            if Run_( "gh", "api user --jq .id", dir_ & "/../gh-id.log", t ) = 0 then id = t
+        end if
+        if (len( id ) = 0) orelse (valint( id ) <= 0) then
+            Fail_( ctx, nfail, op, "a new owner needs its numeric GitHub id: --owner-id <n>, or 'gh' signed in" )
+            return false
+        end if
+        TKO_DISCARD fs.CreateDirAll( dir_ & "/owners" )
+        TKO_DISCARD Tko.DiskCache.Commit( op, "# The owner of packages/" & info.owner & "/: who may publish under it." & chr( 10 ) & _
+                                          "kind = ""user""" & chr( 10 ) & "login = " & Q_( info.owner ) & chr( 10 ) & _
+                                          "github-id = " & valint( id ) & chr( 10 ) & "maintainers = []" & chr( 10 ), 0 )
+    end if
+    print "wrote " & relp & " in " & dir_
+    return true
+end function
+
+'' --open-pr: clone the index, branch, write, commit, push to the user's fork (or the index
+'' itself for its owner), and open the pull request.
+private function OpenPr_ _
+    ( byref ctx as Tko.CompilerContext, byref a as BuildArgs, byref root as string, byref info as PubInfo_, _
+      byref block as string, byref head as string, byref nfail as int32 ) as boolean
+    dim as string tmp = Scratch_( ctx, root, "pr" )
+    TKO_DISCARD fs.CreateDirAll( tmp )
+    dim as string login, outText
+    if Run_( "gh", "api user --jq .login", tmp & "/gh.log", login ) <> 0 then
+        Fail_( ctx, nfail, "--open-pr", "needs 'gh' on PATH, signed in (gh auth login): " & login )
+        return false
+    end if
+    dim as boolean own = (lcase( login ) = lcase( left( PKG_INDEX_REPO, instr( PKG_INDEX_REPO, "/" ) - 1 ) ))
+    if own = false then
+        '' A FORK, made once; 'gh repo fork' of an existing fork just says so.
+        TKO_DISCARD Run_( "gh", "repo fork " & PKG_INDEX_REPO & " --clone=false", tmp & "/fork.log", outText )
+    end if
+    dim as string repo = tmp & "/index"
+    if Run_( "git", "clone --depth 1 https://github.com/" & PKG_INDEX_REPO & " " & Tko.Spawn.QuoteArg( repo ), tmp & "/clone.log", outText ) <> 0 then
+        Fail_( ctx, nfail, PKG_INDEX_REPO, "git clone failed: " & outText )
+        return false
+    end if
+    dim as string branch = "publish/" & info.owner & "-" & info.name & "-" & info.version
+    dim as string g = "-C " & Tko.Spawn.QuoteArg( repo ) & " "
+    TKO_DISCARD Run_( "git", g & "checkout -q -b " & branch, tmp & "/co.log", outText )
+    if Write_( ctx, a, repo, info, block, head, nfail ) = false then return false
+    dim as string title = info.owner & "/" & info.name & " " & info.version
+    TKO_DISCARD Run_( "git", g & "add -A", tmp & "/add.log", outText )
+    if Run_( "git", g & "commit -q -m " & Tko.Spawn.QuoteArg( title ), tmp & "/commit.log", outText ) <> 0 then
+        Fail_( ctx, nfail, "git commit", outText )
+        return false
+    end if
+    dim as string pushTo = iif( own, "origin", "https://github.com/" & login & "/" & mid( PKG_INDEX_REPO, instr( PKG_INDEX_REPO, "/" ) + 1 ) )
+    if Run_( "git", g & "push -q " & Tko.Spawn.QuoteArg( pushTo ) & " " & branch, tmp & "/push.log", outText ) <> 0 then
+        Fail_( ctx, nfail, "git push", outText )
+        return false
+    end if
+    dim as string body = "Published with 'tiko publish --open-pr'. " & _
+                         "A new package or owner waits for review; a new version of an existing package merges itself once 'validate' passes."
+    if Run_( "gh", "pr create --repo " & PKG_INDEX_REPO & " --base main --head " & iif( own, branch, login & ":" & branch ) & _
+             " --title " & Tko.Spawn.QuoteArg( title ) & " --body " & Tko.Spawn.QuoteArg( body ), tmp & "/pr.log", outText ) <> 0 then
+        Fail_( ctx, nfail, "gh pr create", outText )
+        return false
+    end if
+    print "opened " & outText
+    TKO_DISCARD fs.RemoveDirAll( tmp )
+    return true
+end function
+
+'' The working tree's id, out/ aside (a build's output is never committed); lines_ for a diff.
+private function WorkTree_( byref dir_ as string, byref m as Tko.Modules.Manifest, byref lines_ as StrVec, _
+                            byref id as string, byref why as string ) as boolean
+    dim as StrVec ex
+    for each e as string in m.excludes
+        ex.Push( e )
+    next
+    ex.Push( "out" )
+    return Tko.Pkg.TreeHashDir( dir_, ex, lines_, id, why )
+end function
+
+'' The paths whose lines differ between two trees, at most n.
+private function TreeDiff_( byref a_ as StrVec, byref b_ as StrVec, byval n as int32 ) as string
+    dim as string r = ""
+    dim as int32 shown = 0
+    for each l as string in a_
+        dim as boolean have = false
+        for each k as string in b_
+            if k = l then
+                have = true
+                exit for
+            end if
+        next
+        if have = false then
+            dim as int32 sp = instr( l, "  " )
+            r &= iif( len( r ) > 0, ", ", "" ) & trim( mid( l, sp + 2 ), any chr( 10, 13 ) )
+            shown += 1
+            if shown >= n then exit for
+        end if
+    next
+    return r
+end function
+
+private function Check_ _
+    ( byref a as BuildArgs, byval hasM as boolean, byref m as Tko.Modules.Manifest, byref mdir as string, _
+      byref ctx as Tko.CompilerContext ) as int32
+    if hasM = false then
+        ctx.diags.ReportGlobal( Tko.TKO0144, "'tiko publish' needs the package's tiko.toml" )
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as int32 nfail = 0
+    dim as PubInfo_ info
+    dim as string why
+    if ReadInfo_( mdir, info, why ) = false then
+        Fail_( ctx, nfail, "tiko.toml", why )
+        return Tko.EXIT_USER_ERROR
+    end if
+    '' THE FIELDS.
+    if len( info.version ) = 0 then Fail_( ctx, nfail, "[package] version", "is required" )
+    if len( info.license ) = 0 then Fail_( ctx, nfail, "[package] license", "is required (an SPDX id, e.g. ""MIT"")" )
+    if len( info.description ) = 0 then Fail_( ctx, nfail, "[package] description", "is required" )
+    if len( info.tiko ) = 0 then Fail_( ctx, nfail, "[package] tiko", "is required: the oldest tiko it builds with, e.g. """ & Tko.Pkg.CompilerVersionText( ) & """" )
+    if left( info.description, 4 ) = "TODO" then Fail_( ctx, nfail, "[package] description", "is still 'tiko new''s placeholder" )
+    if instr( info.repository, "YOUR-GITHUB-LOGIN" ) > 0 then Fail_( ctx, nfail, "[package] repository", "is still 'tiko new''s placeholder" )
+    dim as Tko.Pkg.SemVer ver
+    if len( info.version ) > 0 then
+        if Tko.Pkg.SemverParse( info.version, ver, why ) = false then Fail_( ctx, nfail, "[package] version", why )
+    end if
+    dim as string ghOwner, ghRepo
+    GitHubParts_( info.repository, ghOwner, ghRepo )
+    if len( info.owner ) = 0 then info.owner = ghOwner
+    info.owner = lcase( info.owner )
+    if len( info.owner ) = 0 then Fail_( ctx, nfail, "[package] owner", "is required when 'repository' is not a github.com URL" )
+    why = NameWhy_( info.name, false )
+    if len( why ) > 0 then Fail_( ctx, nfail, "[package] name '" & info.name & "'", why )
+    if len( info.owner ) > 0 then
+        why = NameWhy_( info.owner, true )
+        if len( why ) > 0 then Fail_( ctx, nfail, "the owner '" & info.owner & "'", why )
+    end if
+    dim as string id = info.owner & "/" & info.name
+    dim as string root = StoreRoot_( mdir )
+    dim as string written = Tko.Pkg.IndexWritten( ctx )
+
+    '' THE INDEX: a version above every one published.
+    dim as StrVec vers
+    dim as int32 got = Tko.Pkg.IndexVersions( ctx, root, written, id, vers )
+    if got < 0 then nfail += 1
+    for each rec as string in vers
+        dim as Tko.Pkg.SemVer pv
+        if Tko.Pkg.SemverParse( Tko.Pkg.PkgField( rec, 0 ), pv, why ) = false then continue for
+        if Tko.Pkg.SemverCompare( pv, ver ) >= 0 then
+            Fail_( ctx, nfail, id & " " & info.version, "the index already has " & Tko.Pkg.PkgField( rec, 0 ) & ": raise [package] version" )
+            exit for
+        end if
+    next
+
+    '' THE DEPENDENCIES.
+    dim as string depsToml
+    dim as StrVec depsSet
+    Deps_( ctx, root, written, id, m, depsToml, depsSet, nfail )
+
+    '' THE ARCHIVE OF THE TAG, against this tree.
+    dim as string source = a.pkgSource
+    if len( source ) = 0 then
+        if (len( ghOwner ) > 0) andalso (len( ghRepo ) > 0) then
+            source = "https://github.com/" & ghOwner & "/" & ghRepo & "/archive/refs/tags/" & _
+                     iif( len( a.pkgTag ) > 0, a.pkgTag, "v" & info.version ) & ".tar.gz"
+        else
+            Fail_( ctx, nfail, "the source", "'repository' is not on github.com: give --source <archive url>" )
+        end if
+    end if
+    dim as string tree = "", wid
+    dim as StrVec wlines
+    if WorkTree_( mdir, m, wlines, wid, why ) = false then Fail_( ctx, nfail, "this tree", why )
+    if len( source ) > 0 then
+        dim as string ent = Scratch_( ctx, root, "pub" )
+        dim as string loc = Tko.Pkg.SourceLocation( source, mdir )
+        if Tko.Pkg.FetchUrl( ctx, root, info.name, loc, "", ent ) = false then
+            Fail_( ctx, nfail, source, "cannot fetch it: is the tag pushed?" )
+        elseif Tko.Pkg.EntryTree( ent, tree ) = false then
+            Fail_( ctx, nfail, source, "the fetched archive has no tree id" )
+        elseif tree <> wid then
+            dim as StrVec elines
+            dim as string eid
+            dim as Tko.Modules.Manifest em
+            TKO_DISCARD Tko.Pkg.TreeHashDir( ent, em.excludes, elines, eid, why )
+            Fail_( ctx, nfail, source, "the tag is not this tree (commit, tag and push; or out-of-date tag): " & _
+                   "here only: " & TreeDiff_( wlines, elines, 8 ) & "; tag only: " & TreeDiff_( elines, wlines, 8 ) )
+        end if
+        TKO_DISCARD fs.RemoveDirAll( ent )
+        TKO_DISCARD fs.RemoveFile( ent & ".tree" )
+    end if
+
+    '' IT COMPILES AS A DEPENDENCY.
+    dim as StrVec mods
+    Modules_( mdir, wlines, mods )
+    CompileCheck_( ctx, root, mdir, info.name, mods, nfail )
+
+    if nfail > 0 then
+        print "tiko publish: " & nfail & " check" & iif( nfail = 1, "", "s" ) & " failed"
+        return Tko.EXIT_USER_ERROR
+    end if
+
+    '' THE ENTRY.
+    dim as string block = "[[version]]" & chr( 10 ) & "v = " & Q_( info.version ) & chr( 10 ) & "tiko = " & Q_( info.tiko ) & chr( 10 ) & _
+                          "license = " & Q_( info.license ) & chr( 10 ) & "source = " & Q_( source ) & chr( 10 ) & _
+                          "tree = " & Q_( tree ) & chr( 10 )
+    if len( depsToml ) > 0 then block &= "deps = " & depsToml & chr( 10 )
+    block &= "published = " & Q_( Today_( ) ) & chr( 10 )
+    dim as string head = "[package]" & chr( 10 ) & "name = " & Q_( id ) & chr( 10 ) & "description = " & Q_( info.description ) & chr( 10 )
+    if len( info.repository ) > 0 then head &= "repository = " & Q_( info.repository ) & chr( 10 )
+    if len( info.keywords ) > 0 then head &= "keywords = [" & info.keywords & "]" & chr( 10 )
+    if len( a.pkgWrite ) > 0 then
+        if Write_( ctx, a, a.pkgWrite, info, block, head, nfail ) = false then return Tko.EXIT_USER_ERROR
+    elseif a.pkgOpenPr then
+        if OpenPr_( ctx, a, root, info, block, head, nfail ) = false then return Tko.EXIT_USER_ERROR
+    else
+        print "tiko publish: " & id & " " & info.version & " passes every check."
+        if got = 1 then
+            print "Append to packages/" & id & ".toml in https://github.com/" & PKG_INDEX_REPO & ":"
+            print
+            print block;
+        else
+            print "A new package: add packages/" & id & ".toml to https://github.com/" & PKG_INDEX_REPO & ":"
+            print
+            print head & chr( 10 ) & block;
+        end if
+        print
+        print "Or let tiko open the pull request: tiko publish --check --open-pr"
+    end if
+    return Tko.EXIT_OK
+end function
+
+'' ------------------------------------------------------------------ --verify (the index's CI)
+
+private function Owner_ _
+    ( byref ctx as Tko.CompilerContext, byref dir_ as string, byref baseDir as string, byref owner as string, _
+      byref author as string, byref nfail as int32 ) as boolean
+    if len( author ) = 0 then return true
+    dim as int32 c = instr( author, ":" )
+    dim as string login = lcase( left( author, c - 1 ) ), aid = mid( author, c + 1 )
+    dim as string relp = "owners/" & owner & ".toml", text_
+    dim as boolean onMain = (len( baseDir ) > 0) andalso Tko.DiskCache.ReadAll( baseDir & "/" & relp, text_ )
+    if onMain = false then
+        if Tko.DiskCache.ReadAll( dir_ & "/" & relp, text_ ) = false then
+            Fail_( ctx, nfail, relp, "no owner file for '" & owner & "': add it (tiko publish --write makes it)" )
+            return false
+        end if
+    end if
+    dim as Tko.Toml.Doc d
+    dim as string why, kind, gid, flogin
+    if Tko.Toml.ReadDoc( text_, d, why ) = false then
+        Fail_( ctx, nfail, relp, why )
+        return false
+    end if
+    Tko.Toml.DocGet( d, "github-id", kind, gid )
+    Tko.Toml.DocGet( d, "login", kind, flogin )
+    if onMain = false then
+        '' A NEW OWNER claims its own login, by its own account.
+        if (lcase( flogin ) <> owner) orelse (lcase( login ) <> owner) orelse (gid <> aid) then
+            Fail_( ctx, nfail, relp, "a new owner file must name its own login ('" & owner & "'), be opened by that account, " & _
+                   "and hold its numeric id (the PR's author is " & login & ", id " & aid & ")" )
+            return false
+        end if
+        return true
+    end if
+    if gid = aid then return true
+    dim as string ms
+    if Tko.Toml.DocGet( d, "maintainers", kind, ms ) andalso (kind = "a") then
+        if instr( chr( 10 ) & ms & chr( 10 ), chr( 10 ) & aid & chr( 10 ) ) > 0 then return true
+    end if
+    Fail_( ctx, nfail, owner, "the PR's author (" & login & ", id " & aid & ") is not this owner or one of its maintainers" )
+    return false
+end function
+
+private function Verify_( byref a as BuildArgs, byref ctx as Tko.CompilerContext ) as int32
+    if a.words.Count <> 1 then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "--verify", "name one package: tiko publish --verify owner/name --index file:<checkout>" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as string id = a.words[0]
+    dim as int32 sl = instr( id, "/" )
+    dim as int32 nfail = 0
+    if sl < 2 then
+        Fail_( ctx, nfail, id, "is not owner/name" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as string owner = left( id, sl - 1 ), name_ = mid( id, sl + 1 )
+    dim as string written = Tko.Pkg.IndexWritten( ctx )
+    dim as string base_ = Tko.Pkg.IndexBase( written )
+    if left( base_, 7 ) <> "file://" then
+        Fail_( ctx, nfail, written, "--verify reads a checkout: --index file:<dir>" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as string dir_ = mid( base_, 8, len( base_ ) - 8 )
+    dim as string root = StoreRoot_( dir_ )
+    dim as string why = NameWhy_( name_, false )
+    if len( why ) > 0 then Fail_( ctx, nfail, "the name '" & name_ & "'", why )
+    why = NameWhy_( owner, true )
+    if len( why ) > 0 then Fail_( ctx, nfail, "the owner '" & owner & "'", why )
+    Owner_( ctx, dir_, a.pkgBaseDir, owner, a.pkgAuthor, nfail )
+
+    '' THE ENTRY AGAINST MAIN'S.
+    dim as string relp = "packages/" & id & ".toml", text_, btext
+    if Tko.DiskCache.ReadAll( dir_ & "/" & relp, text_ ) = false then
+        Fail_( ctx, nfail, relp, "not in the checkout" )
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as StrVec vers, bvers
+    if Tko.Pkg.EntryVersions( text_, vers, why ) = false then
+        Fail_( ctx, nfail, relp, why )
+        return Tko.EXIT_USER_ERROR
+    end if
+    if (len( a.pkgBaseDir ) > 0) andalso Tko.DiskCache.ReadAll( a.pkgBaseDir & "/" & relp, btext ) then
+        if Tko.Pkg.EntryVersions( btext, bvers, why ) = false then Fail_( ctx, nfail, "main's " & relp, why )
+    end if
+    dim as Tko.Pkg.SemVer top
+    dim as boolean haveTop = false
+    for each b as string in bvers
+        dim as boolean found = false
+        for each v as string in vers
+            if Tko.Pkg.PkgField( v, 0 ) <> Tko.Pkg.PkgField( b, 0 ) then continue for
+            found = true
+            for f as int32 = 0 to 5
+                if (f <> 4) andalso (Tko.Pkg.PkgField( v, f ) <> Tko.Pkg.PkgField( b, f )) then
+                    Fail_( ctx, nfail, id & " " & Tko.Pkg.PkgField( b, 0 ), "a published version changed (only 'yanked' may)" )
+                    exit for
+                end if
+            next
+        next
+        if found = false then Fail_( ctx, nfail, id & " " & Tko.Pkg.PkgField( b, 0 ), "a published version was removed (yank it instead)" )
+        dim as Tko.Pkg.SemVer bv
+        if Tko.Pkg.SemverParse( Tko.Pkg.PkgField( b, 0 ), bv, why ) then
+            if (haveTop = false) orelse (Tko.Pkg.SemverCompare( bv, top ) > 0) then
+                top = bv
+                haveTop = true
+            end if
+        end if
+    next
+
+    '' EACH NEW VERSION, re-derived.
+    dim as int32 nnew = 0
+    for each v as string in vers
+        dim as string vt = Tko.Pkg.PkgField( v, 0 )
+        dim as boolean old = false
+        for each b as string in bvers
+            if Tko.Pkg.PkgField( b, 0 ) = vt then old = true
+        next
+        if old then continue for
+        nnew += 1
+        dim as string what = id & " " & vt
+        dim as Tko.Pkg.SemVer nv
+        if Tko.Pkg.SemverParse( vt, nv, why ) = false then
+            Fail_( ctx, nfail, what, why )
+            continue for
+        end if
+        if haveTop andalso (Tko.Pkg.SemverCompare( nv, top ) <= 0) then
+            Fail_( ctx, nfail, what, "a new version must be above " & Tko.Pkg.SemverText( top ) )
+        end if
+        dim as string ent = Scratch_( ctx, root, "verify" )
+        dim as string src = Tko.Pkg.IndexSource( written, Tko.Pkg.PkgField( v, 2 ) )
+        if Tko.Pkg.FetchUrl( ctx, root, name_, src, Tko.Pkg.PkgField( v, 3 ), ent ) = false then
+            Fail_( ctx, nfail, what, "its source does not fetch to its tree" )
+            continue for
+        end if
+        dim as PubInfo_ info
+        if ReadInfo_( ent, info, why ) = false then
+            Fail_( ctx, nfail, what, why )
+            continue for
+        end if
+        if info.name <> name_ then Fail_( ctx, nfail, what, "the archive's [package] name is '" & info.name & "'" )
+        if info.version <> vt then Fail_( ctx, nfail, what, "the archive's [package] version is '" & info.version & "'" )
+        if len( info.license ) = 0 then Fail_( ctx, nfail, what, "the archive's [package] has no license" )
+        if len( info.description ) = 0 then Fail_( ctx, nfail, what, "the archive's [package] has no description" )
+        if info.tiko <> Tko.Pkg.PkgField( v, 1 ) then
+            Fail_( ctx, nfail, what, "the entry's tiko '" & Tko.Pkg.PkgField( v, 1 ) & "' is not the archive's '" & info.tiko & "'" )
+        end if
+        dim as Tko.Modules.Manifest pm
+        if Tko.Modules.LoadManifest( ctx, ent, pm ) = false then
+            nfail += 1
+            continue for
+        end if
+        dim as string depsToml
+        dim as StrVec depsSet, edeps
+        Deps_( ctx, root, written, id, pm, depsToml, depsSet, nfail )
+        dim as string ed = Tko.Pkg.PkgField( v, 5 )
+        dim as int32 st = 1
+        while st <= len( ed )
+            dim as int32 e = instr( st, ed, chr( 1 ) )
+            if e = 0 then e = len( ed ) + 1
+            edeps.Push( mid( ed, st, e - st ) )
+            st = e + 1
+        wend
+        dim as boolean same = (edeps.Count = depsSet.Count)
+        for each d as string in depsSet
+            dim as boolean have = false
+            for each x as string in edeps
+                if x = d then have = true
+            next
+            if have = false then same = false
+        next
+        if same = false then Fail_( ctx, nfail, what, "the entry's deps are not the archive's index dependencies (" & depsToml & ")" )
+        dim as StrVec lines_, mods
+        dim as string tid
+        TKO_DISCARD Tko.Pkg.TreeHashDir( ent, pm.excludes, lines_, tid, why )
+        Modules_( ent, lines_, mods )
+        CompileCheck_( ctx, root, ent, name_, mods, nfail )
+    next
+    if (nnew = 0) andalso (nfail = 0) then print "tiko publish --verify: " & id & ": no new version (an edit of yanked flags only)"
+    if nfail > 0 then
+        print "tiko publish --verify: " & id & ": " & nfail & " check" & iif( nfail = 1, "", "s" ) & " failed"
+        return Tko.EXIT_USER_ERROR
+    end if
+    print "tiko publish --verify: " & id & ": ok (" & nnew & " new version" & iif( nnew = 1, "", "s" ) & ")"
+    return Tko.EXIT_OK
+end function
+
+'' ------------------------------------------------------------------ tiko new --lib
+
+private function NewLib_( byref a as BuildArgs, byref ctx as Tko.CompilerContext ) as int32
+    if (a.newLib = false) orelse (a.words.Count <> 1) then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "tiko new", "write 'tiko new --lib <name>' (a library package; K3 makes no others)" )
+        return Tko.EXIT_CMDLINE
+    end if
+    '' A PATH IS ALLOWED ('tiko new --lib work/demo'): the package is its last segment.
+    dim as string at_ = a.words[0]
+    for i as int32 = 0 to len( at_ ) - 1
+        if at_[i] = 92 then at_[i] = 47
+    next
+    if right( at_, 1 ) = "/" then at_ = left( at_, len( at_ ) - 1 )
+    dim as string n = lcase( mid( at_, instrrev( at_, "/" ) + 1 ) )
+    dim as string why = NameWhy_( n, false )
+    if len( why ) > 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "the name '" & n & "'", why )
+        return Tko.EXIT_CMDLINE
+    end if
+    if fs.IsDir( at_ ) orelse fs.IsFile( at_ ) then
+        ctx.diags.ReportGlobal( Tko.TKO1375, at_, "already exists" )
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as string nl = chr( 10 )
+    TKO_DISCARD fs.CreateDirAll( at_ & "/" & n )
+    TKO_DISCARD fs.CreateDirAll( at_ & "/t" )
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/tiko.toml", _
+        "[package]" & nl & "name = """ & n & """" & nl & "version = ""0.1.0""" & nl & _
+        "description = ""TODO: one line on what " & n & " does""" & nl & "license = ""MIT""" & nl & _
+        "repository = ""https://github.com/YOUR-GITHUB-LOGIN/" & n & """" & nl & _
+        "keywords = []" & nl & "tiko = """ & Tko.Pkg.CompilerVersionText( ) & """" & nl & nl & _
+        "[dependencies]" & nl & "# csv = { pkg = ""paulsquires/csv"", version = ""1.0"" }   (tiko add paulsquires/csv)" & nl, 0 )
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/" & n & "/" & n & ".tiko", _
+        "#module """ & n & """" & nl & nl & "'' " & n & ": the package's first module, imported as """ & n & "/" & n & """." & nl & nl & _
+        "public function Hello( byref who as string ) as string" & nl & "    return ""hello, "" & who" & nl & "end function" & nl, 0 )
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/t/" & n & "_test.tiko", _
+        "#import ""std/testing""" & nl & "#import """ & n & "/" & n & """" & nl & nl & "test ""Hello greets""" & nl & _
+        "    testing.Expect( " & n & ".Hello( ""tiko"" ) = ""hello, tiko"" )" & nl & "end test" & nl, 0 )
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/.gitignore", "out/" & nl, 0 )
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/README.md", "# " & n & nl & nl & "A tiko package. Use it with:" & nl & nl & _
+        "    tiko add YOUR-GITHUB-LOGIN/" & n & nl & nl & "Publish a version: tag it vX.Y.Z, push the tag, then `tiko publish --check --open-pr`." & nl, 0 )
+    print "created " & at_ & "/: tiko.toml, " & n & "/" & n & ".tiko, t/" & n & "_test.tiko"
+    print "next: set 'repository' and 'description' in " & at_ & "/tiko.toml, then 'tiko test' in " & at_ & "/"
+    return Tko.EXIT_OK
+end function
+
+function PublishCommand _
+    ( byref a as BuildArgs, byval hasM as boolean, byref m as Tko.Modules.Manifest, byref mdir as string, _
+      byref ctx as Tko.CompilerContext, byref obs as Observer ) as int32
+    ctx.options.pkgIndex = a.pkgIndex
+    for each x as string in a.extra
+        if x = "--offline" then ctx.options.pkgOffline = true
+    next
+    if a.verb = "new" then return NewLib_( a, ctx )
+    if a.pkgVerifyEntry then return Verify_( a, ctx )
+    if a.pkgCheck = false then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "tiko publish", "give --check (validate, and with --write/--open-pr deliver) or --verify owner/name (the index's CI)" )
+        return Tko.EXIT_CMDLINE
+    end if
+    return Check_( a, hasM, m, mdir, ctx )
+end function
+
+end namespace

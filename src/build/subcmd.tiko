@@ -8,6 +8,7 @@
 #include once "build/lock.ti"
 #include once "build/plan.ti"
 #include once "build/pkgcmd.ti"
+#include once "build/publish.ti"
 #include once "build/testdoc.ti"
 #include once "c2t/c2t.ti"
 #include once "driver/driver.ti"
@@ -23,7 +24,7 @@ namespace Tko.Build
 
 function IsCommand( byref w as string ) as boolean
     select case w
-    case "build", "run", "check", "clean", "metadata", "test", "doc", "fetch", "add", "remove", "update", "tree", "search"
+    case "build", "run", "check", "clean", "metadata", "test", "doc", "fetch", "add", "remove", "update", "tree", "search", "publish", "new"
         return true
     end select
     return false
@@ -53,7 +54,8 @@ private function ParseArgs_ _
         end if
         select case w
         case "-target", "-o", "-x", "--options", "--message-format", "--diagnostics-file", "--profile", "--format", "--manifest", "-j", _
-             "--timeout", "--filter", "--as", "--url", "--git", "--tag", "--why", "--index"
+             "--timeout", "--filter", "--as", "--url", "--git", "--tag", "--why", "--index", _
+             "--source", "--write", "--base", "--author", "--owner-id"
             if i + 1 >= args.Count then
                 diags.ReportGlobal( Tko.TKO0101, w )
                 return false
@@ -71,9 +73,22 @@ private function ParseArgs_ _
             case "--index"
                 a.pkgIndex = v
                 a.extra.Push( "--index" ) : a.extra.Push( v )
+            case "--source", "--write", "--base", "--author", "--owner-id"
+                if a.verb <> "publish" then
+                    diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                    ok = false
+                end if
+                select case w
+                case "--source"   : a.pkgSource = v
+                case "--write"    : a.pkgWrite = v
+                case "--base"     : a.pkgBaseDir = v
+                case "--author"   : a.pkgAuthor = v
+                case "--owner-id" : a.pkgOwnerId = v
+                end select
             case "--as", "--url", "--git", "--tag", "--why"
-                '' The package verbs' own: 'add' takes four, 'tree' --why.
-                if ((w = "--why") andalso (a.verb <> "tree")) orelse ((w <> "--why") andalso (a.verb <> "add")) then
+                '' The package verbs' own: 'add' takes four, 'tree' --why; 'publish' --tag.
+                if ((w = "--why") andalso (a.verb <> "tree")) orelse _
+                   ((w <> "--why") andalso (a.verb <> "add") andalso ((w <> "--tag") orelse (a.verb <> "publish"))) then
                     diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
                     ok = false
                 end if
@@ -130,7 +145,22 @@ private function ParseArgs_ _
                 ok = false
             end if
             if w = "--dev" then a.pkgDev = true else a.pkgMajor = true
+        case "--check", "--open-pr", "--lib"
+            if a.verb <> iif( w = "--lib", "new", "publish" ) then
+                diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                ok = false
+            end if
+            select case w
+            case "--check"   : a.pkgCheck = true
+            case "--open-pr" : a.pkgOpenPr = true
+            case "--lib"     : a.newLib = true
+            end select
         case "--verify"
+            if a.verb = "publish" then
+                a.pkgVerifyEntry = true
+                i += 1
+                continue while
+            end if
             if a.verb <> "fetch" then
                 diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
                 ok = false
@@ -671,6 +701,9 @@ function Entry( byref args as Tko.StrVec ) as int32
     dim as int32 rc = Tko.EXIT_CMDLINE
     if ok andalso (a.verb = "fetch") then
         rc = FetchCommand_( a, hasM, m, mdir, ctx, obs )
+        ok = false
+    elseif ok andalso ((a.verb = "publish") orelse (a.verb = "new")) then
+        rc = PublishCommand( a, hasM, m, mdir, ctx, obs )
         ok = false
     elseif ok andalso IsPkgVerb( a.verb ) then
         rc = PkgCommand( a, hasM, m, mdir, ctx, obs )
