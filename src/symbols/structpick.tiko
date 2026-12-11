@@ -337,6 +337,26 @@ private function EcScalar_( byref types as Tko.TypeContext, byval t as Tko.TypeI
     return false
 end function
 
+'' A var-len string or ustring.
+private function EcVarStr_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as boolean
+    if types.Kind( t ) <> Tko.TK_BUILTIN then return false
+    return (types.BuiltinOf( t ) = Tko.TY_STRING) orelse (types.BuiltinOf( t ) = Tko.TY_USTRING)
+end function
+
+'' Any string a loop element can be: var-len, or fixed ('zstring * N', 'wstring * N',
+'' 'string * N', 'ustring * N' -- an array of the character builtin).
+private function EcStringy_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as boolean
+    dim as Tko.TypeId u = types.Unqualify( t )
+    if EcVarStr_( types, u ) then return true
+    if types.Kind( u ) <> Tko.TK_ARRAY then return false
+    u = types.Unqualify( types.Inner( u ) )
+    if types.Kind( u ) <> Tko.TK_BUILTIN then return false
+    select case types.BuiltinOf( u )
+    case Tko.TY_ZSTRING, Tko.TY_WSTRING, Tko.TY_FIXSTR, Tko.TY_FIXUSTR : return true
+    end select
+    return false
+end function
+
 function EachConvCtor _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
       byref names as Tko.Interner, byref info as Tko.SemanticInfo, _
@@ -372,13 +392,96 @@ function EachConvCtor _
     dim as Tko.TypeId t = info.TypeOf_( SpStmt_( ast, prm )->a )
     if t = Tko.TYPE_NONE then return Tko.SYMBOL_NONE
     if types.Kind( types.Unqualify( t ) ) = Tko.TK_REFERENCE then t = types.Inner( types.Unqualify( t ) )
+    dim as Tko.TypeId tu = types.Unqualify( t )
     if (ast.Flags( prm ) and Tko.NF_BYREF) <> 0 then
-        if types.Unqualify( t ) <> eu then return Tko.SYMBOL_NONE   '' the element's own storage
+        '' BYREF: the element itself, its base part, or a string converted into a temporary
+        '' (fbc-modern: copied back into a fixed-length element after the call).
+        if tu = eu then
+        elseif (types.Kind( tu ) = Tko.TK_UDT) andalso (types.Kind( eu ) = Tko.TK_UDT) then
+            if types.BaseDistance( eu, tu ) < 0 then return Tko.SYMBOL_NONE
+        elseif (EcVarStr_( types, tu ) andalso EcStringy_( types, eu )) = false then
+            return Tko.SYMBOL_NONE
+        end if
         pByref = true
-    elseif (EcScalar_( types, t ) = false) orelse (EcScalar_( types, eu ) = false) then
+    elseif EcScalar_( types, t ) andalso EcScalar_( types, eu ) then
+    elseif EcVarStr_( types, tu ) andalso EcStringy_( types, eu ) then
+        '' A BYVAL STRING takes the element converted to its flavour (mir/loweachconv.tiko)...
+    elseif EcVarStr_( types, tu ) andalso (types.Kind( eu ) = Tko.TK_UDT) then
+        '' ...or what the element's string cast yields, as 'dim as D x = e' passes it.
+        dim as int32 how = 0, cls = 0
+        if EachCastPick( ast, syms, types, names, tu, eu, how, cls ) = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
+    elseif (types.Kind( tu ) = Tko.TK_UDT) andalso (types.Kind( eu ) = Tko.TK_UDT) then
+        '' A BYVAL UDT takes a copy of the element, of its base part, or of what the element's
+        '' cast to it yields (fbc-modern: 'constructor( byval o as Other )' over a type casting
+        '' to Other).
+        if types.BaseDistance( eu, tu ) < 0 then
+            dim as int32 how = 0, cls = 0
+            if EachCastPick( ast, syms, types, names, tu, eu, how, cls ) = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
+        end if
+    else
         return Tko.SYMBOL_NONE
     end if
     pT = t
+    return pick
+end function
+
+'' 'for each x as D in seq' over UDT elements E, through E's 'operator cast' -- the one 'dim as
+'' D x = e' calls. HOW: 1 a number, boolean or enum, converted to D; 2 D itself (a pointer or a
+'' UDT); 3 a string or ustring cast, CLS its Check.CR_* class, for D a string of any flavour. Shared by Sem
+'' (symbols/eachconv.tiko) and lowering (mir/loweachconv.tiko).
+function EachCastPick _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byval d as Tko.TypeId, byval e as Tko.TypeId, _
+      byref how as int32, byref cls as int32 ) as Tko.SymbolId
+
+    how = 0 : cls = CR_NONE
+    if (d = Tko.TYPE_NONE) orelse (e = Tko.TYPE_NONE) then return Tko.SYMBOL_NONE
+    dim as Tko.TypeId du = types.Unqualify( d )
+    dim as Tko.TypeId eu = types.Unqualify( e )
+    if types.Kind( eu ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+    if du = eu then return Tko.SYMBOL_NONE
+    dim as Tko.SymbolId pick = Tko.SYMBOL_NONE
+    select case types.Kind( du )
+    case Tko.TK_POINTER, Tko.TK_UDT
+        pick = UdtCastSymTo( syms, types, names, eu, du )
+        how = 2
+    case Tko.TK_ENUM
+        pick = NumericCastPick( syms, types, names, eu, du )
+        how = 1
+    case Tko.TK_ARRAY
+        '' A FIXED-LENGTH string takes the string cast of its own width, converted into it.
+        if EcStringy_( types, du ) = false then return Tko.SYMBOL_NONE
+        dim as int32 tgt = CT_STRING
+        select case types.BuiltinOf( types.Unqualify( types.Inner( du ) ) )
+        case Tko.TY_FIXUSTR : tgt = CT_USTRING
+        case Tko.TY_WSTRING : tgt = CT_WSTRING
+        end select
+        dim as int32 outcome = CP_NONE
+        pick = StrCastPick( ast, syms, types, names, eu, tgt, outcome, cls )
+        if outcome <> CP_OK then return Tko.SYMBOL_NONE
+        if (cls <> CR_STRING) andalso (cls <> CR_USTRING) then return Tko.SYMBOL_NONE
+        how = 3
+    case Tko.TK_BUILTIN
+        select case types.BuiltinOf( du )
+        case Tko.TY_STRING, Tko.TY_USTRING
+            dim as int32 outcome = CP_NONE
+            pick = StrCastPick( ast, syms, types, names, eu, _
+                                iif( types.BuiltinOf( du ) = Tko.TY_USTRING, CT_USTRING, CT_STRING ), outcome, cls )
+            if outcome <> CP_OK then return Tko.SYMBOL_NONE
+            if (cls <> CR_STRING) andalso (cls <> CR_USTRING) then return Tko.SYMBOL_NONE
+            how = 3
+        case else
+            if EcScalar_( types, du ) = false then return Tko.SYMBOL_NONE
+            pick = NumericCastPick( syms, types, names, eu, du )
+            how = 1
+        end select
+    end select
+    if pick = Tko.SYMBOL_NONE then how = 0
+    '' ...AND A NUMBER'S CAST MUST YIELD ONE: NumericCastPick ranks numbers only.
+    if (pick <> Tko.SYMBOL_NONE) andalso (how = 1) then
+        dim as Tko.Symbol ptr ps = syms.SymbolAt( pick )
+        if (ps = nullptr) orelse (EcScalar_( types, ps->type_ ) = false) then how = 0 : return Tko.SYMBOL_NONE
+    end if
     return pick
 end function
 

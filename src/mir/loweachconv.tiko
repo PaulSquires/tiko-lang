@@ -1,0 +1,324 @@
+'' loweachconv.tiko -- 'for each x as D' building D from an element of another type.
+''
+'' Split out of lowereach.tiko. The loop has no expression for its element, only its ADDRESS,
+'' so the conversions 'dim as D x = element' would make from a node are made here from that
+'' address: a string of one flavour from another, a constructor's byval string or UDT
+'' argument, and the element's 'operator cast'. Each mirrors the calls tiko's own 'dim' emits
+'' for the same pair (measured with --dump-ir), so the two cannot disagree.
+
+#import "std/containers"
+#include once "lowerall.ti"
+
+namespace Tko.Mir
+
+using Tko
+declare function StrSwapKind_ _
+    ( byref c as Ctx, byval t as Tko.TypeId, byref n as int64 ) as int32
+declare function CopyIntoFromRef_ _
+    ( byref c as Ctx, byval pt as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
+
+'' A string's flavour: var-len narrow or UTF-16, or fixed 'zstring * N', 'wstring * N',
+'' 'string * N', 'ustring * N'. EF_NONE for anything else, an unsized zstring included.
+const EF_NONE = 0, EF_VARN = 1, EF_VARU = 2, EF_FIXZ = 3, EF_FIXW = 4, EF_FIXF = 5, EF_FIXX = 6
+
+'' The flavour of 't', and in 'n' the length argument every runtime call takes for it: -1 for
+'' a var-len string, N for 'zstring * N' and 'wstring * N', the TAGGED length for the other two.
+function EachStrFlav_( byref c as Ctx, byval t as Tko.TypeId, byref n as int64 ) as int32
+    n = 0
+    if t = Tko.TYPE_NONE then return EF_NONE
+    dim as Tko.TypeId u = c.types->Unqualify( t )
+    select case StrSwapKind_( c, u, n )
+    case 0 : return iif( IsUStringType( c, u ), EF_VARU, EF_VARN )
+    case 1 : return iif( n > 0, EF_FIXZ, EF_NONE )
+    case 2 : return iif( n > 0, EF_FIXW, EF_NONE )
+    case 3 : return EF_FIXF
+    case 4 : return EF_FIXX
+    end select
+    return EF_NONE
+end function
+
+private sub PushV_( byref args as containers.Array( of uint32 ), byref v as MirValue )
+    args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
+end sub
+
+private sub PushI_( byref args as containers.Array( of uint32 ), byval n as int32 )
+    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( cast( uint32, n ) )
+end sub
+
+'' dst, dstLen, src, srcLen, then the trailing int32 flags.
+private function Rtl4_ _
+    ( byref c as Ctx, byval r as RtlId, byref d as MirValue, byval dn as int64, _
+      byref s as MirValue, byval sn as int64, byval f1 as int32, byval f2 as int32, _
+      byval nFlags as int32 ) as MirValue
+    dim as containers.Array( of uint32 ) args
+    PushV_( args, d ) : PushStrLen_( c, args, dn )
+    PushV_( args, s ) : PushStrLen_( c, args, sn )
+    if nFlags >= 1 then PushI_( args, f1 )
+    if nFlags >= 2 then PushI_( args, f2 )
+    return EmitRtl( c, r, args )
+end function
+
+'' WRITE THE STRING OF TYPE 'sT' AT 'src' INTO FRESH STORAGE 'dst' OF TYPE 'dT', converted as
+'' 'dim as dT x = <that string>' converts it. The calls are tiko's own declaration lowering's,
+'' read off --dump-ir for each of the thirty pairs: a var-len destination is INITIALISED, a
+'' fixed one ASSIGNED ('string * N' space-filled first, with its fill flag), a wide source
+'' goes through its own converters. False when either side is no string.
+function EachStrXfer_ _
+    ( byref c as Ctx, byref dst as MirValue, byval dT as Tko.TypeId, _
+      byref src as MirValue, byval sT as Tko.TypeId ) as boolean
+
+    dim as int64 dn, sn
+    dim as int32 df = EachStrFlav_( c, dT, dn )
+    dim as int32 sf = EachStrFlav_( c, sT, sn )
+    if (df = EF_NONE) orelse (sf = EF_NONE) then return false
+    dim as boolean sNar = (sf = EF_VARN) orelse (sf = EF_FIXZ) orelse (sf = EF_FIXF)
+    dim as boolean sU16 = (sf = EF_VARU) orelse (sf = EF_FIXX)
+    dim as containers.Array( of uint32 ) args
+    select case df
+    case EF_VARN, EF_FIXZ, EF_FIXF
+        '' ...a 'string * N' is space-filled first, and every call takes the fill flag.
+        dim as int32 fill = 0
+        if df = EF_FIXF then
+            PushV_( args, dst ) : PushI_( args, 32 )
+            PushStrLen_( c, args, c.types->ElemCount( c.types->Unqualify( dT ) ) )
+            EmitRtl( c, RTL_MEMSET, args )
+            args.Clear( )
+            fill = -1
+        end if
+        if sNar then
+            Rtl4_( c, iif( df = EF_VARN, RTL_STR_INIT, RTL_STR_ASSIGN ), dst, dn, src, sn, fill, 0, 1 )
+        elseif sU16 then
+            Rtl4_( c, RTL_USTR_TO_A, dst, dn, src, sn, fill, -1, 2 )
+        else
+            PushV_( args, dst ) : PushStrLen_( c, args, dn ) : PushV_( args, src ) : PushI_( args, fill )
+            EmitRtl( c, RTL_WSTR_TOA_INIT, args )
+        end if
+    case EF_VARU, EF_FIXX
+        dim as int32 fill = iif( df = EF_FIXX, -1, 0 )
+        if sNar then
+            Rtl4_( c, RTL_USTR_FROM_A, dst, dn, src, sn, fill, -1, 2 )
+        elseif sU16 then
+            Rtl4_( c, RTL_USTR_INIT, dst, dn, src, sn, fill, 0, 1 )
+        else
+            PushV_( args, src )
+            dim as MirValue tu = EmitRtl( c, RTL_WSTR_TO_USTR, args )
+            Rtl4_( c, RTL_USTR_INIT, dst, dn, tu, -1, fill, 0, 1 )
+        end if
+    case EF_FIXW
+        if (sf = EF_VARN) orelse (sf = EF_FIXZ) then
+            PushV_( args, dst ) : PushStrLen_( c, args, dn ) : PushV_( args, src ) : PushStrLen_( c, args, sn )
+            EmitRtl( c, RTL_WSTR_ASSIGN_FROMA, args )
+        elseif sf = EF_FIXF then
+            '' ...a 'string * N' through a temporary descriptor of its tagged length.
+            PushV_( args, src ) : PushStrLen_( c, args, sn )
+            dim as MirValue td = EmitRtl( c, RTL_STR_TEMPF, args )
+            args.Clear( )
+            PushV_( args, dst ) : PushStrLen_( c, args, dn ) : PushV_( args, td ) : PushStrLen_( c, args, -1 )
+            EmitRtl( c, RTL_WSTR_ASSIGN_FROMA, args )
+        elseif sf = EF_VARU then
+            PushV_( args, dst ) : PushStrLen_( c, args, dn ) : PushV_( args, src ) : PushStrLen_( c, args, -1 )
+            EmitRtl( c, RTL_USTR_TO_W, args )
+        elseif sf = EF_FIXX then
+            '' ...a 'ustring * N' through a var-len copy, deleted once read.
+            dim as int32 ts = NewTempLocal( c, MT_AGG, c.types->target.stringBytes )
+            if ts < 0 then return false
+            dim as MirValue tv
+            tv.kind = cast( uint8, MV_LOCAL ) : tv.ty = cast( uint8, MT_PTR ) : tv.id = ts
+            ZeroStrDescriptor( c, tv )
+            Rtl4_( c, RTL_USTR_ASSIGN, tv, -1, src, sn, 0, 0, 1 )
+            PushV_( args, dst ) : PushStrLen_( c, args, dn ) : PushV_( args, tv ) : PushStrLen_( c, args, -1 )
+            EmitRtl( c, RTL_USTR_TO_W, args )
+            args.Clear( )
+            PushV_( args, tv )
+            EmitRtl( c, RTL_USTR_DELETE, args )
+        else
+            PushV_( args, dst ) : PushStrLen_( c, args, dn ) : PushV_( args, src )
+            EmitRtl( c, RTL_WSTR_ASSIGN, args )
+        end if
+    case else
+        return false
+    end select
+    return true
+end function
+
+declare function EachCastBuild_ _
+    ( byref c as Ctx, byval cs as Tko.SymbolId, byval how as int32, byval cls as int32, _
+      byval dT as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
+
+'' A fresh local of 'bytes' bytes, as an address.
+private function EcTemp_( byref c as Ctx, byval bytes as int32, byref outv as MirValue ) as boolean
+    dim as int32 slot = NewTempLocal( c, MT_AGG, bytes )
+    if slot < 0 then return false
+    outv.kind = cast( uint8, MV_LOCAL ) : outv.ty = cast( uint8, MT_PTR ) : outv.id = slot
+    return true
+end function
+
+'' BUILD 'dst' WITH 'ctor' FROM THE ELEMENT AT 'src' (Tko.Check.EachConvCtor's pick and its
+'' first parameter). A byref parameter takes the element; a byval scalar the element
+'' converted; a byval string a COPY, converted to its flavour and deleted after the call; a
+'' byval UDT a copy when the type is passed indirectly, destroyed after the call, else its
+'' value. Every later parameter its default. Measured with --dump-ir, 'dim as D d = e':
+''     byval s as string  <- zstring * 4  fb_StrAssign( @tmp, -1, @@gz, 4, 0 ) ; ctor( @d, @tmp ) ; fb_StrDelete( @tmp )
+'' A string of the parameter's own flavour is copied too, where that 'dim' passes '@@gs'
+'' itself: a constructor assigning to its 's' then rewrote the caller's string. fbc-modern
+'' 1.20 leaves it alone ('[keep] keep'), so the loop never lends it an element.
+''     byval i as Inner   <- Inner        _ZN5INNERC1ERKS_( @tmp, @@gi ) ; ctor( @d, @tmp ) ; _ZN5INNERD1Ev( @tmp )
+function EachCtorBuild_ _
+    ( byref c as Ctx, byval ctor as Tko.SymbolId, byval pByref as boolean, byval pT as Tko.TypeId, _
+      byval eT as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
+
+    dim as containers.Array( of uint32 ) args
+    dim as MirValue tmp
+    dim as int32 after = 0                      '' 1 a string to delete, 2 a UDT to destroy
+    dim as Tko.TypeId pu = c.types->Unqualify( pT )
+    dim as int64 pn, en
+    dim as int32 pf = EachStrFlav_( c, pu, pn )
+    dim as int32 ef = EachStrFlav_( c, eT, en )
+    if pByref andalso ((pf = EF_NONE) orelse (pf = ef)) then
+        PushV_( args, src )                     '' the element, or its base part at offset 0
+    elseif pByref then
+        '' A BYREF STRING of another flavour gets a converted temporary, copied back into a
+        '' FIXED element after the call, as 'dim' does ('fb_StrAssign( @$tmp1, -1, @@gz, 8, 0 ) ;
+        '' ctor( @r, @$tmp1 ) ; fb_StrAssign( @@gz, 8, @$tmp1, -1, 0 )'); a var-len one is not.
+        if EcTemp_( c, c.types->target.stringBytes, tmp ) = false then return false
+        ZeroStrDescriptor( c, tmp )
+        if EachStrXfer_( c, tmp, pu, src, eT ) = false then return false
+        PushV_( args, tmp )
+        after = iif( ef >= EF_FIXZ, 3, 1 )
+    elseif (pf = EF_VARN) orelse (pf = EF_VARU) then
+        if EcTemp_( c, c.types->target.stringBytes, tmp ) = false then return false
+        ZeroStrDescriptor( c, tmp )
+        if c.types->Kind( c.types->Unqualify( eT ) ) = Tko.TK_UDT then
+            '' ...A UDT ELEMENT through its string cast, into the copy.
+            dim as int32 how = 0, cls = 0
+            dim as Tko.SymbolId cs = Tko.Check.EachCastPick( *c.ast, *c.syms, *c.types, *c.names, pu, eT, how, cls )
+            if cs = Tko.SYMBOL_NONE then return false
+            if EachCastBuild_( c, cs, how, cls, pu, tmp, src ) = false then return false
+        elseif EachStrXfer_( c, tmp, pu, src, eT ) = false then
+            return false
+        end if
+        PushV_( args, tmp )
+        after = 1
+    elseif c.types->Kind( pu ) = Tko.TK_UDT then
+        dim as int32 psz = SizeOfType( c, pu )
+        if psz <= 0 then return false
+        dim as Tko.TypeId eu = c.types->Unqualify( eT )
+        if (eu <> pu) andalso (IsBaseOf_( c, pu, eu ) = false) then
+            '' ...FROM THE ELEMENT'S CAST to it, built in a temporary and passed as a copy is.
+            dim as int32 how = 0, cls = 0
+            dim as Tko.SymbolId cs = Tko.Check.EachCastPick( *c.ast, *c.syms, *c.types, *c.names, pu, eu, how, cls )
+            if cs = Tko.SYMBOL_NONE then return false
+            if EcTemp_( c, psz, tmp ) = false then return false
+            if EachCastBuild_( c, cs, how, cls, pu, tmp, src ) = false then return false
+            if ByvalUdtIndirect_( c, pu ) then
+                PushV_( args, tmp )
+                after = 2
+            else
+                dim as MirValue cw = LowerExprLoad( c, tmp, MT_AGG, psz )
+                if cw.kind = cast( uint8, MV_NONE ) then return false
+                PushV_( args, cw )
+            end if
+        elseif ByvalUdtIndirect_( c, pu ) then
+            if EcTemp_( c, psz, tmp ) = false then return false
+            if CopyIntoFromRef_( c, pu, tmp, src ) = false then return false
+            PushV_( args, tmp )
+            after = 2
+        else
+            dim as MirValue whole = LowerExprLoad( c, src, MT_AGG, psz )
+            if whole.kind = cast( uint8, MV_NONE ) then return false
+            PushV_( args, whole )
+        end if
+    else
+        dim as MirType emt = LowerType( eT, *c.types )
+        dim as MirValue v = LowerExprLoad( c, src, emt )
+        dim as MirType pmt = LowerType( pT, *c.types )
+        if (pmt <> MT_VOID) andalso (pmt <> emt) then v = Coerce( c, v, pmt, IsUnsignedType( c, eT ) )
+        if v.kind = cast( uint8, MV_NONE ) then return false
+        PushV_( args, v )
+    end if
+    if PushCtorDefaults_( c, ctor, 1, args ) = false then return false
+    EmitStructorCall( c, ctor, -1, @dst, @args )
+    if after = 3 then
+        if EachStrXfer_( c, src, eT, tmp, pu ) = false then return false   '' the copy-back
+        after = 1
+    end if
+    if after = 1 then
+        dim as containers.Array( of uint32 ) da
+        PushV_( da, tmp )
+        EmitRtl( c, iif( pf = EF_VARU, RTL_USTR_DELETE, RTL_STR_DELETE ), da )
+    elseif after = 2 then
+        dim as Tko.SymbolId pdt = StructorWithArity( c, StructorOf( c, pu, "__dtor" ), 0 )
+        if pdt <> Tko.SYMBOL_NONE then
+            EmitStructorCall( c, pdt, -1, @tmp )
+        else
+            CallImplicitDtor_( c, pu, tmp )
+        end if
+    end if
+    return true
+end function
+
+'' BUILD 'dst' OF TYPE 'dT' WITH THE ELEMENT'S 'operator cast' 'cs' (Tko.Check.EachCastPick:
+'' HOW 1 a number converted, 2 dT itself, 3 a string of class CLS). Measured with --dump-ir,
+'' 'dim as dT d = e':
+''     as double <- cast as long     %2 = call i32 _ZN2CPcviEv( @@gcp ) ; sitofp
+''     as string <- cast as string   %2 = call ptr _ZN2CScv8FBSTRINGEv( @@gcs ) ; fb_StrInit( @d, -1, %2, -1, 0 )
+''     as Pt     <- cast as Pt       call _ZN2CPcv2PTEv( @@gcp ), stored
+function EachCastBuild_ _
+    ( byref c as Ctx, byval cs as Tko.SymbolId, byval how as int32, byval cls as int32, _
+      byval dT as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
+
+    dim as Tko.Symbol ptr ps = c.syms->SymbolAt( cs )
+    if ps = nullptr then return false
+    dim as Tko.TypeId rt = c.types->Unqualify( ps->type_ )
+    dim as boolean isRef = (c.types->Kind( rt ) = Tko.TK_REFERENCE)
+    if isRef then rt = c.types->Unqualify( c.types->Inner( rt ) )
+    dim as Tko.TypeId du = c.types->Unqualify( dT )
+    if how = 3 then
+        dim as MirValue p = EmitMemberCall( c, cs, src, MT_PTR )
+        if p.kind = cast( uint8, MV_NONE ) then return false
+        dim as Tko.TypeId st = c.types->Builtin( iif( cls = Tko.Check.CR_USTRING, Tko.TY_USTRING, Tko.TY_STRING ) )
+        return EachStrXfer_( c, dst, du, p, st )
+    end if
+    if (how = 2) andalso (c.types->Kind( du ) = Tko.TK_UDT) then
+        if isRef then
+            dim as MirValue rp = EmitMemberCall( c, cs, src, MT_PTR )
+            if rp.kind = cast( uint8, MV_NONE ) then return false
+            return CopyIntoFromRef_( c, du, dst, rp )
+        end if
+        '' ...A RESULT THAT OWNS SOMETHING is copied out of its temporary, which is then
+        '' destroyed, as 'dim' does: '_ZN3SRCcv3TAGEv( @tmp, ... ) ; _ZN3TAGC1ERKS_( @t, @tmp ) ;
+        '' _ZN3TAGD1Ev( @tmp )'. Storing its bytes left the string with two owners, the
+        '' variable and the temporary, and the second destructor crashed.
+        dim as int32 umark = c.udtTemps.Count
+        dim as MirValue agg = EmitMemberCall( c, cs, src, MT_AGG )
+        if agg.kind = cast( uint8, MV_NONE ) then return false
+        if c.udtTemps.Count > umark then
+            dim as MirValue ta
+            ta.kind = cast( uint8, MV_LOCAL ) : ta.ty = cast( uint8, MT_PTR )
+            ta.id = cast( int32, c.udtTemps[c.udtTemps.Count - 1] )
+            if CopyIntoFromRef_( c, du, dst, ta ) = false then return false
+            ReleaseUdtTemps_( c, umark )
+        else
+            StoreThrough( c, dst, agg )
+        end if
+        return true
+    end if
+    dim as MirType rmt = LowerType( rt, *c.types )
+    if (rmt = MT_VOID) orelse (rmt = MT_AGG) then return false
+    dim as MirValue v
+    if isRef then
+        dim as MirValue rp = EmitMemberCall( c, cs, src, MT_PTR )
+        if rp.kind = cast( uint8, MV_NONE ) then return false
+        v = LowerExprLoad( c, rp, rmt )
+    else
+        v = EmitMemberCall( c, cs, src, rmt )
+    end if
+    if v.kind = cast( uint8, MV_NONE ) then return false
+    dim as MirType dmt = LowerType( du, *c.types )
+    if (how = 1) andalso (dmt <> MT_VOID) andalso (dmt <> MT_AGG) then v = CoerceTy( c, v, dmt, rt, du )
+    if v.kind = cast( uint8, MV_NONE ) then return false
+    StoreThrough( c, dst, v )
+    return true
+end function
+
+end namespace
