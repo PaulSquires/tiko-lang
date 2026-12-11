@@ -12,7 +12,7 @@
 ''                                and unused
 ''     [dependencies]             x = { path = "..." } | { url = "...", hash = "sha256-tree1:..." }
 ''                                | { git = "...", tag = "..." } | { git = "...", rev = "<sha>" },
-''                                or a [dependencies.x] table with the same keys (TKO1350)
+''                                or a [dependencies.x] table with the same keys (TKO1360)
 ''     [defines]                  NAME = "value": the package's modules see NAME
 ''     [dependencies.x.defines]   the root's say over dependency x's defines
 ''     [vendor.<module>]          links = ["static", "dynamic"]: the link modes the module
@@ -543,7 +543,7 @@ function LoadManifest _
         next
         if len( why ) = 0 then why = Dep_( m, dAcc[q], dk, ds, dp )
         if len( why ) > 0 then
-            ctx.diags.ReportGlobal( Tko.TKO1350, dNames[q], why & " -- " & file_ & "(" & dLine[q] & ")" )
+            ctx.diags.ReportGlobal( Tko.TKO1360, dNames[q], why & " -- " & file_ & "(" & dLine[q] & ")" )
             ok = false
         else
             m.depNames.Push( dNames[q] ) : m.depPaths.Push( dp ) : m.depKinds.Push( dk ) : m.depSpecs.Push( ds )

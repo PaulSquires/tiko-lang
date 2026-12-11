@@ -861,20 +861,20 @@ Failures after code generation -- clang, the archiver, the linker, the resource 
 | `TKO1344` | error | in a #strict file 'spawn ‹arg1›' cannot pass the pointer parameter '‹arg2›': a goroutine shares memory through a channel or a copied value |
 | `TKO1345` | warning | '#strict' takes nothing after it; the rest of the line is ignored |
 
-## Packages (TKO1350–TKO1369)
+## Packages (TKO1360–TKO1379)
 
 | Id | Severity | Message |
 | --- | --- | --- |
-| `TKO1350` | error | dependency '‹arg1›': ‹arg2› (kinds: path, url+hash, git+tag or rev) |
-| `TKO1351` | error | '‹arg1›' is not in the package store and --offline was given; run 'tiko fetch' |
-| `TKO1352` | error | tiko.lock is out of date with ‹arg1› (‹arg2›) and --locked was given |
-| `TKO1353` | error | '‹arg1›' is required as ‹arg2› and as ‹arg3›: one version per program |
-| `TKO1354` | error | dependency ‹arg1›: content hash ‹arg2› does not match ‹arg3› |
-| `TKO1355` | error | fetching '‹arg1›' failed: ‹arg2› |
-| `TKO1356` | error | git dependency '‹arg1›' needs 'git' on PATH; a url dependency on the host's archive link needs nothing |
-| `TKO1357` | error | archive '‹arg1›': ‹arg2› |
-| `TKO1358` | warning | package store unavailable: ‹arg1› |
-| `TKO1359` | error | tiko.lock: ‹arg1› |
+| `TKO1360` | error | dependency '‹arg1›': ‹arg2› (kinds: path, url+hash, git+tag or rev) |
+| `TKO1361` | error | '‹arg1›' is not in the package store and --offline was given; run 'tiko fetch' |
+| `TKO1362` | error | tiko.lock is out of date with ‹arg1› (‹arg2›) and --locked was given |
+| `TKO1363` | error | '‹arg1›' is required as ‹arg2› and as ‹arg3›: one version per program |
+| `TKO1364` | error | dependency ‹arg1›: content hash ‹arg2› does not match ‹arg3› |
+| `TKO1365` | error | fetching '‹arg1›' failed: ‹arg2› |
+| `TKO1366` | error | git dependency '‹arg1›' needs 'git' on PATH; a url dependency on the host's archive link needs nothing |
+| `TKO1367` | error | archive '‹arg1›': ‹arg2› |
+| `TKO1368` | warning | package store unavailable: ‹arg1› |
+| `TKO1369` | error | tiko.lock: ‹arg1› |
 
 ## See also
 

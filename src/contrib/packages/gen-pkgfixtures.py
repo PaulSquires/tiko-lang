@@ -16,9 +16,9 @@ fx/            the "remote" side: url archives and a git bundle
 app1/ app2/    two projects with the same dependencies: greet by url, scratch by git tag
 twocore/       app with path deps lib1 and lib2, each with a dependency named 'core':
                lib1's is lexicon (url), lib2's is scratch (git)
-bad/           greet's hash on greet-bad's archive (TKO1354)
-evil/          evil.tar.gz (TKO1357)
-conflict/      lib1 wants scratch by tag v0.1.0, lib2 by HEAD's rev (TKO1353)
+bad/           greet's hash on greet-bad's archive (TKO1364)
+evil/          evil.tar.gz (TKO1367)
+conflict/      lib1 wants scratch by tag v0.1.0, lib2 by HEAD's rev (TKO1363)
 ids.txt        the tree ids and the commits, for the tests' expectations
 Commits are made with fixed names and dates, so the commit ids are the same every run.
 The .tar.gz BYTES follow the Python build's zlib (WSL's differ from Windows'); the tree ids, the

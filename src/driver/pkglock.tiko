@@ -253,17 +253,17 @@ private function LockText_( byref ctx as Tko.CompilerContext, byref rootsWithId 
 end function
 
 '' Read tiko.lock into ctx's node tables and the roots it was made for ("from TAB name TAB
-'' spec TAB id", sorted). False with TKO1359 when it is not a lock tiko wrote.
+'' spec TAB id", sorted). False with TKO1369 when it is not a lock tiko wrote.
 private function ReadLock_ _
     ( byref ctx as Tko.CompilerContext, byref path_ as string, byref text_ as string, byref lroots as StrVec ) as boolean
     dim as Tko.Toml.Doc d
     dim as string why, kind, v
     if Tko.Toml.ReadDoc( text_, d, why ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1359, path_ & ": " & why & "; delete it and build again" )
+        ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": " & why & "; delete it and build again" )
         return false
     end if
     if (Tko.Toml.DocGet( d, "version", kind, v ) = false) orelse (v <> "1") then
-        ctx.diags.ReportGlobal( Tko.TKO1359, path_ & ": not a version 1 lock; delete it and build again" )
+        ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": not a version 1 lock; delete it and build again" )
         return false
     end if
     for i as int32 = 0 to 100000
@@ -273,7 +273,7 @@ private function ReadLock_ _
         dim as boolean ok = Tko.Toml.DocGet( d, p & "name", kind, n ) andalso Tko.Toml.DocGet( d, p & "spec", kind, s ) andalso _
                             Tko.Toml.DocGet( d, p & "id", kind, id )
         if ok = false then
-            ctx.diags.ReportGlobal( Tko.TKO1359, path_ & ": a [[root]] lacks from, name, spec or id" )
+            ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": a [[root]] lacks from, name, spec or id" )
             return false
         end if
         lroots.Push( f & chr( 9 ) & n & chr( 9 ) & s & chr( 9 ) & id )
@@ -287,7 +287,7 @@ private function ReadLock_ _
         if ok then ok = (k_ = "url") orelse (k_ = "git")
         if ok andalso (k_ = "git") then ok = Tko.Toml.DocGet( d, p & "rev", kind, rev )
         if ok = false then
-            ctx.diags.ReportGlobal( Tko.TKO1359, path_ & ": [[package]] '" & id & "' lacks kind, source, tree or (git) rev" )
+            ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": [[package]] '" & id & "' lacks kind, source, tree or (git) rev" )
             return false
         end if
         Tko.Toml.DocGet( d, p & "tag", kind, tag )
@@ -298,7 +298,7 @@ private function ReadLock_ _
     '' Every id the lock names is one of its packages.
     for each r as string in lroots
         if NodeIndex_( ctx, Field_( r, 3 ) ) < 0 then
-            ctx.diags.ReportGlobal( Tko.TKO1359, path_ & ": [[root]] names '" & Field_( r, 3 ) & "', which is not a [[package]]" )
+            ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": [[root]] names '" & Field_( r, 3 ) & "', which is not a [[package]]" )
             return false
         end if
     next
@@ -307,7 +307,7 @@ end function
 
 '' ------------------------------------------------------------------ fetching
 
-'' The node into the store, verified; offline, only what is already there (TKO1351).
+'' The node into the store, verified; offline, only what is already there (TKO1361).
 private function Ensure_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref lname as string, _
       byref locked_ as boolean ) as boolean
@@ -323,7 +323,7 @@ private function Ensure_ _
         return true
     end if
     if ctx.options.pkgOffline then
-        ctx.diags.ReportGlobal( Tko.TKO1351, lname & " (" & ctx.pkgNodeId[i] & ")" )
+        ctx.diags.ReportGlobal( Tko.TKO1361, lname & " (" & ctx.pkgNodeId[i] & ")" )
         return false
     end if
     if locked_ = false then
@@ -382,7 +382,7 @@ private function Resolve_ _
         dim as int32 n = NodeIndex_( ctx, id )
         if (n < 0) andalso (len( tag ) > 0) then
             if ctx.options.pkgOffline then
-                ctx.diags.ReportGlobal( Tko.TKO1351, lname & " (" & id & ")" )
+                ctx.diags.ReportGlobal( Tko.TKO1361, lname & " (" & id & ")" )
                 return false
             end if
             if GitResolveTag( ctx, root, lname, loc, tag, rev ) = false then return false
@@ -397,7 +397,7 @@ private function Resolve_ _
                 dim as string a2 = iif( kind = "url", tree, iif( len( rev ) > 0, rev, "tag " & tag ) )
                 dim as string n1, f1
                 FirstDecl_( ctx, n, n1, f1 )
-                ctx.diags.ReportGlobal( Tko.TKO1353, id, a1 & " by '" & f1 & "'", a2 & " by '" & from_ & "'" )
+                ctx.diags.ReportGlobal( Tko.TKO1363, id, a1 & " by '" & f1 & "'", a2 & " by '" & from_ & "'" )
                 return false
             end if
         else
@@ -408,7 +408,7 @@ private function Resolve_ _
             if Tko.Modules.LoadManifest( ctx, ctx.pkgNodeDir[n], pm ) = false then return false
             for k as int32 = 0 to pm.depNames.Count - 1
                 if pm.depKinds[k] = "path" then
-                    ctx.diags.ReportGlobal( Tko.TKO1350, pm.depNames[k], "a fetched package ('" & id & _
+                    ctx.diags.ReportGlobal( Tko.TKO1360, pm.depNames[k], "a fetched package ('" & id & _
                                             "') may not have path dependencies" )
                     return false
                 end if
@@ -445,10 +445,10 @@ function LockStep _
     dim as string root = StoreRoot( "" )
     if len( root ) = 0 then
         dim as string local_ = Tko.Modules.JoinPath( rootDir, "out/pkgstore" )
-        ctx.diags.ReportGlobal( Tko.TKO1358, "no TIKO_PKGSTORE and no user cache directory; using " & local_ )
+        ctx.diags.ReportGlobal( Tko.TKO1368, "no TIKO_PKGSTORE and no user cache directory; using " & local_ )
         root = StoreRoot( local_ )
         if len( root ) = 0 then
-            ctx.diags.ReportGlobal( Tko.TKO1355, m.name, "cannot make a package store at " & local_ )
+            ctx.diags.ReportGlobal( Tko.TKO1365, m.name, "cannot make a package store at " & local_ )
             return false
         end if
     end if
@@ -493,7 +493,7 @@ function LockStep _
                 dim as int32 eq = instr( one, "=" )
                 dim as int32 tn = NodeIndex_( ctx, mid( one, eq + 1 ) )
                 if (eq = 0) orelse (tn < 0) then
-                    ctx.diags.ReportGlobal( Tko.TKO1359, lockPath & ": '" & ctx.pkgNodeId[i] & "' depends on '" & one & _
+                    ctx.diags.ReportGlobal( Tko.TKO1369, lockPath & ": '" & ctx.pkgNodeId[i] & "' depends on '" & one & _
                                             "', which is not a [[package]]" )
                     ok = false
                 else
@@ -516,7 +516,7 @@ function LockStep _
         end if
     elseif ctx.options.pkgLocked then
         dim as string why = iif( haveLock, "its dependencies differ from the manifests'", "there is no tiko.lock" )
-        ctx.diags.ReportGlobal( Tko.TKO1352, Tko.Modules.ManifestName( rootDir ), why )
+        ctx.diags.ReportGlobal( Tko.TKO1362, Tko.Modules.ManifestName( rootDir ), why )
         ok = false
     else
         '' MAKE IT: resolve, fetch, write.
@@ -526,7 +526,7 @@ function LockStep _
         if ok then
             SortStr_( rootsWithId )
             if Tko.DiskCache.Commit( lockPath, LockText_( ctx, rootsWithId ), 1 ) = false then
-                ctx.diags.ReportGlobal( Tko.TKO1355, m.name, "cannot write " & lockPath )
+                ctx.diags.ReportGlobal( Tko.TKO1365, m.name, "cannot write " & lockPath )
                 ok = false
             end if
         end if

@@ -91,7 +91,7 @@ function StoreLockTake( byref ctx as Tko.CompilerContext, byref root as string, 
         end select
         sleep( 100, 1 )
     next
-    ctx.diags.ReportGlobal( Tko.TKO1355, what, "another tiko has held the package store's lock (" & root & "/_lock) for five minutes" )
+    ctx.diags.ReportGlobal( Tko.TKO1365, what, "another tiko has held the package store's lock (" & root & "/_lock) for five minutes" )
     return false
 end function
 
@@ -129,7 +129,7 @@ private function Settle_ _
       byref pkgDir as string, byref expected as string, byref entryDir as string, _
       byref treeOut as string ) as boolean
     if Tko.Modules.HasManifest( pkgDir ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1357, what, "it has no tiko.toml at its root (after its top directory)" )
+        ctx.diags.ReportGlobal( Tko.TKO1367, what, "it has no tiko.toml at its root (after its top directory)" )
         return false
     end if
     dim as Tko.Modules.Manifest m
@@ -137,11 +137,11 @@ private function Settle_ _
     dim as StrVec lines_
     dim as string id, why
     if TreeHashDir( pkgDir, m.excludes, lines_, id, why ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1357, what, why )
+        ctx.diags.ReportGlobal( Tko.TKO1367, what, why )
         return false
     end if
     if (len( expected ) > 0) andalso (id <> expected) then
-        ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & what & ")", id, expected )
+        ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & what & ")", id, expected )
         return false
     end if
     treeOut = id
@@ -152,11 +152,11 @@ private function Settle_ _
     TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( entryDir ) )
     var mv = fs.MoveFile( pkgDir, entryDir )
     if mv.IsOk( ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1355, what, "cannot move it into the store: " & mv.Failure( ).Message( ) )
+        ctx.diags.ReportGlobal( Tko.TKO1365, what, "cannot move it into the store: " & mv.Failure( ).Message( ) )
         return false
     end if
     if Tko.DiskCache.Commit( entryDir & ".tree", id & chr( 10 ), ctx.pkgTmpSerial ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1355, what, "cannot write " & entryDir & ".tree" )
+        ctx.diags.ReportGlobal( Tko.TKO1365, what, "cannot write " & entryDir & ".tree" )
         return false
     end if
     return true
@@ -207,7 +207,7 @@ private function Extract_ _
     dim as containers.Array( of ustring ) files
     dim as archive.ArcResultLong r = archive.ExtractTar( tarData, dest, o, files )
     if r.IsOk( ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1357, what, r.Failure( ).Message( ) )
+        ctx.diags.ReportGlobal( Tko.TKO1367, what, r.Failure( ).Message( ) )
         return false
     end if
     return true
@@ -224,11 +224,11 @@ function FetchUrl _
     dim as string why
     dim as boolean ok = Download_( ctx, loc, tmp, gz, why )
     if ok = false then
-        ctx.diags.ReportGlobal( Tko.TKO1355, loc, why )
+        ctx.diags.ReportGlobal( Tko.TKO1365, loc, why )
     else
         dim as archive.ArcResultLong g = archive.Gunzip( gz, tarData )
         if g.IsOk( ) = false then
-            ctx.diags.ReportGlobal( Tko.TKO1357, loc, g.Failure( ).Message( ) )
+            ctx.diags.ReportGlobal( Tko.TKO1367, loc, g.Failure( ).Message( ) )
             ok = false
         end if
     end if
@@ -250,7 +250,7 @@ private function Git_ _
     '' files and another tree id. Turned off here, and in the clone's info/attributes.
     dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "git", "-c core.autocrlf=false -c core.eol=lf " & args, lg )
     if p = 0 then
-        ctx.diags.ReportGlobal( Tko.TKO1356, lname )
+        ctx.diags.ReportGlobal( Tko.TKO1366, lname )
         return false
     end if
     dim as int32 rc = Tko.Spawn.Wait( p )
@@ -259,12 +259,12 @@ private function Git_ _
     if rc = 127 then
         '' execvp found no git (the child's exit); a git that ran says more than nothing.
         if len( outText ) = 0 then
-            ctx.diags.ReportGlobal( Tko.TKO1356, lname )
+            ctx.diags.ReportGlobal( Tko.TKO1366, lname )
             return false
         end if
     end if
     if rc <> 0 then
-        ctx.diags.ReportGlobal( Tko.TKO1355, lname, "git " & args & ": " & trim( outText, any chr( 10, 13, 32 ) ) )
+        ctx.diags.ReportGlobal( Tko.TKO1365, lname, "git " & args & ": " & trim( outText, any chr( 10, 13, 32 ) ) )
         return false
     end if
     return true
@@ -298,7 +298,7 @@ function GitResolveTag _
         end if
     wend
     if len( rev ) = 0 then
-        ctx.diags.ReportGlobal( Tko.TKO1355, lname, "'" & loc & "' has no tag '" & tag & "'" )
+        ctx.diags.ReportGlobal( Tko.TKO1365, lname, "'" & loc & "' has no tag '" & tag & "'" )
         return false
     end if
     return true
@@ -312,7 +312,7 @@ function FetchGit _
     dim as string have
     if EntryTree( entryDir, have ) then
         if (len( tree ) > 0) andalso (have <> tree) then
-            ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & entryDir & ")", have, tree )
+            ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & entryDir & ")", have, tree )
             return false
         end if
         tree = have
@@ -330,7 +330,7 @@ function FetchGit _
         TKO_DISCARD fs.CreateDirAll( tmp & "/repo/.git/info" )
         if Tko.DiskCache.Commit( tmp & "/repo/.git/info/attributes", _
                                  "* -text -eol -ident -filter -working-tree-encoding -export-subst -export-ignore" & chr( 10 ), 0 ) = false then
-            ctx.diags.ReportGlobal( Tko.TKO1355, lname, "cannot write the clone's info/attributes" )
+            ctx.diags.ReportGlobal( Tko.TKO1365, lname, "cannot write the clone's info/attributes" )
             ok = false
         end if
     end if
@@ -342,7 +342,7 @@ function FetchGit _
         if ok then
             dim as string c = trim( outText, any chr( 9, 10, 13, 32 ) )
             if len( c ) <> 40 then
-                ctx.diags.ReportGlobal( Tko.TKO1355, lname, "'" & rev & "' is not a commit of " & loc )
+                ctx.diags.ReportGlobal( Tko.TKO1365, lname, "'" & rev & "' is not a commit of " & loc )
                 ok = false
             elseif c <> rev then
                 rev = c
@@ -350,7 +350,7 @@ function FetchGit _
                 if EntryTree( entryDir, have ) then
                     RemoveTree_( tmp )
                     if (len( tree ) > 0) andalso (have <> tree) then
-                        ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & entryDir & ")", have, tree )
+                        ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & entryDir & ")", have, tree )
                         return false
                     end if
                     tree = have
@@ -367,7 +367,7 @@ function FetchGit _
     if ok then
         var rd = fs.ReadAllBytes( tmp & "/src.tar", tarData )
         if rd.IsOk( ) = false then
-            ctx.diags.ReportGlobal( Tko.TKO1355, lname, rd.Failure( ).Message( ) )
+            ctx.diags.ReportGlobal( Tko.TKO1365, lname, rd.Failure( ).Message( ) )
             ok = false
         end if
     end if
@@ -382,7 +382,7 @@ end function
 function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
     dim as string want
     if EntryTree( entryDir, want ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1355, lname, "'" & entryDir & "' is not a complete store entry" )
+        ctx.diags.ReportGlobal( Tko.TKO1365, lname, "'" & entryDir & "' is not a complete store entry" )
         return false
     end if
     dim as Tko.Modules.Manifest m
@@ -390,11 +390,11 @@ function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, b
     dim as StrVec lines_
     dim as string id, why
     if TreeHashDir( entryDir, m.excludes, lines_, id, why ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1357, entryDir, why )
+        ctx.diags.ReportGlobal( Tko.TKO1367, entryDir, why )
         return false
     end if
     if id <> want then
-        ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & entryDir & ")", id, want )
+        ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & entryDir & ")", id, want )
         return false
     end if
     return true
