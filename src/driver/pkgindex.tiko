@@ -51,6 +51,8 @@ end function
 
 function IndexSource( byref written as string, byref source as string ) as string
     if instr( source, "://" ) > 0 then return source
+    '' 'file:<relative>' (a fixture's --source) is relative to the index, as a bare path is.
+    if lcase( left( source, 5 ) ) = "file:" then return IndexBase( written ) & mid( source, 6 )
     return IndexBase( written ) & source
 end function
 
@@ -149,9 +151,41 @@ function EntryVersions( byref text_ as string, byref vers as StrVec, byref why a
                 deps &= iif( len( deps ) > 0, chr( 1 ), "" ) & mid( d.path[k], len( dp ) + 1 ) & "=" & d.value[k]
             end if
         next
-        vers.Push( v & chr( 9 ) & tk & chr( 9 ) & src & chr( 9 ) & tree & chr( 9 ) & iif( y = "true", "1", "" ) & chr( 9 ) & deps )
+        '' natives = { <target> = { url = "...", tree = "..." }, ... } (K4): "target=url#tree" items.
+        dim as string nats = ""
+        dim as string np = p & "natives."
+        for k as int32 = 0 to d.path.Count - 1
+            if (left( d.path[k], len( np ) ) <> np) orelse (right( d.path[k], 4 ) <> ".url") then continue for
+            dim as string tgt = mid( d.path[k], len( np ) + 1, len( d.path[k] ) - len( np ) - 4 )
+            dim as string ntree
+            if Tko.Toml.DocGet( d, np & tgt & ".tree", kind, ntree ) = false then
+                why = "version " & v & ": natives." & tgt & " lacks a tree"
+                return false
+            end if
+            nats &= iif( len( nats ) > 0, chr( 1 ), "" ) & tgt & "=" & d.value[k] & "#" & ntree
+        next
+        dim as string lics = ""
+        Tko.Toml.DocGet( d, p & "native-licenses", kind, lics )
+        for c as int32 = 0 to len( lics ) - 1
+            if lics[c] = 10 then lics[c] = 44     '' LF-joined array -> ","
+        next
+        vers.Push( v & chr( 9 ) & tk & chr( 9 ) & src & chr( 9 ) & tree & chr( 9 ) & iif( y = "true", "1", "" ) & chr( 9 ) & deps & _
+                   chr( 9 ) & nats & chr( 9 ) & lics )
     next
     return true
+end function
+
+'' THE MIRROR (PACKAGES-0.2.1 §4.6): the index's config.toml [index] mirror, made absolute as a
+'' source is (IndexSource), with a trailing '/'; "" when the index names none.
+function IndexMirror( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string ) as string
+    dim as string text_, why, kind, m
+    if IndexFile( ctx, storeRoot, written, "config.toml", text_, why ) <> 1 then return ""
+    dim as Tko.Toml.Doc d
+    if Tko.Toml.ReadDoc( text_, d, why ) = false then return ""
+    if Tko.Toml.DocGet( d, "index.mirror", kind, m ) = false then return ""
+    if len( m ) = 0 then return ""
+    if right( m, 1 ) <> "/" then m &= "/"
+    return IndexSource( written, m )
 end function
 
 function IndexVersions _

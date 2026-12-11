@@ -48,6 +48,8 @@ declare function IndexFile _
 '' TAB-separated fields:
 ''     0 version   1 tiko (the oldest tiko it builds with)   2 source (as written)   3 tree
 ''     4 yanked ("1" or "")   5 deps: "<local name>=<owner>/<name>@<requirement>" joined by chr(1)
+''     6 natives (K4): "<target>=<url>#<tree>" joined by chr(1)
+''     7 native-licenses (K4): SPDX ids joined by ','
 '' 1: read. 0: not in the index. -1: failed, TKO1365 reported.
 declare function IndexVersions _
     ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
@@ -55,6 +57,9 @@ declare function IndexVersions _
 
 '' The versions of an index entry's text, as IndexVersions gives them. False with why.
 declare function EntryVersions( byref text_ as string, byref vers as StrVec, byref why as string ) as boolean
+
+'' The index's mirror base ("" when none): config.toml [index] mirror, absolute, '/'-ended.
+declare function IndexMirror( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string ) as string
 
 '' Field n (0-based) of a TAB-separated record.
 declare function PkgField( byref f as string, byval n as int32 ) as string

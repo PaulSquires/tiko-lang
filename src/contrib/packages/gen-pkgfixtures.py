@@ -303,6 +303,73 @@ tu_entry = idx_files["packages/paulsquires/textutil.toml"].decode()
 put("pubidx/edit/packages/paulsquires/textutil.toml",
     tu_entry.replace(ids["ix_textutil_1.0.0"], ids["ix_textutil_1.1.0"], 1))
 
+# ---------------------------------------------------------------- natives and the mirror (K4)
+# nidx/: an index whose config.toml names a mirror (mirror/, relative to the index).
+#   paulsquires/nat 1.0.0 ships natives for windows-x86_64 and linux-x86_64: tiny assets of
+#   text files under lib/ (no top directory), so no binary is committed; macos-arm64 has none
+#   (TKO1376). Its module prints which lib file it finds beside it.
+#   paulsquires/gone 1.0.0's origin archive does not exist; the mirror has it, as
+#   mirror/paulsquires.gone-1.0.0/source.tar.gz -- and nat's windows asset too.
+# nx/natapp, nx/goneapp: projects on nidx/.
+def targz_flat(files):
+    bio = io.BytesIO()
+    with tarfile.open(fileobj=bio, mode="w", format=tarfile.PAX_FORMAT) as t:
+        for p in sorted(files):
+            ti = tarfile.TarInfo(p); ti.size = len(files[p]); ti.mode = 0o644; ti.mtime = 0
+            ti.uid = ti.gid = 0; ti.uname = ti.gname = ""
+            t.addfile(ti, io.BytesIO(files[p]))
+    return gzip.compress(bio.getvalue(), compresslevel=6, mtime=0)
+
+
+put("nidx/config.toml", '[index]\nname = "natives fixture"\nmirror = "mirror/"\n')
+nat = {
+    "tiko.toml": b'[package]\nname = "nat"\nversion = "1.0.0"\n',
+    "nat/nat.tiko": mod("nat", 'public function Hello( ) as string\n    return "nat 1.0.0"\nend function\n'),
+}
+put("nidx/archives/paulsquires-nat-1.0.0.tar.gz", targz("nat-1.0.0", nat))
+nat_lines = []
+for tgt in ("windows-x86_64", "linux-x86_64"):
+    files = {"lib/nat_%s.txt" % tgt.replace("-", "_"): ("native library for %s\n" % tgt).encode()}
+    ids["nat_" + tgt] = tree_id(files)
+    data = targz_flat(files)
+    put("nidx/archives/nat-1.0.0-%s.tar.gz" % tgt, data)
+    if tgt == "windows-x86_64":
+        put("nidx/mirror/paulsquires.nat-1.0.0/%s.tar.gz" % tgt, data)
+    nat_lines.append('%s = { url = "archives/nat-1.0.0-%s.tar.gz", tree = "%s" }' % (tgt, tgt, ids["nat_" + tgt]))
+ids["nat"] = tree_id(nat)
+put("nidx/packages/paulsquires/nat.toml",
+    '[package]\nname = "paulsquires/nat"\n\n[[version]]\nv = "1.0.0"\nsource = "archives/paulsquires-nat-1.0.0.tar.gz"\n'
+    'tree = "%s"\nnative = true\nnatives = { %s }\nnative-licenses = ["MIT"]\n' % (ids["nat"], ", ".join(nat_lines)))
+gone = {
+    "tiko.toml": b'[package]\nname = "gone"\nversion = "1.0.0"\n',
+    "gone/gone.tiko": mod("gone", 'public function Hello( ) as string\n    return "gone 1.0.0, from the mirror"\nend function\n'),
+}
+ids["gone"] = tree_id(gone)
+put("nidx/mirror/paulsquires.gone-1.0.0/source.tar.gz", targz("gone-1.0.0", gone))
+put("nidx/packages/paulsquires/gone.toml",
+    '[package]\nname = "paulsquires/gone"\n\n[[version]]\nv = "1.0.0"\nsource = "archives/paulsquires-gone-1.0.0.tar.gz"\n'
+    'tree = "%s"\n' % ids["gone"])
+put("nx/natapp/tiko.toml", '[package]\nname = "natapp"\n\n[dependencies]\nnat = { pkg = "paulsquires/nat", version = "1.0" }\n')
+put("nx/natapp/main.tiko", '#import "nat/nat"\nprint nat.Hello( )\n')
+put("nx/goneapp/tiko.toml", '[package]\nname = "goneapp"\n\n[dependencies]\ngone = { pkg = "paulsquires/gone", version = "1.0" }\n')
+put("nx/goneapp/main.tiko", '#import "gone/gone"\nprint gone.Hello( )\n')
+
+# pub/natpkg: a native package ready to publish (paulsquires/natpkg 1.0.0): its source archive
+# fx/natpkg-1.0.0.tar.gz and assets fx/natpkg-1.0.0-<target>.tar.gz (lib/ text files), found
+# with --natives-base; lib/ is excluded from its tree, as 'tiko new --lib --natives' writes.
+natpkg_toml = ('[package]\nname = "natpkg"\nversion = "1.0.0"\ndescription = "Native text"\nlicense = "MIT"\n'
+               'repository = "https://github.com/PaulSquires/tiko-natpkg"\ntiko = "0.2.1"\nexclude = ["lib"]\n'
+               'natives = ["windows-x86_64", "linux-x86_64"]\nnative-licenses = ["MIT"]\n')
+natpkg = {
+    "tiko.toml": natpkg_toml.encode(),
+    "natpkg/natpkg.tiko": mod("natpkg", 'public function Hello( ) as string\n    return "natpkg 1.0.0"\nend function\n'),
+}
+put("fx/natpkg-1.0.0.tar.gz", targz("tiko-natpkg-1.0.0", natpkg))
+for p_, d_ in natpkg.items():
+    put("pub/natpkg/" + p_, d_)
+for tgt in ("windows-x86_64", "linux-x86_64"):
+    put("fx/natpkg-1.0.0-%s.tar.gz" % tgt, targz_flat({"lib/natpkg_%s.txt" % tgt.replace("-", "_"): b"natpkg lib\n"}))
+
 # csv.toml with 1.3.0 yanked as well: written over the index copy by index-yanked.test.
 csv_later = entry("paulsquires/csv", ix["paulsquires/csv"], yank_also=("1.3.0",))
 

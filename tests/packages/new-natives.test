@@ -1,0 +1,17 @@
+'' PACKAGES K4, 'tiko new --lib --natives': a native package's scaffold -- its C in csrc/ with the
+'' script that builds lib/, the release workflow that attaches one asset per target, a module
+'' binding it with '#foreignlib', and tiko.toml naming the natives and excluding lib/. (Building
+'' lib/ needs clang; the scaffold is built and tested by hand, and in its repository's CI.)
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/nn/store
+'' CLEAN: build/.pkgt/nn
+'' ARGS: new --lib --natives build/.pkgt/nn/demo
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: csrc/ (demo.c, build-natives.sh), .github/workflows/natives.yml
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/tiko.toml :: exclude = ["lib"]\nnatives = ["windows-x86_64", "linux-x86_64", "macos-arm64"]\nnative-licenses = ["MIT"]
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/demo/demo.tiko :: #foreignlib NATIVE dynamic "../lib/demo"
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/csrc/build-natives.sh :: stem="${name}_${target//-/_}"
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/.github/workflows/natives.yml :: NAME: demo
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/.gitignore :: lib/
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/tiko.toml :: [vendor.demo]\nlinks = ["static", "dynamic"]
+'' EXPECT-FILE-HAS: build/.pkgt/nn/demo/.gitattributes :: * text=auto eol=lf

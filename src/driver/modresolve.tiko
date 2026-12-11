@@ -219,7 +219,8 @@ end function
 '' an ELF $ORIGIN or a Mach-O @loader_path looks, so a 'link dynamic' program would not
 '' start: measured, they exit 'cannot open shared object' / 0xC0000135 / dyld's 'Library not
 '' loaded'. Each linked file under pkg/vendor that is a '.dll', a '.so' or a '.dylib' -- or
-'' a Windows import library with its '.dll' beside it -- is copied
+'' a Windows import library with its '.dll' beside it -- and each such file in the package
+'' store or the project's own package (K4's natives) -- is copied
 '' into the output's directory, unless a copy there has the same size and is no older.
 '' Then each file of ctx.runtimeFiles, under its own name. False at the first copy that fails,
 '' naming it.
@@ -232,10 +233,19 @@ function CopyVendorLibs _
     dim as string outDir = DirOfFile( AbsPath( outPath ) )
     '' ...and as the output is spelled, for what the build observer is told.
     dim as string outSpelled = DirOfFile( outPath )
+    '' ...AND A PACKAGE'S PREBUILT NATIVES (PACKAGES-0.2.1 §4.4, K4): its lib/ in the package
+    '' store, or in the project's own package -- a native package testing itself.
+    dim as string dirs( 0 to 2 )
+    dirs( 0 ) = vdir
+    if len( ctx.pkgStoreRoot ) > 0 then dirs( 1 ) = NormPath( AbsPath( ctx.pkgStoreRoot ) ) & "/"
+    if len( ctx.pkgRootDir ) > 0 then dirs( 2 ) = NormPath( AbsPath( ctx.pkgRootDir ) ) & "/"
     for each lf as string in ctx.link.pragmaLibFiles
-        if len( vdir ) = 0 then exit for
         dim as string src = NormPath( AbsPath( lf ) )
-        if SamePath_( left( src, len( vdir ) ), vdir ) = false then continue for
+        dim as boolean under = false
+        for d as int32 = 0 to 2
+            if (len( dirs( d ) ) > 0) andalso SamePath_( left( src, len( dirs( d ) ) ), dirs( d ) ) then under = true
+        next
+        if under = false then continue for
         dim as string low = Tko.Text.LowerAscii( src )
         dim as string run_ = ""
         if (right( low, 4 ) = ".dll") orelse (right( low, 3 ) = ".so") orelse (instr( low, ".so." ) > 0) _

@@ -120,7 +120,7 @@ private function AddNode_ _
     ctx.pkgNodeTag.Push( tag ) : ctx.pkgNodeRev.Push( rev ) : ctx.pkgNodeTree.Push( tree )
     ctx.pkgNodeBase.Push( base_ ) : ctx.pkgNodeDir.Push( "" ) : ctx.pkgNodeDeps.Push( "" )
     ctx.pkgNodeChain.Push( ChainRootOf( id ) )
-    ctx.pkgNodeVersion.Push( "" ) : ctx.pkgNodeIndex.Push( "" )
+    ctx.pkgNodeVersion.Push( "" ) : ctx.pkgNodeIndex.Push( "" ) : ctx.pkgNodeNatives.Push( "" )
     return ctx.pkgNodeId.Count - 1
 end function
 
@@ -269,6 +269,24 @@ private function LockText_( byref ctx as Tko.CompilerContext, byref rootsWithId 
             t &= iif( k > 0, ", ", "" ) & Q_( ds[k] )
         next
         t &= "]" & chr( 10 )
+        '' EVERY TARGET'S NATIVES (K4): the lock is the same whatever the build targets.
+        if len( ctx.pkgNodeNatives[i] ) > 0 then
+            dim as StrVec ns
+            dim as string nv = ctx.pkgNodeNatives[i]
+            dim as int32 ns_ = 1
+            while ns_ <= len( nv )
+                dim as int32 e = instr( ns_, nv, chr( 10 ) )
+                if e = 0 then e = len( nv ) + 1
+                ns.Push( mid( nv, ns_, e - ns_ ) )
+                ns_ = e + 1
+            wend
+            SortStr_( ns )
+            t &= "natives = ["
+            for k as int32 = 0 to ns.Count - 1
+                t &= iif( k > 0, ", ", "" ) & Q_( ns[k] )
+            next
+            t &= "]" & chr( 10 )
+        end if
     next
     return t
 end function
@@ -314,7 +332,10 @@ private function ReadLock_ _
         end if
         Tko.Toml.DocGet( d, p & "tag", kind, tag )
         Tko.Toml.DocGet( d, p & "deps", kind, deps )
+        dim as string nats
+        Tko.Toml.DocGet( d, p & "natives", kind, nats )
         AddNode_( ctx, id, k_, src, tag, rev, tree, "" )
+        ctx.pkgNodeNatives[ctx.pkgNodeNatives.Count - 1] = nats
         ctx.pkgNodeDeps[ctx.pkgNodeDeps.Count - 1] = deps
         ctx.pkgNodeVersion[ctx.pkgNodeVersion.Count - 1] = ver
         ctx.pkgNodeIndex[ctx.pkgNodeIndex.Count - 1] = idx
@@ -332,6 +353,93 @@ end function
 '' ------------------------------------------------------------------ fetching
 
 '' The node into the store, verified; offline, only what is already there (TKO1361).
+'' An index node's mirror copy of one asset: <mirror><owner>.<name>-<version>/<file>.
+private function MirrorLoc_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref file_ as string ) as string
+    dim as string m = IndexMirror( ctx, root, ctx.pkgNodeIndex[i] )
+    if len( m ) = 0 then return ""
+    dim as string on_ = ctx.pkgNodeId[i]
+    on_ = left( on_, instr( on_, "/" ) - 1 ) & "." & mid( on_, instr( on_, "/" ) + 1 )
+    return m & on_ & "-" & ctx.pkgNodeVersion[i] & "/" & file_
+end function
+
+'' THE ORIGIN, THEN THE MIRROR: an index node's asset fetched quietly from where its entry
+'' says; failing that -- gone, moved, another tree -- from the index's mirror, reported
+'' normally, with the origin's failure beside it when that fails too.
+private function OriginOrMirror_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref lname as string, _
+      byref loc as string, byref tree as string, byref entry_ as string, byref target as string ) as boolean
+    dim as boolean ok
+    ctx.pkgQuiet = true
+    ctx.pkgQuietWhy = ""
+    if len( target ) = 0 then
+        ok = FetchUrl( ctx, root, lname, loc, tree, entry_ )
+    else
+        ok = FetchNative( ctx, root, lname, loc, tree, entry_, target )
+    end if
+    ctx.pkgQuiet = false
+    if ok then return true
+    dim as string originWhy = ctx.pkgQuietWhy
+    dim as string mloc = MirrorLoc_( ctx, root, i, iif( len( target ) = 0, "source", target ) & ".tar.gz" )
+    if len( mloc ) > 0 then
+        ctx.pkgQuiet = true
+        if len( target ) = 0 then
+            ok = FetchUrl( ctx, root, lname, mloc, tree, entry_ )
+        else
+            ok = FetchNative( ctx, root, lname, mloc, tree, entry_, target )
+        end if
+        ctx.pkgQuiet = false
+        if ok then return true
+        ctx.diags.ReportGlobal( Tko.TKO1365, loc, originWhy & "; then the mirror: " & ctx.pkgQuietWhy )
+        return false
+    end if
+    ctx.diags.ReportGlobal( Tko.TKO1365, loc, originWhy )
+    return false
+end function
+
+'' THE BUILD TARGET'S NATIVES of an index node that ships any (K4): fetched into its entry when
+'' its sidecar is missing; TKO1376 when it ships none for this target.
+private function EnsureNative_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref lname as string, _
+      byref locked_ as boolean, byref forTarget as string = "" ) as boolean
+    dim as string nats = ctx.pkgNodeNatives[i]
+    if len( nats ) = 0 then return true
+    dim as string target = iif( len( forTarget ) > 0, forTarget, NativeTarget( ctx ) )
+    dim as string have = "", one = ""
+    dim as StrVec tgts
+    dim as int32 st = 1
+    while st <= len( nats )
+        dim as int32 e = instr( st, nats, chr( 10 ) )
+        if e = 0 then e = len( nats ) + 1
+        dim as string it = mid( nats, st, e - st )
+        st = e + 1
+        dim as int32 eq = instr( it, "=" )
+        tgts.Push( left( it, eq - 1 ) )
+        if left( it, eq - 1 ) = target then one = mid( it, eq + 1 )
+    wend
+    SortStr_( tgts )
+    for each t as string in tgts
+        have &= iif( len( have ) > 0, ", ", "" ) & t
+    next
+    if len( one ) = 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1376, ctx.pkgNodeId[i] & " " & ctx.pkgNodeVersion[i], target, have )
+        return false
+    end if
+    dim as int32 h = instrrev( one, "#" )
+    dim as string url = left( one, h - 1 ), tree = mid( one, h + 1 )
+    if NativeHave( ctx.pkgNodeDir[i], target, tree ) then return true
+    if ctx.options.pkgOffline then
+        ctx.diags.ReportGlobal( Tko.TKO1361, lname & " (" & ctx.pkgNodeId[i] & ", its " & target & " natives)" )
+        return false
+    end if
+    if locked_ = false then
+        if StoreLockTake( ctx, root, ctx.pkgNodeId[i] ) = false then return false
+        locked_ = true
+    end if
+    dim as string entry_ = ctx.pkgNodeDir[i]
+    return OriginOrMirror_( ctx, root, i, lname, IndexSource( ctx.pkgNodeIndex[i], url ), tree, entry_, target )
+end function
+
 private function Ensure_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref lname as string, _
       byref locked_ as boolean ) as boolean
@@ -346,7 +454,7 @@ private function Ensure_ _
     if EntryTree( entry_, have ) andalso ((len( ctx.pkgNodeTree[i] ) = 0) orelse (have = ctx.pkgNodeTree[i])) then
         ctx.pkgNodeDir[i] = entry_
         ctx.pkgNodeTree[i] = have
-        return true
+        return EnsureNative_( ctx, root, i, lname, locked_ )
     end if
     if ctx.options.pkgOffline then
         ctx.diags.ReportGlobal( Tko.TKO1361, lname & " (" & ctx.pkgNodeId[i] & ")" )
@@ -362,7 +470,7 @@ private function Ensure_ _
     if ctx.pkgNodeKind[i] = "url" then
         ok = FetchUrl( ctx, root, lname, ctx.pkgNodeSource[i], tree, entry_ )
     elseif ctx.pkgNodeKind[i] = "index" then
-        ok = FetchUrl( ctx, root, lname, IndexSource( ctx.pkgNodeIndex[i], ctx.pkgNodeSource[i] ), tree, entry_ )
+        ok = OriginOrMirror_( ctx, root, i, lname, IndexSource( ctx.pkgNodeIndex[i], ctx.pkgNodeSource[i] ), tree, entry_, "" )
     else
         ok = FetchGit( ctx, root, lname, ctx.pkgNodeSource[i], ctx.pkgNodeId[i], rev, tree, entry_ )
     end if
@@ -370,7 +478,7 @@ private function Ensure_ _
     ctx.pkgNodeDir[i] = entry_
     ctx.pkgNodeTree[i] = tree
     ctx.pkgNodeRev[i] = rev
-    return true
+    return EnsureNative_( ctx, root, i, lname, locked_ )
 end function
 
 '' Where a node's own relative locations lead: the directory its archive or repository is in.
@@ -464,6 +572,11 @@ private function Resolve_ _
         dim as int32 n = AddNode_( ctx, id, "index", PkgField( sv, 3 ), "", "", PkgField( sv, 4 ), "" )
         ctx.pkgNodeVersion[n] = PkgField( sv, 1 )
         ctx.pkgNodeIndex[n] = written
+        dim as string nats = PkgField( sv, 7 )
+        for c as int32 = 0 to len( nats ) - 1
+            if nats[c] = 1 then nats[c] = 10
+        next
+        ctx.pkgNodeNatives[n] = nats
         if PkgField( sv, 5 ) = "1" then
             ctx.diags.ReportGlobal( Tko.TKO1372, id, PkgField( sv, 1 ), "tiko.lock keeps it; 'tiko update " & _
                                     mid( id, instr( id, "/" ) + 1 ) & "' moves off it" )
@@ -482,8 +595,18 @@ private sub ClearNodes_( byref ctx as Tko.CompilerContext )
     ctx.pkgNodeId.Clear( ) : ctx.pkgNodeKind.Clear( ) : ctx.pkgNodeSource.Clear( ) : ctx.pkgNodeTag.Clear( )
     ctx.pkgNodeRev.Clear( ) : ctx.pkgNodeTree.Clear( ) : ctx.pkgNodeBase.Clear( ) : ctx.pkgNodeDir.Clear( )
     ctx.pkgNodeDeps.Clear( ) : ctx.pkgNodeChain.Clear( ) : ctx.pkgNodeVersion.Clear( ) : ctx.pkgNodeIndex.Clear( )
+    ctx.pkgNodeNatives.Clear( )
     ctx.pkgFetchFrom.Clear( ) : ctx.pkgFetchName.Clear( ) : ctx.pkgFetchNode.Clear( )
 end sub
+
+'' ONE TARGET'S NATIVES of a locked node, into its store entry ('tiko vendor', which keeps
+'' every target's): true when the node ships none at all.
+function NodeNative( byref ctx as Tko.CompilerContext, byval i as int32, byref target as string ) as boolean
+    dim as boolean locked_ = false
+    dim as boolean ok = EnsureNative_( ctx, ctx.pkgStoreRoot, i, ctx.pkgNodeId[i], locked_, target )
+    if locked_ then StoreLockRelease( ctx )
+    return ok
+end function
 
 function LockStep _
     ( byref ctx as Tko.CompilerContext, byref rootDir as string, byref m as Tko.Modules.Manifest ) as boolean
@@ -495,8 +618,12 @@ function LockStep _
     dim as boolean haveLock = Tko.DiskCache.ReadAll( lockPath, text_ )
     if (roots.Count = 0) andalso (haveLock = false) then return true
 
-    '' THE STORE: TIKO_PKGSTORE or the user's cache; else, warned, one below the package.
-    dim as string root = StoreRoot( "" )
+    '' THE STORE: the project's vendor/ when 'tiko vendor' made one (K4); else TIKO_PKGSTORE or
+    '' the user's cache; else, warned, one below the package.
+    dim as string root = ""
+    dim as string vend = Tko.Modules.JoinPath( rootDir, "vendor" )
+    if fs.IsFile( Tko.Modules.JoinPath( vend, VENDOR_MARKER ) ) then root = Tko.Modules.AbsPath( vend )
+    if len( root ) = 0 then root = StoreRoot( "" )
     if len( root ) = 0 then
         dim as string local_ = Tko.Modules.JoinPath( rootDir, "out/pkgstore" )
         ctx.diags.ReportGlobal( Tko.TKO1368, "no TIKO_PKGSTORE and no user cache directory; using " & local_ )
@@ -506,6 +633,7 @@ function LockStep _
             return false
         end if
     end if
+    ctx.pkgStoreRoot = root
 
     '' IS THE LOCK CURRENT? Its [[root]] set, ids aside, against the manifests'.
     dim as StrVec lroots, want, have, keep

@@ -61,6 +61,19 @@ declare function FetchGit _
       byref entryDir as string ) as boolean
 
 '' Re-hash an entry and compare it with its .tree (tiko fetch --verify): TKO1364 when not.
+'' PREBUILT NATIVES (K4): whether an entry has a target's asset (tree "" = any), the files
+'' every asset put in it, and the fetch of one asset into an entry (PACKAGES-0.2.1 §4.4).
+declare function NativeTarget( byref ctx as Tko.CompilerContext ) as string
+declare function NativeTree( byref entryDir as string, byref target as string, byref tree as string ) as boolean
+declare function SaveAsset _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref loc as string, byref outFile as string, _
+      byref why as string ) as boolean
+declare function NativeHave( byref entryDir as string, byref target as string, byref tree as string ) as boolean
+declare sub NativeFiles( byref entryDir as string, byref files as StrVec )
+declare function FetchNative _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, byref loc as string, _
+      byref tree as string, byref entryDir as string, byref target as string ) as boolean
+
 declare function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
 
 end namespace

@@ -140,6 +140,7 @@
   - [Visibility](modules/visibility.md)
   - [Re-exporting](modules/reexport.md)
   - [Packages](modules/packages.md)
+  - [Packages from the Index](modules/index-packages.md)
   - [Documenting a module](modules/documenting.md)
   - [Namespaces](modules/namespaces.md)
 - [The Preprocessor](preprocessor/index.md)

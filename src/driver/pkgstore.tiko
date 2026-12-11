@@ -125,12 +125,28 @@ end sub
 
 '' Hash the extracted tree with its own manifest's excludes and, when it is the one expected
 '' (or expected is "", a first resolve), move it into entryDir and write the .tree last.
+'' A FETCH THAT MAY FALL BACK (the mirror, PACKAGES-0.2.1 §4.6) fails quietly: with
+'' ctx.pkgQuiet set, a failure's text goes to ctx.pkgQuietWhy instead of the diagnostics,
+'' so the caller can try the mirror and report the origin's failure only when both fail.
+private sub Rep_( byref ctx as Tko.CompilerContext, byval id as Tko.DiagId, byref a0 as string, _
+                  byref a1 as string = "", byref a2 as string = "" )
+    if ctx.pkgQuiet then
+        dim as string t = a0
+        '' A download's own text already names the location.
+        if len( a1 ) > 0 then t = iif( instr( a1, a0 ) > 0, a1, a0 & ": " & a1 )
+        if len( a2 ) > 0 then t &= " (expected " & a2 & ")"
+        ctx.pkgQuietWhy = t
+        exit sub
+    end if
+    ctx.diags.ReportGlobal( id, a0, a1, a2 )
+end sub
+
 private function Settle_ _
     ( byref ctx as Tko.CompilerContext, byref lname as string, byref what as string, _
       byref pkgDir as string, byref expected as string, byref entryDir as string, _
       byref treeOut as string ) as boolean
     if Tko.Modules.HasManifest( pkgDir ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1367, what, "it has no tiko.toml at its root (after its top directory)" )
+        Rep_( ctx, Tko.TKO1367, what, "it has no tiko.toml at its root (after its top directory)" )
         return false
     end if
     dim as Tko.Modules.Manifest m
@@ -138,11 +154,11 @@ private function Settle_ _
     dim as StrVec lines_
     dim as string id, why
     if TreeHashDir( pkgDir, m.excludes, lines_, id, why ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1367, what, why )
+        Rep_( ctx, Tko.TKO1367, what, why )
         return false
     end if
     if (len( expected ) > 0) andalso (id <> expected) then
-        ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & what & ")", id, expected )
+        Rep_( ctx, Tko.TKO1364, "'" & lname & "' (" & what & ")", id, expected )
         return false
     end if
     treeOut = id
@@ -153,11 +169,11 @@ private function Settle_ _
     TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( entryDir ) )
     var mv = fs.MoveFile( pkgDir, entryDir )
     if mv.IsOk( ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1365, what, "cannot move it into the store: " & mv.Failure( ).Message( ) )
+        Rep_( ctx, Tko.TKO1365, what, "cannot move it into the store: " & mv.Failure( ).Message( ) )
         return false
     end if
     if Tko.DiskCache.Commit( entryDir & ".tree", id & chr( 10 ), ctx.pkgTmpSerial ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1365, what, "cannot write " & entryDir & ".tree" )
+        Rep_( ctx, Tko.TKO1365, what, "cannot write " & entryDir & ".tree" )
         return false
     end if
     return true
@@ -188,7 +204,7 @@ private function Extract_ _
     dim as containers.Array( of ustring ) files
     dim as archive.ArcResultLong r = archive.ExtractTar( tarData, dest, o, files )
     if r.IsOk( ) = false then
-        ctx.diags.ReportGlobal( Tko.TKO1367, what, r.Failure( ).Message( ) )
+        Rep_( ctx, Tko.TKO1367, what, r.Failure( ).Message( ) )
         return false
     end if
     return true
@@ -205,11 +221,11 @@ function FetchUrl _
     dim as string why
     dim as boolean ok = Download_( ctx, loc, tmp, gz, why )
     if ok = false then
-        ctx.diags.ReportGlobal( Tko.TKO1365, loc, why )
+        Rep_( ctx, Tko.TKO1365, loc, why )
     else
         dim as archive.ArcResultLong g = archive.Gunzip( gz, tarData )
         if g.IsOk( ) = false then
-            ctx.diags.ReportGlobal( Tko.TKO1367, loc, g.Failure( ).Message( ) )
+            Rep_( ctx, Tko.TKO1367, loc, g.Failure( ).Message( ) )
             ok = false
         end if
     end if
@@ -360,6 +376,147 @@ function FetchGit _
     return ok
 end function
 
+'' ------------------------------------------------------------------ prebuilt natives
+
+'' The target natives are fetched for: the build's (-target), win64 spelled as the index does.
+function NativeTarget( byref ctx as Tko.CompilerContext ) as string
+    dim as string t = Tko.TargetName( ctx.options.target )
+    if t = "win64" then t = "windows-x86_64"
+    return t
+end function
+
+'' The tree of a target's asset in an entry, from its sidecar; false when there is none.
+function NativeTree( byref entryDir as string, byref target as string, byref tree as string ) as boolean
+    dim as string t
+    tree = ""
+    if Tko.DiskCache.ReadAll( entryDir & ".native-" & target, t ) = false then return false
+    dim as int32 nl = instr( t, chr( 10 ) )
+    tree = trim( iif( nl > 0, left( t, nl - 1 ), t ), any chr( 9, 13, 32 ) )
+    return len( tree ) > 0
+end function
+
+'' An asset's bytes, as downloaded, into a file (the mirror job): false with why when not.
+function SaveAsset _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref loc as string, byref outFile as string, _
+      byref why as string ) as boolean
+    dim as string tmp = TmpDir_( ctx, root )
+    dim as containers.Array( of ubyte ) bytes
+    dim as boolean ok = Download_( ctx, loc, tmp, bytes, why )
+    if ok then
+        TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( outFile ) )
+        var w = fs.WriteAllBytes( outFile, bytes )
+        if w.IsOk( ) = false then
+            why = w.Failure( ).Message( )
+            ok = false
+        end if
+    end if
+    RemoveTree_( tmp )
+    return ok
+end function
+
+'' A target's native asset is in an entry when its sidecar, '<entry>.native-<target>', names
+'' the expected tree (any, when tree is ""): the tree on line 1, then the asset's files.
+function NativeHave( byref entryDir as string, byref target as string, byref tree as string ) as boolean
+    dim as string t
+    if Tko.DiskCache.ReadAll( entryDir & ".native-" & target, t ) = false then return false
+    dim as int32 nl = instr( t, chr( 10 ) )
+    dim as string have = trim( iif( nl > 0, left( t, nl - 1 ), t ), any chr( 9, 13, 32 ) )
+    return (len( have ) > 0) andalso ((len( tree ) = 0) orelse (have = tree))
+end function
+
+'' Every file the entry's native assets put in it, from their sidecars (any target).
+sub NativeFiles( byref entryDir as string, byref files as StrVec )
+    files.Clear( )
+    dim as string parent = Tko.Modules.DirOfFile( entryDir )
+    dim as string base_ = mid( entryDir, len( parent ) + 2 )
+    dim as containers.Array( of fs.DirEntry ) es
+    if fs.ListDir( parent, es ).IsOk( ) = false then exit sub
+    for k as int32 = 0 to es.Count - 1
+        dim as string nm = es[k].Name( )
+        if left( nm, len( base_ ) + 8 ) <> base_ & ".native-" then continue for
+        dim as string t
+        if Tko.DiskCache.ReadAll( parent & "/" & nm, t ) = false then continue for
+        dim as int32 st = instr( t, chr( 10 ) ) + 1
+        while (st > 1) andalso (st <= len( t ))
+            dim as int32 e = instr( st, t, chr( 10 ) )
+            if e = 0 then e = len( t ) + 1
+            dim as string f = trim( mid( t, st, e - st ), any chr( 13, 32 ) )
+            if len( f ) > 0 then files.Push( f )
+            st = e + 1
+        wend
+    next
+end sub
+
+'' FETCH A TARGET'S NATIVE ASSET into an entry: a .tar.gz of regular files under lib/ (no top
+'' directory), its tree checked, its files copied in beside the package's own -- where
+'' '#foreignlib "../lib/x"' in a module looks -- and listed in the sidecar, which VerifyEntry
+'' reads to leave them out of the source's tree.
+function FetchNative _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, byref loc as string, _
+      byref tree as string, byref entryDir as string, byref target as string ) as boolean
+    if NativeHave( entryDir, target, tree ) then return true
+    dim as string what = loc & " (" & target & ")"
+    dim as string tmp = TmpDir_( ctx, root )
+    dim as containers.Array( of ubyte ) gz, tarData
+    dim as string why
+    dim as boolean ok = Download_( ctx, loc, tmp, gz, why )
+    if ok = false then
+        Rep_( ctx, Tko.TKO1365, loc, why )
+    else
+        dim as archive.ArcResultLong g = archive.Gunzip( gz, tarData )
+        if g.IsOk( ) = false then
+            Rep_( ctx, Tko.TKO1367, loc, g.Failure( ).Message( ) )
+            ok = false
+        end if
+    end if
+    dim as string dir_ = tmp & "/native"
+    if ok then ok = Extract_( ctx, loc, tarData, 0, dir_ )
+    dim as StrVec lines_, none_, files
+    dim as string id
+    if ok then
+        if TreeHashDir( dir_, none_, lines_, id, why ) = false then
+            Rep_( ctx, Tko.TKO1367, what, why )
+            ok = false
+        end if
+    end if
+    if ok then
+        for each l as string in lines_
+            dim as int32 sp = instr( l, "  " )
+            dim as string f = trim( mid( l, sp + 2 ), any chr( 10, 13 ) )
+            if left( f, 4 ) <> "lib/" then
+                Rep_( ctx, Tko.TKO1367, what, "'" & f & "' is not under lib/: a native asset holds lib/ only" )
+                ok = false
+                exit for
+            end if
+            files.Push( f )
+        next
+    end if
+    if ok andalso (len( tree ) > 0) andalso (id <> tree) then
+        Rep_( ctx, Tko.TKO1364, "'" & lname & "' (" & what & ")", id, tree )
+        ok = false
+    end if
+    if ok then
+        dim as string list_ = id & chr( 10 )
+        for each f as string in files
+            dim as string dst = entryDir & "/" & f
+            TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( dst ) )
+            var cp = fs.CopyFile( dir_ & "/" & f, dst, true )
+            if cp.IsOk( ) = false then
+                Rep_( ctx, Tko.TKO1365, what, "cannot copy " & f & " into the store: " & cp.Failure( ).Message( ) )
+                ok = false
+                exit for
+            end if
+            list_ &= f & chr( 10 )
+        next
+        if ok andalso (Tko.DiskCache.Commit( entryDir & ".native-" & target, list_, ctx.pkgTmpSerial ) = false) then
+            Rep_( ctx, Tko.TKO1365, what, "cannot write " & entryDir & ".native-" & target )
+            ok = false
+        end if
+    end if
+    RemoveTree_( tmp )
+    return ok
+end function
+
 function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
     dim as string want
     if EntryTree( entryDir, want ) = false then
@@ -368,9 +525,16 @@ function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, b
     end if
     dim as Tko.Modules.Manifest m
     if Tko.Modules.LoadManifest( ctx, entryDir, m ) = false then return false
-    dim as StrVec lines_
+    dim as StrVec lines_, ex, nat
+    for each e as string in m.excludes
+        ex.Push( e )
+    next
+    NativeFiles( entryDir, nat )
+    for each f as string in nat
+        ex.Push( f )
+    next
     dim as string id, why
-    if TreeHashDir( entryDir, m.excludes, lines_, id, why ) = false then
+    if TreeHashDir( entryDir, ex, lines_, id, why ) = false then
         ctx.diags.ReportGlobal( Tko.TKO1367, entryDir, why )
         return false
     end if

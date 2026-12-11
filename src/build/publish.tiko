@@ -22,6 +22,7 @@
 #include once "build/plan.ti"
 #include once "build/pkgcmd.ti"
 #include once "build/publish.ti"
+#include once "build/newtemplates.ti"
 #include once "driver/driver.ti"
 #include once "driver/manifest.ti"
 #include once "driver/modresolve.ti"
@@ -42,7 +43,31 @@ const PKG_INDEX_REPO as string = "PaulSquires/tiko-packages"
 '' What [package] says, read from the TOML itself: Manifest keeps none of it.
 type PubInfo_
     as string name, owner, version, license, description, tiko, repository, keywords
+    '' K4: natives (the targets, LF-joined) and native-licenses (quoted, comma-joined); and a
+    '' yank (--yank/--unyank <version>) instead of a new version.
+    as string natives, nativeLicenses, yank
+    as boolean unyank
 end type
+
+'' The targets a native asset may be for (PACKAGES-0.2.1 §4.4).
+private function NativeTargetKnown_( byref t as string ) as boolean
+    select case t
+    case "windows-x86_64", "linux-x86_64", "macos-arm64", "linux-arm64" : return true
+    end select
+    return false
+end function
+
+'' An LF-joined list's items.
+private sub SplitLf_( byref t as string, byref out_ as StrVec )
+    out_.Clear( )
+    dim as int32 st = 1
+    while st <= len( t )
+        dim as int32 e = instr( st, t, chr( 10 ) )
+        if e = 0 then e = len( t ) + 1
+        if e > st then out_.Push( mid( t, st, e - st ) )
+        st = e + 1
+    wend
+end sub
 
 private function Q_( byref s as string ) as string
     dim as string r = ""
@@ -99,6 +124,16 @@ private function ReadInfo_( byref dir_ as string, byref info as PubInfo_, byref 
             info.keywords &= iif( len( info.keywords ) > 0, ", ", "" ) & Q_( mid( kw, st, e - st ) )
             st = e + 1
         wend
+    end if
+    info.natives = ""
+    if Tko.Toml.DocGet( d, "package.natives", kind, kw ) andalso (kind = "a") then info.natives = kw
+    info.nativeLicenses = ""
+    if Tko.Toml.DocGet( d, "package.native-licenses", kind, kw ) andalso (kind = "a") then
+        dim as StrVec ls
+        SplitLf_( kw, ls )
+        for each l as string in ls
+            info.nativeLicenses &= iif( len( info.nativeLicenses ) > 0, ", ", "" ) & Q_( l )
+        next
     end if
     info.name = lcase( info.name )
     return true
@@ -171,7 +206,7 @@ end sub
 '' imports each public module; one in-process front-end run (no link) of it.
 private function CompileCheck_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byref pkgDir as string, byref name_ as string, _
-      byref mods as StrVec, byref nfail as int32 ) as boolean
+      byref mods as StrVec, byref nfail as int32, byval link_ as boolean = false ) as boolean
     if mods.Count = 0 then
         Fail_( ctx, nfail, name_, "it has no public module (a directory with a '#module' file)" )
         return false
@@ -192,14 +227,21 @@ private function CompileCheck_ _
     TKO_DISCARD Tko.DiskCache.Commit( tmp & "/main.tiko", main_, 0 )
     dim as Tko.StrVec args
     args.Push( tmp & "/main.tiko" )
-    args.Push( "--frontend-only" )
+    '' A PACKAGE WITH NATIVES links, against this target's prebuilt library (K4): the frontend
+    '' alone would not see a missing symbol or library.
+    if link_ then
+        args.Push( "-o" ) : args.Push( tmp & "/pubcheck.exe" )
+    else
+        args.Push( "--frontend-only" )
+    end if
     args.Push( "--color=never" )
     if len( ctx.options.pkgIndex ) > 0 then
         args.Push( "--index" ) : args.Push( ctx.options.pkgIndex )
     end if
     dim as int32 rc = Tko.Driver.Run( args )
     if rc <> 0 then
-        Fail_( ctx, nfail, name_, "importing its modules (" & mods.Count & ") does not compile; the program is " & tmp & "/main.tiko" )
+        Fail_( ctx, nfail, name_, "importing its modules (" & mods.Count & ") does not " & iif( link_, "build", "compile" ) & _
+               "; the program is " & tmp & "/main.tiko" )
         return false
     end if
     TKO_DISCARD fs.RemoveDirAll( tmp )
@@ -268,6 +310,73 @@ private function Run_( byref exe as string, byref args as string, byref logPath 
     return rc
 end function
 
+'' A YANK (K4): 'yanked = true' added to a published version's [[version]] block, or taken
+'' away (--unyank); nothing else in the entry changes, so 'validate' sees only that flag.
+private function YankEdit_ _
+    ( byref ctx as Tko.CompilerContext, byref p as string, byref relp as string, byref info as PubInfo_, _
+      byref nfail as int32 ) as boolean
+    dim as string t
+    if Tko.DiskCache.ReadAll( p, t ) = false then
+        Fail_( ctx, nfail, relp, "is not in the index: " & info.owner & "/" & info.name & " was never published" )
+        return false
+    end if
+    dim as StrVec ls
+    dim as int32 st = 1
+    while st <= len( t )
+        dim as int32 e = instr( st, t, chr( 10 ) )
+        if e = 0 then e = len( t ) + 1
+        ls.Push( mid( t, st, e - st ) )
+        st = e + 1
+    wend
+    '' The block: from its 'v = "<version>"' line back to [[version]], on to the next table.
+    dim as int32 vline = -1
+    for i as int32 = 0 to ls.Count - 1
+        dim as string l = trim( ls[i] )
+        if (left( l, 1 ) = "v") andalso (trim( mid( l, 2 ) ) = "= " & Q_( info.yank )) then vline = i
+        if (vline < 0) andalso (l = "v = " & Q_( info.yank )) then vline = i
+    next
+    if vline < 0 then
+        Fail_( ctx, nfail, info.owner & "/" & info.name & " " & info.yank, "the index has no such version" )
+        return false
+    end if
+    dim as int32 last = ls.Count - 1, ylin = -1
+    for i as int32 = vline + 1 to ls.Count - 1
+        dim as string l = trim( ls[i] )
+        if left( l, 1 ) = "[" then
+            last = i - 1
+            exit for
+        end if
+        if left( l, 7 ) = "yanked " orelse left( l, 7 ) = "yanked=" then ylin = i
+    next
+    while (last > vline) andalso (len( trim( ls[last] ) ) = 0)
+        last -= 1
+    wend
+    dim as boolean isY = (ylin >= 0) andalso (instr( ls[ylin], "true" ) > 0)
+    if info.unyank then
+        if isY = false then
+            Fail_( ctx, nfail, info.owner & "/" & info.name & " " & info.yank, "is not yanked" )
+            return false
+        end if
+    elseif isY then
+        Fail_( ctx, nfail, info.owner & "/" & info.name & " " & info.yank, "is already yanked" )
+        return false
+    end if
+    dim as string out_ = ""
+    for i as int32 = 0 to ls.Count - 1
+        if i = ylin then continue for
+        out_ &= ls[i]
+        if (i = last) andalso (info.unyank = false) then out_ &= chr( 10 ) & "yanked = true"
+        if i < ls.Count - 1 then out_ &= chr( 10 )
+    next
+    if right( t, 1 ) = chr( 10 ) then out_ &= chr( 10 )
+    if Tko.DiskCache.Commit( p, out_, 0 ) = false then
+        Fail_( ctx, nfail, p, "cannot write it" )
+        return false
+    end if
+    print iif( info.unyank, "unyanked ", "yanked " ) & info.owner & "/" & info.name & " " & info.yank & " in " & relp
+    return true
+end function
+
 '' WRITE the entry into an index checkout: append the version, or a new file; and the owner
 '' file when there is none (its numeric GitHub id from --owner-id or 'gh api user').
 private function Write_ _
@@ -275,6 +384,7 @@ private function Write_ _
       byref block as string, byref head as string, byref nfail as int32 ) as boolean
     dim as string relp = "packages/" & info.owner & "/" & info.name & ".toml"
     dim as string p = dir_ & "/" & relp, have
+    if len( info.yank ) > 0 then return YankEdit_( ctx, p, relp, info, nfail )
     TKO_DISCARD fs.CreateDirAll( dir_ & "/packages/" & info.owner )
     if Tko.DiskCache.ReadAll( p, have ) then
         if right( have, 1 ) <> chr( 10 ) then have &= chr( 10 )
@@ -328,11 +438,13 @@ private function OpenPr_ _
         Fail_( ctx, nfail, PKG_INDEX_REPO, "git clone failed: " & outText )
         return false
     end if
-    dim as string branch = "publish/" & info.owner & "-" & info.name & "-" & info.version
+    dim as string branch = iif( len( info.yank ) > 0, iif( info.unyank, "unyank/", "yank/" ) & info.owner & "-" & info.name & "-" & info.yank, _
+                                "publish/" & info.owner & "-" & info.name & "-" & info.version )
     dim as string g = "-C " & Tko.Spawn.QuoteArg( repo ) & " "
     TKO_DISCARD Run_( "git", g & "checkout -q -b " & branch, tmp & "/co.log", outText )
     if Write_( ctx, a, repo, info, block, head, nfail ) = false then return false
     dim as string title = info.owner & "/" & info.name & " " & info.version
+    if len( info.yank ) > 0 then title = info.owner & "/" & info.name & " " & info.yank & ": " & iif( info.unyank, "unyank", "yank" )
     TKO_DISCARD Run_( "git", g & "add -A", tmp & "/add.log", outText )
     if Run_( "git", g & "commit -q -m " & Tko.Spawn.QuoteArg( title ), tmp & "/commit.log", outText ) <> 0 then
         Fail_( ctx, nfail, "git commit", outText )
@@ -345,6 +457,10 @@ private function OpenPr_ _
     end if
     dim as string body = "Published with 'tiko publish --open-pr'. " & _
                          "A new package or owner waits for review; a new version of an existing package merges itself once 'validate' passes."
+    if len( info.yank ) > 0 then
+        body = "Made with 'tiko publish --" & iif( info.unyank, "unyank", "yank" ) & " " & info.yank & " --open-pr'. " & _
+               "It changes only the version's 'yanked' flag, so it merges itself once 'validate' passes."
+    end if
     if Run_( "gh", "pr create --repo " & PKG_INDEX_REPO & " --base main --head " & iif( own, branch, login & ":" & branch ) & _
              " --title " & Tko.Spawn.QuoteArg( title ) & " --body " & Tko.Spawn.QuoteArg( body ), tmp & "/pr.log", outText ) <> 0 then
         Fail_( ctx, nfail, "gh pr create", outText )
@@ -353,6 +469,56 @@ private function OpenPr_ _
     print "opened " & outText
     TKO_DISCARD fs.RemoveDirAll( tmp )
     return true
+end function
+
+'' A tree's files (TreeHashDir's lines, "<sha>  <path>") copied from one directory to another.
+private function CopyTree_( byref from_ as string, byref lines_ as StrVec, byref to_ as string, byref why as string ) as boolean
+    for each l as string in lines_
+        dim as string f = trim( mid( l, instr( l, "  " ) + 2 ), any chr( 10, 13 ) )
+        TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( to_ & "/" & f ) )
+        var r = fs.CopyFile( from_ & "/" & f, to_ & "/" & f, true )
+        if r.IsOk( ) = false then
+            why = "cannot copy " & f & ": " & r.Failure( ).Message( )
+            return false
+        end if
+    next
+    return true
+end function
+
+'' THE NATIVE ASSETS (K4): each target's fetched and its tree taken; the build target's into
+'' pkgCopy (a copy of the package, so a link sees lib/ as a user's store will), the others
+'' into scratch. natToml: the entry's 'natives = { ... }'. True when the build target's is in.
+private function Natives_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref name_ as string, byref targets as StrVec, _
+      byref urls as StrVec, byref shown as StrVec, byref trees as StrVec, byref pkgCopy as string, _
+      byref natToml as string, byref nfail as int32 ) as boolean
+    dim as string host = Tko.Pkg.NativeTarget( ctx )
+    dim as boolean haveHost = false
+    natToml = ""
+    for k as int32 = 0 to targets.Count - 1
+        dim as string t = targets[k]
+        if NativeTargetKnown_( t ) = false then
+            Fail_( ctx, nfail, "native target '" & t & "'", "is not one of windows-x86_64, linux-x86_64, macos-arm64, linux-arm64" )
+            continue for
+        end if
+        dim as boolean isHost = (t = host) andalso (len( pkgCopy ) > 0)
+        dim as string ent = iif( isHost, pkgCopy, Scratch_( ctx, root, "pubnat" ) )
+        dim as string loc = urls[k]
+        if Tko.Pkg.FetchNative( ctx, root, name_, loc, trees[k], ent, t ) = false then
+            Fail_( ctx, nfail, loc, "the " & t & " asset does not fetch" & iif( len( trees[k] ) > 0, " to its tree", ": is it uploaded to the release?" ) )
+        else
+            dim as string tr
+            TKO_DISCARD Tko.Pkg.NativeTree( ent, t, tr )
+            natToml &= iif( len( natToml ) > 0, ", ", "" ) & t & " = { url = " & Q_( shown[k] ) & ", tree = " & Q_( tr ) & " }"
+            if isHost then haveHost = true
+        end if
+        if isHost = false then
+            TKO_DISCARD fs.RemoveDirAll( ent )
+        end if
+        TKO_DISCARD fs.RemoveFile( ent & ".native-" & t )
+    next
+    natToml = "{ " & natToml & " }"
+    return haveHost
 end function
 
 '' The working tree's id, out/ aside (a build's output is never committed); lines_ for a diff.
@@ -478,10 +644,49 @@ private function Check_ _
         TKO_DISCARD fs.RemoveFile( ent & ".tree" )
     end if
 
-    '' IT COMPILES AS A DEPENDENCY.
+    '' THE NATIVES, from the release (or --natives-base): their trees for the entry.
+    dim as string natToml = "", pkgCopy = ""
+    dim as boolean linkIt = false
+    if len( info.natives ) > 0 then
+        if len( info.nativeLicenses ) = 0 then
+            Fail_( ctx, nfail, "[package] native-licenses", "is required with natives: the SPDX ids of the prebuilt libraries' licences" )
+        end if
+        dim as StrVec targets, urls, shown, trees
+        SplitLf_( info.natives, targets )
+        dim as string tagName = iif( len( a.pkgTag ) > 0, a.pkgTag, "v" & info.version )
+        for each t as string in targets
+            dim as string file_ = info.name & "-" & info.version & "-" & t & ".tar.gz"
+            dim as string u
+            if len( a.pkgNativesBase ) > 0 then
+                u = a.pkgNativesBase & iif( right( a.pkgNativesBase, 1 ) = "/", "", "/" ) & file_
+            elseif (len( ghOwner ) > 0) andalso (len( ghRepo ) > 0) then
+                u = "https://github.com/" & ghOwner & "/" & ghRepo & "/releases/download/" & tagName & "/" & file_
+            else
+                Fail_( ctx, nfail, "the natives", "'repository' is not on github.com: give --natives-base <url>" )
+                exit for
+            end if
+            urls.Push( Tko.Pkg.SourceLocation( u, mdir ) )
+            shown.Push( u )
+            trees.Push( "" )
+        next
+        if urls.Count = targets.Count then
+            pkgCopy = Scratch_( ctx, root, "pubpkg" )
+            if CopyTree_( mdir, wlines, pkgCopy, why ) = false then
+                Fail_( ctx, nfail, "this tree", why )
+                pkgCopy = ""
+            end if
+            linkIt = Natives_( ctx, root, info.name, targets, urls, shown, trees, pkgCopy, natToml, nfail )
+        end if
+    end if
+
+    '' IT COMPILES AS A DEPENDENCY -- and with natives for this target, links.
     dim as StrVec mods
     Modules_( mdir, wlines, mods )
-    CompileCheck_( ctx, root, mdir, info.name, mods, nfail )
+    CompileCheck_( ctx, root, iif( linkIt, pkgCopy, mdir ), info.name, mods, nfail, linkIt )
+    if len( pkgCopy ) > 0 then
+        TKO_DISCARD fs.RemoveDirAll( pkgCopy )
+        TKO_DISCARD fs.RemoveFile( pkgCopy & ".native-" & Tko.Pkg.NativeTarget( ctx ) )
+    end if
 
     if nfail > 0 then
         print "tiko publish: " & nfail & " check" & iif( nfail = 1, "", "s" ) & " failed"
@@ -493,6 +698,10 @@ private function Check_ _
                           "license = " & Q_( info.license ) & chr( 10 ) & "source = " & Q_( source ) & chr( 10 ) & _
                           "tree = " & Q_( tree ) & chr( 10 )
     if len( depsToml ) > 0 then block &= "deps = " & depsToml & chr( 10 )
+    if len( natToml ) > 0 then
+        block &= "native = true" & chr( 10 ) & "natives = " & natToml & chr( 10 ) & _
+                 "native-licenses = [" & info.nativeLicenses & "]" & chr( 10 )
+    end if
     block &= "published = " & Q_( Today_( ) ) & chr( 10 )
     dim as string head = "[package]" & chr( 10 ) & "name = " & Q_( id ) & chr( 10 ) & "description = " & Q_( info.description ) & chr( 10 )
     if len( info.repository ) > 0 then head &= "repository = " & Q_( info.repository ) & chr( 10 )
@@ -608,7 +817,7 @@ private function Verify_( byref a as BuildArgs, byref ctx as Tko.CompilerContext
         for each v as string in vers
             if Tko.Pkg.PkgField( v, 0 ) <> Tko.Pkg.PkgField( b, 0 ) then continue for
             found = true
-            for f as int32 = 0 to 5
+            for f as int32 = 0 to 7
                 if (f <> 4) andalso (Tko.Pkg.PkgField( v, f ) <> Tko.Pkg.PkgField( b, f )) then
                     Fail_( ctx, nfail, id & " " & Tko.Pkg.PkgField( b, 0 ), "a published version changed (only 'yanked' may)" )
                     exit for
@@ -687,11 +896,43 @@ private function Verify_( byref a as BuildArgs, byref ctx as Tko.CompilerContext
             if have = false then same = false
         next
         if same = false then Fail_( ctx, nfail, what, "the entry's deps are not the archive's index dependencies (" & depsToml & ")" )
+        '' THE NATIVES (K4): each asset re-fetched to its tree; the licences stated, and the
+        '' archive's own [package] natives the entry's targets.
+        dim as string nats = Tko.Pkg.PkgField( v, 6 )
+        dim as boolean linkIt = false
+        if (len( nats ) > 0) orelse (len( info.natives ) > 0) then
+            dim as StrVec targets, urls, trees, said
+            dim as int32 ns_ = 1
+            while ns_ <= len( nats )
+                dim as int32 e = instr( ns_, nats, chr( 1 ) )
+                if e = 0 then e = len( nats ) + 1
+                dim as string it = mid( nats, ns_, e - ns_ )
+                ns_ = e + 1
+                dim as int32 eq = instr( it, "=" ), h = instrrev( it, "#" )
+                targets.Push( left( it, eq - 1 ) )
+                urls.Push( Tko.Pkg.IndexSource( written, mid( it, eq + 1, h - eq - 1 ) ) )
+                trees.Push( mid( it, h + 1 ) )
+            wend
+            SplitLf_( info.natives, said )
+            dim as boolean sameT = (said.Count = targets.Count)
+            for each t as string in said
+                dim as boolean have = false
+                for each x as string in targets
+                    if x = t then have = true
+                next
+                if have = false then sameT = false
+            next
+            if sameT = false then Fail_( ctx, nfail, what, "the entry's natives are not the archive's [package] natives" )
+            dim as string lics = Tko.Pkg.PkgField( v, 7 )
+            if len( lics ) = 0 then Fail_( ctx, nfail, what, "an entry with natives needs native-licenses" )
+            dim as string natToml
+            linkIt = Natives_( ctx, root, name_, targets, urls, urls, trees, ent, natToml, nfail )
+        end if
         dim as StrVec lines_, mods
         dim as string tid
         TKO_DISCARD Tko.Pkg.TreeHashDir( ent, pm.excludes, lines_, tid, why )
         Modules_( ent, lines_, mods )
-        CompileCheck_( ctx, root, ent, name_, mods, nfail )
+        CompileCheck_( ctx, root, ent, name_, mods, nfail, linkIt )
     next
     if (nnew = 0) andalso (nfail = 0) then print "tiko publish --verify: " & id & ": no new version (an edit of yanked flags only)"
     if nfail > 0 then
@@ -706,7 +947,7 @@ end function
 
 private function NewLib_( byref a as BuildArgs, byref ctx as Tko.CompilerContext ) as int32
     if (a.newLib = false) orelse (a.words.Count <> 1) then
-        ctx.diags.ReportGlobal( Tko.TKO1375, "tiko new", "write 'tiko new --lib <name>' (a library package; K3 makes no others)" )
+        ctx.diags.ReportGlobal( Tko.TKO1375, "tiko new", "write 'tiko new --lib [--natives] <name>' (a library package; tiko makes no others yet)" )
         return Tko.EXIT_CMDLINE
     end if
     '' A PATH IS ALLOWED ('tiko new --lib work/demo'): the package is its last segment.
@@ -732,19 +973,191 @@ private function NewLib_( byref a as BuildArgs, byref ctx as Tko.CompilerContext
         "[package]" & nl & "name = """ & n & """" & nl & "version = ""0.1.0""" & nl & _
         "description = ""TODO: one line on what " & n & " does""" & nl & "license = ""MIT""" & nl & _
         "repository = ""https://github.com/YOUR-GITHUB-LOGIN/" & n & """" & nl & _
-        "keywords = []" & nl & "tiko = """ & Tko.Pkg.CompilerVersionText( ) & """" & nl & nl & _
-        "[dependencies]" & nl & "# csv = { pkg = ""paulsquires/csv"", version = ""1.0"" }   (tiko add paulsquires/csv)" & nl, 0 )
+        "keywords = []" & nl & "tiko = """ & Tko.Pkg.CompilerVersionText( ) & """" & nl & _
+        iif( a.newNatives, "# lib/ is built (csrc/build-natives.sh) and shipped as release assets, never committed." & nl & _
+             "exclude = [""lib""]" & nl & "natives = [""windows-x86_64"", ""linux-x86_64"", ""macos-arm64""]" & nl & _
+             "native-licenses = [""MIT""]" & nl, "" ) & nl & _
+        "[dependencies]" & nl & "# csv = { pkg = ""paulsquires/csv"", version = ""1.0"" }   (tiko add paulsquires/csv)" & nl & _
+        iif( a.newNatives, nl & "# What #import """ & n & "/" & n & """ link static|dynamic may choose (shared by default)." & nl & _
+             "[vendor." & n & "]" & nl & "links = [""static"", ""dynamic""]" & nl, "" ), 0 )
+    if a.newNatives then
+        '' A C LIBRARY BESIDE THE TIKO (§10): csrc/ built per target into lib/, bound by the module.
+        TKO_DISCARD fs.CreateDirAll( at_ & "/csrc" )
+        TKO_DISCARD fs.CreateDirAll( at_ & "/.github/workflows" )
+        TKO_DISCARD Tko.DiskCache.Commit( at_ & "/csrc/" & n & ".c", _
+            "/* " & n & ": the C the package's prebuilt libraries are made of. */" & nl & _
+            "int " & n & "_answer( void ) { return 42; }" & nl, 0 )
+        TKO_DISCARD Tko.DiskCache.Commit( at_ & "/csrc/build-natives.sh", TplBuildNatives( n ), 0 )
+        TKO_DISCARD Tko.DiskCache.Commit( at_ & "/.github/workflows/natives.yml", TplNativesYml( n ), 0 )
+        TKO_DISCARD Tko.DiskCache.Commit( at_ & "/" & n & "/" & n & ".tiko", _
+            "#module """ & n & """" & nl & nl & "'' " & n & ": the package's first module, imported as """ & n & "/" & n & """." & nl & _
+            "'' Its C is in csrc/, built into lib/ by csrc/build-natives.sh: a shared library by default," & nl & _
+            "'' linked in with '#import """ & n & "/" & n & """ link static'." & nl & nl & _
+            "#if defined( TIKO_LINK_STATIC )" & nl & "    #foreignlib NATIVE static ""../lib/" & n & """" & nl & _
+            "#else" & nl & "    #foreignlib NATIVE dynamic ""../lib/" & n & """" & nl & "#endif" & nl & nl & _
+            "extern ""C""" & nl & "declare function " & n & "_answer( ) as int32" & nl & "end extern" & nl & nl & _
+            "public function Hello( byref who as string ) as string" & nl & _
+            "    return ""hello, "" & who & "" ("" & " & n & "_answer( ) & "")""" & nl & "end function" & nl, 0 )
+    else
     TKO_DISCARD Tko.DiskCache.Commit( at_ & "/" & n & "/" & n & ".tiko", _
         "#module """ & n & """" & nl & nl & "'' " & n & ": the package's first module, imported as """ & n & "/" & n & """." & nl & nl & _
         "public function Hello( byref who as string ) as string" & nl & "    return ""hello, "" & who" & nl & "end function" & nl, 0 )
+    end if
     TKO_DISCARD Tko.DiskCache.Commit( at_ & "/t/" & n & "_test.tiko", _
         "#import ""std/testing""" & nl & "#import """ & n & "/" & n & """" & nl & nl & "test ""Hello greets""" & nl & _
-        "    testing.Expect( " & n & ".Hello( ""tiko"" ) = ""hello, tiko"" )" & nl & "end test" & nl, 0 )
-    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/.gitignore", "out/" & nl, 0 )
+        "    testing.Expect( " & n & ".Hello( ""tiko"" ) = ""hello, tiko" & iif( a.newNatives, " (42)", "" ) & """ )" & nl & "end test" & nl, 0 )
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/.gitignore", "out/" & nl & iif( a.newNatives, "lib/" & nl, "" ), 0 )
+    '' LF EVERYWHERE: a checkout with autocrlf would make this tree another than the tag's
+    '' archive (publish --check compares them), and a CRLF build script fails under bash.
+    TKO_DISCARD Tko.DiskCache.Commit( at_ & "/.gitattributes", "* text=auto eol=lf" & nl, 0 )
     TKO_DISCARD Tko.DiskCache.Commit( at_ & "/README.md", "# " & n & nl & nl & "A tiko package. Use it with:" & nl & nl & _
         "    tiko add YOUR-GITHUB-LOGIN/" & n & nl & nl & "Publish a version: tag it vX.Y.Z, push the tag, then `tiko publish --check --open-pr`." & nl, 0 )
-    print "created " & at_ & "/: tiko.toml, " & n & "/" & n & ".tiko, t/" & n & "_test.tiko"
+    print "created " & at_ & "/: tiko.toml, " & n & "/" & n & ".tiko, t/" & n & "_test.tiko" & _
+          iif( a.newNatives, ", csrc/ (" & n & ".c, build-natives.sh), .github/workflows/natives.yml", "" )
+    if a.newNatives then print "build lib/ for this machine: bash csrc/build-natives.sh " & n & " <target>  (e.g. windows-x86_64)"
     print "next: set 'repository' and 'description' in " & at_ & "/tiko.toml, then 'tiko test' in " & at_ & "/"
+    return Tko.EXIT_OK
+end function
+
+'' ------------------------------------------------------------------ --mirror (the mirror job)
+
+'' THE MIRROR'S COPIES (PACKAGES-0.2.1 §4.6): every version of one package in an index
+'' checkout, its source and native assets downloaded from where the entry says, each checked
+'' against its tree, kept as <out>/<owner>.<name>-<version>/{source,<target>}.tar.gz -- one
+'' release each, made by the index's publish workflow. Versions in --have (one release tag a
+'' line) are skipped: a release, once made, is never remade.
+private function Mirror_( byref a as BuildArgs, byref ctx as Tko.CompilerContext ) as int32
+    if (a.words.Count <> 1) orelse (len( a.pkgOut ) = 0) then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "--mirror", "write: tiko publish --mirror owner/name --index file:<checkout> --out <dir> [--have <file>]" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as string id = a.words[0]
+    dim as int32 sl = instr( id, "/" ), nfail = 0
+    if sl < 2 then
+        ctx.diags.ReportGlobal( Tko.TKO1375, id, "is not owner/name" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as string written = Tko.Pkg.IndexWritten( ctx )
+    dim as string base_ = Tko.Pkg.IndexBase( written )
+    if left( base_, 7 ) <> "file://" then
+        ctx.diags.ReportGlobal( Tko.TKO1375, written, "--mirror reads a checkout: --index file:<dir>" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as string dir_ = mid( base_, 8, len( base_ ) - 8 ), text_, why, have = ""
+    dim as string root = StoreRoot_( dir_ )
+    if len( a.pkgHave ) > 0 then Tko.DiskCache.ReadAll( a.pkgHave, have )
+    have = chr( 10 ) & have & chr( 10 )
+    if Tko.DiskCache.ReadAll( dir_ & "/packages/" & id & ".toml", text_ ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "packages/" & id & ".toml", "not in the checkout" )
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as StrVec vers
+    if Tko.Pkg.EntryVersions( text_, vers, why ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1375, "packages/" & id & ".toml", why )
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as string name_ = mid( id, sl + 1 ), outAbs = Tko.Modules.AbsPath( a.pkgOut )
+    for i as int32 = 0 to len( outAbs ) - 1
+        if outAbs[i] = 92 then outAbs[i] = 47
+    next
+    dim as int32 made = 0
+    for each v as string in vers
+        dim as string tag = left( id, sl - 1 ) & "." & name_ & "-" & Tko.Pkg.PkgField( v, 0 )
+        if instr( have, chr( 10 ) & tag & chr( 10 ) ) > 0 then continue for
+        if instr( have, chr( 10 ) & tag & chr( 13 ) ) > 0 then continue for
+        dim as string vdir = outAbs & "/" & tag
+        dim as int32 before = nfail
+        '' Each asset: its bytes kept, then fetched from the kept copy to its tree.
+        dim as StrVec what, locs, trees, targets
+        what.Push( "source" ) : locs.Push( Tko.Pkg.IndexSource( written, Tko.Pkg.PkgField( v, 2 ) ) )
+        trees.Push( Tko.Pkg.PkgField( v, 3 ) ) : targets.Push( "" )
+        dim as string nats = Tko.Pkg.PkgField( v, 6 )
+        dim as int32 st = 1
+        while st <= len( nats )
+            dim as int32 e = instr( st, nats, chr( 1 ) )
+            if e = 0 then e = len( nats ) + 1
+            dim as string it = mid( nats, st, e - st )
+            st = e + 1
+            dim as int32 eq = instr( it, "=" ), h = instrrev( it, "#" )
+            what.Push( left( it, eq - 1 ) ) : targets.Push( left( it, eq - 1 ) )
+            locs.Push( Tko.Pkg.IndexSource( written, mid( it, eq + 1, h - eq - 1 ) ) )
+            trees.Push( mid( it, h + 1 ) )
+        wend
+        for k as int32 = 0 to what.Count - 1
+            dim as string f = vdir & "/" & what[k] & ".tar.gz"
+            if Tko.Pkg.SaveAsset( ctx, root, locs[k], f, why ) = false then
+                Fail_( ctx, nfail, tag & " " & what[k], locs[k] & ": " & why )
+                exit for
+            end if
+            dim as string ent = Scratch_( ctx, root, "mirror" )
+            dim as boolean ok
+            if len( targets[k] ) = 0 then
+                ok = Tko.Pkg.FetchUrl( ctx, root, name_, "file://" & f, trees[k], ent )
+            else
+                ok = Tko.Pkg.FetchNative( ctx, root, name_, "file://" & f, trees[k], ent, targets[k] )
+            end if
+            TKO_DISCARD fs.RemoveDirAll( ent )
+            TKO_DISCARD fs.RemoveFile( ent & ".tree" )
+            TKO_DISCARD fs.RemoveFile( ent & ".native-" & targets[k] )
+            if ok = false then
+                Fail_( ctx, nfail, tag & " " & what[k], "the origin's bytes are not the entry's tree" )
+                exit for
+            end if
+        next
+        if nfail > before then
+            TKO_DISCARD fs.RemoveDirAll( vdir )
+        else
+            print "mirrored " & tag & " (" & what.Count & " asset" & iif( what.Count = 1, "", "s" ) & ")"
+            made += 1
+        end if
+    next
+    if made = 0 andalso nfail = 0 then print "tiko publish --mirror: " & id & ": nothing new"
+    return iif( nfail > 0, Tko.EXIT_USER_ERROR, Tko.EXIT_OK )
+end function
+
+'' ------------------------------------------------------------------ --yank / --unyank
+
+private function Yank_ _
+    ( byref a as BuildArgs, byval hasM as boolean, byref mdir as string, byref ctx as Tko.CompilerContext ) as int32
+    dim as PubInfo_ info
+    dim as string why
+    if len( a.pkgPackage ) > 0 then
+        dim as int32 sl = instr( a.pkgPackage, "/" )
+        if sl < 2 then
+            ctx.diags.ReportGlobal( Tko.TKO1375, "--package", "'" & a.pkgPackage & "' is not owner/name" )
+            return Tko.EXIT_CMDLINE
+        end if
+        info.owner = lcase( left( a.pkgPackage, sl - 1 ) )
+        info.name = lcase( mid( a.pkgPackage, sl + 1 ) )
+    elseif hasM andalso ReadInfo_( mdir, info, why ) then
+        dim as string ghOwner, ghRepo
+        GitHubParts_( info.repository, ghOwner, ghRepo )
+        if len( info.owner ) = 0 then info.owner = lcase( ghOwner )
+        if len( info.owner ) = 0 then
+            ctx.diags.ReportGlobal( Tko.TKO1375, "--yank", "the owner is unknown: give --package owner/name" )
+            return Tko.EXIT_CMDLINE
+        end if
+    else
+        ctx.diags.ReportGlobal( Tko.TKO1375, "--yank", "run it in the package's directory, or give --package owner/name" )
+        return Tko.EXIT_CMDLINE
+    end if
+    dim as Tko.Pkg.SemVer sv
+    if Tko.Pkg.SemverParse( a.pkgYank, sv, why ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1375, a.pkgYank, why )
+        return Tko.EXIT_CMDLINE
+    end if
+    info.yank = a.pkgYank
+    info.unyank = a.pkgUnyank
+    dim as int32 nfail = 0
+    dim as string none_ = ""
+    if len( a.pkgWrite ) > 0 then
+        if Write_( ctx, a, a.pkgWrite, info, none_, none_, nfail ) = false then return Tko.EXIT_USER_ERROR
+    elseif a.pkgOpenPr then
+        if OpenPr_( ctx, a, StoreRoot_( mdir ), info, none_, none_, nfail ) = false then return Tko.EXIT_USER_ERROR
+    else
+        ctx.diags.ReportGlobal( Tko.TKO1375, "--yank", "give --write <index checkout> or --open-pr" )
+        return Tko.EXIT_CMDLINE
+    end if
     return Tko.EXIT_OK
 end function
 
@@ -757,6 +1170,8 @@ function PublishCommand _
     next
     if a.verb = "new" then return NewLib_( a, ctx )
     if a.pkgVerifyEntry then return Verify_( a, ctx )
+    if a.pkgMirror then return Mirror_( a, ctx )
+    if len( a.pkgYank ) > 0 then return Yank_( a, hasM, mdir, ctx )
     if a.pkgCheck = false then
         ctx.diags.ReportGlobal( Tko.TKO1375, "tiko publish", "give --check (validate, and with --write/--open-pr deliver) or --verify owner/name (the index's CI)" )
         return Tko.EXIT_CMDLINE

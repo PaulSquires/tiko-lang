@@ -35,6 +35,12 @@ namespace Tko.Pkg
 '' (pkgNode*, pkgFetch*) from tiko.lock, resolving and fetching as needed. True at once,
 '' at no cost, when no manifest in reach declares a url or git dependency and there is no
 '' lock. False with the diagnostics reported.
+'' 'tiko vendor' (K4): the marker that makes a project's vendor/ its package store.
+const VENDOR_MARKER as string = "tiko-vendor.toml"
+
+'' One target's natives of a locked node into its store entry; true when it ships none.
+declare function NodeNative( byref ctx as Tko.CompilerContext, byval i as int32, byref target as string ) as boolean
+
 declare function LockStep _
     ( byref ctx as Tko.CompilerContext, byref rootDir as string, byref m as Tko.Modules.Manifest ) as boolean
 
