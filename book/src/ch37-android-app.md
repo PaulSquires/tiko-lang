@@ -1,11 +1,5 @@
 # Capstone: an Android App
 
-```admonish warning title="Experimental"
-Android support is new and still settling. It builds and runs real apps, but the `-app` options,
-the `[target.x.app]` table and how tkControls behaves under a finger may still change, and it has
-been tried on few devices. What this chapter shows was run on the Android Studio emulator.
-```
-
 The last capstone put one source on three desktops. This one puts a program in a pocket.
 **Fasting** is a tracker for intermittent fasting: a timer for the fast that is running, a
 calendar, a history, a weight log, reports and settings, with its data in SQLite on the phone and

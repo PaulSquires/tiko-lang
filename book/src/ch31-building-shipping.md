@@ -8,8 +8,8 @@ about the command line that does all of that, and about what a shipped program d
 
 ## Targets
 
-tiko builds for six targets, chosen with `-target`. The two Android ones are experimental, and only
-the Windows toolchain has them ([Android](#android), below):
+tiko builds for six targets, chosen with `-target`. Only the Windows toolchain has
+the two Android ones ([Android](#android), below):
 
 | Target | Builds | Default on |
 |---|---|---|
@@ -17,8 +17,8 @@ the Windows toolchain has them ([Android](#android), below):
 | `linux-x86_64` | a Linux x86-64 executable, linked against the system's C library | x86-64 Linux |
 | `linux-arm64` | a Linux arm64 (aarch64) executable, linked against the system's C library | arm64 Linux |
 | `macos-arm64` | a macOS executable for Apple Silicon, linked by Apple's linker against the macOS SDK | macOS |
-| `android-x86_64` | an Android program or app for the x86-64 emulator, linked with the Android NDK (experimental) | — |
-| `android-arm64` | an Android program or app for arm64 phones and tablets, linked with the Android NDK (experimental) | — |
+| `android-x86_64` | an Android program or app for the x86-64 emulator, linked with the Android NDK | — |
+| `android-arm64` | an Android program or app for arm64 phones and tablets, linked with the Android NDK | — |
 
 The compiler turns tiko into LLVM's intermediate form and hands it to **clang**, which produces
 machine code and drives the linker. tiko looks for clang in the place LLVM installs it, then on
@@ -406,12 +406,6 @@ Every other library a program links — a vendored C library, a DLL — comes wi
 and that licence's conditions apply.
 
 ## Android
-
-```admonish warning title="Experimental"
-Android support is new and still settling. It builds and runs real apps, but the `-app` options,
-the `[target.x.app]` table and how tkControls behaves under a finger may still change, and it has
-been tried on few devices. Chapter 37 builds a complete app with it.
-```
 
 The Windows toolchain has two more targets: **`android-x86_64`**, which the Android emulator on a
 PC runs, and **`android-arm64`**, which phones run, Android 10 (API level 29) or newer. tiko
