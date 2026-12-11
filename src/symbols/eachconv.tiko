@@ -111,8 +111,7 @@ sub CheckForEachElemType_( byref c as Ctx, byval id as NodeId )
 
     dim as SourceRange r = PointRange( c.ast->Loc( id ) )
     if isRef then
-        dim as int32 eb = EachIntBits_( c, et )
-        if (eb > 0) andalso (eb = EachIntBits_( c, dt )) then return
+        if ByrefTypeFits_( c, vs->type_, c.info->TypeOf_( id ) ) then return   '' 'dim byref's rule
         c.diags->Report( TKO1351, r, c.types->Name( et ), c.types->Name( dt ) )
         return
     end if

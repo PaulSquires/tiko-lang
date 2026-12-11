@@ -1,0 +1,103 @@
+'' byreffit.tiko -- WHAT A REFERENCE MAY BIND: 'dim byref as T r = x' and 'for each byref x as T'.
+''
+'' A reference aliases its target's storage, so nothing converts: the target's bytes are read
+'' as T. fbc's rule is therefore close to "the same type" -- and NOT exactly that. Measured on
+'' fbc-modern 1.20 (2026-09-19), 'dim byref as T r = x', error 24 where marked:
+''
+''     ulong <- long    integer <- longint    uinteger <- longint    ubyte <- byte    OK
+''     boolean <- byte  byte <- boolean       ubyte <- boolean                        OK
+''     long <- integer  long <- short         long <- boolean        short <- boolean  24
+''     double <- long   single <- long        long <- single         double <- *lp    24
+''     Color <- long    long <- Color         (an enum is not its integer)             24
+''     Animal <- Dog    const Animal <- Dog   (a base binds a derived)                 OK
+''     Dog <- Animal    Pt <- Other           long <- Pt             string <- Pt      24
+''     const long <- long    const ulong <- long    const long ptr <- long ptr          OK
+''     long <- const long    long ptr <- const long ptr  (a const is never dropped)     24
+''     ulong ptr <- long ptr    Animal ptr <- Dog ptr   (the same rules, one level down) OK
+''     any ptr <- long ptr    long ptr <- any ptr    long ptr <- integer ptr            24
+''     string <- zstring * 8    zstring <- string                                       24
+''     zstring <- zstring * 8   wstring <- wstring * 8                                  OK
+''
+'' So: a 'const' may be added at any level and never dropped; two integers of the same width
+'' bind, a boolean counting as an 8-bit one; a base binds a derived; and the same holds again
+'' through each pointer. A type this does not describe -- a procedure, a tuple, an array -- is
+'' not judged.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' An integer's width in bits, a boolean's 8, and 0 for anything else.
+private function FitIntBits_( byref c as Ctx, byval t as TypeId ) as int32
+    if c.types->Kind( t ) <> TK_BUILTIN then return 0
+    select case c.types->BuiltinOf( t )
+    case TY_BYTE, TY_UBYTE, TY_BOOLEAN : return 8
+    case TY_SHORT, TY_USHORT : return 16
+    case TY_LONG, TY_ULONG : return 32
+    case TY_LONGINT, TY_ULONGINT : return 64
+    case TY_INTEGER, TY_UINTEGER : return c.types->target.pointerBits
+    case TY_INT128, TY_UINT128 : return 128
+    end select
+    return 0
+end function
+
+private function FitJudged_( byref c as Ctx, byval t as TypeId ) as boolean
+    select case c.types->Kind( t )
+    case TK_BUILTIN, TK_POINTER, TK_ENUM, TK_UDT : return true
+    end select
+    return false
+end function
+
+'' 1 it binds, 0 it does not, -1 not judged. dt and st keep their qualifiers.
+private function Fits_( byref c as Ctx, byval dt as TypeId, byval st as TypeId, byval depth as int32 ) as int32
+    if depth > 8 then return -1
+    if c.types->IsConst( st ) andalso (c.types->IsConst( dt ) = false) then return 0
+    dim as TypeId du = c.types->Unqualify( dt )
+    dim as TypeId su = c.types->Unqualify( st )
+    if du = su then return 1
+    '' 'byref as any' names no type to read the target as.
+    if (depth = 0) andalso (c.types->Kind( du ) = TK_BUILTIN) andalso (c.types->BuiltinOf( du ) = TY_ANY) then return 1
+    '' 'zstring * 8' is an ARRAY of its character; a 'byref as zstring' binds its first one.
+    if (depth = 0) andalso (c.types->Kind( su ) = TK_ARRAY) andalso (c.types->Kind( du ) = TK_BUILTIN) then
+        dim as TypeId ch = c.types->Unqualify( c.types->Inner( su ) )
+        if c.types->Kind( ch ) = TK_BUILTIN then
+            select case c.types->BuiltinOf( ch )
+            case TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR
+                if ch = du then return 1
+                return 0                                '' 'byref as string' over one: 24
+            end select
+        end if
+    end if
+    if (FitJudged_( c, du ) = false) orelse (FitJudged_( c, su ) = false) then return -1
+    dim as int32 db = FitIntBits_( c, du )
+    if (db > 0) andalso (db = FitIntBits_( c, su )) then return 1
+    if (c.types->Kind( du ) = TK_UDT) andalso (c.types->Kind( su ) = TK_UDT) then
+        if DerivesFrom_( c, su, du ) then return 1
+        return 0
+    end if
+    if (c.types->Kind( du ) = TK_POINTER) andalso (c.types->Kind( su ) = TK_POINTER) then
+        dim as TypeId dp = c.types->Inner( du )
+        dim as TypeId sp = c.types->Inner( su )
+        if (dp = TYPE_NONE) orelse (sp = TYPE_NONE) then return -1
+        return Fits_( c, dp, sp, depth + 1 )
+    end if
+    return 0
+end function
+
+'' Can a reference declared 'as dt' bind a 'st' lvalue? A reference type on either side is
+'' looked through; the declared one's 'const' is what the reference promises.
+function ByrefTypeFits_( byref c as Ctx, byval dt as TypeId, byval st as TypeId ) as boolean
+    if (dt = TYPE_NONE) orelse (st = TYPE_NONE) then return true
+    if c.types->Kind( c.types->Unqualify( dt ) ) = TK_REFERENCE then dt = c.types->Inner( c.types->Unqualify( dt ) )
+    if c.types->Kind( c.types->Unqualify( st ) ) = TK_REFERENCE then st = c.types->Inner( c.types->Unqualify( st ) )
+    return Fits_( c, dt, st, 0 ) <> 0
+end function
+
+end namespace

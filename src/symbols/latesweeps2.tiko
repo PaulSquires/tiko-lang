@@ -835,7 +835,6 @@ private sub CheckByrefInitShapes_ ( byref c as Ctx )
                 continue for
             end if
         end if
-        if (ik <> N_IDENT) andalso (ik <> N_MEMBER) then continue for
         '' The static-reference rule.
         if ((s->flags and SYMF_STATIC) <> 0) andalso (ik = N_IDENT) then
             dim as Symbol ptr vs = c.syms->SymbolAt( c.info->RefOf( init ) )
@@ -848,26 +847,12 @@ private sub CheckByrefInitShapes_ ( byref c as Ctx )
                 end if
             end if
         end if
-        '' The exact-type rule, over a DECLARED type and a builtin on both sides.
+        '' THE TYPE RULE, over a DECLARED type: byreffit.tiko. It was asked of a plain name or
+        '' field with a builtin on both sides, and only as "identical": 'dim byref as double r =
+        '' a( 0 )' over longs bound and read garbage, a UDT, enum or pointer mismatch bound, and
+        '' 'byref as ulong' over a long -- fbc takes it -- was refused.
         if ip->a = NODE_NONE then continue for
-        if s->type_ = TYPE_NONE then continue for
-        dim as TypeId dt = ValueType_( c, s->type_ )
-        dim as TypeId vt = ValueType_( c, c.info->TypeOf_( init ) )
-        if (dt = TYPE_NONE) orelse (vt = TYPE_NONE) then continue for
-        if c.types->Kind( vt ) = TK_ARRAY then
-            dim as TypeId ve = c.types->Unqualify( c.types->Inner( vt ) )
-            if c.types->Kind( ve ) = TK_BUILTIN then
-                select case c.types->BuiltinOf( ve )
-                case TY_ZSTRING, TY_WSTRING, TY_USTRING
-                    vt = ve
-                end select
-            end if
-        end if
-        if (c.types->Kind( dt ) <> TK_BUILTIN) orelse (c.types->Kind( vt ) <> TK_BUILTIN) then
-            continue for
-        end if
-        if c.types->BuiltinOf( dt ) = TY_ANY then continue for
-        if dt = vt then continue for
+        if ByrefTypeFits_( c, s->type_, c.info->TypeOf_( init ) ) then continue for
         c.diags->Report( TKO0729, PointRange( c.ast->Loc( init ) ), _
                          c.names->Spelling( s->name ) )
     next
