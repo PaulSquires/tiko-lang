@@ -131,13 +131,14 @@ sub BeginProcFrame_ _
     fr.savedErr = c.errFlags
     if ((c.tikoChecks and 1) <> 0) andalso InExemptDir_( c, loc ) then c.tikoChecks and= not 1
     '' A '#STRICT' FILE'S PROCEDURES (claude-docs STRICT-0.2.0.md) are checked in every build:
-    '' array bounds, null pointers, signed overflow, and cleanups on a runtime error. Per
-    '' procedure, by the file it is written in, so a strict caller and a FreeBASIC callee
-    '' each keep their own rules.
+    '' array bounds, null pointers, signed overflow, and cleanups on a runtime error -- and
+    '' -elocation, so the abort names the procedure ('x.tiko::GO()', not 'x.tiko()', which is
+    '' what fbc prints for -earray alone). Per procedure, by the file it is written in, so a
+    '' strict caller and a FreeBASIC callee each keep their own rules.
     if c.srcMgr <> nullptr then
         if c.srcMgr->IsStrictLoc( c.ast->Loc( loc ) ) then
             c.tikoChecks or= (1 or 4)
-            c.errFlags or= (8 or 16)
+            c.errFlags or= (8 or 16 or 256)
         end if
     end if
 

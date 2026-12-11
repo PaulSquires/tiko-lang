@@ -1,0 +1,10 @@
+'' '--emit-asm -o x.s' OF A PROGRAM THAT IMPORTS: clang -S of the root's IR, as for one that does
+'' not (emit-ir-imports.test); it was TKO0992. No executable and no module object beside it.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.emitimp/cache
+'' ARGS: -target windows-x86_64 --emit-asm tests/driver/src/emit-imports.tiko -o tests/driver/emitimports.s
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0992
+'' EXPECT-FILE: tests/driver/emitimports.s
+'' EXPECT-FILE-NOT-HAS: tests/driver/emitimports.s :: This program cannot be run in DOS mode
+'' EXPECT-NO-FILE: tests/driver/emitimports.s.1.o

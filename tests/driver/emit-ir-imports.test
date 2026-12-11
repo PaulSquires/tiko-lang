@@ -1,0 +1,13 @@
+'' '--emit-ir -o x.ll' OF A PROGRAM THAT IMPORTS writes the root's IR there, as for one that
+'' does not; the module is built into the cache for its interface and linked by nothing. It
+'' was TKO0992 (claude-docs tiko-comparison/REPORT-0.2.0 A1). The module's compile is not an
+'' emit -- its IR over the root's file -- and leaves no intermediate object beside the output.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.emitimp/cache
+'' ARGS: -target windows-x86_64 --emit-ir tests/driver/src/emit-imports.tiko -o tests/driver/emitimports.ll
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0992
+'' EXPECT-FILE: tests/driver/emitimports.ll
+'' EXPECT-FILE-HAS: tests/driver/emitimports.ll :: define i32 @"main"
+'' EXPECT-FILE-HAS: tests/driver/emitimports.ll :: target triple = "x86_64-pc-windows-msvc"
+'' EXPECT-NO-FILE: tests/driver/emitimports.ll.1.o
