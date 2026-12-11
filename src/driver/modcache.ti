@@ -50,6 +50,10 @@ declare sub ModuleCacheCommit _
     ( byref root as string, byref key as string, byref chain as string, _
       byref objPath as string, byref iface as string, byref libs as string, byref dl as string )
 
+'' A FAILED LINK that read objects out of the pool says so (TKO0125), and how to empty it:
+'' an entry gone bad fails every build that hits it, and the linker names only symbols.
+declare sub NoteCachedObjects( byref ctx as Tko.CompilerContext, byref objs as Tko.StrVec )
+
 '' '-v': why a miss missed -- the first line of this key that the chain's last stored key
 '' did not have, or 'new'.
 declare function MissReason _

@@ -271,6 +271,14 @@ function ObjectFormatOf( byref path_ as string, byref known as boolean ) as ObjF
     return OBJ_COFF
 end function
 
+function ObjectBytes( byref path_ as string ) as int64
+    dim as int32 fh = freefile
+    if open( path_ for binary access read as #fh ) <> 0 then return -1
+    dim as int64 n = lof( fh )
+    close #fh
+    return n
+end function
+
 function ObjFormatName( byval f as ObjFormat ) as string
     select case f
     case OBJ_COFF  : return "COFF"

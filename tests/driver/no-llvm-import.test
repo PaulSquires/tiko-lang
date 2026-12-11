@@ -1,0 +1,13 @@
+'' NO CLANG DOES NOT HIDE THE PROGRAM'S OWN DIAGNOSTICS when it imports a module (issue #11).
+'' The imported modules were compiled through clang before the root's front end ran, so the
+'' first one stopped the build at TKO0111 and the program's own error was never reported. A
+'' build without clang runs as 'tiko check' now: TKO0124, then the program's diagnostics --
+'' and TKO0111 only for a program that has none (no-llvm-warning.test).
+'' TEST: cli
+'' ENV: TIKO_CLANG=tests/driver/src/no-such-clang.exe
+'' ARGS: -target windows-x86_64 -o tests/driver/src/no-llvm-import-out.exe tests/driver/src/no-llvm-import.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT-SEQ: warning TKO0124: LLVM is not installed
+'' EXPECT-OUT-SEQ: error TKO0743: 'undefined_name' is not declared
+'' EXPECT-NOT: TKO0111
+'' EXPECT-NO-FILE: tests/driver/src/no-llvm-import-out.exe

@@ -454,10 +454,8 @@ private function ObjectChecks_ _
     if rc <> 0 then
         return ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0113, irPath, str( rc ) )
     end if
-    dim as int32 ofh = freefile
-    dim as int32 orc2 = open( objPath for binary access read as #ofh )
-    if orc2 <> 0 then return ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0962, objPath )
-    close #ofh
+    '' No object, or an EMPTY one, which ObjectFormatOf passes as 'unknown' (issue #11).
+    if Tko.Codegen.ObjectBytes( objPath ) < 4 then return ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0962, objPath )
 
     dim as boolean fmtKnown = false
     dim as Tko.Codegen.ObjFormat got_ = Tko.Codegen.ObjectFormatOf( objPath, fmtKnown )
@@ -718,7 +716,7 @@ private function LinkAll _
     end if
     if (rc = Tko.Codegen.LINK_NO_NDK) orelse (rc = Tko.Codegen.LINK_NO_RTAPP) then return ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0111, tools.why )
     if rc <> 0 then
-        return ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0116, str( rc ) )
+        dim as int32 failRc = ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0116, str( rc ) ) : Tko.Modules.NoteCachedObjects( ctx, objs ) : return failRc
     end if
     dim as string appWhy : if ctx.options.app andalso (Tko.AndroidApp.Package( ctx, appWhy ) = false) then return ToolFail_( ctx, Tko.EXIT_TOOL_FAILED, Tko.TKO0196, ctx.options.outputPath, appWhy )
 
@@ -855,11 +853,12 @@ function Run _
     end if
 
     '' NO LLVM, said before the front end (TKO0124): a build or '--emit-asm' needs clang;
-    '' a dump, '--emit-ir' or an editor scan does not.
+    '' a dump, '--emit-ir' or an editor scan does not. A build then runs as 'tiko check', and
+    '' says TKO0111 after the program's own diagnostics, which its imports' clang hid (issue #11).
     dim as boolean needsClang = (AnotherModeWasAsked_( ctx.options ) = false) orelse ctx.options.emitAsm
-    if needsClang andalso (scanning = false) then
-        if Tko.Codegen.FoundClang( ) = "" then ctx.diags.ReportGlobal( Tko.TKO0124 )
-    end if
+    dim as boolean clangless = needsClang andalso (scanning = false) andalso (Tko.Codegen.FoundClang( ) = "")
+    if clangless then ctx.diags.ReportGlobal( Tko.TKO0124 ) : clangless = (ctx.options.emitAsm = false) andalso (ctx.options.frontendOnly = false)
+    if clangless then ctx.options.frontendOnly = true
 
     '' ---- partition the inputs ---------------------------------------------
     ''
@@ -1488,6 +1487,7 @@ function Run _
     '' THE PROGRAM FIRST: a program that failed to compile is a user error, and the
     '' toolchain never ran. A toolchain failure is an error in the engine too, now, so
     '' this asks FrontendFailed_ rather than HasErrors.
+    if clangless andalso (FrontendFailed_( ctx ) = false) then toolExit = ToolFail_( ctx, Tko.EXIT_NO_TOOLCHAIN, Tko.TKO0111, Tools_( ctx ).why )
     dim as int32 rc = Tko.EXIT_OK
     if FrontendFailed_( ctx ) then
         rc = Tko.EXIT_USER_ERROR
