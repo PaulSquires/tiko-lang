@@ -1,0 +1,38 @@
+'' treehash.ti -- a package's content hash, sha256-tree1 (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §5.4, P7).
+''
+'' THE FILES: every regular file below the package's root, except
+''   - any path with a component beginning ".git" (.git/, .gitignore, .github/ ...);
+''   - each 'exclude' entry: a '/'-separated path below the root, naming a file or a whole
+''     directory.
+'' A symbolic link, a device, a path std/archive's CheckPath refuses, or two paths that differ
+'' only in (ASCII) case fail the hash: such a tree cannot be the same package everywhere.
+''
+'' THE HASH: one line per file, in the byte order of the paths,
+''     <sha256 of the file's bytes, lower-case hex><two spaces><path>\n
+'' -- exactly `sha256sum`'s output -- and the id is "sha256-tree1:" with the SHA-256 of all the
+'' lines. Bytes are hashed as they are: no line-ending normalisation. File modes are not in it,
+'' so a tree hashes the same from a tar, a git checkout or a Windows directory. Checked with
+'' coreutils, from the package's root:
+''     find . -type f ! -path '*/.git*' -printf '%P\0' | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Pkg
+
+const TREEHASH_PREFIX = "sha256-tree1:"
+
+'' Is rel (a path below the root, '/'-separated) left out of the hash?
+declare function TreeExcluded( byref rel as string, byref excludes as StrVec ) as boolean
+
+'' Hash the tree at dir_. True with id and the lines (each ending in LF, in order); false with
+'' the reason in err_.
+declare function TreeHashDir( byref dir_ as string, byref excludes as StrVec, byref lines_ as StrVec, _
+                              byref id as string, byref err_ as string ) as boolean
+
+'' The id of lines already in order.
+declare function TreeHashOfLines( byref lines_ as StrVec ) as string
+
+end namespace

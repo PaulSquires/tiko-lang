@@ -1,0 +1,155 @@
+'' pkgdump.tiko -- see pkgdump.ti.
+
+#import "std/containers"
+#include once "driver/pkgdump.ti"
+#include once "driver/semver.ti"
+#include once "driver/treehash.ti"
+#include once "driver/tomlsub.ti"
+#include once "support/diskcache.ti"
+
+namespace Tko.Pkg
+
+'' The words of a line, split at spaces.
+private sub Words_( byref ln as string, byref w as StrVec )
+    w.Clear( )
+    dim as int32 st = 1
+    while st <= len( ln )
+        while (st <= len( ln )) andalso (ln[st - 1] = 32)
+            st += 1
+        wend
+        if st > len( ln ) then exit while
+        dim as int32 sp = instr( st, ln, " " )
+        if sp = 0 then sp = len( ln ) + 1
+        w.Push( mid( ln, st, sp - st ) )
+        st = sp
+    wend
+end sub
+
+private function SemverCmd_( byref w as StrVec ) as string
+    dim as string err_
+    dim as SemVer a, b
+    dim as SemReq r
+    select case w[0]
+    case "parse"
+        if w.Count <> 2 then return "? parse takes one version"
+        if SemverParse( w[1], a, err_ ) = false then return "parse " & w[1] & " -> error: " & err_
+        return "parse " & w[1] & " -> " & SemverText( a )
+    case "cmp", "class"
+        if w.Count <> 3 then return "? " & w[0] & " takes two versions"
+        if SemverParse( w[1], a, err_ ) = false then return w[0] & " -> error: " & err_
+        if SemverParse( w[2], b, err_ ) = false then return w[0] & " -> error: " & err_
+        if w[0] = "class" then
+            return "class " & w[1] & " " & w[2] & " -> " & iif( SemverSameClass( a, b ), "same", "different" )
+        end if
+        dim as int32 c = SemverCompare( a, b )
+        return "cmp " & w[1] & " " & iif( c < 0, "<", iif( c > 0, ">", "=" ) ) & " " & w[2]
+    case "req"
+        if w.Count <> 2 then return "? req takes one requirement"
+        if SemreqParse( w[1], r, err_ ) = false then return "req " & w[1] & " -> error: " & err_
+        return "req " & w[1] & " -> " & SemreqText( r ) & " (from " & SemverText( r.min_ ) & ")"
+    case "match"
+        if w.Count <> 3 then return "? match takes a requirement and a version"
+        if SemreqParse( w[1], r, err_ ) = false then return "match -> error: " & err_
+        if SemverParse( w[2], a, err_ ) = false then return "match -> error: " & err_
+        return "match " & w[1] & " " & w[2] & " -> " & iif( SemreqMatches( r, a ), "yes", "no" )
+    end select
+    return "? unknown command '" & w[0] & "'"
+end function
+
+private function DumpSemver_( byref file_ as string ) as int32
+    dim as string text_
+    if Tko.DiskCache.ReadAll( file_, text_ ) = false then
+        print "error: cannot read '" & file_ & "'"
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as int32 rc = Tko.EXIT_OK
+    dim as StrVec w
+    dim as int32 p = 1
+    while p <= len( text_ )
+        dim as int32 e = instr( p, text_, chr( 10 ) )
+        if e = 0 then e = len( text_ ) + 1
+        dim as string ln = trim( mid( text_, p, e - p ), any chr( 13, 32, 9 ) )
+        p = e + 1
+        if (len( ln ) = 0) orelse (left( ln, 1 ) = "#") then continue while
+        Words_( ln, w )
+        dim as string res = SemverCmd_( w )
+        if left( res, 1 ) = "?" then rc = Tko.EXIT_USER_ERROR
+        print res
+    wend
+    return rc
+end function
+
+private function DumpTree_( byref arg as string ) as int32
+    dim as StrVec ex
+    dim as string dir_ = arg
+    dim as int32 cm = instr( arg, "," )
+    if cm > 0 then
+        dir_ = left( arg, cm - 1 )
+        dim as int32 st = cm + 1
+        do
+            dim as int32 nx = instr( st, arg, "," )
+            ex.Push( iif( nx = 0, mid( arg, st ), mid( arg, st, nx - st ) ) )
+            if nx = 0 then exit do
+            st = nx + 1
+        loop
+    end if
+    dim as StrVec lines_
+    dim as string id, err_
+    if TreeHashDir( dir_, ex, lines_, id, err_ ) = false then
+        print "error: " & err_
+        return Tko.EXIT_USER_ERROR
+    end if
+    for i as int32 = 0 to lines_.Count - 1
+        print lines_[i];
+    next
+    print id
+    return Tko.EXIT_OK
+end function
+
+'' A value on one line: LF as \n, so an array's elements stay visible.
+private function OneLine_( byref v as string ) as string
+    dim as string s = ""
+    for i as int32 = 0 to len( v ) - 1
+        if v[i] = 10 then s &= "\n" else s &= chr( v[i] )
+    next
+    return s
+end function
+
+private function DumpToml_( byref file_ as string ) as int32
+    dim as string text_
+    if Tko.DiskCache.ReadAll( file_, text_ ) = false then
+        print "error: cannot read '" & file_ & "'"
+        return Tko.EXIT_USER_ERROR
+    end if
+    dim as Tko.Toml.Doc d
+    dim as string err_
+    dim as boolean ok = Tko.Toml.ReadDoc( text_, d, err_ )
+    for i as int32 = 0 to d.path.Count - 1
+        dim as string k = d.kind[i]
+        if k = "t" then
+            print d.lineNo[i] & ": " & d.path[i] & " (table)"
+        else
+            print d.lineNo[i] & ": " & d.path[i] & " = " & k & " " & OneLine_( d.value[i] )
+        end if
+    next
+    if ok = false then
+        print "error: " & err_
+        return Tko.EXIT_USER_ERROR
+    end if
+    return Tko.EXIT_OK
+end function
+
+function DumpRun( byref ctx as Tko.CompilerContext ) as int32
+    dim as string spec = ctx.options.pkgDump
+    dim as int32 cl = instr( spec, ":" )
+    dim as string what = left( spec, cl - 1 )
+    dim as string arg = mid( spec, cl + 1 )
+    select case what
+    case "semver" : return DumpSemver_( arg )
+    case "treehash" : return DumpTree_( arg )
+    case "toml" : return DumpToml_( arg )
+    end select
+    return Tko.EXIT_CMDLINE
+end function
+
+end namespace

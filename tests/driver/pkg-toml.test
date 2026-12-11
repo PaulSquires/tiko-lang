@@ -1,0 +1,31 @@
+'' THE TOML SUBSET'S DOCUMENT READER (src/driver/tomlsub.tiko; claude-docs PACKAGES-0.2.1 §5.1,
+'' phase K0), over an index entry: arrays of tables ([[version]] twice), a table header that
+'' resolves into the LAST element ([version.extra]), nested inline tables, an array of inline
+'' tables, an empty inline table, a quoted key, a '}' inside a string. Each value is one record
+'' with its line; each table, an empty one included, a "(table)" record.
+'' TEST: cli
+'' ARGS: --dump-toml tests/driver/src/pkg/index.toml
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT-SEQ: 2: package (table)
+'' EXPECT-OUT-SEQ: 3: package.owner = s paul
+'' EXPECT-OUT-SEQ: 4: package.name = s csv
+'' EXPECT-OUT-SEQ: 5: package.keywords = a csv\nparsing
+'' EXPECT-OUT-SEQ: 7: version[0] (table)
+'' EXPECT-OUT-SEQ: 8: version[0].v = s 1.2.0
+'' EXPECT-OUT-SEQ: 9: version[0].deps (table)
+'' EXPECT-OUT-SEQ: 9: version[0].deps.text = s paul/textutil@1.0
+'' EXPECT-OUT-SEQ: 9: version[0].deps."odd key" = s x}y
+'' EXPECT-OUT-SEQ: 10: version[0].devdeps (table)
+'' EXPECT-OUT-SEQ: 11: version[0].native = b false
+'' EXPECT-OUT-SEQ: 13: version[1] (table)
+'' EXPECT-OUT-SEQ: 14: version[1].v = s 1.3.0
+'' EXPECT-OUT-SEQ: 15: version[1].natives[0] (table)
+'' EXPECT-OUT-SEQ: 15: version[1].natives[0].target = s windows-x86_64
+'' EXPECT-OUT-SEQ: 15: version[1].natives[0].tree = s sha256-tree1:aa
+'' EXPECT-OUT-SEQ: 15: version[1].natives[1] (table)
+'' EXPECT-OUT-SEQ: 15: version[1].natives[1].target = s linux-x86_64
+'' EXPECT-OUT-SEQ: 15: version[1].natives[1].meta (table)
+'' EXPECT-OUT-SEQ: 15: version[1].natives[1].meta.size = i 12
+'' EXPECT-OUT-SEQ: 16: version[1].yanked = b true
+'' EXPECT-OUT-SEQ: 18: version[1].extra (table)
+'' EXPECT-OUT-SEQ: 19: version[1].extra.note = s the last element's

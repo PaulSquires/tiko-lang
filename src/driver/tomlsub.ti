@@ -1,0 +1,64 @@
+'' tomlsub.ti -- the TOML SUBSET tiko reads: a package's manifest (manifest.tiko), and the
+'' package manager's tiko.lock and index entries (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §5.1).
+''
+'' Read line by line. What is in it:
+''   - '#' comments; blank lines;
+''   - table headers '[a.b]' and array-of-tables headers '[[a.b]]', each segment bare or
+''     quoted;
+''   - 'key = value', the key bare [A-Za-z0-9_-]+ or quoted (no dotted keys);
+''   - basic strings with \\ \" \n \t \uXXXX, literal strings;
+''   - integers (decimal, optional sign, '_' separators), booleans;
+''   - inline tables '{ k = v, ... }', which nest;
+''   - single-line arrays of strings, or of inline tables (never mixed).
+'' What is not: multi-line strings and arrays, floats, dates and times, dotted keys. Each is
+'' an error that says so, never a silent misreading.
+''
+'' Two levels of API:
+''   - the CURSOR primitives (Ws, AtEnd, Key, Value), which manifest.tiko drives itself so its
+''     errors name its own tables and keys;
+''   - READDOC, which reads a whole document into flat records, for the lock and the index.
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Toml
+
+type Cursor
+    as string  s
+    as int32   p             '' 1-based
+    as string  err_
+end type
+
+'' Skip spaces and tabs.
+declare sub Ws( byref c as Cursor )
+'' Nothing but blanks and a comment left on the line?
+declare function AtEnd( byref c as Cursor ) as boolean
+'' A key: bare [A-Za-z0-9_-]+, or a quoted string.
+declare function Key( byref c as Cursor, byref k as string ) as boolean
+'' A value, as its text: a string's contents, an integer or a boolean as written.
+'' kind: "s" string, "i" integer, "b" boolean, "t" inline table (the text between its braces),
+'' "a" array of strings (the strings, LF-separated), "T" array of inline tables (each table's
+'' text between its braces, LF-separated; an empty array is "a").
+declare function Value( byref c as Cursor, byref v as string, byref kind as string ) as boolean
+
+'' One record of a document read by ReadDoc. path names the value from the top:
+'' segments joined by '.', an array-of-tables element as name[n] (0-based), and a segment
+'' that is not a bare key written quoted. A table -- a header, an inline table, an element of
+'' an array of tables -- is a record of kind "t" with no value, so an empty one is seen.
+type Doc
+    as StrVec  path
+    as StrVec  kind        '' "t", "s", "i", "b" or "a" (an array of strings: LF-separated)
+    as StrVec  value
+    as StrVec  lineNo      '' the 1-based line, as text
+end type
+
+'' Read text into d. False with "line N: why" in err_ at the first problem. Duplicate keys
+'' and a table defined twice are errors; [[x]] appends an element.
+declare function ReadDoc( byref text_ as string, byref d as Doc, byref err_ as string ) as boolean
+
+'' The value at path in d, and true; false when it is not there.
+declare function DocGet( byref d as Doc, byref path_ as string, byref kind as string, byref v as string ) as boolean
+
+end namespace

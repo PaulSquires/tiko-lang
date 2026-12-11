@@ -1,0 +1,232 @@
+#module "archive"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+using containers
+using outcome
+'' std/archive: reading compressed archives, in tiko alone
+''
+''     dim files as containers.Array( of ustring )
+''     dim r as archive.ArcResultLong = archive.ExtractTarGz( "pkg.tar.gz", "out", archive.ExtractOptions( ), files )
+''     if r.IsOk( ) then print r.Value( ); " files" else print r.Failure( ).Message( )
+''
+'' What it reads:
+''   Inflate        a raw DEFLATE stream (RFC 1951)
+''   Gunzip         gzip (RFC 1952): one member or several, the CRC-32 and size of each checked
+''   TarReader      a tar archive held in memory: ustar, pax ('x' entries; 'g' global ones are
+''                  skipped) and GNU long names ('L', 'K')
+''   ExtractTar     a tar into a directory, by the safe-path rules of CheckPath
+''   ExtractTarGz   both steps from a file
+''
+'' SAFE BY DEFAULT, because an archive is input from outside the program. ExtractTar refuses,
+'' before it writes anything: an absolute path, '..', a backslash, a name Windows cannot hold
+'' (CheckPath), two names that differ only in case, a name used twice, a file where a
+'' directory is wanted or the reverse, a symbolic or hard link, a device or FIFO, and more than
+'' ArchiveLimits allows. The whole archive is read and checked first, so a refused archive
+'' leaves no file behind.
+''
+'' IN MEMORY: the compressed and the unpacked bytes are both held while a .tar.gz is read --
+'' fine for source packages (packages are megabytes); ArchiveLimits.MaxBytes caps the unpacked
+'' size at 512 MiB by default. A streaming reader is later work.
+''
+'' The DEFLATE decoder follows the structure of Mark Adler's puff.c (zlib's contrib/puff, the
+'' RFC 1951 reference decoder): canonical Huffman codes as counts per length plus the symbols in
+'' code order, decoded a bit at a time. It is written from the RFC, not translated.
+
+'' ------------------------------------------------------------------ errors
+
+public enum ArchiveErrorCode
+    ARC_OK = 0
+    ARC_TRUNCATED           '' the data ends inside a header, a block or a member
+    ARC_CORRUPT             '' not a valid DEFLATE stream, gzip member or tar header
+    ARC_CHECKSUM            '' a gzip CRC-32 or size, or a tar header checksum, does not match
+    ARC_UNSUPPORTED         '' a gzip method other than DEFLATE, a tar entry kind not handled
+    ARC_TOO_LARGE           '' over ArchiveLimits
+    ARC_UNSAFE_PATH         '' a name CheckPath refuses, a case clash, a name used twice
+    ARC_LINK                '' a symbolic or hard link, a device, a FIFO
+    ARC_IO                  '' reading or writing a file failed; Detail( ) says which
+end enum
+
+public function ArchiveErrorMessage( byval c as ArchiveErrorCode ) as ustring
+    select case c
+    case ARC_OK          : return "no error"
+    case ARC_TRUNCATED   : return "truncated archive"
+    case ARC_CORRUPT     : return "corrupt archive"
+    case ARC_CHECKSUM    : return "checksum mismatch"
+    case ARC_UNSUPPORTED : return "unsupported archive feature"
+    case ARC_TOO_LARGE   : return "archive too large"
+    case ARC_UNSAFE_PATH : return "unsafe path"
+    case ARC_LINK        : return "link or special file"
+    case ARC_IO          : return "input/output error"
+    end select
+    return "unknown error"
+end function
+
+public type ArchiveError
+    '' Default-constructible because Result default-constructs both slots (std/outcome).
+    declare constructor( )
+    declare constructor( byval c as ArchiveErrorCode, byref entry_ as const ustring, byref det as const ustring )
+    declare const function Code( ) as ArchiveErrorCode
+    declare const function Entry( ) as ustring        '' the archive member's name; "" when none
+    declare const function Detail( ) as ustring       '' what exactly: "distance too far back"
+    declare const function Message( ) as ustring      '' "unsafe path: 'a/../b': '..' ..."
+private:
+    as ArchiveErrorCode m_code
+    as ustring m_entry
+    as ustring m_det
+end type
+
+constructor ArchiveError( )
+    this.m_code = ARC_CORRUPT
+end constructor
+
+constructor ArchiveError( byval c as ArchiveErrorCode, byref entry_ as const ustring, byref det as const ustring )
+    this.m_code = c
+    this.m_entry = entry_
+    this.m_det = det
+end constructor
+
+const function ArchiveError.Code( ) as ArchiveErrorCode
+    return this.m_code
+end function
+
+const function ArchiveError.Entry( ) as ustring
+    return this.m_entry
+end function
+
+const function ArchiveError.Detail( ) as ustring
+    return this.m_det
+end function
+
+const function ArchiveError.Message( ) as ustring
+    dim as ustring s = ArchiveErrorMessage( this.m_code )
+    if len( this.m_entry ) > 0 then s &= ": '" & this.m_entry & "'"
+    if len( this.m_det ) > 0 then s &= ": " & this.m_det
+    return s
+end function
+
+public type ArcResultLong as Result( of long, ArchiveError )
+public type ArcResultBool as Result( of boolean, ArchiveError )
+
+function ArcFail( byval c as ArchiveErrorCode, byref entry_ as const ustring, byref det as const ustring ) as ArcResultLong
+    return Fail( of long, ArchiveError )( ArchiveError( c, entry_, det ) )
+end function
+
+function ArcFailB( byval c as ArchiveErrorCode, byref entry_ as const ustring, byref det as const ustring ) as ArcResultBool
+    return Fail( of boolean, ArchiveError )( ArchiveError( c, entry_, det ) )
+end function
+
+'' ------------------------------------------------------------------ limits
+
+public type ArchiveLimits
+    declare constructor( )
+    as longint MaxBytes         '' unpacked bytes in all: 512 MiB
+    as long    MaxEntries       '' tar members, directories included: 10000
+    as long    MaxPathLen       '' bytes of one member's path, as UTF-8: 200
+end type
+
+constructor ArchiveLimits( )
+    this.MaxBytes = 512 * 1024 * 1024
+    this.MaxEntries = 10000
+    this.MaxPathLen = 200
+end constructor
+
+public type ExtractOptions
+    declare constructor( )
+    as long          StripComponents    '' leading path components to drop: 1 for a GitHub tag archive
+    as ArchiveLimits Limits
+end type
+
+constructor ExtractOptions( )
+    this.StripComponents = 0
+end constructor
+
+'' ------------------------------------------------------------------ safe paths
+
+private function DeviceName_( byref comp as string ) as boolean
+    dim as string b = lcase( comp )
+    dim as int32 dt = instr( b, "." )
+    if dt > 0 then b = left( b, dt - 1 )
+    select case b
+    case "con", "prn", "aux", "nul" : return true
+    end select
+    if (len( b ) = 4) andalso ((left( b, 3 ) = "com") orelse (left( b, 3 ) = "lpt")) then
+        return (b[3] >= asc( "1" )) andalso (b[3] <= asc( "9" ))
+    end if
+    return false
+end function
+
+'' Is s well-formed UTF-8 (no overlong form, no surrogate, nothing above U+10FFFF)?
+function ArcValidUtf8( byref s as string ) as boolean
+    dim as int32 i = 0
+    dim as int32 n = len( s )
+    while i < n
+        dim as uint32 c = s[i]
+        dim as int32 more
+        dim as uint32 cp
+        if c < &h80 then
+            i += 1
+            continue while
+        elseif (c and &hE0) = &hC0 then
+            more = 1 : cp = c and &h1F
+        elseif (c and &hF0) = &hE0 then
+            more = 2 : cp = c and &h0F
+        elseif (c and &hF8) = &hF0 then
+            more = 3 : cp = c and &h07
+        else
+            return false
+        end if
+        if i + more > n - 1 then return false      '' the sequence runs past the end
+        for k as int32 = 1 to more
+            dim as uint32 cc = s[i + k]
+            if (cc and &hC0) <> &h80 then return false
+            cp = (cp shl 6) or (cc and &h3F)
+        next
+        if (more = 1) andalso (cp < &h80) then return false
+        if (more = 2) andalso (cp < &h800) then return false
+        if (more = 3) andalso ((cp < &h10000) orelse (cp > &h10FFFF)) then return false
+        if (cp >= &hD800) andalso (cp <= &hDFFF) then return false
+        i += more + 1
+    wend
+    return true
+end function
+
+'' Why a relative, '/'-separated path (UTF-8 bytes) may not be written, or "" when it may.
+function ArcPathProblem( byref p as string, byval maxLen as long ) as string
+    if len( p ) = 0 then return "the path is empty"
+    if len( p ) > maxLen then return "the path is longer than " & maxLen & " bytes"
+    if ArcValidUtf8( p ) = false then return "the path is not valid UTF-8"
+    if p[0] = asc( "/" ) then return "the path is absolute"
+    dim as int32 st = 1
+    do
+        dim as int32 sl = instr( st, p, "/" )
+        dim as string comp = iif( sl = 0, mid( p, st ), mid( p, st, sl - st ) )
+        if len( comp ) = 0 then return "the path has an empty component"
+        if (comp = ".") orelse (comp = "..") then return "the path has a '" & comp & "' component"
+        for i as int32 = 0 to len( comp ) - 1
+            dim as uint8 ch = comp[i]
+            if ch < 32 then return "the path has a control character"
+            select case ch
+            case asc( "\" ) : return "the path has a backslash"
+            case asc( ":" ), asc( "*" ), asc( "?" ), asc( """" ), asc( "<" ), asc( ">" ), asc( "|" )
+                return "the path has '" & chr( ch ) & "', which Windows cannot hold in a name"
+            end select
+        next
+        dim as uint8 last_ = comp[len( comp ) - 1]
+        if (last_ = asc( "." )) orelse (last_ = asc( " " )) then
+            return "a name ends in '" & chr( last_ ) & "', which Windows drops"
+        end if
+        if DeviceName_( comp ) then return "'" & comp & "' is a Windows device name"
+        if sl = 0 then exit do
+        st = sl + 1
+    loop
+    return ""
+end function
+
+'' CheckPath: "" when p (relative, '/'-separated) is safe to create under a directory on
+'' Windows, Linux and macOS alike; otherwise why not. The rules ExtractTar applies to each
+'' member, and the ones a package's files must meet.
+public function CheckPath( byref p as const ustring ) as ustring
+    dim as string s = p
+    return ArcPathProblem( s, 200 )
+end function

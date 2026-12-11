@@ -1,0 +1,22 @@
+'' pkgdump.ti -- the package manager's developer dumps (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §9 K0). Each takes no input program:
+''
+''   --dump-semver <file>     run the version commands in a file, one per line:
+''                              parse <v> | cmp <a> <b> | class <a> <b> | req <r> | match <r> <v>
+''   --dump-treehash <dir>    the sha256-tree1 lines and id of a directory; "<dir>,a,b/c"
+''                            excludes a and b/c
+''   --dump-toml <file>       a TOML-subset document as ReadDoc's flat records
+''
+'' What tests/driver/pkg-*.test pin, until the package manager's own commands use the units.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+
+namespace Tko.Pkg
+
+'' ctx.options.pkgDump is "<semver|treehash|toml>:<argument>". The exit code.
+declare function DumpRun( byref ctx as Tko.CompilerContext ) as int32
+
+end namespace

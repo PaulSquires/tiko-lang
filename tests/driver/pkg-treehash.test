@@ -1,0 +1,19 @@
+'' THE PACKAGE TREE HASH, sha256-tree1 (claude-docs PACKAGES-0.2.1 §5.4, phase K0): one
+'' `sha256sum` line per file in path-byte order, then the SHA-256 of the lines. The expected
+'' lines and id are Python's (hashlib over os.walk), not tiko's. The fixture holds a CRLF file
+'' (hashed as bytes: tests/driver/src/pkg is -text in .gitattributes), an empty file, upper
+'' case sorting before lower, a UTF-8 name, and '.github/' and '.git-notes.txt', which every
+'' tree leaves out.
+'' TEST: cli
+'' ARGS: --dump-treehash tests/driver/src/pkg/tree
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT-SEQ: 8d74beec1be996322ad76813bafb92d40839895d6dd7ee808b17ca201eac98be  docs/d.md
+'' EXPECT-OUT-SEQ: df7e70e5021544f4834bbee64a9e3789febc4be81470df629cad6ddb03320a5c  src/B.tiko
+'' EXPECT-OUT-SEQ: ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb  src/a.tiko
+'' EXPECT-OUT-SEQ: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  src/empty.ti
+'' EXPECT-OUT-SEQ: dc5e6f7cab235dd4b0f3882320de1d3c090a2ab202fc2514b86346a4681b0000  src/sub/Z.tiko
+'' EXPECT-OUT-SEQ: 4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c  src/sub/na
+'' EXPECT-OUT-SEQ: 54bb8e134d68b0065764278b348c633f5db96b5473144e468f6608a1c767b1ca  tiko.toml
+'' EXPECT-OUT-SEQ: sha256-tree1:430439bb3378ab63a3319c14d57e3f5097fe467e2d92280e7addce974dec6acb
+'' EXPECT-NOT: .github
+'' EXPECT-NOT: .git-notes

@@ -1,0 +1,116 @@
+'' treehash.tiko -- sha256-tree1. See treehash.ti for the definition.
+
+#import "std/containers"
+#import "std/fs"
+#import "std/hash"
+#import "std/archive"
+#include once "driver/treehash.ti"
+
+namespace Tko.Pkg
+
+private function Hex_( byref b as containers.Array( of ubyte ) ) as string
+    dim as string digits = "0123456789abcdef"
+    dim as string s = space( b.Count( ) * 2 )
+    for i as int32 = 0 to b.Count( ) - 1
+        s[i * 2] = digits[b[i] shr 4]
+        s[i * 2 + 1] = digits[b[i] and 15]
+    next
+    return s
+end function
+
+function TreeExcluded( byref rel as string, byref excludes as StrVec ) as boolean
+    dim as int32 st = 1
+    do
+        if mid( rel, st, 4 ) = ".git" then return true
+        dim as int32 sl = instr( st, rel, "/" )
+        if sl = 0 then exit do
+        st = sl + 1
+    loop
+    for i as int32 = 0 to excludes.Count - 1
+        dim as string ex = excludes[i]
+        while (len( ex ) > 0) andalso (right( ex, 1 ) = "/")
+            ex = left( ex, len( ex ) - 1 )
+        wend
+        if len( ex ) = 0 then continue for
+        if (rel = ex) orelse (left( rel, len( ex ) + 1 ) = ex & "/") then return true
+    next
+    return false
+end function
+
+'' Gather the files below dir_ (rel is dir_'s own path below the root, "" for the root).
+private function Walk_( byref root as string, byref rel as string, byref excludes as StrVec, _
+                        byref files as StrVec, byref err_ as string ) as boolean
+    dim as string here = iif( len( rel ) = 0, root, root & "/" & rel )
+    dim as containers.Array( of fs.DirEntry ) es
+    dim as fs.FsResultLong lr = fs.ListDir( here, es )
+    if lr.IsOk( ) = false then
+        err_ = "cannot list '" & here & "': " & lr.Failure( ).Message( )
+        return false
+    end if
+    for k as int32 = 0 to es.Count - 1
+        dim as string nm = es[k].Name( )
+        dim as string p = iif( len( rel ) = 0, nm, rel & "/" & nm )
+        if TreeExcluded( p, excludes ) then continue for
+        if es[k].IsSymlink( ) then
+            err_ = "'" & p & "' is a symbolic link"
+            return false
+        end if
+        if es[k].IsDirectory( ) then
+            if Walk_( root, p, excludes, files, err_ ) = false then return false
+        elseif es[k].IsFile( ) then
+            files.Push( p )
+        else
+            err_ = "'" & p & "' is not a regular file or directory"
+            return false
+        end if
+    next
+    return true
+end function
+
+function TreeHashOfLines( byref lines_ as StrVec ) as string
+    dim as string all_ = ""
+    for i as int32 = 0 to lines_.Count - 1
+        all_ &= lines_[i]
+    next
+    return TREEHASH_PREFIX & hash.DigestHex( hash.HASH_SHA256, all_ )
+end function
+
+function TreeHashDir( byref dir_ as string, byref excludes as StrVec, byref lines_ as StrVec, _
+                      byref id as string, byref err_ as string ) as boolean
+    err_ = ""
+    id = ""
+    lines_.Clear( )
+    if fs.IsDir( dir_ ) = false then
+        err_ = "'" & dir_ & "' is not a directory"
+        return false
+    end if
+    dim as StrVec files
+    if Walk_( dir_, "", excludes, files, err_ ) = false then return false
+    containers.Sort( files )
+    dim as containers.Map( of string, int32 ) seen
+    for i as int32 = 0 to files.Count - 1
+        dim as string p = files[i]
+        dim as string why = archive.CheckPath( p )
+        if len( why ) > 0 then
+            err_ = "'" & p & "': " & why
+            return false
+        end if
+        dim as string folded = lcase( p )
+        dim as int32 was = 0
+        if seen.TryGet( folded, was ) then
+            err_ = "'" & files[was] & "' and '" & p & "' differ only in case"
+            return false
+        end if
+        seen.Put( folded, i )
+        var r = hash.DigestFile( hash.HASH_SHA256, dir_ & "/" & p )
+        if r.IsOk( ) = false then
+            err_ = "cannot read '" & p & "': " & r.Failure( ).Message( )
+            return false
+        end if
+        lines_.Push( Hex_( r.Value( ) ) & "  " & p & chr( 10 ) )
+    next
+    id = TreeHashOfLines( lines_ )
+    return true
+end function
+
+end namespace

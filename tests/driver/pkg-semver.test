@@ -1,0 +1,49 @@
+'' PACKAGE VERSIONS AND REQUIREMENTS (claude-docs PACKAGES-0.2.1 §3.1, P8; phase K0). Parsing
+'' per SemVer 2.0.0 (no leading zeros, pre-release and build parts); precedence by its §11,
+'' the 'cmp' chain being §11's own example; requirements as Cargo's caret: the class is the
+'' major from 1.0.0, the minor for 0.x, the patch for 0.0.x; a requirement written short
+'' ("0", "0.0") covers its whole class; a pre-release matches only a pre-release minimum of
+'' the same MAJOR.MINOR.PATCH; "=x.y.z" is exact; no range operators.
+'' TEST: cli
+'' ARGS: --dump-semver tests/driver/src/pkg/semver.txt
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT-SEQ: parse 1.2.3 -> 1.2.3
+'' EXPECT-OUT-SEQ: parse 1.2.3-beta.1+sha.5114f85 -> 1.2.3-beta.1+sha.5114f85
+'' EXPECT-OUT-SEQ: parse 01.2.3 -> error: the major version has a leading zero: '01'
+'' EXPECT-OUT-SEQ: parse 1.2 -> error: a version is MAJOR.MINOR.PATCH: '1.2'
+'' EXPECT-OUT-SEQ: parse 1.2.3-01 -> error: a numeric pre-release identifier has a leading zero: '01'
+'' EXPECT-OUT-SEQ: cmp 1.0.0-alpha < 1.0.0-alpha.1
+'' EXPECT-OUT-SEQ: cmp 1.0.0-alpha.1 < 1.0.0-alpha.beta
+'' EXPECT-OUT-SEQ: cmp 1.0.0-alpha.beta < 1.0.0-beta
+'' EXPECT-OUT-SEQ: cmp 1.0.0-beta < 1.0.0-beta.2
+'' EXPECT-OUT-SEQ: cmp 1.0.0-beta.2 < 1.0.0-beta.11
+'' EXPECT-OUT-SEQ: cmp 1.0.0-beta.11 < 1.0.0-rc.1
+'' EXPECT-OUT-SEQ: cmp 1.0.0-rc.1 < 1.0.0
+'' EXPECT-OUT-SEQ: cmp 1.10.0 > 1.9.0
+'' EXPECT-OUT-SEQ: cmp 1.0.0+a = 1.0.0+b
+'' EXPECT-OUT-SEQ: req 1 -> 1 (from 1.0.0)
+'' EXPECT-OUT-SEQ: req 1.2 -> 1.2 (from 1.2.0)
+'' EXPECT-OUT-SEQ: req 0.3.1 -> 0.3.1 (from 0.3.1)
+'' EXPECT-OUT-SEQ: req =1.2.3 -> =1.2.3 (from 1.2.3)
+'' EXPECT-OUT-SEQ: req >=1.2 -> error: a version requirement is a version such as "1.2" or "=1.2.3", not '>=1.2'
+'' EXPECT-OUT-SEQ: req 1.2-beta -> error: a pre-release requirement names MAJOR.MINOR.PATCH: '1.2-beta'
+'' EXPECT-OUT-SEQ: match 1.2 1.2.0 -> yes
+'' EXPECT-OUT-SEQ: match 1.2 1.9.9 -> yes
+'' EXPECT-OUT-SEQ: match 1.2 2.0.0 -> no
+'' EXPECT-OUT-SEQ: match 1.2 1.1.9 -> no
+'' EXPECT-OUT-SEQ: match 0.3 0.3.7 -> yes
+'' EXPECT-OUT-SEQ: match 0.3 0.4.0 -> no
+'' EXPECT-OUT-SEQ: match 0.0.3 0.0.3 -> yes
+'' EXPECT-OUT-SEQ: match 0.0.3 0.0.4 -> no
+'' EXPECT-OUT-SEQ: match 0 0.9.0 -> yes
+'' EXPECT-OUT-SEQ: match 0.0 0.0.7 -> yes
+'' EXPECT-OUT-SEQ: match 0.0 0.1.0 -> no
+'' EXPECT-OUT-SEQ: match 1.2 1.3.0-beta -> no
+'' EXPECT-OUT-SEQ: match 1.3.0-beta.1 1.3.0-beta.2 -> yes
+'' EXPECT-OUT-SEQ: match 1.3.0-beta.1 1.3.0 -> yes
+'' EXPECT-OUT-SEQ: match 1.3.0-beta.1 1.3.1-beta -> no
+'' EXPECT-OUT-SEQ: match =1.2.3 1.2.3 -> yes
+'' EXPECT-OUT-SEQ: match =1.2.3 1.2.4 -> no
+'' EXPECT-OUT-SEQ: class 1.2.0 1.9.0 -> same
+'' EXPECT-OUT-SEQ: class 0.3.0 0.4.0 -> different
+'' EXPECT-OUT-SEQ: class 0.0.3 0.0.4 -> different

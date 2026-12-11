@@ -1,0 +1,462 @@
+'' tomlsub.tiko -- the TOML subset. See tomlsub.ti for what is in it.
+''
+'' The cursor primitives came out of manifest.tiko unchanged except for two extensions:
+'' inline tables are found by balanced braces (they nest, and a '}' inside a string no longer
+'' ends one), and an array may hold inline tables.
+
+#import "std/containers"
+#include once "driver/tomlsub.ti"
+
+namespace Tko.Toml
+
+sub Ws( byref c as Cursor )
+    while c.p <= len( c.s )
+        dim as uint8 ch = c.s[c.p - 1]
+        if (ch <> 32) andalso (ch <> 9) then exit while
+        c.p += 1
+    wend
+end sub
+
+function AtEnd( byref c as Cursor ) as boolean
+    Ws( c )
+    if c.p > len( c.s ) then return true
+    return c.s[c.p - 1] = asc( "#" )
+end function
+
+private function BareChar_( byval ch as uint8 ) as boolean
+    return ((ch >= 48) andalso (ch <= 57)) orelse ((ch >= 65) andalso (ch <= 90)) orelse _
+           ((ch >= 97) andalso (ch <= 122)) orelse (ch = 95) orelse (ch = 45)
+end function
+
+function Key( byref c as Cursor, byref k as string ) as boolean
+    Ws( c )
+    if c.p > len( c.s ) then return false
+    dim as uint8 ch = c.s[c.p - 1]
+    if (ch = 34) orelse (ch = 39) then
+        dim as int32 q = instr( c.p + 1, c.s, chr( ch ) )
+        if q = 0 then
+            c.err_ = "unterminated quoted key"
+            return false
+        end if
+        k = mid( c.s, c.p + 1, q - c.p - 1 )
+        c.p = q + 1
+        return true
+    end if
+    dim as int32 st = c.p
+    while c.p <= len( c.s )
+        if BareChar_( c.s[c.p - 1] ) = false then exit while
+        c.p += 1
+    wend
+    if c.p = st then
+        c.err_ = "expected a key"
+        return false
+    end if
+    k = mid( c.s, st, c.p - st )
+    return true
+end function
+
+'' The position of the '}' that closes the '{' at p, strings skipped; 0 when there is none.
+private function CloseBrace_( byref s as string, byval p as int32 ) as int32
+    dim as int32 depth = 0
+    dim as int32 i = p
+    while i <= len( s )
+        dim as uint8 ch = s[i - 1]
+        if ch = 34 then
+            i += 1
+            while (i <= len( s )) andalso (s[i - 1] <> 34)
+                if s[i - 1] = 92 then i += 1
+                i += 1
+            wend
+            if i > len( s ) then return 0
+        elseif ch = 39 then
+            dim as int32 q = instr( i + 1, s, "'" )
+            if q = 0 then return 0
+            i = q
+        elseif ch = asc( "{" ) then
+            depth += 1
+        elseif ch = asc( "}" ) then
+            depth -= 1
+            if depth = 0 then return i
+        end if
+        i += 1
+    wend
+    return 0
+end function
+
+function Value( byref c as Cursor, byref v as string, byref kind as string ) as boolean
+    Ws( c )
+    if c.p > len( c.s ) then
+        c.err_ = "expected a value"
+        return false
+    end if
+    dim as uint8 ch = c.s[c.p - 1]
+    if ch = 34 then
+        if mid( c.s, c.p, 3 ) = chr( 34, 34, 34 ) then
+            c.err_ = "multi-line strings are not in the subset tiko reads"
+            return false
+        end if
+        v = ""
+        c.p += 1
+        while c.p <= len( c.s )
+            ch = c.s[c.p - 1]
+            if ch = 34 then
+                c.p += 1
+                kind = "s"
+                return true
+            end if
+            if ch = 92 then
+                c.p += 1
+                if c.p > len( c.s ) then exit while
+                dim as uint8 e = c.s[c.p - 1]
+                select case e
+                case 92 : v &= chr( 92 )
+                case 34 : v &= chr( 34 )
+                case asc( "n" ) : v &= chr( 10 )
+                case asc( "t" ) : v &= chr( 9 )
+                case asc( "u" )
+                    dim as int32 cp = valint( "&h" & mid( c.s, c.p + 1, 4 ) )
+                    if cp < 128 then v &= chr( cp ) else v &= "?"
+                    c.p += 4
+                case else
+                    c.err_ = "unknown escape in a string"
+                    return false
+                end select
+                c.p += 1
+                continue while
+            end if
+            v &= chr( ch )
+            c.p += 1
+        wend
+        c.err_ = "unterminated string"
+        return false
+    end if
+    if ch = 39 then
+        dim as int32 q = instr( c.p + 1, c.s, "'" )
+        if q = 0 then
+            c.err_ = "unterminated string"
+            return false
+        end if
+        v = mid( c.s, c.p + 1, q - c.p - 1 )
+        c.p = q + 1
+        kind = "s"
+        return true
+    end if
+    if ch = asc( "{" ) then
+        dim as int32 q = CloseBrace_( c.s, c.p )
+        if q = 0 then
+            c.err_ = "unterminated inline table"
+            return false
+        end if
+        v = mid( c.s, c.p + 1, q - c.p - 1 )
+        c.p = q + 1
+        kind = "t"
+        return true
+    end if
+    if ch = asc( "[" ) then
+        dim as Cursor a
+        a.s = mid( c.s, c.p + 1 )
+        a.p = 1
+        v = ""
+        dim as int32 n = 0
+        dim as string elemKind = ""
+        do
+            Ws( a )
+            if a.p > len( a.s ) then
+                c.err_ = "unterminated array (arrays are single-line)"
+                return false
+            end if
+            if a.s[a.p - 1] = asc( "]" ) then exit do
+            dim as string one_, k2
+            if Value( a, one_, k2 ) = false then
+                c.err_ = a.err_
+                return false
+            end if
+            if (k2 <> "s") andalso (k2 <> "t") then
+                c.err_ = "only arrays of strings or of inline tables are in the subset tiko reads"
+                return false
+            end if
+            if (len( elemKind ) > 0) andalso (k2 <> elemKind) then
+                c.err_ = "an array mixes strings and inline tables"
+                return false
+            end if
+            elemKind = k2
+            '' AN EMPTY STRING NAMES NOTHING -- no file, no library, no option, no directory --
+            '' and the elements travel joined by LF, where it would vanish: 'copy_to = [""]'
+            '' copied nowhere and said nothing. The directory of tiko.toml itself is ".".
+            if (k2 = "s") andalso (len( one_ ) = 0) then
+                c.err_ = "an empty string in an array names nothing (the manifest's own directory is ""."")"
+                return false
+            end if
+            v &= iif( n > 0, chr( 10 ), "" ) & one_
+            n += 1
+            Ws( a )
+            if (a.p <= len( a.s )) andalso (a.s[a.p - 1] = asc( "," )) then a.p += 1
+        loop
+        c.p += a.p + 1   '' past the closing bracket: it stopped ON it, and every array was "text after the value"
+        kind = iif( elemKind = "t", "T", "a" )
+        return true
+    end if
+    dim as int32 st = c.p
+    while c.p <= len( c.s )
+        ch = c.s[c.p - 1]
+        if (ch = 32) orelse (ch = 9) orelse (ch = asc( "," )) orelse (ch = asc( "}" )) orelse (ch = asc( "]" )) orelse (ch = asc( "#" )) then exit while
+        c.p += 1
+    wend
+    v = mid( c.s, st, c.p - st )
+    if (v = "true") orelse (v = "false") then
+        kind = "b"
+        return true
+    end if
+    dim as boolean digits = (len( v ) > 0)
+    for i as int32 = 0 to len( v ) - 1
+        dim as uint8 d = v[i]
+        dim as boolean ok = ((d >= 48) andalso (d <= 57)) orelse ((i = 0) andalso ((d = 43) orelse (d = 45))) orelse (d = 95)
+        if ok = false then digits = false
+    next
+    if digits then
+        kind = "i"
+        return true
+    end if
+    c.err_ = "'" & v & "' is not a value tiko reads (floats and dates are not in the subset)"
+    return false
+end function
+
+'' ---------------------------------------------------------------- ReadDoc
+
+'' A key as a path segment: bare when it can be, else quoted.
+private function Seg_( byref k as string ) as string
+    dim as boolean bare = (len( k ) > 0)
+    for i as int32 = 0 to len( k ) - 1
+        if BareChar_( k[i] ) = false then bare = false
+    next
+    if bare then return k
+    dim as string q = """"
+    for i as int32 = 0 to len( k ) - 1
+        if (k[i] = 34) orelse (k[i] = 92) then q &= "\"
+        q &= chr( k[i] )
+    next
+    return q & """"
+end function
+
+private function Join_( byref a as string, byref b as string ) as string
+    if len( a ) = 0 then return b
+    return a & "." & b
+end function
+
+type DocState_
+    as Doc ptr d
+    as containers.Map( of string, int32 ) seen      '' a path written: 1 a value, 2 a table
+    as containers.Map( of string, int32 ) arrays    '' an array of tables: its element count
+    as string lineNo
+end type
+
+private sub Add_( byref st as DocState_, byref p as string, byref kind as string, byref v as string )
+    st.d->path.Push( p )
+    st.d->kind.Push( kind )
+    st.d->value.Push( v )
+    st.d->lineNo.Push( st.lineNo )
+end sub
+
+'' Flatten_ and Pairs_ call each other: declared ahead, so neither is 'private'.
+declare function Flatten_( byref st as DocState_, byref p as string, byref kind as string, _
+                           byref v as string, byref err_ as string ) as boolean
+
+'' The pairs of an inline table's text, each flattened below p. Pairs are comma-separated.
+function Pairs_( byref st as DocState_, byref p as string, byref inner as string, byref err_ as string ) as boolean
+    dim as Cursor c
+    c.s = inner
+    c.p = 1
+    Ws( c )
+    if c.p > len( c.s ) then return true
+    do
+        dim as string k, v, kind
+        if Key( c, k ) = false then
+            err_ = iif( len( c.err_ ) > 0, c.err_, "expected a key in an inline table" )
+            return false
+        end if
+        Ws( c )
+        if (c.p > len( c.s )) orelse (c.s[c.p - 1] <> asc( "=" )) then
+            err_ = "expected '=' after '" & k & "' in an inline table"
+            return false
+        end if
+        c.p += 1
+        if Value( c, v, kind ) = false then
+            err_ = c.err_
+            return false
+        end if
+        if Flatten_( st, Join_( p, Seg_( k ) ), kind, v, err_ ) = false then return false
+        Ws( c )
+        if c.p > len( c.s ) then exit do
+        if c.s[c.p - 1] <> asc( "," ) then
+            err_ = "expected ',' between the pairs of an inline table"
+            return false
+        end if
+        c.p += 1
+    loop
+    return true
+end function
+
+function Flatten_( byref st as DocState_, byref p as string, byref kind as string, _
+                           byref v as string, byref err_ as string ) as boolean
+    if st.seen.Contains( p ) then
+        err_ = "'" & p & "' is defined twice"
+        return false
+    end if
+    select case kind
+    case "t"
+        st.seen.Put( p, 2 )
+        Add_( st, p, "t", "" )
+        return Pairs_( st, p, v, err_ )
+    case "T"
+        st.seen.Put( p, 1 )
+        dim as int32 i = 0
+        dim as int32 at = 1
+        do
+            dim as int32 nl = instr( at, v, chr( 10 ) )
+            dim as string one_ = iif( nl = 0, mid( v, at ), mid( v, at, nl - at ) )
+            dim as string ep = p & "[" & i & "]"
+            st.seen.Put( ep, 2 )
+            Add_( st, ep, "t", "" )
+            if Pairs_( st, ep, one_, err_ ) = false then return false
+            i += 1
+            if nl = 0 then exit do
+            at = nl + 1
+        loop
+        return true
+    case else
+        st.seen.Put( p, 1 )
+        Add_( st, p, kind, v )
+        return true
+    end select
+end function
+
+'' The path a header names. An enclosing array of tables resolves to its last element, as
+'' TOML has it: [[a]] ... [a.b] is a table in a's last element.
+private function Header_( byref st as DocState_, byref c as Cursor, byval isArray as boolean, _
+                          byref p as string, byref err_ as string ) as boolean
+    p = ""
+    do
+        dim as string seg
+        if Key( c, seg ) = false then
+            err_ = iif( len( c.err_ ) > 0, c.err_, "expected a table name" )
+            return false
+        end if
+        p = Join_( p, Seg_( seg ) )
+        Ws( c )
+        if c.p > len( c.s ) then
+            err_ = "unterminated table header"
+            return false
+        end if
+        if c.s[c.p - 1] = asc( "." ) then
+            c.p += 1
+            dim as int32 n = 0
+            if st.arrays.TryGet( p, n ) then p &= "[" & (n - 1) & "]"
+            continue do
+        end if
+        if c.s[c.p - 1] <> asc( "]" ) then
+            err_ = "expected '.' or ']' in a table header"
+            return false
+        end if
+        c.p += 1
+        if isArray then
+            if (c.p > len( c.s )) orelse (c.s[c.p - 1] <> asc( "]" )) then
+                err_ = "an array-of-tables header ends ']]'"
+                return false
+            end if
+            c.p += 1
+        end if
+        exit do
+    loop
+    if AtEnd( c ) = false then
+        err_ = "text after a table header"
+        return false
+    end if
+    return true
+end function
+
+function ReadDoc( byref text_ as string, byref d as Doc, byref err_ as string ) as boolean
+    err_ = ""
+    dim as DocState_ st
+    st.d = @d
+    dim as string table_ = ""
+    dim as int32 lineNo = 0
+    dim as int32 p = 1
+    while p <= len( text_ )
+        dim as int32 e = instr( p, text_, chr( 10 ) )
+        if e = 0 then e = len( text_ ) + 1
+        dim as string ln = mid( text_, p, e - p )
+        p = e + 1
+        lineNo += 1
+        st.lineNo = str( lineNo )
+        if right( ln, 1 ) = chr( 13 ) then ln = left( ln, len( ln ) - 1 )
+        dim as Cursor c
+        c.s = ln
+        c.p = 1
+        if AtEnd( c ) then continue while
+        dim as string why = ""
+        if c.s[c.p - 1] = asc( "[" ) then
+            dim as boolean isArray = (mid( c.s, c.p, 2 ) = "[[")
+            c.p += iif( isArray, 2, 1 )
+            dim as string hp
+            if Header_( st, c, isArray, hp, why ) then
+                if isArray then
+                    dim as int32 was = 0
+                    if st.seen.TryGet( hp, was ) andalso (st.arrays.Contains( hp ) = false) then
+                        why = "'" & hp & "' is a table and an array of tables"
+                    else
+                        dim as int32 n = 0
+                        st.arrays.TryGet( hp, n )
+                        st.arrays.Put( hp, n + 1 )
+                        st.seen.Put( hp, 1 )
+                        table_ = hp & "[" & n & "]"
+                        st.seen.Put( table_, 2 )
+                        Add_( st, table_, "t", "" )
+                    end if
+                elseif st.seen.Contains( hp ) then
+                    why = "the table [" & hp & "] is defined twice"
+                else
+                    table_ = hp
+                    st.seen.Put( hp, 2 )
+                    Add_( st, hp, "t", "" )
+                end if
+            end if
+        else
+            dim as string k, v, kind
+            if Key( c, k ) = false then
+                why = iif( len( c.err_ ) > 0, c.err_, "expected a key" )
+            else
+                Ws( c )
+                if (c.p > len( c.s )) orelse (c.s[c.p - 1] <> asc( "=" )) then
+                    why = "expected '=' after '" & k & "'"
+                else
+                    c.p += 1
+                    if Value( c, v, kind ) = false then
+                        why = c.err_
+                    elseif AtEnd( c ) = false then
+                        why = "text after the value of '" & k & "'"
+                    else
+                        Flatten_( st, Join_( table_, Seg_( k ) ), kind, v, why )
+                    end if
+                end if
+            end if
+        end if
+        if len( why ) > 0 then
+            err_ = "line " & lineNo & ": " & why
+            return false
+        end if
+    wend
+    return true
+end function
+
+function DocGet( byref d as Doc, byref path_ as string, byref kind as string, byref v as string ) as boolean
+    for i as int32 = 0 to d.path.Count - 1
+        if d.path[i] = path_ then
+            kind = d.kind[i]
+            v = d.value[i]
+            return true
+        end if
+    next
+    return false
+end function
+
+end namespace
