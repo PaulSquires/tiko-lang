@@ -1,0 +1,17 @@
+'' RUN: 'for each x as D' builds a UDT D the element is not -- a base from a derived element,
+'' or through a one-parameter constructor (mir/lowereach.tiko EachConvInit_). Output identical
+'' to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/foreach-udt-convert-run.bas -o tests/mir/foreachudtconvert.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/foreachudtconvert.exe
+'' RUN: tests/mir/foreachudtconvert.exe
+'' EXPECT-RUN-OUT:  10 20 30 live 0
+'' EXPECT-RUN-OUT:  10 live 0
+'' EXPECT-RUN-OUT:  10 20 30 live 0
+'' EXPECT-RUN-OUT:  0.25 0.5 0.75
+'' EXPECT-RUN-OUT:  3 7
+'' EXPECT-RUN-OUT: rex 4 ...fido 3 ...
+'' EXPECT-RUN-OUT: rex 4 ...fido 3 ...
+'' EXPECT-RUN-OUT: x 4 ...x 3 ...rexfido

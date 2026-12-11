@@ -65,6 +65,76 @@ private sub EachStrInit_ _
     EmitRtl( c, iif( dstIsU, RTL_USTR_FROM_A, RTL_USTR_TO_A ), args )
 end sub
 
+'' 'for each x as D in seq' WHERE D IS A UDT THE ELEMENT IS NOT: the type to build, or NONE.
+'' symbols/eachconv.tiko admits only what EachConvInit_ builds.
+private function EachConvTarget_ _
+    ( byref c as Ctx, byval varT as Tko.TypeId, byval elT as Tko.TypeId ) as Tko.TypeId
+    if (varT = Tko.TYPE_NONE) orelse (elT = Tko.TYPE_NONE) then return Tko.TYPE_NONE
+    dim as Tko.TypeId d = c.types->Unqualify( varT )
+    if c.types->Kind( d ) <> Tko.TK_UDT then return Tko.TYPE_NONE
+    if d = c.types->Unqualify( elT ) then return Tko.TYPE_NONE
+    return d
+end function
+
+'' BUILD THE LOOP VARIABLE FROM THE ELEMENT AT 'src', as 'dim as D x = element' builds it.
+''
+'' A BASE takes a derived element the way lowervarinit.tiko's upcast does -- D's copy
+'' constructor, else its implicit copy, else D's bytes from the element's address (the base
+'' sits at offset 0). Any other D is built by the constructor Tko.Check.EachConvCtor picks: a
+'' byval scalar parameter takes the element converted to it, a byref one the element itself.
+'' fbc-modern 1.20: 'for each e as Box in longs' prints 70 80 over 'constructor( byval n as
+'' long ) : v = n * 10'; 'for each a as Animal in dogs' each Dog's legs. tiko refused both
+'' (TKO1352) and, before that, copied the element's bytes. The variable is destroyed with
+'' the iteration, as every element binding here is.
+private function EachConvInit_ _
+    ( byref c as Ctx, byval d as Tko.TypeId, byval e as Tko.TypeId, _
+      byref dst as MirValue, byref src as MirValue ) as boolean
+
+    if dst.kind <> cast( uint8, MV_LOCAL ) then return false
+    if IsBaseOf_( c, d, e ) then
+        dim as Tko.SymbolId cc = InitCopyCtorOf_( c, d )
+        if cc <> Tko.SYMBOL_NONE then
+            dim as containers.Array( of uint32 ) ca
+            ca.Push( cast( uint32, src.kind ) ) : ca.Push( cast( uint32, src.id ) )
+            EmitStructorCall( c, cc, -1, @dst, @ca )
+        elseif NeedsLetBody_( c, d ) then
+            CallImplicitCopy_( c, d, dst, src )
+        else
+            dim as MirValue whole = LowerExprLoad( c, src, MT_AGG, SizeOfType( c, d ) )
+            if whole.kind = cast( uint8, MV_NONE ) then return false
+            StoreThrough( c, dst, whole )
+        end if
+    else
+        dim as boolean pByref = false
+        dim as Tko.TypeId pT = Tko.TYPE_NONE
+        dim as Tko.SymbolId ctor = Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, d, e, pByref, pT )
+        if ctor = Tko.SYMBOL_NONE then return false
+        dim as containers.Array( of uint32 ) args
+        if pByref then
+            args.Push( cast( uint32, src.kind ) ) : args.Push( cast( uint32, src.id ) )
+        else
+            dim as MirType emt = LowerType( e, *c.types )
+            dim as MirValue v = LowerExprLoad( c, src, emt )
+            dim as MirType pmt = LowerType( pT, *c.types )
+            if (pmt <> MT_VOID) andalso (pmt <> emt) then v = Coerce( c, v, pmt, IsUnsignedType( c, e ) )
+            if v.kind = cast( uint8, MV_NONE ) then return false
+            args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
+        end if
+        EmitStructorCall( c, ctor, -1, @dst, @args )
+    end if
+    dim as Tko.SymbolId edt = StructorWithArity( c, StructorOf( c, d, "__dtor" ), 0 )
+    if edt <> Tko.SYMBOL_NONE then
+        c.cleanupNode.Push( cast( uint32, edt ) )
+        c.cleanupSlot.Push( dst.id )
+        c.cleanupType.Push( 0 )
+    elseif TypeNeedsDtor_( c, d ) then
+        c.cleanupNode.Push( CLEANUP_IMPLICIT_DTOR )
+        c.cleanupSlot.Push( dst.id )
+        c.cleanupType.Push( cast( uint32, d ) )
+    end if
+    return true
+end function
+
 function LowerForEachIter _
     ( byref c as Ctx, byval id as Tko.NodeId, byval sp as Tko.StmtPayload ptr, _
       byval seqE as Tko.NodeId, byval at as Tko.TypeId ) as boolean
@@ -308,6 +378,31 @@ function LowerForEachIter _
     end if
     if ev.kind = cast( uint8, MV_NONE ) then return false
 
+    '' 'as D' OVER ANOTHER ELEMENT TYPE builds D from the element (EachConvInit_), from its
+    '' address: what a byref Value( ) handed back, the sret temporary of a byval aggregate, or a
+    '' scalar result spilled to a temporary of its own.
+    dim as boolean converted = false
+    dim as Tko.TypeId convT = EachConvTarget_( c, lvt, elT )
+    if convT <> Tko.TYPE_NONE then
+        dim as MirValue csa
+        if vByref then
+            csa = evp
+        elseif (emt = MT_AGG) andalso (c.udtTemps.Count > umark) then
+            csa.kind = cast( uint8, MV_LOCAL )
+            csa.ty = cast( uint8, MT_PTR )
+            csa.id = cast( int32, c.udtTemps[c.udtTemps.Count - 1] )
+        else
+            dim as int32 cslot = NewTempLocal( c, emt, SizeOfType( c, elT ) )
+            if cslot < 0 then return false
+            csa.kind = cast( uint8, MV_LOCAL )
+            csa.ty = cast( uint8, MT_PTR )
+            csa.id = cslot
+            StoreThrough( c, csa, ev )
+        end if
+        if EachConvInit_( c, convT, elT, vaddr, csa ) = false then return false
+        converted = true
+    end if
+
     '' AN AGGREGATE ELEMENT IS COPY-CONSTRUCTED, not stored. A load and a store is a
     '' SHALLOW copy: a tuple half that is a string would share its buffer with the
     '' temporary and then be freed twice, and a counted type would never see its
@@ -318,8 +413,8 @@ function LowerForEachIter _
     '' THE SOURCE IS THE SRET TEMPORARY, which is on the udtTemps list this call
     '' just pushed to. A type with no destructor pushes nothing and needs no copy
     '' constructor either, so the plain store below still serves it.
-    dim as boolean bound = false
-    if (emt = MT_AGG) andalso (c.udtTemps.Count > umark) andalso _
+    dim as boolean bound = converted
+    if (converted = false) andalso (emt = MT_AGG) andalso (c.udtTemps.Count > umark) andalso _
        (vaddr.kind = cast( uint8, MV_LOCAL )) then
         dim as MirValue sa
         sa.kind = cast( uint8, MV_LOCAL )
@@ -383,7 +478,7 @@ function LowerForEachIter _
 
     ReleaseUdtTemps_( c, umark )
 
-    if bound then
+    if bound andalso (converted = false) then
         dim as Tko.SymbolId edt = _
             StructorWithArity( c, StructorOf( c, elT, "__dtor" ), 0 )
         if edt <> Tko.SYMBOL_NONE then
@@ -601,6 +696,8 @@ private function EachEmit_ _
     end if
 
     if boundByref then
+    elseif EachConvTarget_( c, vrt, sq.elT ) <> Tko.TYPE_NONE then
+        if EachConvInit_( c, EachConvTarget_( c, vrt, sq.elT ), sq.elT, vaddr, ea ) = false then return false
     elseif sq.elIsStr then
         '' A STRING ELEMENT IS COPY-CONSTRUCTED, not stored: the loop variable is its
         '' own descriptor owning its own data, so writing to it does not write into the

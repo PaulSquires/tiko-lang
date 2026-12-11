@@ -1,8 +1,10 @@
 '' 'for each x as T in seq' takes the element as 'dim as T x = element' would. A type that
 '' does not convert is TKO1350 (it was stored bit for bit: 'as Pt' over int32s gave e.x = 7),
-'' a byref one that differs TKO1351, and a conversion only a constructor makes TKO1352.
+'' a byref one that differs TKO1351, and a constructor the loop cannot call -- one with a
+'' defaulted second parameter -- TKO1352.
 '' fbc-modern 1.20 takes the first three silently, refuses the fourth (error 24) and converts
-'' the fifth, which tiko's lowering has no path for yet. 'dim' refuses the first four here.
+'' the fifth (6 7). 'dim' refuses the first four here. A one-parameter constructor converts:
+'' 'as Box' is accepted below.
 type Pt
     as int32 x, y
 end type
@@ -12,6 +14,13 @@ type Box
 end type
 constructor Box( byval n as int32 )
     v = n
+end constructor
+type Two
+    as int32 v
+    declare constructor( byval a as int32, byval b as int32 = 5 )
+end type
+constructor Two( byval a as int32, byval b as int32 = 5 )
+    v = a + b
 end constructor
 type PtIt
     as int32 i
@@ -39,9 +48,10 @@ for each e1 as Pt in a : next
 for each e2 as string in a : next
 for each e3 as int32 in bag : next
 for each byref e4 as float64 in a : next
-for each e5 as Box in a : next
+for each e5 as Two in a : next
 
-'' Accepted: a number, a same-width integer by reference, the element's own type.
+'' Accepted: a number, a same-width integer by reference, the element's own type, a constructor.
 for each f1 as float64 in a : next
 for each byref f2 as uint32 in a : next
 for each f3 as Pt in bag : next
+for each f4 as Box in a : next
