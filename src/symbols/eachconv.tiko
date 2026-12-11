@@ -24,12 +24,11 @@
 '' pointers and strings of every flavour convert, fixed-length ones included; a BASE takes a
 '' derived element; a UDT is built by the constructor that takes the element -- a scalar, a
 '' string or a UDT by value, the element or its base or a string by reference, later
-'' parameters defaulted -- and anything else by the element's 'operator cast' (EachBuilt_).
-'' What 'dim' converts beyond that is TKO1352: the loop has no path that builds a T from it.
-'' One shape is known -- a constructor taking a 'zstring ptr' over string elements, which fbc
-'' builds (2 3) and 'dim' reaches through CharPtrCtorInit_. A constructor taking a UDT the
-'' element only casts to, byval or byref, is built (fbc 8 15). A zstring or wstring POINTER
-'' into a string is TKO1350: 'dim' refuses it.
+'' parameters defaulted, or a 'zstring' / 'wstring' pointer given the element's characters --
+'' and anything else by the element's 'operator cast' (EachBuilt_). What 'dim' converts beyond
+'' that would be TKO1352, the loop having no path that builds a T from it; no shape is known
+'' (fbc-modern 1.20, 2026-12-11). A zstring or wstring POINTER into a string is TKO1350: 'dim'
+'' refuses it; so is a ustring into a 'zstring ptr' constructor (TKO0806 at a 'dim').
 
 #import "std/containers"
 #include once "symbols/sem.ti"
@@ -89,7 +88,16 @@ private function EachDimTakes_( byref c as Ctx, byval dt as TypeId, byval et as 
     '' ...A UDT DESTINATION by a constructor the pick takes the element in -- not merely one
     '' declared: 'constructor( byref x as double )' over longs is fbc's error 58 and tiko's
     '' TKO0738 at a 'dim', so TKO1350 here.
-    if dUdt then return UdtPairConverts_( c, dt, et, false )
+    '' A ustring into a 'zstring ptr' constructor is TKO0806 at a 'dim' (fbc-modern's loop
+    '' crashes on it), so TKO1350 too.
+    if dUdt then
+        dim as boolean pByref = false
+        dim as TypeId pT = TYPE_NONE
+        if Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, dt, et, pByref, pT ) = SYMBOL_NONE then
+            if pT <> TYPE_NONE then return false
+        end if
+        return UdtPairConverts_( c, dt, et, false )
+    end if
     if eUdt then return Rescued_( c, dt, et, false )
     '' A zstring or wstring POINTER is no string to 'dim' -- fbc's error 24, tiko's TKO0653 -- so
     '' it is TKO1350 here. fbc-modern's own loop reads it as a descriptor and prints nothing.

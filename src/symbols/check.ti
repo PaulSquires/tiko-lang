@@ -331,8 +331,9 @@ namespace Tko.Check
           byref src as Tko.SourceManager, byval e as Tko.NodeId ) as boolean
     '' 'for each x as D in seq' over E elements, through D's constructor: the one taking an E,
     '' when its FIRST parameter is one the loop can pass -- byval a number, boolean, enum or
-    '' pointer, a string (E a string), or a UDT (E it or derived from it); byref an E -- and
-    '' every other has a default. NONE otherwise. Shared by Sem (symbols/eachconv.tiko) and lowering
+    '' pointer, a string or a 'zstring' / 'wstring' pointer (E a string), or a UDT (E it or
+    '' derived from it); byref an E -- and every other has a default. NONE otherwise; with pT
+    '' still set only where the pick is a 'zstring ptr' and E a ustring, which 'dim' refuses. Shared by Sem (symbols/eachconv.tiko) and lowering
     '' (mir/lowereach.tiko), so what one accepts the other builds.
     declare function EachConvCtor _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
