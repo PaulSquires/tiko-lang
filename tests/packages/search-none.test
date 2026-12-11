@@ -1,0 +1,11 @@
+'' 'tiko search' against an index with no search.toml says so: "no search list", not a fetch
+'' failure. (The other not-found -- the default index unreachable and its raw fallback
+'' answering without search.toml -- needs the network, and is checked by hand.)
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/nosearch/store
+'' CLEAN: build/.pkgt/nosearch
+'' WRITE: build/.pkgt/nosearch/index/config.toml :: [index]\nname = "nosearch"\n
+'' ARGS: search csv --index file:build/.pkgt/nosearch/index
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1365: fetching 'file:
+'' EXPECT-OUT: the index has no search list (search.toml)

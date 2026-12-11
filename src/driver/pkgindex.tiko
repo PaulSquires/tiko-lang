@@ -108,11 +108,14 @@ private function OneFile_ _
     return -1
 end function
 
+'' 'why' on a 0 or 1 from the fallback still holds why the default index failed: a caller
+'' can tell "not in the index" from "not in the fallback's copy" (tiko search).
 function IndexFile _
     ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
       byref rel as string, byref text_ as string, byref why as string ) as int32
     dim as string base_ = IndexBase( written )
     dim as int32 r = OneFile_( storeRoot, base_, rel, text_, why )
+    if r = 0 then why = ""      '' a 404 is an answer, not a failure
     if (r < 0) andalso (base_ = PKG_DEFAULT_INDEX) then
         dim as string why2
         r = OneFile_( storeRoot, PKG_FALLBACK_INDEX, rel, text_, why2 )

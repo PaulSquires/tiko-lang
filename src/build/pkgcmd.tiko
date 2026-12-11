@@ -318,8 +318,22 @@ private function Search_( byref a as BuildArgs, byref mdir as string, byref ctx 
     dim as string written = Tko.Pkg.IndexWritten( ctx )
     dim as string text_, why
     dim as int32 r = Tko.Pkg.IndexFile( ctx, StoreRoot_( ctx, mdir ), written, "search.toml", text_, why )
-    if r <= 0 then
-        ctx.diags.ReportGlobal( Tko.TKO1365, Tko.Pkg.IndexBase( written ) & "search.toml", iif( r = 0, "the index has none", why ) )
+    if r < 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1365, Tko.Pkg.IndexBase( written ) & "search.toml", why )
+        return Tko.EXIT_USER_ERROR
+    end if
+    if r = 0 then
+        '' NOT FOUND, two ways. With 'why' set, the default index could not be reached and its
+        '' fallback answered: the raw GitHub copy holds the entries but not search.toml, which
+        '' only the Pages site builds -- so say that, not "the index has none".
+        if len( why ) > 0 then
+            why &= "; its fallback " & Tko.Pkg.PKG_FALLBACK_INDEX & " has the package entries but no search list " & _
+                   "(only " & Tko.Pkg.IndexBase( written ) & " builds one), so 'tiko search' waits for that host; " & _
+                   "'tiko add owner/name' works meanwhile"
+        else
+            why = "the index has no search list (search.toml)"
+        end if
+        ctx.diags.ReportGlobal( Tko.TKO1365, Tko.Pkg.IndexBase( written ) & "search.toml", why )
         return Tko.EXIT_USER_ERROR
     end if
     dim as Tko.Toml.Doc d
