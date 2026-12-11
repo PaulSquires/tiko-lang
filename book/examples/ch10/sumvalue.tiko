@@ -1,0 +1,16 @@
+'' sumvalue.tiko -- a match used as a value cannot yet mix a string
+'' literal with ustring text (work item T102).
+
+enum Payment
+    Cash
+    Card( last4 as ustring )
+end enum
+
+function Describe( byref p as Payment ) as ustring
+    return match p
+        Cash          => "cash"
+        Card( last4 ) => "card ending " & last4
+    end match
+end function
+
+print Describe( Cash )

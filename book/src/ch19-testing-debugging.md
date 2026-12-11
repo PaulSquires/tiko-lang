@@ -546,6 +546,54 @@ code *means*; read optimised assembly to see what it *costs*.
 
 The full list, with the front end's own `--dump-*` options, is Appendix C.
 
+## Where the time goes: profiling on Linux
+
+A slow program is slow somewhere, and the place is rarely where you would guess. On the Linux
+targets, `-profile` builds a program that counts its own calls and samples where it spends its time,
+for **gprof** to read:
+
+```tiko
+{{#include ../examples/ch19/hot.tiko}}
+```
+
+```text
+{{#include ../examples/ch19/hot.out}}
+```
+
+Built with `-profile` and run, the program also writes `gmon.out` into the working directory when it
+ends. `gprof` turns that into a report:
+
+```text
+$ tiko -profile hot.tiko
+$ ./hot
+ 3245 primes below 30000
+$ gprof -b -p hot gmon.out
+Flat profile:
+
+Each sample counts as 0.01 seconds.
+  %   cumulative   self              self     total
+ time   seconds   seconds    calls  ms/call  ms/call  name
+100.05      0.05     0.05    29999     0.00     0.00  ISPRIME
+  0.00      0.05     0.00        1     0.00    50.02  COUNTPRIMES
+```
+
+The **call counts are exact**: every procedure calls glibc's `mcount` on entry, keeps its frame and
+is not inlined, so `ISPRIME` really was called 29,999 times, once for each `n` from 2 to 30,000. The
+**times are samples**, taken a hundred times a second, and vary from run to run: the percentages
+tell you which procedure to look at, not how long it took to the millisecond. `gprof -b -q` adds the
+call graph, which says who called each procedure and how often. Procedure names appear in capitals,
+as tiko emits them.
+
+Three limits come with it:
+
+- **Linux only.** On any other target it is `TKO0181: -profile is not available for target
+  'windows-x86_64': gprof profiling needs a Linux target`.
+- **Command line only.** In `#cmdline` it is `TKO0178: '-profile' is not allowed in a #cmdline: only
+  the command line may set it` (`examples/ch19/profilecmdline.tiko`), which is also why the listing
+  above is built without it.
+- **Your code only.** tiko's runtime is not built for profiling: time spent in it is sampled, but its
+  routines have no call-graph lines.
+
 ## What it costs
 
 - **`tiko test` builds one more program**, with `-exx` on: slower than a release build, and the
@@ -564,6 +612,8 @@ The full list, with the front end's own `--dump-*` options, is Appendix C.
   not one to ship.
 - **`-Werror` costs a little friction**, paid when the warning appears rather than when the bug it
   predicted does.
+- **`-profile` slows every call** by an `mcount` and stops inlining, so a profiled build runs
+  slower than a release build; its percentages are still where the time goes.
 
 ## Summary
 
@@ -594,6 +644,8 @@ The full list, with the front end's own `--dump-*` options, is Appendix C.
   by id, `--diagnostics-file` gives tools the records.
 - `--dump-udt`, `--emit-ir`, `--emit-asm`, `--keep-temps` and `-v` show what the compiler made of
   your code.
+- On Linux, `tiko -profile` (command line only) builds for gprof: the run writes `gmon.out`, and
+  `gprof -b -p` gives exact call counts and sampled times per procedure.
 
 ## Exercises
 

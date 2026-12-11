@@ -1,0 +1,30 @@
+'' sumtypes.tiko -- one value, exactly one of several kinds.
+
+enum Payment
+    Cash
+    Card( last4 as ustring )
+    Transfer( bank as ustring, ref as int64 )
+end enum
+
+function Describe( byref p as Payment ) as ustring
+    match p
+        case Cash                  : return "cash"
+        case Card( last4 )         : return "card ending " & last4
+        case Transfer( bank, ref ) : return bank & " transfer, ref" & _
+                                            str( ref )
+    end match
+end function
+
+function Parse( byref text as ustring ) as Payment
+    if text = "cash" then return Cash
+    if len( text ) = 4 then return Card( text )
+    return Payment.Transfer( text, 1007 )
+end function
+
+dim as Payment p = Card( "4242" )
+print Describe( p )
+p = Payment.Transfer( "Northwind", 52 )   '' the Card is destroyed
+print Describe( p )
+p = Parse( "cash" )
+print Describe( p ); " / is cash: "; cbool( p = Cash )
+print Describe( Parse( "1881" ) )

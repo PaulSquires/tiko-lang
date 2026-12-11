@@ -1,0 +1,19 @@
+'' hot.tiko -- a program with one slow procedure, for gprof.
+
+function IsPrime( byval n as int32 ) as boolean
+    if n < 2 then return false
+    for d as int32 = 2 to n - 1          '' slow on purpose
+        if n mod d = 0 then return false
+    next
+    return true
+end function
+
+function CountPrimes( byval limit as int32 ) as int32
+    dim as int32 found = 0
+    for n as int32 = 2 to limit
+        if IsPrime( n ) then found += 1
+    next
+    return found
+end function
+
+print CountPrimes( 30000 ); " primes below 30000"

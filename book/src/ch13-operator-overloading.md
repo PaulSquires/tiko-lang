@@ -203,6 +203,56 @@ They are implicitly `static`: in `new` the object does not exist yet, and in `de
 does, so there is no `this` — and neither `this` nor a bare field may be used in either
 (`TKO0937`).
 
+## Operators the compiler writes: derive
+
+Most `=` and `<` operators on a record compare its fields one after another, and most of them are
+written by hand, kept in step with the field list by hand, and fall out of step the day a field is
+added. A `derive` line has the compiler write them from the fields instead:
+
+```tiko
+{{#include ../examples/ch13/derive.tiko}}
+```
+
+```text
+{{#include ../examples/ch13/derive.out}}
+```
+
+`derive` is a body line of a `type` or `class`, and each word on it gives members:
+
+| Word | Gives |
+|---|---|
+| `equal` | `=` and `<>`: field by field in declaration order, stopping at the first difference |
+| `order` | `<`, `>`, `<=` and `>=`: the first field that differs decides, so `1.4.2 < 1.10.0` |
+| `hash` | a hash over exactly the fields `equal` compares, so the type is a `Map` key or a `Set` element as it stands |
+| `text` | `ToText( ) as ustring`, which returns `Name(field=value, ...)` |
+| `fields` | nothing on its own: it lets `visitfields` walk the fields, below |
+
+Every field takes part, private ones too, and a field of your own type takes part through that
+type's own operators, derived or written by hand. The `order` above compares `minor` as a number,
+which is why version 1.4.2 sorts before 1.10.0 where a text comparison would put it after. Chapter
+24 builds a map key by hand; `derive equal, hash` is the same thing in one line.
+
+### Walking the fields
+
+`derive fields` writes no member. It lets `visitfields( x, v )` call a **visitor** of your own once
+per field, with the field's name and the field itself: the way to write a serialiser, a decoder or
+a form binder once for every type that opts in.
+
+```tiko
+{{#include ../examples/ch13/fields.tiko}}
+```
+
+```text
+{{#include ../examples/ch13/fields.out}}
+```
+
+The visitor needs one `Visit` overload for each field type it will meet. Remove the `float64` one
+and the `visitfields` line no longer compiles: `TKO0698: this argument does not convert to the
+parameter's type`, reported at that line rather than at the field, so check the field types first
+when you see it there. A field that is itself a `derive fields` type calls
+the visitor's `Enter( name )`, walks its fields, and calls `Leave( )`, so nested records keep their
+structure. A base type's fields come first.
+
 ## What not to overload
 
 An operator is a promise about meaning that the reader will hold you to without reading the code.
@@ -247,6 +297,9 @@ Break it and every expression using the type becomes a puzzle.
 - `for`, `step` and `next` make a type a `for` counter, in either direction.
 - `operator new`/`delete` choose where memory comes from; construction and destruction still happen
   around them.
+- **`derive equal, order, hash, text`** has the compiler write `=`/`<>`, the ordering operators, a
+  hash for `Map` and `Set`, and `ToText( )` from the fields, so they never fall out of step with
+  them. `derive fields` lets `visitfields( x, v )` call a visitor once per field.
 - **Overload only where the meaning is the obvious one**, and keep the algebra and the cost honest.
 
 ## Exercises

@@ -1,0 +1,24 @@
+'' hardware.tiko -- what machine is this? Prints only what every
+'' machine has, so the output is the same everywhere.
+#import "std/hardware"
+using hardware
+
+var cpu = GetCpu( )
+if cpu.IsOk( ) then
+    dim as CpuInfo c = cpu.Value( )
+    print "cpu named: "; cbool( len( c.Name ) > 0 )
+    print "threads >= cores: "; cbool( c.Threads >= c.Cores )
+else
+    print cpu.Failure( ).Message( )
+end if
+
+var disks = GetDisks( )
+if disks.IsOk( ) then
+    dim as integer big = 0
+    for each d as DiskInfo in disks.Value( )
+        if d.SizeBytes > 1000000000 then big += 1    '' over 1 GB
+    next
+    print "a disk over 1 GB: "; cbool( big > 0 )
+else
+    print disks.Failure( ).Message( )
+end if

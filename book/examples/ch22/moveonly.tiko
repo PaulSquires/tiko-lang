@@ -1,0 +1,31 @@
+'' moveonly.tiko -- a handle that can be moved but never copied.
+
+type Handle
+    as int32 id
+    declare constructor( )
+    declare constructor( byval n as int32 )
+    declare destructor( )
+  private:                            '' no copies: two owners of one
+    declare constructor( byref other as Handle )
+    declare operator let( byref other as Handle )
+end type
+constructor Handle( )
+end constructor
+constructor Handle( byval n as int32 )
+    id = n
+    print "open"; id
+end constructor
+destructor Handle( )
+    if id <> 0 then print "close"; id
+end destructor
+
+function OpenOne( byval n as int32 ) as Handle
+    dim as Handle h = Handle( n )
+    return h                          '' moved: allowed
+end function
+
+scope
+    dim as Handle a = OpenOne( 7 )
+    dim as Handle b = move( a )       '' a gives up the handle
+    print "a holds"; a.id; ", b holds"; b.id
+end scope                             '' closed once, by b

@@ -1,0 +1,27 @@
+'' emplace.tiko -- building an element where it will live.
+#import "std/containers"
+
+type Order
+    as ustring customer
+    as containers.Array( of ustring ) items
+end type
+
+dim orders as containers.Array( of Order )
+
+'' Push: build the Order here, then move it in.
+dim as Order o
+o.customer = "ada"
+o.items.Push( "tea" )
+orders.Push( move( o ) )              '' no copy; o is empty again
+
+'' Emplace: a new default Order at the end, filled in place.
+with orders.Emplace( )
+    .customer = "bob"
+    .items.Push( "scones" )
+    .items.Push( "jam" )
+end with
+
+for each byref ord in orders
+    print ord.customer; ":"; ord.items.Count( ); " items"
+next
+print "o after the move: '"; o.customer; "'"; o.items.Count( )

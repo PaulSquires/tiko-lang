@@ -1,0 +1,35 @@
+'' fields.tiko -- one visitor that reads any type with derive fields.
+
+type Setting
+    derive fields
+    as ustring name_
+    as int32 retries
+    as float64 timeout
+end type
+
+'' One Visit overload per field type. The compiler calls the one that
+'' matches each field, in declaration order.
+type IniWriter
+    as int32 written
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Visit( byval nm as ustring, byref x as const int32 )
+    declare sub Visit( byval nm as ustring, byref x as const float64 )
+end type
+sub IniWriter.Visit( byval nm as ustring, byref x as const ustring )
+    print nm; "="; x
+    written += 1
+end sub
+sub IniWriter.Visit( byval nm as ustring, byref x as const int32 )
+    print nm; "="; str( x )
+    written += 1
+end sub
+sub IniWriter.Visit( byval nm as ustring, byref x as const float64 )
+    print nm; "="; str( x )
+    written += 1
+end sub
+
+dim as Setting s
+s.name_ = "upload" : s.retries = 3 : s.timeout = 2.5
+dim as IniWriter w
+visitfields( s, w )
+print w.written; " fields"

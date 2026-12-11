@@ -48,6 +48,24 @@ allocation instead of several.
 Copying an `Array` copies every element — `dim b as … = a`, assignment, and a `byval` parameter
 all make an independent array. Pass containers `byref` unless a copy is what you want.
 
+### Adding without a copy
+
+`Push` takes its value by value and **moves** it in (Chapter 22), so a temporary or a
+`move( x )` costs no copy. `Emplace( )` goes one step further: it adds a default element at the
+end and returns it `byref`, to be filled where it will live:
+
+```tiko
+{{#include ../examples/ch24/emplace.tiko}}
+```
+
+```text
+{{#include ../examples/ch24/emplace.out}}
+```
+
+`with orders.Emplace( )` keeps the reference for the block. **It is valid only until the array
+next grows**: a `Push` or another `Emplace` inside the `with` may move every element, and the
+reference would then point at the old storage. Fill the element first, then add the next one.
+
 ### Searching
 
 ```tiko
@@ -211,6 +229,10 @@ are combined with `xor`, so that the row and the column are not interchangeable:
 One rule makes it work: **equal keys must produce equal hashes.** Compute the hash from exactly the
 fields that `=` compares. A hash that included a field `=` ignores would put two equal keys in
 different places, and the map would lose track of entries without any error.
+
+A `derive equal, hash` line in the key type keeps that rule for you: the compiler writes both from
+the same fields, and the type needs no `Hashable` base and no `HashOf( )` (Chapter 13's
+`derive.tiko` uses a `Version` as a map key and a set element that way).
 
 ## Ordered containers
 
@@ -475,6 +497,8 @@ Collect the changes in a second container during the loop, and apply them after 
 - `Array`: zero-based, `Push`/`Pop` amortised O(1), `Insert`/`Remove` O(n), `RemoveSwap` O(1),
   `Reserve` to pre-size. `IndexOf` and `Contains` are free procedures, and infer `T` exactly — a
   bare literal does not match an `int32` array (`TKO0809`).
+- `Push( move( x ) )` and `Push` of a temporary add without a copy; `Emplace( )` adds a default
+  element and returns it `byref`, valid until the array next grows.
 - `Map`: **`m[k]` inserts on a miss** — read with `TryGet`/`Contains`. `Add` will not replace;
   `Put` will. No order: sort `Keys( )` to print.
 - `Set`: unique values, with `IntersectWith`, `UnionWith`, `ExceptWith`.

@@ -738,6 +738,30 @@ pool of workers by.
 **Set the environment before starting threads.** On Linux and macOS, changing a variable while
 another thread reads the environment is not safe, whichever function does it.
 
+### The hardware: std/hardware
+
+`std/os` describes the system a program runs under; `std/hardware` describes the machine itself:
+who made it, its model, serial number and UUID (`GetSystem( )`), its firmware (`GetFirmware( )`),
+its processor (`GetCpu( )`) and its disks (`GetDisks( )`). The same calls work on Windows, Linux
+and macOS, each reading its own system's sources, and each returns a `Result`:
+
+```tiko
+{{#include ../examples/ch25/hardware.tiko}}
+```
+
+```text
+{{#include ../examples/ch25/hardware.out}}
+```
+
+The listing prints only facts every machine shares, so that its output is the same everywhere; a
+real program prints `c.Name`, `c.Cores`, each disk's `Model` and `SizeBytes`. `CpuInfo.Threads`
+counts the whole machine, where `os.CpuCount( )` counts what this process may use.
+
+**A value the system keeps back is empty, not an error.** On Linux a serial number and a UUID need
+root, and `SystemInfo.Restricted` is then `true`; a virtual machine may have no firmware tables at
+all, and WSL2 has none, so `GetFirmware( )` fails there. A program that identifies a machine by its
+UUID should be ready for an empty one.
+
 ### Running other programs
 
 ```tiko
@@ -867,6 +891,33 @@ buffer fails with `NET_MESSAGE_TOO_LONG` rather than arriving cut short without 
 socket call holds its worker thread while it waits, so a server that gives each connection a
 goroutine should give every connection a timeout, or serve no more connections at once than it has
 workers.
+
+### Unix domain sockets
+
+Two programs on the same machine can talk through a **path** instead of a port: nothing is opened
+to the network, and the file system's permissions say who may connect. It is what a web server
+usually reaches the program behind it with. A `UnixListener` and a `UnixStream` are a
+`TcpListener` and a `TcpStream` whose address is that path:
+
+```tiko
+{{#include ../examples/ch25/unixsock.tiko}}
+```
+
+```text
+{{#include ../examples/ch25/unixsock.out}}
+```
+
+`Bind` creates the **socket file**, and `Close` removes it. A server that stops without closing
+leaves the file behind, and the next `Bind` to that path is `NET_ADDRESS_IN_USE`; the third
+argument, `true` above, lets `Bind` remove such a stale file first, but only when it is a socket and
+nothing answers on it. The client's end has no path, so `PeerPath( )` on the accepted stream is
+empty. Everything else is a `TcpStream`'s: a `UnixStream` is an `fs.Stream`, with the same reads,
+writes, timeouts and `Shutdown`.
+
+The path must be on a local file system and short: 107 bytes on Linux and Windows, 103 on macOS
+(`NET_PATH_TOO_LONG`). Windows has Unix domain sockets from Windows 10 version 1803; under WSL a
+socket cannot be made on a Windows drive (`/mnt/c`), which is why the listing uses `fs.TempDir( )`.
+Only stream sockets are available: no datagrams.
 
 ### URLs
 
@@ -1014,6 +1065,8 @@ progress and resuming a large download; the
 - `std/os`: `Args( )` keeps empty arguments, `GetEnv` tells unset from empty, `SetEnv` /
   `UnsetEnv` / `ExpandEnv`; host facts such as `CpuCount( )`; `CatchInterrupt( )` turns Ctrl-C into
   a flag the program checks with `Interrupted( )`.
+- `std/hardware`: `GetSystem`, `GetFirmware`, `GetCpu`, `GetDisks`, each a `Result`; a value the
+  system keeps back is empty, with `Restricted` set.
 - `std/hash`: `DigestHex( alg, data )`, the same in pieces, `DigestFile`, `HmacHex`. CRC and FNV
   catch accidents; only SHA-2 stands up to tampering.
 - `std/config`: `ParseToml` / `LoadToml` give a `TomlValue` tree read with `Path` and `As…`, each
@@ -1022,7 +1075,8 @@ progress and resuming a large download; the
 - `strings.JoinCsvRow` and `strings.CsvWriter` write CSV that `SplitCsv` reads back.
 - `std/net`: `ParseIp` (strict) and `IpAddress`; `SocketAddress`; `Resolve`. `TcpListener.Bind` and
   `Accept`, `TcpStream.Connect` / `ConnectHost` — a `TcpStream` is an `fs.Stream`. `UdpSocket`
-  for datagrams. Every call blocks; give it a timeout. `ParseUrl` gives a `Url` of decoded fields,
+  for datagrams. `UnixListener` / `UnixStream` do the same through a socket file's path. Every
+  call blocks; give it a timeout. `ParseUrl` gives a `Url` of decoded fields,
   `Resolve` makes links absolute, `QueryValues` reads and writes query strings.
 - `std/http`: `http.Fetch`, or an `http.Client` that reuses connections and follows redirects;
   `Send` a `Request`, read a `Response` — a 404 is a response, not an error. `std/tls` encrypts

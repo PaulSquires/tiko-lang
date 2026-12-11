@@ -1,0 +1,14 @@
+'' dangling.tiko -- a delegate that keeps a byref capture of a local.
+#cmdline "-Werror"
+
+type Action as delegate sub( )
+
+function MakeCounter( ) as Action
+    dim as int32 n = 0
+    return sub[ byref n ]( )
+        n += 1
+    end sub
+end function
+
+dim as Action a = MakeCounter( )
+a( )

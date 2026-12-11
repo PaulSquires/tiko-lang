@@ -1,0 +1,22 @@
+'' derive.tiko -- comparisons, a hash and ToText( ), written from the
+'' fields by the compiler.
+#import "std/containers"
+
+type Version
+    derive equal, order, hash, text
+    as int32 major, minor, patch
+end type
+
+dim as Version a = ( 1, 4, 2 ), b = ( 1, 10, 0 ), c = ( 1, 4, 2 )
+print a.ToText( ); " "; b.ToText( )
+print "a = c: "; cbool( a = c ); "   a < b: "; cbool( a < b )
+
+'' hash: a Version is a Set element and a Map key as it stands.
+dim seen as containers.Set( of Version )
+seen.Add( a ) : seen.Add( b ) : seen.Add( c )
+print seen.Count( ); " distinct"
+
+dim notes as containers.Map( of Version, ustring )
+notes[ b ] = "the big rewrite"
+dim as Version wanted = ( 1, 10, 0 )
+print notes[ wanted ]

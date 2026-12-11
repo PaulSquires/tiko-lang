@@ -81,6 +81,73 @@ This is the third answer to Chapter 12's rule of three. A type that owns somethi
 properly**, be **built from parts that copy themselves**, or **refuse to be copied**. For a handle
 to something the system gave you once — a file, a socket, a lock — refusing is usually right.
 
+## Moving instead of copying
+
+A function that builds a big value and returns it, an array handed to a container, a string
+passed on and never used again: in each, copying the value and then destroying the original is
+work done for nothing. tiko **moves** instead, wherever the original cannot be used again:
+
+```tiko
+{{#include ../examples/ch22/moves.tiko}}
+```
+
+```text
+{{#include ../examples/ch22/moves.out}}
+```
+
+A move hands an object's contents to another object and leaves the source empty. The heap data a
+string or an array owns stays where it is, and only the small header that points at it changes
+place. The copy constructor says when it runs, and it runs once, for `dim as Buffer c = a`:
+
+| Code | What happens |
+|---|---|
+| `return b`, `b` a local | moved into the caller's result; `b`'s destructor does not run |
+| `Load( "notes" )` passed `byval` | the temporary **is** the argument: no copy |
+| `dim as Buffer c = a` | a copy: `a` is still in use |
+| `move( a )` | moved, and `a` reset to its default, still usable |
+
+`move( x )` is how you say "I am done with `x`". `x` is then default-constructed again, an empty
+string or an empty array, and can be used or refilled. It works on a variable, a field, an array
+element or `*p`, and on a var-length `string` or `ustring`, whose buffer goes along without a
+copy. `Push` and the other container inserts take their value by value and move it in, so
+`Push( move( c ) )` and `Push( Load( … ) )` copy nothing.
+
+### A type that can only move
+
+A move calls neither the copy constructor nor `operator let`, so the handle that refused to be
+copied above can still be **moved**: returned from a function, and handed from one variable to
+another, with exactly one owner at every moment:
+
+```tiko
+{{#include ../examples/ch22/moveonly.tiko}}
+```
+
+```text
+{{#include ../examples/ch22/moveonly.out}}
+```
+
+`OpenOne` returns its local `Handle`, which a copy-refusing type could not do without moves.
+`move( a )` passes the handle to `b` and leaves `a` holding 0, so only `b`'s destructor closes it.
+`std/memory`'s `UniquePtr( of T )` is this pattern, ready-made, for any heap object.
+
+### A type that must not move
+
+Some objects must stay where they are, because something else holds their address: a
+`tasks.WaitGroup` whose address the workers were given, a node that registered `@this` in a list.
+Write `nomove` after the type's name:
+
+```tiko
+{{#include ../examples/ch22/pinned.tiko}}
+```
+
+```
+pinned.tiko(8,25): error TKO1277: 'pinned' is nomove, so 'move( )' cannot relocate it; pass it
+byref or by pointer
+```
+
+`swap` and `redim preserve` are refused too, the automatic moves copy instead, and a
+`containers.Array`, which moves its elements when it grows, cannot hold one.
+
 ## Shared ownership: SharedPtr
 
 Sometimes one object really does have several owners — a session that several connections use, a
@@ -226,6 +293,9 @@ covers threads and locks.
 - **A handle type costs nothing beyond its resource.** Its destructor is a call at the end of the
   block, the same call you would have written by hand.
 - **`defer` costs nothing at run time**; the deferred statement is placed on each way out.
+- **A move costs the size of the object's header** — 24 bytes for a string — whatever it owns.
+  A copy costs a new allocation and every byte of the contents. `move( x )` also resets `x`, one
+  more default construction.
 - **A `SharedPtr` is two allocations** — the object and a small block holding the counts — and
   each copy is an increment and, later, a decrement. Under `-mt` those are atomic operations, which
   are slower again. Pass `byref` where the copy is not needed.
@@ -240,6 +310,11 @@ covers threads and locks.
   program has many of or passes around.
 - A handle type acquires in its constructor, releases in its destructor, and usually refuses to be
   copied: a private copy constructor and `operator let` (`TKO0633` at any copy).
+- **Moves happen by themselves** where the source cannot be used again: a returned local, a
+  temporary passed `byval`. `move( x )` asks for one and leaves `x` empty but usable; container
+  inserts move what they are given. A copy-refusing type can still be moved and returned.
+- `nomove` pins a type: `move( )` is `TKO1277`, and `swap`, `redim preserve` and
+  `containers.Array` are refused.
 - `#import "std/memory"` — `memory.MakeShared`, `->`, `*`, `Ref( )`
   (checked), `UseCount( )`, `Reset( )`. Pass `byref` unless the callee keeps a copy.
 - **Two objects that own each other are never freed.** Make back links `WeakPtr`s and read them

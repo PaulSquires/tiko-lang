@@ -1,0 +1,33 @@
+'' moves.tiko -- returning, handing on and storing without a copy.
+#import "std/containers"
+
+type Buffer
+    as ustring name_
+    declare constructor( )
+    declare constructor( byref other as Buffer )
+end type
+constructor Buffer( )
+end constructor
+constructor Buffer( byref other as Buffer )  '' says when it runs
+    name_ = other.name_
+    print "  (copied "; name_; ")"
+end constructor
+
+function Load( byref nm as ustring ) as Buffer
+    dim as Buffer b
+    b.name_ = nm
+    return b                          '' moved out: no copy
+end function
+
+print "return:"
+dim as Buffer a = Load( "report" )
+print "copy:"
+dim as Buffer c = a                   '' a variable is copied
+print "move:"
+dim as Buffer d = move( a )           '' a is reset to its default
+print "  a is '"; a.name_; "', d is '"; d.name_; "'"
+print "push:"
+dim all as containers.Array( of Buffer )
+all.Push( move( c ) )                 '' no copy
+all.Push( Load( "notes" ) )           '' a temporary: no copy
+print all.Count( ); " buffers, c is '"; c.name_; "'"

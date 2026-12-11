@@ -1,0 +1,42 @@
+'' delegates.tiko -- a callable you can return, store and share.
+
+type Action as delegate sub( )
+
+'' A closure travels up: the delegate keeps its own copy of n.
+function MakeCounter( byval start as int32 ) as Action
+    dim as int32 n = start
+    return sub[ byval n ]( )
+        n += 1
+        print "count"; n
+    end sub
+end function
+
+sub Tick( )
+    print "tick"
+end sub
+
+type Door
+    name_ as ustring
+    declare sub Open( )
+end type
+sub Door.Open( )
+    print name_; " opens"
+end sub
+
+dim as Door front
+front.name_ = "front door"
+
+dim as Action jobs( 0 to 3 )
+jobs( 0 ) = MakeCounter( 10 )        '' a capturing lambda
+jobs( 1 ) = @Tick                    '' a procedure
+jobs( 2 ) = @front.Open              '' a method, bound to front
+jobs( 3 ) = jobs( 0 )                '' a copy shares the closure
+
+for i as int32 = 0 to 3
+    jobs( i )( )
+next
+
+dim as Action later
+print "empty: "; cbool( later = nullptr )
+later = jobs( 0 )
+later( )

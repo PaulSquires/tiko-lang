@@ -198,6 +198,54 @@ or a `float64` in the same eight bytes, and the `isFloat` field beside it record
 current. That pairing is the whole discipline of a union: **something must say which field is
 live**, because the union cannot.
 
+## One value, one of several kinds
+
+A payment is cash, or a card with its last four digits, or a bank transfer with a bank and a
+reference. A union with a tag beside it can hold that, but nothing stops a program reading the
+card digits of a cash payment, and a `ustring` field cannot live in a union at all (`TKO0998`). A **sum type**
+is the version the compiler keeps honest:
+
+```tiko
+{{#include ../examples/ch10/sumtypes.tiko}}
+```
+
+```text
+{{#include ../examples/ch10/sumtypes.out}}
+```
+
+A sum type is an `enum` whose members carry fields. Each member is a **variant**, and a value of
+the type is exactly one variant at a time, holding that variant's fields and no others. A variant
+is built by naming it, `Card( "4242" )`, or with the type in front when another name could clash,
+`Payment.Transfer( "Northwind", 52 )`. A variant with no fields, such as `Cash`, is written bare.
+
+The fields are reached only through `match` (Chapter 6), whose patterns name a variant and bind
+its fields: `Card( last4 )` matches a card and makes `last4` its digits. `p.last4` does not exist,
+because on most values it would be nonsense. `=` against a variant without fields asks which kind a
+value holds, as `p = Cash` does.
+
+**The compiler knows every variant**, so a `match` over a sum type needs no `else`, and one that
+forgets a variant does not compile:
+
+```tiko
+{{#include ../examples/ch10/sumunhandled.tiko}}
+```
+
+```text
+error TKO1250: 'match' is not exhaustive: card( ... ) is not handled
+```
+
+Add a fourth way to pay and every `match` that has not heard of it stops the build, which is the
+point. Assigning a value of another variant, as `p = Payment.Transfer( ... )` does, destroys the
+card's `ustring` first; only the live variant's fields are ever built or destroyed.
+
+```admonish warning title="Status in this version"
+A `match` used as a value cannot yet mix a string literal with `ustring` text: `Cash => "cash"`
+beside `Card( last4 ) => "card ending " & last4` is refused with `TKO0946: iif cannot choose
+between a narrow string and a ustring` (`examples/ch10/sumvalue.tiko`), a message about `iif`
+that the program never wrote. Until work item T102 is fixed, write such a `match` as a statement
+with a `return` in each arm, as `Describe` does.
+```
+
 ## Fields narrower than a byte
 
 ```tiko
@@ -319,6 +367,8 @@ because only a constructor can fill a var-len string. Build such records through
 - **Assignment copies everything**, and a `ustring` field is a separate allocation copied each
   time. Pass large types `byref`.
 - **A union costs its largest member**, and the field that says which member is live.
+- **A sum type costs the same**: a tag and its largest variant's fields. Building, copying and
+  destroying it touch only the live variant.
 
 ## Summary
 
@@ -332,6 +382,8 @@ because only a constructor can fill a var-len string. Build such records through
 - `field = n` caps alignment — **for the inside of that type only**; nested types need their own.
 - `tiko --dump-udt file.tiko` prints the layout the compiler chose.
 - A `union` overlays its fields at offset 0; something beside it must record which one is live.
+- **A sum type** is an `enum` whose members carry fields: a value is exactly one variant. Only
+  `match` reaches the fields, and a `match` that forgets a variant is `TKO1250`.
 - **Bitfields** pack narrow fields into an integer, first field in the lowest bits, and **truncate
   an oversized value silently**.
 - `with` shortens repeated access; `type A as B` is an alias for the same type.

@@ -398,6 +398,35 @@ start. Clearing the mark lets it run: `xattr -d com.apple.quarantine program`. A
 with `scp`, a USB stick or `curl` is not marked.
 ```
 
+### Data inside the executable
+
+A program that ships with a font, an icon, a template or its help text otherwise carries those
+files beside the executable and has to find them when it starts. `#embed` puts a file's bytes
+inside the program at compile time instead:
+
+```tiko
+{{#include ../examples/ch31/embed.tiko}}
+```
+
+```text
+{{#include ../examples/ch31/embed.out}}
+```
+
+`#embed Usage "usage.txt"` declares a read-only array of `ubyte`, `Usage( 0 )` to
+`Usage( size - 1 )`, holding every byte of the file unchanged: no encoding is assumed and no line
+ending converted. A NUL follows the last byte, outside the bounds, so a text file reads as a
+`zstring` where it lies. Most libraries that load data from memory take exactly what `#embed`
+gives, an address and a size: `@Usage( 0 )` and `ubound( Usage ) + 1`.
+
+The path is searched as an `#include` path is, starting beside the source file, so the listing
+finds `usage.txt` in its own folder wherever it is compiled from. The file becomes a dependency of
+the code that embeds it, and `tiko build` rebuilds that code when the file changes. In a module
+the array is private; `public #embed` exports it.
+
+Because it declares a shared array, `#embed` belongs at module level. Inside a procedure it is
+`TKO0726: 'help' is shared, which belongs at module level, not inside a block or procedure`
+(`examples/ch31/embedlocal.tiko`).
+
 **The runtime's licence travels with the executable**, because its code is inside. tiko's runtime
 is licensed under the LGPL 2.1 with a **static-linking exception**, the same terms as FreeBASIC's
 runtime: a program compiled by tiko and linked with it may be distributed under any licence its
@@ -569,6 +598,8 @@ bundle  = true                        # game.aab for Play, rather than game.apk
   compiles only what changed.
 - A `windows-x86_64` program needs only `ucrtbase.dll` and `KERNEL32.dll`. The runtime's licence
   lets a compiled program be distributed on any terms.
+- `#embed Name "file"` builds a file's bytes into the program as a read-only `ubyte` array with a
+  NUL after it, found as an `#include` is; module level only (`TKO0726`).
 
 ## Exercises
 

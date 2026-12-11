@@ -114,6 +114,13 @@ evaluated. A lambda that pushes onto it changes its copy, and the caller's conta
 old contents.
 ````
 
+```admonish warning title="Status in this version"
+A `byval` capture of a `ustring` holds the wrong text: `examples/ch21/ustringcapture.tiko` should
+print `hello 5` and prints the right length with garbled characters. A `string` captured `byval`
+and a `ustring` captured `byref` are right. Until work item T103 is fixed, capture text `byref`,
+or copy it into a `string` and capture that.
+```
+
 A capture must name a variable that exists. In `sub[ byref totl ]( … )`, where only `total`
 exists, the capture itself is `TKO0743: 'totl' is not declared`, and a use of `total` in the body
 is reported too, because the capture did not bring it in.
@@ -164,11 +171,65 @@ A `byref` capture holds the address of a variable in some frame, and is only val
 frame is running. tiko's closures are built so that the usual way of breaking that rule cannot be
 written: a closure's type has no name, so no function can declare that it returns one. Closures
 travel *down*, into the procedures they are passed to, which return before the frame that made the
-closure does. They do not travel *up*, out of the frame whose variables they reference.
+closure does. They do not travel *up*, out of the frame whose variables they reference. To keep
+one beyond its frame, convert it to a delegate, below, which moves it to the heap.
 
 Two things remain your responsibility. A pointer to a closure, taken with `@`, carries no such
 protection: it can be stored, and it is invalid once the closure's scope ends. And the same holds
 for anything a closure is copied into that you keep beyond that scope.
+
+## Delegates: a callable you can keep
+
+Some callables have to be kept: the handler a button calls when it is clicked, the job a queue
+runs later, the counter a factory hands back. A closure cannot leave the scope that wrote it, and
+a procedure pointer carries no state. A **delegate** type holds either, and a method bound to its
+object as well, so one array, field or parameter can take all three:
+
+```tiko
+{{#include ../examples/ch21/delegates.tiko}}
+```
+
+```text
+{{#include ../examples/ch21/delegates.out}}
+```
+
+`type Action as delegate sub( )` is written as a procedure-pointer type with `delegate` in front.
+Whatever has the right signature converts to it where an `Action` is expected:
+
+| Source | What the delegate holds | Cost |
+|---|---|---|
+| a procedure, `@Tick`, a lambda that captures nothing | the procedure | nothing |
+| a capturing lambda | its closure, moved to the heap and counted | one allocation |
+| `@front.Open` | the method and the object's address | nothing |
+| `nullptr` | nothing: the empty delegate | nothing |
+
+`MakeCounter` returns a capturing lambda, which a closure alone could not do. Converted to an
+`Action`, the closure moves to the heap and the delegate counts references to it, so **copies
+share one closure**: `jobs( 3 )` and `later` are copies of `jobs( 0 )`, and all three advance the
+same `n`. The closure is freed when the last copy goes. A delegate starts empty; `= nullptr` tests
+it, and calling an empty one under `-exx` is runtime error 7.
+
+A bound method **borrows** its object: `jobs( 2 )` holds `front`'s address and does not keep
+`front` alive, so remove such a handler before the object goes. Two delegates do not compare with
+`=` (`TKO0720`), because two closures with equal captures are not meaningfully the same handler.
+
+A delegate is made to be stored, so a lambda that captures a procedure's local `byref` and becomes
+a delegate is warned about:
+
+```tiko
+{{#include ../examples/ch21/dangling.tiko}}
+```
+
+```
+dangling.tiko(8,23): error TKO1311: a delegate keeps 'n', captured byref, as an address into
+the frame that owns it; it dangles once that frame returns
+```
+
+It is a warning, `TKO1311`; the listing's `-Werror` makes it an error, and so does a `#strict`
+file (Chapter 18). Capture `byval` and the delegate owns its copy.
+
+A plain `function( … ) as T` type stays a C procedure pointer, and nothing converts out of a
+delegate into one: C APIs keep their procedure pointers, and Chapter 29's callbacks are unchanged.
 
 ## Comparers and predicates
 
@@ -235,6 +296,9 @@ number — or call it from an ordinary loop over the collection.
 - **Each generic call site is instantiated for the closure's type.** Passing ten different closures
   to `Repeat` makes ten copies of `Repeat`, as passing ten different types to any generic does.
   That is also why the call is direct and can be inlined.
+- **A delegate is three pointers**, and calling one is an indirect call. Converting a capturing
+  lambda to one allocates the closure once; each copy then adds to its count, atomically under
+  `-mt`. Where a callable only travels down, a generic `of F` parameter allocates nothing.
 
 ## Summary
 
@@ -247,7 +311,10 @@ number — or call it from an ordinary loop over the collection.
 - A capturing lambda is not a procedure pointer (`TKO0738`). It reaches procedures through a
   generic `of F` parameter, as `ForEach` and `SortBy` take it.
 - A closure is a value; copying it copies its captures. It lives in the scope that wrote it, and
-  because its type has no name, no function can return one.
+  because its type has no name, no function can return one; a delegate can.
+- A **delegate** type, `type Action as delegate sub( )`, holds a procedure, a capturing lambda or
+  a bound method (`@obj.Method`). It can be returned and stored; copies share one counted closure;
+  a bound method borrows its object. A local captured `byref` into one is `TKO1311`.
 - A comparer answers "does `a` come before `b`?" consistently; capture its settings.
 - Inside a generic, a capturing lambda may capture a `T` but not take one as a parameter
   (`TKO0921`).
