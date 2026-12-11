@@ -81,7 +81,8 @@ end function
 '' A BASE takes a derived element the way lowervarinit.tiko's upcast does -- D's copy
 '' constructor, else its implicit copy, else D's bytes from the element's address (the base
 '' sits at offset 0). Any other D is built by the constructor Tko.Check.EachConvCtor picks: a
-'' byval scalar parameter takes the element converted to it, a byref one the element itself.
+'' byval scalar parameter takes the element converted to it, a byref one the element itself,
+'' and every parameter after it its default.
 '' fbc-modern 1.20: 'for each e as Box in longs' prints 70 80 over 'constructor( byval n as
 '' long ) : v = n * 10'; 'for each a as Animal in dogs' each Dog's legs. tiko refused both
 '' (TKO1352) and, before that, copied the element's bytes. The variable is destroyed with
@@ -120,6 +121,7 @@ private function EachConvInit_ _
             if v.kind = cast( uint8, MV_NONE ) then return false
             args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
         end if
+        if PushCtorDefaults_( c, ctor, 1, args ) = false then return false
         EmitStructorCall( c, ctor, -1, @dst, @args )
     end if
     dim as Tko.SymbolId edt = StructorWithArity( c, StructorOf( c, d, "__dtor" ), 0 )

@@ -329,8 +329,8 @@ namespace Tko.Check
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, _
           byref src as Tko.SourceManager, byval e as Tko.NodeId ) as boolean
     '' 'for each x as D in seq' over E elements, through D's constructor: the one taking an E,
-    '' when it has ONE parameter the loop can pass -- a byval number, boolean, enum or pointer,
-    '' or byref an E. NONE otherwise. Shared by Sem (symbols/eachconv.tiko) and lowering
+    '' when its FIRST parameter is one the loop can pass -- a byval number, boolean, enum or
+    '' pointer, or byref an E -- and every other has a default. NONE otherwise. Shared by Sem (symbols/eachconv.tiko) and lowering
     '' (mir/lowereach.tiko), so what one accepts the other builds.
     declare function EachConvCtor _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _

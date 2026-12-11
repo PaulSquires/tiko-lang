@@ -1266,12 +1266,24 @@ function PushCtorArgs_ _
         if av.kind = cast( uint8, MV_NONE ) then return false
         args.Push( cast( uint32, av.kind ) ) : args.Push( cast( uint32, av.id ) )
     next
+    return PushCtorDefaults_( c, ctor, pi, args )
+end function
 
-    '' EVERY PARAMETER PAST THE WRITTEN ARGUMENTS TAKES ITS DEFAULT. fbc fills
-    '' them at the call -- measured, 'A( 5 )' over
-    '' 'constructor( byval c as long, byval os as long = 0 )' is
-    '' '_ZN1AC1Eii( &A, 5, 0 )' -- and without this the call went out ONE ARGUMENT
-    '' SHORT, which the callee then read off the stack.
+'' EVERY PARAMETER PAST THE WRITTEN ARGUMENTS TAKES ITS DEFAULT. fbc fills
+'' them at the call -- measured, 'A( 5 )' over
+'' 'constructor( byval c as long, byval os as long = 0 )' is
+'' '_ZN1AC1Eii( &A, 5, 0 )' -- and without this the call went out ONE ARGUMENT
+'' SHORT, which the callee then read off the stack. 'pi' parameters are already
+'' pushed; 'for each x as D' (lowereach.tiko) pushes one, the element.
+function PushCtorDefaults_ _
+    ( byref c as Ctx, byval ctor as Tko.SymbolId, byval pi as int32, _
+      byref args as containers.Array( of uint32 ) ) as boolean
+
+    dim as Tko.Symbol ptr cs2 = c.syms->SymbolAt( ctor )
+    if cs2 = nullptr then return false
+    dim as Tko.NodeId cn2 = cast( Tko.NodeId, cs2->payload )
+    if cn2 = Tko.NODE_NONE then return false
+    dim as Tko.StmtPayload ptr pp = StmtOf( c, cn2 )
     dim as int32 seen2 = 0
     for k as int32 = 0 to pp->count - 1
         dim as Tko.NodeId prm = c.ast->ChildAt( pp->first, k )
