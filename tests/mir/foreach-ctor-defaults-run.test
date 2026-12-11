@@ -1,0 +1,13 @@
+'' RUN: 'for each x as D' through a constructor with defaulted later parameters
+'' (mir/lowereach.tiko EachConvInit_, lowerctor.tiko PushCtorDefaults_). Output identical to
+'' fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/foreach-ctor-defaults-run.bas -o tests/mir/foreachctordefaults.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/foreachctordefaults.exe
+'' RUN: tests/mir/foreachctordefaults.exe
+'' EXPECT-RUN-OUT:  6 7 live 0
+'' EXPECT-RUN-OUT:  12 13 live 0
+'' EXPECT-RUN-OUT:  1.5 pt 3.5 pt
+'' EXPECT-RUN-OUT: -3-4

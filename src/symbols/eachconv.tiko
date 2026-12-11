@@ -22,9 +22,10 @@
 ''
 '' So a mismatch 'dim' refuses is TKO1350 and a byref one TKO1351. Numbers, booleans, enums,
 '' pointers and the two var-len strings convert; a BASE takes a derived element, and a UDT
-'' whose one-parameter constructor takes the element is built by it (EachBuilt_). What else
-'' 'dim' converts -- an 'operator cast', a constructor of another shape, a string from a
-'' character pointer -- is TKO1352: the loop has no path that builds a T from it.
+'' whose constructor takes the element, any later parameter defaulted, is built by it
+'' (EachBuilt_). What else 'dim' converts -- an 'operator cast', a constructor taking a string
+'' or a UDT by value, a string from a character pointer -- is TKO1352: the loop has no path
+'' that builds a T from it.
 
 #import "std/containers"
 #include once "symbols/sem.ti"

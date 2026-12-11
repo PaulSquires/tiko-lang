@@ -361,8 +361,11 @@ function EachConvCtor _
     for k as int32 = 0 to pp->count - 1
         dim as Tko.NodeId x = ast.ChildAt( pp->first, k )
         if ast.Kind( x ) <> Tko.N_PARAM then continue for
-        if prm <> Tko.NODE_NONE then return Tko.SYMBOL_NONE        '' two parameters, a default among them
-        prm = x
+        if prm = Tko.NODE_NONE then prm = x : continue for
+        '' ...AND EVERY LATER ONE TAKES ITS DEFAULT, as at a call: fbc-modern 1.20 builds
+        '' 'as Two' over 'constructor( byval a as long, byval b as long = 5 )' from 1, 2 as 6 7.
+        if (ast.Flags( x ) and Tko.NF_VARIADIC) <> 0 then return Tko.SYMBOL_NONE
+        if SpStmt_( ast, x )->b = Tko.NODE_NONE then return Tko.SYMBOL_NONE
     next
     if prm = Tko.NODE_NONE then return Tko.SYMBOL_NONE
     if (ast.Flags( prm ) and Tko.NF_VARIADIC) <> 0 then return Tko.SYMBOL_NONE
