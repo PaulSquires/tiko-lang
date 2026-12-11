@@ -21,11 +21,14 @@
 ''     for each byref e as ulong ...    7, 8: an integer of the same size binds
 ''
 '' So a mismatch 'dim' refuses is TKO1350 and a byref one TKO1351. Numbers, booleans, enums,
-'' pointers and the two var-len strings convert; a BASE takes a derived element, and a UDT
-'' whose constructor takes the element, any later parameter defaulted, is built by it
-'' (EachBuilt_). What else 'dim' converts -- an 'operator cast', a constructor taking a string
-'' or a UDT by value, a string from a character pointer -- is TKO1352: the loop has no path
-'' that builds a T from it.
+'' pointers and strings of every flavour convert, fixed-length ones included; a BASE takes a
+'' derived element; a UDT is built by the constructor that takes the element -- a scalar, a
+'' string or a UDT by value, the element or its base or a string by reference, later
+'' parameters defaulted -- and anything else by the element's 'operator cast' (EachBuilt_).
+'' What 'dim' converts beyond that is TKO1352: the loop has no path that builds a T from it.
+'' One shape is known -- a constructor taking a UDT the element only casts to, which fbc
+'' builds (8 15) and tiko's own 'dim' gets wrong (it copies the element). A zstring or
+'' wstring POINTER into a string is TKO1350: 'dim' refuses it.
 
 #import "std/containers"
 #include once "symbols/sem.ti"
@@ -82,30 +85,32 @@ private function EachDimTakes_( byref c as Ctx, byval dt as TypeId, byval et as 
         if DerivesFrom_( c, et, dt ) then return true
         return Rescued_( c, dt, et, false ) andalso UdtPairConverts_( c, dt, et, false )
     end if
-    if dUdt orelse eUdt then return Rescued_( c, dt, et, false )
-    '' A fixed-length string, or a zstring / wstring pointer, into a var-len one.
-    if IsStringyType_( c, dt ) andalso IsStringyType_( c, et ) then return true
-    if EachVarLenStr_( c, dt ) andalso (c.types->Kind( et ) = TK_POINTER) then
-        dim as TypeId pe = c.types->Unqualify( c.types->Inner( et ) )
-        if c.types->Kind( pe ) = TK_BUILTIN then
-            select case c.types->BuiltinOf( pe )
-            case TY_ZSTRING, TY_WSTRING : return true
-            end select
-        end if
-    end if
+    '' ...A UDT DESTINATION by a constructor the pick takes the element in -- not merely one
+    '' declared: 'constructor( byref x as double )' over longs is fbc's error 58 and tiko's
+    '' TKO0738 at a 'dim', so TKO1350 here.
+    if dUdt then return UdtPairConverts_( c, dt, et, false )
+    if eUdt then return Rescued_( c, dt, et, false )
+    '' A zstring or wstring POINTER is no string to 'dim' -- fbc's error 24, tiko's TKO0653 -- so
+    '' it is TKO1350 here. fbc-modern's own loop reads it as a descriptor and prints nothing.
     return false
 end function
 
-'' A UDT the loop builds itself (mir/lowereach.tiko EachConvInit_): a BASE of the element,
-'' copied as 'dim as Base b = derived' copies, or one whose constructor takes the element
-'' (Tko.Check.EachConvCtor). fbc-modern 1.20: 'as Box' over longs 70 80, 'as Animal' over Dogs
-'' the base part.
+'' What the loop builds itself (mir/lowereach.tiko EachConvBind_): a UDT that is a BASE of
+'' the element, copied as 'dim as Base b = derived' copies, or whose constructor takes the
+'' element (Tko.Check.EachConvCtor); anything the element's 'operator cast' yields
+'' (Tko.Check.EachCastPick); and a string of one flavour from another, fixed or var-len.
+'' fbc-modern 1.20: 'as Box' over longs 70 80, 'as Animal' over Dogs the base part, 'as long'
+'' over a type casting to long its cast, 'as string' over 'zstring * 8' the text.
 private function EachBuilt_( byref c as Ctx, byval dt as TypeId, byval et as TypeId ) as boolean
-    if c.types->Kind( dt ) <> TK_UDT then return false
-    if (c.types->Kind( et ) = TK_UDT) andalso DerivesFrom_( c, et, dt ) then return true
-    dim as boolean pByref = false
-    dim as TypeId pT = TYPE_NONE
-    return Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, dt, et, pByref, pT ) <> SYMBOL_NONE
+    if c.types->Kind( dt ) = TK_UDT then
+        if (c.types->Kind( et ) = TK_UDT) andalso DerivesFrom_( c, et, dt ) then return true
+        dim as boolean pByref = false
+        dim as TypeId pT = TYPE_NONE
+        if Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, dt, et, pByref, pT ) <> SYMBOL_NONE then return true
+    end if
+    dim as int32 how = 0, cls = 0
+    if Tko.Check.EachCastPick( *c.ast, *c.syms, *c.types, *c.names, dt, et, how, cls ) <> SYMBOL_NONE then return true
+    return IsStringyType_( c, dt ) andalso IsStringyType_( c, et )
 end function
 
 sub CheckForEachElemType_( byref c as Ctx, byval id as NodeId )

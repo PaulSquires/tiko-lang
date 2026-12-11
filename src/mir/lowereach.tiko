@@ -65,34 +65,61 @@ private sub EachStrInit_ _
     EmitRtl( c, iif( dstIsU, RTL_USTR_FROM_A, RTL_USTR_TO_A ), args )
 end sub
 
-'' 'for each x as D in seq' WHERE D IS A UDT THE ELEMENT IS NOT: the type to build, or NONE.
-'' symbols/eachconv.tiko admits only what EachConvInit_ builds.
-private function EachConvTarget_ _
-    ( byref c as Ctx, byval varT as Tko.TypeId, byval elT as Tko.TypeId ) as Tko.TypeId
-    if (varT = Tko.TYPE_NONE) orelse (elT = Tko.TYPE_NONE) then return Tko.TYPE_NONE
+declare function EachStrFlav_( byref c as Ctx, byval t as Tko.TypeId, byref n as int64 ) as int32
+declare function EachStrXfer_ _
+    ( byref c as Ctx, byref dst as MirValue, byval dT as Tko.TypeId, _
+      byref src as MirValue, byval sT as Tko.TypeId ) as boolean
+declare function EachCtorBuild_ _
+    ( byref c as Ctx, byval ctor as Tko.SymbolId, byval pByref as boolean, byval pT as Tko.TypeId, _
+      byval eT as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
+declare function EachCastBuild_ _
+    ( byref c as Ctx, byval cs as Tko.SymbolId, byval how as int32, byval cls as int32, _
+      byval dT as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
+
+'' 'for each x as D in seq' OVER ELEMENTS THE BINDING ITSELF DOES NOT CONVERT: 1 D a UDT the
+'' element is not, 2 the element a UDT D is not (its 'operator cast'), 3 two strings, one of
+'' them fixed. 0 otherwise -- the same type, numbers, pointers, two var-len strings.
+'' symbols/eachconv.tiko admits only what EachConvBind_ builds.
+private function EachConvKind_ _
+    ( byref c as Ctx, byval varT as Tko.TypeId, byval elT as Tko.TypeId ) as int32
+    if (varT = Tko.TYPE_NONE) orelse (elT = Tko.TYPE_NONE) then return 0
     dim as Tko.TypeId d = c.types->Unqualify( varT )
-    if c.types->Kind( d ) <> Tko.TK_UDT then return Tko.TYPE_NONE
-    if d = c.types->Unqualify( elT ) then return Tko.TYPE_NONE
-    return d
+    dim as Tko.TypeId e = c.types->Unqualify( elT )
+    if d = e then return 0
+    if c.types->Kind( d ) = Tko.TK_REFERENCE then return 0   '' 'byref' binds; Sem refused a mismatch (TKO1351)
+    if c.types->Kind( d ) = Tko.TK_UDT then return 1
+    if c.types->Kind( e ) = Tko.TK_UDT then return 2
+    dim as int64 n
+    dim as int32 df = EachStrFlav_( c, d, n )
+    dim as int32 ef = EachStrFlav_( c, e, n )
+    if (df = 0) orelse (ef = 0) then return 0
+    if (df <= 2) andalso (ef <= 2) then return 0      '' two var-len strings: EachStrInit_
+    return 3
 end function
 
 '' BUILD THE LOOP VARIABLE FROM THE ELEMENT AT 'src', as 'dim as D x = element' builds it.
 ''
 '' A BASE takes a derived element the way lowervarinit.tiko's upcast does -- D's copy
 '' constructor, else its implicit copy, else D's bytes from the element's address (the base
-'' sits at offset 0). Any other D is built by the constructor Tko.Check.EachConvCtor picks: a
-'' byval scalar parameter takes the element converted to it, a byref one the element itself,
-'' and every parameter after it its default.
+'' sits at offset 0). Any other UDT D is built by the constructor Tko.Check.EachConvCtor
+'' picks, else by the element's cast to D; any other D by the element's cast
+'' (Tko.Check.EachCastPick), or from a string of another flavour (loweachconv.tiko).
 '' fbc-modern 1.20: 'for each e as Box in longs' prints 70 80 over 'constructor( byval n as
-'' long ) : v = n * 10'; 'for each a as Animal in dogs' each Dog's legs. tiko refused both
-'' (TKO1352) and, before that, copied the element's bytes. The variable is destroyed with
-'' the iteration, as every element binding here is.
-private function EachConvInit_ _
-    ( byref c as Ctx, byval d as Tko.TypeId, byval e as Tko.TypeId, _
+'' long ) : v = n * 10'; 'for each a as Animal in dogs' each Dog's legs; 'as long' over a type
+'' casting to long its cast; 'as string' over 'zstring * 8' the text. tiko refused all of it
+'' (TKO1352) and, before that, copied the element's bytes. The variable is destroyed with the
+'' iteration, as every element binding here is.
+private function EachConvBind_ _
+    ( byref c as Ctx, byval varT as Tko.TypeId, byval e as Tko.TypeId, _
       byref dst as MirValue, byref src as MirValue ) as boolean
 
     if dst.kind <> cast( uint8, MV_LOCAL ) then return false
-    if IsBaseOf_( c, d, e ) then
+    dim as Tko.TypeId d = c.types->Unqualify( varT )
+    dim as int32 kind_ = EachConvKind_( c, d, e )
+    if kind_ = 0 then return false
+    if kind_ = 3 then
+        if EachStrXfer_( c, dst, d, src, e ) = false then return false
+    elseif (kind_ = 1) andalso IsBaseOf_( c, d, e ) then
         dim as Tko.SymbolId cc = InitCopyCtorOf_( c, d )
         if cc <> Tko.SYMBOL_NONE then
             dim as containers.Array( of uint32 ) ca
@@ -108,31 +135,34 @@ private function EachConvInit_ _
     else
         dim as boolean pByref = false
         dim as Tko.TypeId pT = Tko.TYPE_NONE
-        dim as Tko.SymbolId ctor = Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, d, e, pByref, pT )
-        if ctor = Tko.SYMBOL_NONE then return false
-        dim as containers.Array( of uint32 ) args
-        if pByref then
-            args.Push( cast( uint32, src.kind ) ) : args.Push( cast( uint32, src.id ) )
+        dim as Tko.SymbolId ctor = Tko.SYMBOL_NONE
+        if kind_ = 1 then ctor = Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, d, e, pByref, pT )
+        if ctor <> Tko.SYMBOL_NONE then
+            if EachCtorBuild_( c, ctor, pByref, pT, e, dst, src ) = false then return false
         else
-            dim as MirType emt = LowerType( e, *c.types )
-            dim as MirValue v = LowerExprLoad( c, src, emt )
-            dim as MirType pmt = LowerType( pT, *c.types )
-            if (pmt <> MT_VOID) andalso (pmt <> emt) then v = Coerce( c, v, pmt, IsUnsignedType( c, e ) )
-            if v.kind = cast( uint8, MV_NONE ) then return false
-            args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
+            dim as int32 how = 0, cls = 0
+            dim as Tko.SymbolId cs = Tko.Check.EachCastPick( *c.ast, *c.syms, *c.types, *c.names, d, e, how, cls )
+            if cs = Tko.SYMBOL_NONE then return false
+            if EachCastBuild_( c, cs, how, cls, d, dst, src ) = false then return false
         end if
-        if PushCtorDefaults_( c, ctor, 1, args ) = false then return false
-        EmitStructorCall( c, ctor, -1, @dst, @args )
     end if
-    dim as Tko.SymbolId edt = StructorWithArity( c, StructorOf( c, d, "__dtor" ), 0 )
-    if edt <> Tko.SYMBOL_NONE then
-        c.cleanupNode.Push( cast( uint32, edt ) )
+    '' ...AND ITS END: a UDT's destructor, a var-len string's delete. A number, a pointer or a
+    '' fixed string owns nothing.
+    if c.types->Kind( d ) = Tko.TK_UDT then
+        dim as Tko.SymbolId edt = StructorWithArity( c, StructorOf( c, d, "__dtor" ), 0 )
+        if edt <> Tko.SYMBOL_NONE then
+            c.cleanupNode.Push( cast( uint32, edt ) )
+            c.cleanupSlot.Push( dst.id )
+            c.cleanupType.Push( 0 )
+        elseif TypeNeedsDtor_( c, d ) then
+            c.cleanupNode.Push( CLEANUP_IMPLICIT_DTOR )
+            c.cleanupSlot.Push( dst.id )
+            c.cleanupType.Push( cast( uint32, d ) )
+        end if
+    elseif IsStringType( c, d ) then
+        c.cleanupNode.Push( 0 )
         c.cleanupSlot.Push( dst.id )
         c.cleanupType.Push( 0 )
-    elseif TypeNeedsDtor_( c, d ) then
-        c.cleanupNode.Push( CLEANUP_IMPLICIT_DTOR )
-        c.cleanupSlot.Push( dst.id )
-        c.cleanupType.Push( cast( uint32, d ) )
     end if
     return true
 end function
@@ -333,17 +363,34 @@ function LowerForEachIter _
     '' call serves a byref Value( ) too, whose result is the element's own descriptor.
     '' The loop variable is released at the bottom of every iteration and on 'exit for',
     '' by the body's scope. The rest is the tail every path here ends with.
+    '' ...AND ONE 'as D' CONVERTS (EachConvBind_) from a COPY of it: the temporary is the
+    '' runtime's to free, so the copy is what a constructor's byval string borrows, released
+    '' with the iteration like the variable.
+    dim as boolean sConv = IsStringType( c, elT ) andalso (EachConvKind_( c, lvt, elT ) <> 0)
     dim as boolean vIsStr = IsStringType( c, elT )
     if lvt <> Tko.TYPE_NONE then vIsStr = vIsStr andalso IsStringType( c, lvt )
-    if vIsStr then
+    if vIsStr orelse sConv then
         if vaddr.kind <> cast( uint8, MV_LOCAL ) then return false
         dim as MirValue sv = EmitMemberCall( c, valueOf, iaddr, MT_PTR )
         if sv.kind = cast( uint8, MV_NONE ) then return false
-        EachStrInit_( c, vaddr, sv, IsUStringType( c, elT ), _
-                      iif( lvt <> Tko.TYPE_NONE, IsUStringType( c, lvt ), IsUStringType( c, elT ) ) )
-        c.cleanupNode.Push( 0 )
-        c.cleanupSlot.Push( vaddr.id )
-        c.cleanupType.Push( 0 )
+        if sConv then
+            dim as int32 cslot = NewTempLocal( c, MT_AGG, c.types->target.stringBytes )
+            if cslot < 0 then return false
+            c.f->locals[cslot].frontendType = c.types->Unqualify( elT )
+            dim as MirValue cv
+            cv.kind = cast( uint8, MV_LOCAL ) : cv.ty = cast( uint8, MT_PTR ) : cv.id = cslot
+            EachStrInit_( c, cv, sv, IsUStringType( c, elT ), IsUStringType( c, elT ) )
+            c.cleanupNode.Push( 0 )
+            c.cleanupSlot.Push( cslot )
+            c.cleanupType.Push( 0 )
+            if EachConvBind_( c, lvt, elT, vaddr, cv ) = false then return false
+        else
+            EachStrInit_( c, vaddr, sv, IsUStringType( c, elT ), _
+                          iif( lvt <> Tko.TYPE_NONE, IsUStringType( c, lvt ), IsUStringType( c, elT ) ) )
+            c.cleanupNode.Push( 0 )
+            c.cleanupSlot.Push( vaddr.id )
+            c.cleanupType.Push( 0 )
+        end if
         ReleaseUdtTemps_( c, umark )
         LowerBlock( c, sp->b )
         CloseScope( c )
@@ -380,12 +427,11 @@ function LowerForEachIter _
     end if
     if ev.kind = cast( uint8, MV_NONE ) then return false
 
-    '' 'as D' OVER ANOTHER ELEMENT TYPE builds D from the element (EachConvInit_), from its
+    '' 'as D' OVER ANOTHER ELEMENT TYPE builds D from the element (EachConvBind_), from its
     '' address: what a byref Value( ) handed back, the sret temporary of a byval aggregate, or a
     '' scalar result spilled to a temporary of its own.
     dim as boolean converted = false
-    dim as Tko.TypeId convT = EachConvTarget_( c, lvt, elT )
-    if convT <> Tko.TYPE_NONE then
+    if EachConvKind_( c, lvt, elT ) <> 0 then
         dim as MirValue csa
         if vByref then
             csa = evp
@@ -401,7 +447,7 @@ function LowerForEachIter _
             csa.id = cslot
             StoreThrough( c, csa, ev )
         end if
-        if EachConvInit_( c, convT, elT, vaddr, csa ) = false then return false
+        if EachConvBind_( c, lvt, elT, vaddr, csa ) = false then return false
         converted = true
     end if
 
@@ -551,6 +597,17 @@ private function IsFixedStrType_( byref c as Ctx, byval t as Tko.TypeId ) as boo
     return false
 end function
 
+'' A FIXED-STRING ELEMENT the loop CONVERTS ('for each s as string in zf' over 'zstring * 8'):
+'' EachConvBind_ reads it from its address, so it is no aggregate to decline. Walked as
+'' itself it still declines -- fbc-modern 1.20 prints each as empty, length 0.
+private function EachFixConv_ _
+    ( byref c as Ctx, byval sp as Tko.StmtPayload ptr, byval elT as Tko.TypeId ) as boolean
+    if IsFixedStrType_( c, elT ) = false then return false
+    dim as Tko.Symbol ptr vsym = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+    if vsym = nullptr then return false
+    return (EachConvKind_( c, vsym->type_, elT ) <> 0)
+end function
+
 '' THE THREE SEQUENCE SHAPES share one loop, so they are described rather than
 '' emitted: each source computes a base pointer, a start, a limit and an element
 '' description, and EachEmit_ turns those into the blocks. Writing the skeleton out
@@ -698,8 +755,8 @@ private function EachEmit_ _
     end if
 
     if boundByref then
-    elseif EachConvTarget_( c, vrt, sq.elT ) <> Tko.TYPE_NONE then
-        if EachConvInit_( c, EachConvTarget_( c, vrt, sq.elT ), sq.elT, vaddr, ea ) = false then return false
+    elseif EachConvKind_( c, vrt, sq.elT ) <> 0 then
+        if EachConvBind_( c, vrt, sq.elT, vaddr, ea ) = false then return false
     elseif sq.elIsStr then
         '' A STRING ELEMENT IS COPY-CONSTRUCTED, not stored: the loop variable is its
         '' own descriptor owning its own data, so writing to it does not write into the
@@ -926,7 +983,7 @@ private function LowerForEachSpan_ _
     sq.elIsU = IsUStringType( c, sq.elT )
     sq.elIsAgg = (sq.elIsStr = false) andalso (sq.emt = cast( int32, MT_AGG )) andalso _
                  (c.types->Kind( c.types->Unqualify( sq.elT ) ) = Tko.TK_UDT)
-    if (sq.elIsStr = false) andalso (sq.elIsAgg = false) then
+    if (sq.elIsStr = false) andalso (sq.elIsAgg = false) andalso (EachFixConv_( c, sp, sq.elT ) = false) then
         if (sq.emt = cast( int32, MT_VOID )) orelse (sq.emt = cast( int32, MT_AGG )) then return false
     end if
     sq.esz = SizeOfType( c, sq.elT )
@@ -1033,7 +1090,7 @@ function LowerForEachArray _
     sq.elIsAgg = (sq.elIsStr = false) andalso _
                  (sq.emt = cast( int32, MT_AGG )) andalso _
                  (c.types->Kind( sq.elT ) = Tko.TK_UDT)
-    if (sq.elIsStr = false) andalso (sq.elIsAgg = false) then
+    if (sq.elIsStr = false) andalso (sq.elIsAgg = false) andalso (EachFixConv_( c, sp, sq.elT ) = false) then
         if (sq.emt = cast( int32, MT_VOID )) orelse (sq.emt = cast( int32, MT_AGG )) then
             return false
         end if

@@ -329,14 +329,19 @@ namespace Tko.Check
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, _
           byref src as Tko.SourceManager, byval e as Tko.NodeId ) as boolean
     '' 'for each x as D in seq' over E elements, through D's constructor: the one taking an E,
-    '' when its FIRST parameter is one the loop can pass -- a byval number, boolean, enum or
-    '' pointer, or byref an E -- and every other has a default. NONE otherwise. Shared by Sem (symbols/eachconv.tiko) and lowering
+    '' when its FIRST parameter is one the loop can pass -- byval a number, boolean, enum or
+    '' pointer, a string (E a string), or a UDT (E it or derived from it); byref an E -- and
+    '' every other has a default. NONE otherwise. Shared by Sem (symbols/eachconv.tiko) and lowering
     '' (mir/lowereach.tiko), so what one accepts the other builds.
     declare function EachConvCtor _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
           byref names as Tko.Interner, byref info as Tko.SemanticInfo, _
           byval d as Tko.TypeId, byval e as Tko.TypeId, _
           byref pByref as boolean, byref pT as Tko.TypeId ) as Tko.SymbolId
+    declare function EachCastPick _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref names as Tko.Interner, byval d as Tko.TypeId, byval e as Tko.TypeId, _
+          byref how as int32, byref cls as int32 ) as Tko.SymbolId
     declare function LoneScalarStructor _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
           byref info as Tko.SemanticInfo, byval first_ as Tko.SymbolId, _

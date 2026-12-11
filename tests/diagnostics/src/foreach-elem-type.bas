@@ -1,10 +1,12 @@
 '' 'for each x as T in seq' takes the element as 'dim as T x = element' would. A type that
 '' does not convert is TKO1350 (it was stored bit for bit: 'as Pt' over int32s gave e.x = 7),
-'' a byref one that differs TKO1351, and a constructor the loop cannot call -- one taking a
-'' UDT by value -- TKO1352.
-'' fbc-modern 1.20 takes the first three silently, refuses the fourth (error 24) and converts
-'' the fifth. 'dim' refuses the first four here. A constructor taking the element as a scalar
-'' or by reference converts, later parameters defaulted: 'as Box' and 'as Two' are accepted.
+'' a byref one that differs TKO1351, and a conversion the loop has no path for -- a
+'' constructor taking a UDT that the element only CASTS to -- TKO1352. A zstring pointer is no
+'' string to 'dim' (fbc's error 24), so TKO1350 too.
+'' fbc-modern 1.20 takes the first three silently, refuses the fourth (error 24), converts the
+'' fifth (8 15) and prints nothing for the sixth. 'dim' refuses the first four and the sixth
+'' here. Constructors taking the element -- a scalar, by reference, a UDT copy -- convert:
+'' 'as Box', 'as Two' and 'as Wrap' are accepted.
 type Pt
     as int32 x, y
 end type
@@ -29,6 +31,25 @@ end type
 constructor Wrap( byval p as Pt )
     s = p.x
 end constructor
+type Other
+    as int32 v
+end type
+type Caster
+    as int32 n
+    declare operator cast( ) as Other
+end type
+operator Caster.cast( ) as Other
+    dim as Other o
+    o.v = n
+    return o
+end operator
+type FromOther
+    as int32 k
+    declare constructor( byval o as Other )
+end type
+constructor FromOther( byval o as Other )
+    k = o.v
+end constructor
 type PtIt
     as int32 i
     declare function IsValid( ) as boolean
@@ -50,16 +71,20 @@ function PtBag.GetIterator( ) as PtIt : dim r as PtIt : return r : end function
 
 dim as int32 a(1) = {7, 8}
 dim as PtBag bag
+dim as Caster cst(1)
+dim as zstring ptr zps(1)
 
 for each e1 as Pt in a : next
 for each e2 as string in a : next
 for each e3 as int32 in bag : next
 for each byref e4 as float64 in a : next
-for each e5 as Wrap in bag : next
+for each e5 as FromOther in cst : next
+for each e6 as string in zps : next
 
-'' Accepted: a number, a same-width integer by reference, the element's own type, a constructor.
+'' Accepted: a number, a same-width integer by reference, the element's own type, constructors.
 for each f1 as float64 in a : next
 for each byref f2 as uint32 in a : next
 for each f3 as Pt in bag : next
 for each f4 as Box in a : next
 for each f5 as Two in a : next
+for each f6 as Wrap in bag : next

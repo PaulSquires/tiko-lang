@@ -1,0 +1,20 @@
+'' RUN: 'for each x as D' through casts, by-value and by-reference constructor arguments, and
+'' fixed-to-var-len strings (mir/loweachconv.tiko). Output identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/foreach-conv-more-run.bas -o tests/mir/foreachconvmore.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/foreachconvmore.exe
+'' RUN: tests/mir/foreachconvmore.exe
+'' EXPECT-RUN-OUT:  3 6 9 3 6 9
+'' EXPECT-RUN-OUT: s1 s2 s1 s2 s3 
+'' EXPECT-RUN-OUT: tag1 tag2 tag3 tag1 tag2 
+'' EXPECT-RUN-OUT: [s1][s2][s3]
+'' EXPECT-RUN-OUT: [a][bc] abc
+'' EXPECT-RUN-OUT: [zz][y][v0][v1][v2]
+'' EXPECT-RUN-OUT:  31 22 abcde 2
+'' EXPECT-RUN-OUT:  102 304
+'' EXPECT-RUN-OUT: rex:4 fido:3 rexfido
+'' EXPECT-RUN-OUT: <rex><fido> rex!fido!
+'' EXPECT-RUN-OUT: (fix)(ed) modmod
+'' EXPECT-RUN-OUT: mod 3mod 3wfix 4ed 2
