@@ -416,9 +416,8 @@ sub CheckForEach_( byref c as Ctx )
         '' does not match would otherwise surface as a missing '_3' on a type nobody
         '' wrote, in a body the source does not contain.
         if ok = false then continue for
-        if (c.ast->Flags( n ) and Tko.NF_DESTRUCTURE) = 0 then
-            continue for
-        end if
+        c.info->SetType( n, elT )   '' THE ELEMENT, on the statement: 'as T' is judged after Check (eachconv.tiko)
+        if (c.ast->Flags( n ) and Tko.NF_DESTRUCTURE) = 0 then continue for
         dim as int32 want = DestructureArity_( c, sp->b )
         if want < 2 then continue for
         if elT = Tko.TYPE_NONE then continue for

@@ -1,0 +1,139 @@
+'' eachconv.tiko -- 'for each x AS T in seq': the element against the type written. TKO1350-1352.
+''
+'' A Tko.Sem unit, called from WalkExtra_ (latesweeps2.tiko) per N_FOREACH. It asks Rescued_ and
+'' UdtPairConverts_ there the same question CheckUdtInits_ asks of 'dim as T x = e'.
+''
+'' THE 'as' CLAUSE WAS NEVER CHECKED. The loop variable took the written type and the element
+'' was stored into it bit for bit: 'for each e as Pt in a' over an Array( of int32 ) gave
+'' 'e.x = 7', and 'for each e as fs.DirEntry in fs.WalkDir( d )' -- the walk yields a
+'' Result( of DirEntry, FsError ) -- printed blank paths. Over an ARRAY the same mismatch was
+'' TKO0993, and over an iterator even 'as float64' of an int32 was.
+''
+'' THE RULE is 'dim as T x = element'. fbc-modern's for-each.txt calls the 'as E' form
+'' "ordinary conversion" and declares the variable through the path 'dim' takes -- but it checks
+'' nothing either. Measured on fbc-modern 1.20 (2026-09-19), over 'dim arr(0 to 1) as long':
+''
+''     for each e as Pt in arr          compiles, prints 0 0      dim as Pt p = arr(0)    TKO0738 here
+''     for each e as string in arr      compiles, prints blanks   dim as string s = ...   error 24
+''     for each e as double in arr      3.5, 4: converts
+''     for each e as Box in arr         70, 80: Box's constructor( byval as long ) runs
+''     for each byref e as double ...   error 24, as 'dim byref as double r = arr(0)'
+''     for each byref e as ulong ...    7, 8: an integer of the same size binds
+''
+'' So a mismatch 'dim' refuses is TKO1350 and a byref one TKO1351. A conversion 'dim' takes
+'' through a CONSTRUCTOR, a CAST or a BASE TYPE is TKO1352: lowering binds the element where
+'' it lies (mir/lowereach.tiko) and has no path that builds a T from it, so it would have
+'' copied the bytes. Numbers, booleans, enums, pointers and the two var-len strings convert.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' An integer builtin's width in bits, or 0 for anything else.
+private function EachIntBits_( byref c as Ctx, byval t as TypeId ) as int32
+    if c.types->Kind( t ) <> TK_BUILTIN then return 0
+    select case c.types->BuiltinOf( t )
+    case TY_BYTE, TY_UBYTE : return 8
+    case TY_SHORT, TY_USHORT : return 16
+    case TY_LONG, TY_ULONG : return 32
+    case TY_LONGINT, TY_ULONGINT : return 64
+    case TY_INTEGER, TY_UINTEGER : return c.types->target.pointerBits
+    case TY_INT128, TY_UINT128 : return 128
+    end select
+    return 0
+end function
+
+'' What one conversion instruction reaches: 1 a number, a boolean or an enum, 2 a pointer,
+'' 0 anything else.
+private function EachScalar_( byref c as Ctx, byval t as TypeId ) as int32
+    select case c.types->Kind( t )
+    case TK_ENUM : return 1
+    case TK_POINTER : return 2
+    case TK_BUILTIN
+        select case BuiltinClass( c.types->BuiltinOf( t ) )
+        case TC_INT, TC_INTPTR, TC_FLOAT, TC_BOOL : return 1
+        end select
+    end select
+    return 0
+end function
+
+private function EachVarLenStr_( byref c as Ctx, byval t as TypeId ) as boolean
+    if c.types->Kind( t ) <> TK_BUILTIN then return false
+    select case c.types->BuiltinOf( t )
+    case TY_STRING, TY_USTRING : return true
+    end select
+    return false
+end function
+
+'' 'dim as dt x = <an et>' accepted, by a conversion that is not one instruction.
+private function EachDimTakes_( byref c as Ctx, byval dt as TypeId, byval et as TypeId ) as boolean
+    dim as boolean dUdt = (c.types->Kind( dt ) = TK_UDT)
+    dim as boolean eUdt = (c.types->Kind( et ) = TK_UDT)
+    if dUdt andalso eUdt then
+        if DerivesFrom_( c, et, dt ) then return true
+        return Rescued_( c, dt, et, false ) andalso UdtPairConverts_( c, dt, et, false )
+    end if
+    if dUdt orelse eUdt then return Rescued_( c, dt, et, false )
+    '' A fixed-length string, or a zstring / wstring pointer, into a var-len one.
+    if IsStringyType_( c, dt ) andalso IsStringyType_( c, et ) then return true
+    if EachVarLenStr_( c, dt ) andalso (c.types->Kind( et ) = TK_POINTER) then
+        dim as TypeId pe = c.types->Unqualify( c.types->Inner( et ) )
+        if c.types->Kind( pe ) = TK_BUILTIN then
+            select case c.types->BuiltinOf( pe )
+            case TY_ZSTRING, TY_WSTRING : return true
+            end select
+        end if
+    end if
+    return false
+end function
+
+sub CheckForEachElemType_( byref c as Ctx, byval id as NodeId )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    if sp->c = NODE_NONE then return          '' no 'as': the variable IS the element's type
+    if sp->count <> 1 then return
+    if sp->a = NODE_NONE then return
+    '' Recorded by Check's CheckForEach_ (checkeach.tiko), and only for a sequence it accepted.
+    dim as TypeId et = ValueType_( c, c.info->TypeOf_( id ) )
+    if et = TYPE_NONE then return
+    dim as Symbol ptr vs = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+    if vs = nullptr then return
+    if vs->type_ = TYPE_NONE then return
+    dim as boolean isRef = (c.types->Kind( c.types->Unqualify( vs->type_ ) ) = TK_REFERENCE)
+    dim as TypeId dt = ValueType_( c, vs->type_ )
+    if (dt = TYPE_NONE) orelse (dt = et) then return
+
+    dim as SourceRange r = PointRange( c.ast->Loc( id ) )
+    if isRef then
+        dim as int32 eb = EachIntBits_( c, et )
+        if (eb > 0) andalso (eb = EachIntBits_( c, dt )) then return
+        c.diags->Report( TKO1351, r, c.types->Name( et ), c.types->Name( dt ) )
+        return
+    end if
+
+    dim as int32 ek = EachScalar_( c, et )
+    dim as int32 dk = EachScalar_( c, dt )
+    if (ek <> 0) andalso (dk <> 0) then
+        '' A pointer meets an integer or a pointer; a float or a boolean is no address.
+        if (ek = 2) orelse (dk = 2) then
+            dim as TypeId other = iif( ek = 2, dt, et )
+            if (EachIntBits_( c, other ) > 0) orelse (c.types->Kind( other ) = TK_POINTER) then return
+        else
+            return
+        end if
+    elseif EachVarLenStr_( c, et ) andalso EachVarLenStr_( c, dt ) then
+        return
+    elseif EachDimTakes_( c, dt, et ) then
+        c.diags->Report( TKO1352, r, c.types->Name( et ), c.types->Name( dt ) )
+        return
+    end if
+    c.diags->Report( TKO1350, r, c.types->Name( et ), c.types->Name( dt ) )
+end sub
+
+end namespace

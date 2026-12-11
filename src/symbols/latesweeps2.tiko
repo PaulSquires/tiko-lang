@@ -52,7 +52,7 @@ end function
 ''     i = b / dim i as integer = b   with 'operator cast( ) as integer' on AA   OK
 '' So an ASSIGNMENT is rescued by a LET on the destination or a CAST on the source, an
 '' INITIALISER by a CONSTRUCTOR on the destination or a CAST on the source.
-private function Rescued_ _
+function Rescued_ _
     ( byref c as Ctx, byval dst as TypeId, byval src as TypeId, _
       byval byAssign as boolean ) as boolean
     if c.types->Kind( dst ) = TK_UDT then
@@ -82,7 +82,7 @@ end function
 '' a T argument 58 -- a constructor takes a source's cast only into a string (structpick.tiko
 '' StructorCastCost). Rescued_ let T's constructor and S's cast vouch for it, and the
 '' lowering, finding no conversion, copied S's bytes into the T.
-private function UdtPairConverts_ ( byref c as Ctx, byval dst as TypeId, byval src as TypeId, byval byAssign as boolean ) as boolean
+function UdtPairConverts_ ( byref c as Ctx, byval dst as TypeId, byval src as TypeId, byval byAssign as boolean ) as boolean
     if TcTuple_( c, dst ) orelse TcTuple_( c, src ) then return true   '' a tuple's elements are judged in tupleconv.tiko
     dim as containers.Array( of uint32 ) one
     one.Push( cast( uint32, src ) )
@@ -1426,6 +1426,7 @@ sub WalkExtra_ _
     if k = N_AMBIGUOUS then CheckAssignTempDeref_( c, id )
     if k = N_VAR then CheckPtrStringInit_( c, id )
     if k = N_FOR then CheckForPtrFwd_( c, id ) : CheckForConstCounter_( c, id ) : CheckForScalarCounter_( c, id )
+    if k = N_FOREACH then CheckForEachElemType_( c, id )
     if k = N_PROC then CheckLambdaTypeParam_( c, id )
     if k = N_INTRINSIC then CheckOnGotoSelector_( c, id )
     if k = N_MEMBER then CheckNamespaceMember_( c, id )

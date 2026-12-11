@@ -37,6 +37,7 @@
 ''     1330-1339   the postfix '?' (symbols/semtry.tiko)
 ''     1340-1349   '#strict' files (claude-docs STRICT-0.2.0.md): 1340-1344 are reported only at a
 ''                 location in a #strict file, and TKO1151 and TKO1311 are errors there (diag/engine.tiko)
+''     1350-1359   'for each x as T': the element against the type written (symbols/eachconv.tiko)
 ''
 '' FORMAT STRINGS use %0, %1, %2 for the arguments passed to Report( ). A '%' that is
 '' not followed by a digit is literal.
@@ -1347,6 +1348,11 @@
     DIAG( TKO1343, SEV_ERROR,   "in a #strict file '%0' overrides a virtual method, and must say 'override'" )
     DIAG( TKO1344, SEV_ERROR,   "in a #strict file 'spawn %0' cannot pass the pointer parameter '%1': a goroutine shares memory through a channel or a copied value" )
     DIAG( TKO1345, SEV_WARNING, "'#strict' takes nothing after it; the rest of the line is ignored" )
+    '' 1350-1359: 'for each x as T in seq' (symbols/eachconv.tiko). %0 is the element's type, %1 the one
+    '' written. fbc-modern documents 'as E' as an ordinary conversion and takes a mismatch silently.
+    DIAG( TKO1350, SEV_ERROR,   "'for each' cannot take a '%0' element as '%1': a '%0' does not convert to '%1'" )
+    DIAG( TKO1351, SEV_ERROR,   "'for each byref' cannot bind a '%0' element as '%1': a reference takes the element's own type" )
+    DIAG( TKO1352, SEV_ERROR,   "'for each' does not convert a '%0' element to '%1' in its header: walk it as '%0' and write 'dim as %1 x = element' in the body" )
 
 #endmacro
 
