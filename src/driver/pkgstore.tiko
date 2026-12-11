@@ -1,0 +1,403 @@
+'' pkgstore.tiko -- see pkgstore.ti.
+
+#import "std/containers"
+#import "std/fs"
+#import "std/archive"
+#include once "driver/pkgstore.ti"
+#include once "driver/treehash.ti"
+#include once "driver/manifest.ti"
+#include once "driver/modresolve.ti"
+#include once "build/lock.ti"
+#include once "support/diskcache.ti"
+#include once "support/spawn.ti"
+#include once "support/discard.ti"
+
+namespace Tko.Pkg
+
+
+function StoreRoot( byref fallback as string ) as string
+    dim as string r = environ( "TIKO_PKGSTORE" )
+    if len( r ) = 0 then r = Tko.DiskCache.UserCacheDir( "pkg" )
+    if len( r ) > 0 then
+        r = Tko.Modules.AbsPath( r )
+        if fs.IsDir( r ) orelse fs.CreateDirAll( r ).IsOk( ) then return r
+    end if
+    if len( fallback ) = 0 then return ""
+    dim as string f = Tko.Modules.AbsPath( fallback )
+    if fs.IsDir( f ) orelse fs.CreateDirAll( f ).IsOk( ) then return f
+    return ""
+end function
+
+function UrlEntryDir( byref root as string, byref tree as string ) as string
+    return root & "/_url/" & mid( tree, len( TREEHASH_PREFIX ) + 1 )
+end function
+
+'' 'git:host/a/b' -> 'host/a/b', each segment kept to [a-z0-9._-] so it is a safe directory.
+private function IdPath_( byref gitId as string ) as string
+    dim as string s = lcase( mid( gitId, 5 ) )
+    for i as int32 = 0 to len( s ) - 1
+        dim as uint8 c = s[i]
+        dim as boolean ok = ((c >= 97) andalso (c <= 122)) orelse ((c >= 48) andalso (c <= 57)) orelse _
+                            (c = 46) orelse (c = 45) orelse (c = 95) orelse (c = 47)
+        if ok = false then s[i] = 95
+    next
+    return s
+end function
+
+function GitEntryDir( byref root as string, byref gitId as string, byref rev as string ) as string
+    return root & "/_git/" & IdPath_( gitId ) & "/" & rev
+end function
+
+function EntryTree( byref entryDir as string, byref tree as string ) as boolean
+    if fs.IsDir( entryDir ) = false then return false
+    dim as string t
+    if Tko.DiskCache.ReadAll( entryDir & ".tree", t ) = false then return false
+    tree = trim( t, any chr( 9, 10, 13, 32 ) )
+    return left( tree, len( TREEHASH_PREFIX ) ) = TREEHASH_PREFIX
+end function
+
+private function Absolute_( byref p as string ) as boolean
+    return (left( p, 1 ) = "/") orelse (mid( p, 2, 1 ) = ":")
+end function
+
+function SourceLocation( byref written as string, byref manifestDir as string ) as string
+    dim as string low = lcase( written )
+    if left( low, 5 ) = "file:" then
+        dim as string p = iif( left( low, 7 ) = "file://", mid( written, 8 ), mid( written, 6 ) )
+        if (left( p, 1 ) = "/") andalso (mid( p, 3, 1 ) = ":") then p = mid( p, 2 )   '' file:///C:/x
+        if Absolute_( p ) = false then p = Tko.Modules.AbsPath( Tko.Modules.JoinPath( manifestDir, p ) )
+        return "file://" & p
+    end if
+    if instr( written, "://" ) > 0 then return written
+    if instr( written, "@" ) > 0 then return written          '' git@host:path
+    if Absolute_( written ) then return written
+    return Tko.Modules.AbsPath( Tko.Modules.JoinPath( manifestDir, written ) )
+end function
+
+function StoreLockTake( byref ctx as Tko.CompilerContext, byref root as string, byref what as string ) as boolean
+    if ctx.pkgStoreLockDepth > 0 then
+        ctx.pkgStoreLockDepth += 1
+        return true
+    end if
+    dim as Tko.Build.BuildLock lk
+    '' Another tiko fetching into the same store: wait for it, up to five minutes.
+    for tries as int32 = 0 to 3000
+        select case Tko.Build.TakeLock( lk, root & "/_lock" )
+        case Tko.Build.LOCK_TAKEN, Tko.Build.LOCK_UNAVAILABLE
+            ctx.pkgStoreLockDepth = 1
+            ctx.pkgStoreLockH = lk.h
+            ctx.pkgStoreLockPath = lk.path_
+            return true
+        end select
+        sleep( 100, 1 )
+    next
+    ctx.diags.ReportGlobal( Tko.TKO1355, what, "another tiko has held the package store's lock (" & root & "/_lock) for five minutes" )
+    return false
+end function
+
+sub StoreLockRelease( byref ctx as Tko.CompilerContext )
+    if ctx.pkgStoreLockDepth = 0 then return
+    ctx.pkgStoreLockDepth -= 1
+    if ctx.pkgStoreLockDepth = 0 then
+        dim as Tko.Build.BuildLock lk
+        lk.h = ctx.pkgStoreLockH
+        lk.path_ = ctx.pkgStoreLockPath
+        Tko.Build.ReleaseLock( lk )
+        ctx.pkgStoreLockH = -1
+    end if
+end sub
+
+'' A fresh directory below _tmp.
+private function TmpDir_( byref ctx as Tko.CompilerContext, byref root as string ) as string
+    ctx.pkgTmpSerial += 1
+    dim as string d = root & "/_tmp/" & hex( clngint( timer * 1000000 ) ) & "-" & ctx.pkgTmpSerial
+    TKO_DISCARD fs.CreateDirAll( d )
+    return d
+end function
+
+private sub RemoveTree_( byref d as string )
+    if fs.IsDir( d ) then
+        var r = fs.RemoveDirAll( d )
+        if r.IsOk( ) = false then return
+    end if
+end sub
+
+'' Hash the extracted tree with its own manifest's excludes and, when it is the one expected
+'' (or expected is "", a first resolve), move it into entryDir and write the .tree last.
+private function Settle_ _
+    ( byref ctx as Tko.CompilerContext, byref lname as string, byref what as string, _
+      byref pkgDir as string, byref expected as string, byref entryDir as string, _
+      byref treeOut as string ) as boolean
+    if Tko.Modules.HasManifest( pkgDir ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1357, what, "it has no tiko.toml at its root (after its top directory)" )
+        return false
+    end if
+    dim as Tko.Modules.Manifest m
+    if Tko.Modules.LoadManifest( ctx, pkgDir, m ) = false then return false
+    dim as StrVec lines_
+    dim as string id, why
+    if TreeHashDir( pkgDir, m.excludes, lines_, id, why ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1357, what, why )
+        return false
+    end if
+    if (len( expected ) > 0) andalso (id <> expected) then
+        ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & what & ")", id, expected )
+        return false
+    end if
+    treeOut = id
+    '' ANOTHER PROCESS MAY HAVE FINISHED IT meanwhile (the lock was not taken): keep theirs.
+    dim as string have
+    if EntryTree( entryDir, have ) then return true
+    RemoveTree_( entryDir )
+    TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( entryDir ) )
+    var mv = fs.MoveFile( pkgDir, entryDir )
+    if mv.IsOk( ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1355, what, "cannot move it into the store: " & mv.Failure( ).Message( ) )
+        return false
+    end if
+    if Tko.DiskCache.Commit( entryDir & ".tree", id & chr( 10 ), ctx.pkgTmpSerial ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1355, what, "cannot write " & entryDir & ".tree" )
+        return false
+    end if
+    return true
+end function
+
+'' The bytes behind a url: a file:// path read as it is; https:// through curl, which Windows
+'' 10 and later ship and every Linux and macOS has. NOT std/http: the pinned seed that builds
+'' the compiler cannot compile std/net (it predates 'discard'), so the compiler cannot link
+'' std/http until the seed moves (PACKAGES-0.2.1 §7.2, K1 results).
+private function Download_ _
+    ( byref ctx as Tko.CompilerContext, byref loc as string, byref tmp as string, _
+      byref bytes as containers.Array( of ubyte ), byref why as string ) as boolean
+    if lcase( left( loc, 7 ) ) = "file://" then
+        var r = fs.ReadAllBytes( mid( loc, 8 ), bytes )
+        if r.IsOk( ) = false then
+            why = r.Failure( ).Message( )
+            return false
+        end if
+        return true
+    end if
+    dim as string outp = tmp & "/download.tar.gz"
+    dim as string args = "-fsSL --proto =https -o " & Tko.Spawn.QuoteArg( outp ) & " " & Tko.Spawn.QuoteArg( loc )
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "curl", args, tmp & "/curl.log" )
+    if p = 0 then
+        why = "https:// needs 'curl' on PATH"
+        return false
+    end if
+    dim as int32 rc = Tko.Spawn.Wait( p )
+    if rc <> 0 then
+        dim as string lg
+        Tko.DiskCache.ReadAll( tmp & "/curl.log", lg )
+        why = "curl exited with " & rc & ": " & trim( lg, any chr( 10, 13, 32 ) )
+        return false
+    end if
+    var rd = fs.ReadAllBytes( outp, bytes )
+    if rd.IsOk( ) = false then
+        why = rd.Failure( ).Message( )
+        return false
+    end if
+    return true
+end function
+
+private function Extract_ _
+    ( byref ctx as Tko.CompilerContext, byref what as string, byref tarData as containers.Array( of ubyte ), _
+      byval strip as int32, byref dest as string ) as boolean
+    dim as archive.ExtractOptions o
+    o.StripComponents = strip
+    dim as containers.Array( of ustring ) files
+    dim as archive.ArcResultLong r = archive.ExtractTar( tarData, dest, o, files )
+    if r.IsOk( ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1357, what, r.Failure( ).Message( ) )
+        return false
+    end if
+    return true
+end function
+
+function FetchUrl _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
+      byref loc as string, byref tree as string, byref entryDir as string ) as boolean
+    entryDir = UrlEntryDir( root, tree )
+    dim as string have
+    if EntryTree( entryDir, have ) then return true
+    dim as string tmp = TmpDir_( ctx, root )
+    dim as containers.Array( of ubyte ) gz, tarData
+    dim as string why
+    dim as boolean ok = Download_( ctx, loc, tmp, gz, why )
+    if ok = false then
+        ctx.diags.ReportGlobal( Tko.TKO1355, loc, why )
+    else
+        dim as archive.ArcResultLong g = archive.Gunzip( gz, tarData )
+        if g.IsOk( ) = false then
+            ctx.diags.ReportGlobal( Tko.TKO1357, loc, g.Failure( ).Message( ) )
+            ok = false
+        end if
+    end if
+    if ok then ok = Extract_( ctx, loc, tarData, 1, tmp & "/pkg" )
+    dim as string got
+    if ok then ok = Settle_( ctx, lname, loc, tmp & "/pkg", tree, entryDir, got )
+    RemoveTree_( tmp )
+    return ok
+end function
+
+'' Run git with args; true when it exited 0. The output (both streams) is in outText.
+private function Git_ _
+    ( byref ctx as Tko.CompilerContext, byref lname as string, byref tmp as string, _
+      byref args as string, byref outText as string ) as boolean
+    dim as string lg = tmp & "/git-" & ctx.pkgTmpSerial & ".log"
+    ctx.pkgTmpSerial += 1
+    '' NO LINE-ENDING CONVERSION: 'git archive' applies core.autocrlf and the repository's
+    '' eol attributes to what it writes, so a Windows git with autocrlf=true made CRLF of LF
+    '' files and another tree id. Turned off here, and in the clone's info/attributes.
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "git", "-c core.autocrlf=false -c core.eol=lf " & args, lg )
+    if p = 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1356, lname )
+        return false
+    end if
+    dim as int32 rc = Tko.Spawn.Wait( p )
+    outText = ""
+    Tko.DiskCache.ReadAll( lg, outText )
+    if rc = 127 then
+        '' execvp found no git (the child's exit); a git that ran says more than nothing.
+        if len( outText ) = 0 then
+            ctx.diags.ReportGlobal( Tko.TKO1356, lname )
+            return false
+        end if
+    end if
+    if rc <> 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1355, lname, "git " & args & ": " & trim( outText, any chr( 10, 13, 32 ) ) )
+        return false
+    end if
+    return true
+end function
+
+function GitResolveTag _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
+      byref loc as string, byref tag as string, byref rev as string ) as boolean
+    dim as string tmp = TmpDir_( ctx, root )
+    dim as string outText
+    dim as string args = "ls-remote " & Tko.Spawn.QuoteArg( loc ) & " " & _
+                         Tko.Spawn.QuoteArg( "refs/tags/" & tag ) & " " & Tko.Spawn.QuoteArg( "refs/tags/" & tag & "^{}" )
+    dim as boolean ok = Git_( ctx, lname, tmp, args, outText )
+    RemoveTree_( tmp )
+    if ok = false then return false
+    '' An annotated tag lists twice: the tag object, then '^{}' with the commit it peels to.
+    rev = ""
+    dim as int32 st = 1
+    while st <= len( outText )
+        dim as int32 e = instr( st, outText, chr( 10 ) )
+        if e = 0 then e = len( outText ) + 1
+        dim as string ln = trim( mid( outText, st, e - st ), any chr( 13, 32 ) )
+        st = e + 1
+        dim as int32 tb = instr( ln, chr( 9 ) )
+        if tb <> 41 then continue while
+        dim as string ref_ = mid( ln, tb + 1 )
+        if ref_ = "refs/tags/" & tag & "^{}" then
+            rev = left( ln, 40 )
+        elseif (ref_ = "refs/tags/" & tag) andalso (len( rev ) = 0) then
+            rev = left( ln, 40 )
+        end if
+    wend
+    if len( rev ) = 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1355, lname, "'" & loc & "' has no tag '" & tag & "'" )
+        return false
+    end if
+    return true
+end function
+
+function FetchGit _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
+      byref loc as string, byref gitId as string, byref rev as string, byref tree as string, _
+      byref entryDir as string ) as boolean
+    entryDir = GitEntryDir( root, gitId, rev )
+    dim as string have
+    if EntryTree( entryDir, have ) then
+        if (len( tree ) > 0) andalso (have <> tree) then
+            ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & entryDir & ")", have, tree )
+            return false
+        end if
+        tree = have
+        return true
+    end if
+    dim as string tmp = TmpDir_( ctx, root )
+    dim as string outText
+    '' THE COMMITTED BYTES, never a checkout: 'git archive' of the commit, so core.autocrlf
+    '' has no say in the hash (PACKAGES-0.2.1 §7.4).
+    dim as boolean ok = Git_( ctx, lname, tmp, "clone --quiet --no-checkout --filter=blob:none " & _
+                              Tko.Spawn.QuoteArg( loc ) & " " & Tko.Spawn.QuoteArg( tmp & "/repo" ), outText )
+    '' THE COMMITTED BYTES, whatever the repository's .gitattributes say: info/attributes wins
+    '' over them, and these turn off every conversion and every export rule.
+    if ok then
+        TKO_DISCARD fs.CreateDirAll( tmp & "/repo/.git/info" )
+        if Tko.DiskCache.Commit( tmp & "/repo/.git/info/attributes", _
+                                 "* -text -eol -ident -filter -working-tree-encoding -export-subst -export-ignore" & chr( 10 ), 0 ) = false then
+            ctx.diags.ReportGlobal( Tko.TKO1355, lname, "cannot write the clone's info/attributes" )
+            ok = false
+        end if
+    end if
+    '' THE COMMIT: a tag object peels to the commit it names (ls-remote of a bundle lists no
+    '' peeled '^{}' line), and the commit is what the store and the lock are keyed by.
+    if ok then
+        ok = Git_( ctx, lname, tmp, "-C " & Tko.Spawn.QuoteArg( tmp & "/repo" ) & " rev-parse --verify " & _
+                   Tko.Spawn.QuoteArg( rev & "^{commit}" ), outText )
+        if ok then
+            dim as string c = trim( outText, any chr( 9, 10, 13, 32 ) )
+            if len( c ) <> 40 then
+                ctx.diags.ReportGlobal( Tko.TKO1355, lname, "'" & rev & "' is not a commit of " & loc )
+                ok = false
+            elseif c <> rev then
+                rev = c
+                entryDir = GitEntryDir( root, gitId, rev )
+                if EntryTree( entryDir, have ) then
+                    RemoveTree_( tmp )
+                    if (len( tree ) > 0) andalso (have <> tree) then
+                        ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & entryDir & ")", have, tree )
+                        return false
+                    end if
+                    tree = have
+                    return true
+                end if
+            end if
+        end if
+    end if
+    if ok then
+        ok = Git_( ctx, lname, tmp, "-C " & Tko.Spawn.QuoteArg( tmp & "/repo" ) & " archive --format=tar -o " & _
+                   Tko.Spawn.QuoteArg( tmp & "/src.tar" ) & " " & rev, outText )
+    end if
+    dim as containers.Array( of ubyte ) tarData
+    if ok then
+        var rd = fs.ReadAllBytes( tmp & "/src.tar", tarData )
+        if rd.IsOk( ) = false then
+            ctx.diags.ReportGlobal( Tko.TKO1355, lname, rd.Failure( ).Message( ) )
+            ok = false
+        end if
+    end if
+    if ok then ok = Extract_( ctx, loc, tarData, 0, tmp & "/pkg" )
+    dim as string got
+    if ok then ok = Settle_( ctx, lname, loc & "@" & left( rev, 12 ), tmp & "/pkg", tree, entryDir, got )
+    if ok then tree = got
+    RemoveTree_( tmp )
+    return ok
+end function
+
+function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
+    dim as string want
+    if EntryTree( entryDir, want ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1355, lname, "'" & entryDir & "' is not a complete store entry" )
+        return false
+    end if
+    dim as Tko.Modules.Manifest m
+    if Tko.Modules.LoadManifest( ctx, entryDir, m ) = false then return false
+    dim as StrVec lines_
+    dim as string id, why
+    if TreeHashDir( entryDir, m.excludes, lines_, id, why ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1357, entryDir, why )
+        return false
+    end if
+    if id <> want then
+        ctx.diags.ReportGlobal( Tko.TKO1354, "'" & lname & "' (" & entryDir & ")", id, want )
+        return false
+    end if
+    return true
+end function
+
+end namespace

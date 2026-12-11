@@ -5,6 +5,7 @@
 #import "std/fs"
 #include once "driver/modresolve.ti"
 #include once "driver/manifest.ti"
+#include once "driver/pkglock.ti"
 #include once "support/text.ti"
 #include once "codegen/dllimplib.ti"
 #include once "codegen/toolchain.ti"
@@ -297,8 +298,8 @@ sub SearchPaths( byref ctx as Tko.CompilerContext, byref roots as Tko.StrVec, by
 end sub
 
 sub ResetPackages( byref ctx as Tko.CompilerContext )
-    ctx.pkgNames.Clear( ) : ctx.pkgRoots.Clear( )
-    ctx.pkgDepOwner.Clear( ) : ctx.pkgDepName.Clear( ) : ctx.pkgDepPath.Clear( )
+    ctx.pkgNames.Clear( ) : ctx.pkgRoots.Clear( ) : ctx.pkgSelf.Clear( )
+    ctx.pkgDepOwner.Clear( ) : ctx.pkgDepName.Clear( ) : ctx.pkgDepPath.Clear( ) : ctx.pkgDepKey.Clear( )
     ctx.pkgDefOwner.Clear( ) : ctx.pkgDefText.Clear( )
     ctx.pkgDdDep.Clear( ) : ctx.pkgDdText.Clear( )
     ctx.pkgLinkOwner.Clear( ) : ctx.pkgLinkMod.Clear( ) : ctx.pkgLinkModes.Clear( )
@@ -324,10 +325,13 @@ end function
 
 '' ONE PACKAGE NAME, ONE ROOT (TKO0149). The first time a name is met its manifest, if it
 '' has one, is read: its name must be the one the package was found by (TKO0146), and a
-'' reserved name belongs to the toolchain (TKO0148).
+'' reserved name belongs to the toolchain (TKO0148). A url or git dependency (node >= 0) is
+'' registered under its node's chain root, and its own name need not be the one it was
+'' declared by (PACKAGES-0.2.1 §6 step 3): two packages may each call a different one 'core'.
+'' Each dependency the manifest declares is kept with the key it will be registered under.
 private function Register_ _
     ( byref ctx as Tko.CompilerContext, byref name_ as string, byref root as string, _
-      byval isRoot as boolean ) as boolean
+      byval isRoot as boolean, byval node as int32 = -1 ) as boolean
     dim as string n = Tko.Text.LowerAscii( name_ )
     dim as int32 at = PkgIndex_( ctx, n )
     if at >= 0 then
@@ -337,11 +341,13 @@ private function Register_ _
     end if
     ctx.pkgNames.Push( n )
     ctx.pkgRoots.Push( NormPath( root ) )
+    ctx.pkgSelf.Push( n )
     dim as string idx = str( ctx.pkgNames.Count - 1 )
     if HasManifest( root ) = false then return true
     dim as Manifest m
     if LoadManifest( ctx, root, m ) = false then return false
-    if (isRoot = false) andalso (m.name <> n) then
+    ctx.pkgSelf[ctx.pkgSelf.Count - 1] = m.name
+    if (isRoot = false) andalso (node < 0) andalso (m.name <> n) then
         ctx.diags.ReportGlobal( Tko.TKO0146, n, "its " & ManifestName( root ) & " names it '" & m.name & "'" )
         return false
     end if
@@ -354,8 +360,21 @@ private function Register_ _
             return false
         end if
     end if
+    dim as string declarer = iif( node >= 0, ctx.pkgNodeId[node], m.name )
     for k as int32 = 0 to m.depNames.Count - 1
-        ctx.pkgDepOwner.Push( idx ) : ctx.pkgDepName.Push( m.depNames[k] ) : ctx.pkgDepPath.Push( m.depPaths[k] )
+        dim as string dpath = m.depPaths[k], dkey = m.depNames[k]
+        if m.depKinds[k] <> "path" then
+            dim as int32 dn = Tko.Pkg.NodeOf( ctx, declarer, m.depNames[k] )
+            if dn < 0 then
+                ctx.diags.ReportGlobal( Tko.TKO1359, "it names no package for '" & declarer & "'s dependency '" & _
+                                        m.depNames[k] & "'; delete tiko.lock and build again" )
+                return false
+            end if
+            dpath = ctx.pkgNodeDir[dn]
+            dkey = ctx.pkgNodeChain[dn]
+        end if
+        ctx.pkgDepOwner.Push( idx ) : ctx.pkgDepName.Push( m.depNames[k] ) : ctx.pkgDepPath.Push( dpath )
+        ctx.pkgDepKey.Push( dkey )
     next
     for each d as string in m.defines
         ctx.pkgDefOwner.Push( idx ) : ctx.pkgDefText.Push( d )
@@ -367,8 +386,13 @@ private function Register_ _
         ctx.pkgRtOwner.Push( idx ) : ctx.pkgRtMod.Push( m.vendorRtMods[k] ) : ctx.pkgRtFiles.Push( m.vendorRtFiles[k] )
     next
     if isRoot then
+        '' [dependencies.x.defines] reach x under the key it is registered by.
         for k as int32 = 0 to m.ddDep.Count - 1
-            ctx.pkgDdDep.Push( Tko.Text.LowerAscii( m.ddDep[k] ) ) : ctx.pkgDdText.Push( m.ddDefine[k] )
+            dim as string dd = Tko.Text.LowerAscii( m.ddDep[k] )
+            for q as int32 = ctx.pkgDepName.Count - 1 to 0 step -1
+                if (ctx.pkgDepOwner[q] = idx) andalso (ctx.pkgDepName[q] = dd) then dd = ctx.pkgDepKey[q] : exit for
+            next
+            ctx.pkgDdDep.Push( dd ) : ctx.pkgDdText.Push( m.ddDefine[k] )
         next
     end if
     return true
@@ -391,12 +415,18 @@ function RootPackage _
     dim as string abs_ = DirOfFile( ctx.sources.AbsPathOf( cast( Tko.FileId, 1 ) ) )
     dim as string d = abs_
     dim as string rel = first_
+    dim as Manifest m
     for guard as int32 = 0 to 64
         if HasManifest( d ) then
-            dim as Manifest m
             if LoadManifest( ctx, d, m ) = false then return false
             ctx.pkgRootName = m.name
             ctx.pkgRootDir = NormPath( rel )
+            '' THE LOCK STEP (PACKAGES-0.2.1 §6 step 2): url and git dependencies into the store,
+            '' before any import is resolved. The manifest is read again with the root's spelling,
+            '' so its path dependencies are spelled as the resolver will spell them.
+            dim as Manifest mr
+            if LoadManifest( ctx, ctx.pkgRootDir, mr ) = false then return false
+            if Tko.Pkg.LockStep( ctx, ctx.pkgRootDir, mr ) = false then return false
             exit for
         end if
         dim as string up_ = DirOfFile( d )
@@ -619,20 +649,38 @@ function ResolveImport _
     dim as string lfirst = Tko.Text.LowerAscii( first_ )
 
     '' ---- 2 and 3: the current package, and its manifest's dependencies. A reserved name skips them.
+    '' A package is imported by its own name; a fetched one is registered under its chain root
+    '' (key), so its own [package] name is asked for too.
     if Reserved_( lfirst ) = false then
         dim as string proot = ""
-        if lfirst = Tko.Text.LowerAscii( pkgName ) then proot = pkgRoot
+        dim as string key = lfirst
+        dim as int32 self_ = PkgIndex_( ctx, Tko.Text.LowerAscii( pkgName ) )
+        if lfirst = Tko.Text.LowerAscii( pkgName ) then
+            proot = pkgRoot
+        elseif self_ >= 0 then
+            if ctx.pkgSelf[self_] = lfirst then
+                proot = pkgRoot
+                key = Tko.Text.LowerAscii( pkgName )
+            end if
+        end if
         if len( proot ) = 0 then
-            dim as string owner = str( PkgIndex_( ctx, Tko.Text.LowerAscii( pkgName ) ) )
+            dim as string owner = str( self_ )
             for k as int32 = 0 to ctx.pkgDepName.Count - 1
-                if (ctx.pkgDepOwner[k] = owner) andalso (ctx.pkgDepName[k] = lfirst) then proot = ctx.pkgDepPath[k]
+                if (ctx.pkgDepOwner[k] = owner) andalso (ctx.pkgDepName[k] = lfirst) then
+                    proot = ctx.pkgDepPath[k]
+                    key = ctx.pkgDepKey[k]
+                end if
             next
             if len( proot ) > 0 then
                 if IsDir_( ctx, proot ) = false then
                     ctx.diags.ReportGlobal( Tko.TKO0146, lfirst, "no directory at '" & proot & "'" )
                     return false
                 end if
-                if Register_( ctx, lfirst, proot, false ) = false then return false
+                dim as int32 node = -1
+                for q as int32 = 0 to ctx.pkgNodeChain.Count - 1
+                    if ctx.pkgNodeChain[q] = key then node = q
+                next
+                if Register_( ctx, key, proot, false, node ) = false then return false
             end if
         end if
         if len( proot ) > 0 then
@@ -642,9 +690,9 @@ function ResolveImport _
                 return false
             end if
             outw.dir_ = target
-            outw.pkgName = lfirst
+            outw.pkgName = key
             outw.pkgRoot = proot
-            outw.chain = ChainOf_( first_, rest )
+            outw.chain = ChainOf_( key, rest )
             return true
         end if
     end if

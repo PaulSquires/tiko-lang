@@ -6,9 +6,13 @@
 '' strings. Anything else -- a multi-line string, a float, a date, an array of tables -- is
 '' TKO0144 with the line, and so is a key or table the manifest does not have. What is read:
 ''
-''     [package]                  name (required); version, description, license, authors,
-''                                repository accepted and unused (v2's)
-''     [dependencies]             x = { path = "..." }, or a [dependencies.x] table
+''     [package]                  name (required); exclude = ["docs", ...], what a package's
+''                                tree hash leaves out (PACKAGES-0.2.1 §4.3); version,
+''                                description, license, authors, repository, tiko accepted
+''                                and unused
+''     [dependencies]             x = { path = "..." } | { url = "...", hash = "sha256-tree1:..." }
+''                                | { git = "...", tag = "..." } | { git = "...", rev = "<sha>" },
+''                                or a [dependencies.x] table with the same keys (TKO1350)
 ''     [defines]                  NAME = "value": the package's modules see NAME
 ''     [dependencies.x.defines]   the root's say over dependency x's defines
 ''     [vendor.<module>]          links = ["static", "dynamic"]: the link modes the module
@@ -42,45 +46,135 @@ private function RunTable_( byref table_ as string ) as boolean
     return (table_ = "run") orelse (left( table_, 4 ) = "run.")
 end function
 
-'' { path = "../x" }: the path, or "" with the reason in err_.
-private function InlinePath_( byref inner as string, byref err_ as string ) as string
+'' A DEPENDENCY'S KEYS, gathered from an inline table or a [dependencies.x] table's lines
+'' as "key" chr(1) "value" chr(2) ..., then checked as a whole by Dep_ once the file is read.
+private function DepPairs_( byref inner as string, byref acc as string, byref err_ as string ) as boolean
     dim as Tko.Toml.Cursor c
     c.s = inner
     c.p = 1
-    dim as string path_ = ""
     do
         Tko.Toml.Ws( c )
         if c.p > len( c.s ) then exit do
         dim as string k, v, kind
         if Tko.Toml.Key( c, k ) = false then
             err_ = c.err_
-            return ""
+            return false
         end if
         Tko.Toml.Ws( c )
         if (c.p > len( c.s )) orelse (c.s[c.p - 1] <> asc( "=" )) then
             err_ = "expected '=' after '" & k & "'"
-            return ""
+            return false
         end if
         c.p += 1
         if Tko.Toml.Value( c, v, kind ) = false then
             err_ = c.err_
-            return ""
+            return false
         end if
-        if k = "path" then
-            if kind <> "s" then
-                err_ = "a dependency's path is a string"
-                return ""
-            end if
-            path_ = v
-        elseif k <> "version" then
-            err_ = "a dependency takes 'path' in v1, not '" & k & "'"
-            return ""
+        if kind <> "s" then
+            err_ = "a dependency's '" & k & "' is a string"
+            return false
         end if
+        acc &= k & chr( 1 ) & v & chr( 2 )
         Tko.Toml.Ws( c )
         if (c.p <= len( c.s )) andalso (c.s[c.p - 1] = asc( "," )) then c.p += 1
     loop
-    if len( path_ ) = 0 then err_ = "a dependency needs 'path' in v1"
-    return path_
+    return true
+end function
+
+private function DepGet_( byref acc as string, byref k as string, byref v as string ) as boolean
+    dim as int32 st = 1
+    dim as boolean found = false
+    while st <= len( acc )
+        dim as int32 e = instr( st, acc, chr( 2 ) )
+        dim as int32 m_ = instr( st, acc, chr( 1 ) )
+        if mid( acc, st, m_ - st ) = k then
+            v = mid( acc, m_ + 1, e - m_ - 1 )
+            found = true
+        end if
+        st = e + 1
+    wend
+    return found
+end function
+
+private function Hex_( byref s as string ) as boolean
+    for i as int32 = 0 to len( s ) - 1
+        dim as uint8 ch = s[i]
+        if ((ch >= 48) andalso (ch <= 57)) orelse ((ch >= 97) andalso (ch <= 102)) then continue for
+        return false
+    next
+    return len( s ) > 0
+end function
+
+'' ONE DEPENDENCY, checked once all its keys are in: its kind and spec, or the reason.
+''     path                        "path+<dir, resolved against the manifest's>"
+''     url + hash                  "url+<url>#<sha256-tree1:...>"   https://, file:///abs or file:rel
+''     git + tag | git + rev       "git+<url>#tag=<t>" / "git+<url>#rev=<40 hex>"
+'' 'version' beside 'path' is accepted and unused, as before; 'pkg' is the index (K2).
+private function Dep_ _
+    ( byref m as Manifest, byref acc as string, byref kind as string, byref spec as string, _
+      byref pth as string ) as string
+    dim as string k
+    dim as string keys = "|"
+    dim as int32 p = 1
+    while p <= len( acc )
+        dim as int32 e = instr( p, acc, chr( 2 ) )
+        k = mid( acc, p, instr( p, acc, chr( 1 ) ) - p )
+        if instr( keys, "|" & k & "|" ) > 0 then return "'" & k & "' is given twice"
+        keys &= k & "|"
+        select case k
+        case "path", "url", "hash", "git", "tag", "rev", "version", "pkg"
+        case else
+            return "unknown key '" & k & "'"
+        end select
+        p = e + 1
+    wend
+    dim as string v, h, t
+    pth = ""
+    if DepGet_( acc, "pkg", v ) then return "index dependencies ('pkg') are not available yet"
+    if DepGet_( acc, "path", v ) then
+        if (instr( keys, "|url|" ) > 0) orelse (instr( keys, "|git|" ) > 0) orelse (instr( keys, "|hash|" ) > 0) orelse _
+           (instr( keys, "|tag|" ) > 0) orelse (instr( keys, "|rev|" ) > 0) then
+            return "'path' takes no url, hash, git, tag or rev"
+        end if
+        kind = "path"
+        pth = JoinPath( m.dir_, v )
+        spec = "path+" & pth
+        return ""
+    end if
+    if instr( keys, "|version|" ) > 0 then return "'version' needs 'pkg', and index dependencies are not available yet"
+    if DepGet_( acc, "url", v ) then
+        if instr( keys, "|git|" ) > 0 then return "'url' and 'git' are two kinds; give one"
+        if (instr( keys, "|tag|" ) > 0) orelse (instr( keys, "|rev|" ) > 0) then return "'tag' and 'rev' belong to 'git'"
+        dim as string lv = lcase( v )
+        if (left( lv, 8 ) <> "https://") andalso (left( lv, 5 ) <> "file:") then
+            return "a url is https://..., file:///<absolute path> or file:<path relative to this manifest>"
+        end if
+        if DepGet_( acc, "hash", h ) = false then return "a url dependency needs 'hash' (tiko fetch prints it)"
+        if (left( h, 13 ) <> "sha256-tree1:") orelse (len( h ) <> 77) orelse (Hex_( mid( h, 14 ) ) = false) then
+            return "'hash' is sha256-tree1: and 64 lower-case hex digits"
+        end if
+        kind = "url"
+        spec = "url+" & v & "#" & h
+        return ""
+    end if
+    if DepGet_( acc, "git", v ) then
+        if instr( keys, "|hash|" ) > 0 then return "'hash' belongs to 'url'; a git dependency is pinned by tiko.lock"
+        dim as boolean hasT = DepGet_( acc, "tag", t )
+        dim as string r
+        dim as boolean hasR = DepGet_( acc, "rev", r )
+        if hasT = hasR then return "a git dependency takes one of 'tag' and 'rev'"
+        kind = "git"
+        if hasT then
+            if len( t ) = 0 then return "'tag' is empty"
+            spec = "git+" & v & "#tag=" & t
+        else
+            if (len( r ) <> 40) orelse (Hex_( r ) = false) then return "'rev' is a full commit id, 40 lower-case hex digits"
+            spec = "git+" & v & "#rev=" & r
+        end if
+        return ""
+    end if
+    if instr( keys, "|hash|" ) > 0 then return "'hash' needs 'url'"
+    return "it names no source"
 end function
 
 '' A NAME in [target.NAME] / [profile.NAME]: a word an output file can be named after.
@@ -267,6 +361,8 @@ function LoadManifest _
     if Tko.DiskCache.ReadAll( file_, text_ ) = false then return false
     m.dir_ = NormPath( dir_ )
     m.name = ""
+    '' THE DEPENDENCIES' KEYS, by name in file order, with the line each began on.
+    dim as Tko.StrVec dNames, dAcc, dLine
     dim as string table_ = ""
     dim as int32 lineNo = 0
     dim as int32 p = 1
@@ -338,7 +434,23 @@ function LoadManifest _
                     select case k
                     case "name"
                         if kind <> "s" then why = "[package] name is a string" else m.name = Tko.Text.LowerAscii( v )
-                    case "version", "description", "license", "authors", "repository"
+                    case "exclude"
+                        if kind <> "a" then
+                            why = "[package] exclude is an array of strings"
+                        else
+                            dim as int32 st = 1
+                            while st <= len( v )
+                                dim as int32 nl_ = instr( st, v, chr( 10 ) )
+                                if nl_ = 0 then nl_ = len( v ) + 1
+                                dim as string one = mid( v, st, nl_ - st )
+                                st = nl_ + 1
+                                if (len( one ) = 0) orelse (left( one, 1 ) = "/") orelse (instr( one, "\" ) > 0) then
+                                    why = "[package] exclude holds paths relative to the package, not '" & one & "'"
+                                end if
+                                m.excludes.Push( one )
+                            wend
+                        end if
+                    case "version", "description", "license", "authors", "repository", "tiko"
                     case else
                         why = "unknown key '" & k & "' in [package]"
                     end select
@@ -346,10 +458,9 @@ function LoadManifest _
                     if kind <> "t" then
                         why = "a dependency is an inline table: " & k & " = { path = ""..."" }"
                     else
-                        dim as string pth = InlinePath_( v, why )
-                        if len( why ) = 0 then
-                            m.depNames.Push( Tko.Text.LowerAscii( k ) )
-                            m.depPaths.Push( JoinPath( m.dir_, pth ) )
+                        dim as string acc = ""
+                        if DepPairs_( v, acc, why ) then
+                            dNames.Push( Tko.Text.LowerAscii( k ) ) : dAcc.Push( acc ) : dLine.Push( str( lineNo ) )
                         end if
                     end if
                 case "defines"
@@ -391,13 +502,18 @@ function LoadManifest _
                     dim as string rest = mid( table_, 14 )
                     dim as int32 dt = instr( rest, "." )
                     if dt = 0 then
-                        if k <> "path" then
-                            why = "a dependency takes 'path' in v1, not '" & k & "'"
-                        elseif kind <> "s" then
-                            why = "a dependency's path is a string"
+                        if kind <> "s" then
+                            why = "a dependency's '" & k & "' is a string"
                         else
-                            m.depNames.Push( rest )
-                            m.depPaths.Push( JoinPath( m.dir_, v ) )
+                            dim as int32 at = -1
+                            for q as int32 = 0 to dNames.Count - 1
+                                if dNames[q] = rest then at = q
+                            next
+                            if at < 0 then
+                                dNames.Push( rest ) : dAcc.Push( "" ) : dLine.Push( str( lineNo ) )
+                                at = dNames.Count - 1
+                            end if
+                            dAcc[at] = dAcc[at] & k & chr( 1 ) & v & chr( 2 )
                         end if
                     elseif mid( rest, dt + 1 ) = "defines" then
                         if kind <> "s" then
@@ -418,6 +534,21 @@ function LoadManifest _
             ok = false
         end if
     wend
+    '' EACH DEPENDENCY, now that all its keys are in. A name given twice is refused too.
+    for q as int32 = 0 to dNames.Count - 1
+        dim as string dk, ds, dp
+        dim as string why = ""
+        for r as int32 = 0 to q - 1
+            if dNames[r] = dNames[q] then why = "it is declared twice"
+        next
+        if len( why ) = 0 then why = Dep_( m, dAcc[q], dk, ds, dp )
+        if len( why ) > 0 then
+            ctx.diags.ReportGlobal( Tko.TKO1350, dNames[q], why & " -- " & file_ & "(" & dLine[q] & ")" )
+            ok = false
+        else
+            m.depNames.Push( dNames[q] ) : m.depPaths.Push( dp ) : m.depKinds.Push( dk ) : m.depSpecs.Push( ds )
+        end if
+    next
     if ok andalso (len( m.name ) = 0) then
         ctx.diags.ReportGlobal( Tko.TKO0144, file_ & ": [package] name is required" )
         ok = false

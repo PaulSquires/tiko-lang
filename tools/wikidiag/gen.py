@@ -49,6 +49,7 @@ RANGES = [
     (1320, 1329, "Sum types"),
     (1330, 1339, "Error propagation"),
     (1340, 1349, "Strict files"),
+    (1350, 1369, "Packages"),
 ]
 
 

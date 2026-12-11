@@ -1,0 +1,15 @@
+'' A SECOND PROJECT WITH THE SAME DEPENDENCIES reuses the package store, and with it the module
+'' cache: app1 builds first (fetching), then app2's build finds each package's modules cached
+'' -- the same chains (url.h<tree>, git.<repo>) at the same store directories.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/reuse/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/reuse/store
+'' CLEAN: build/.pkgt/reuse
+'' COPY: tests/packages/src => build/.pkgt/reuse
+'' STEP: -target windows-x86_64 build/.pkgt/reuse/app1/main.tiko -o build/.pkgt/reuse/app1.exe
+'' ARGS: build -target windows-x86_64 --manifest build/.pkgt/reuse/app2 build/.pkgt/reuse/app2/main.tiko --message-format json
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: "unit":"url.h5c07f5722cd9.hello","status":"hit"
+'' EXPECT-OUT: "unit":"url.hba1f5acc1ba6.word","status":"hit"
+'' EXPECT-OUT: "unit":"git.fx.scratch.stuff","status":"hit"

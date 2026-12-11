@@ -1,0 +1,13 @@
+'' The same program's build graph: a fetched package's modules are named under its node's chain
+'' root -- url.h<the tree id's first 12 hex>, git.<the repository's path> -- not under the local
+'' name 'core' both declarations use.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/twog/store
+'' CLEAN: build/.pkgt/twog
+'' COPY: tests/packages/src => build/.pkgt/twog
+'' ARGS: --print-graph build/.pkgt/twog/twocore/app/main.tiko
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: url.hba1f5acc1ba6.word
+'' EXPECT-OUT: git.fx.scratch.stuff
+'' EXPECT-OUT: lib1.a
+'' EXPECT-OUT: lib2.b

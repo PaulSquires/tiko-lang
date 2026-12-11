@@ -1,0 +1,10 @@
+'' TKO1350: A DEPENDENCY THAT NAMES NO SOURCE TIKO CAN FETCH (PACKAGES-0.2.1 §3.1): a url
+'' without its hash. The manifest's file and line are in the message.
+'' TEST: cli
+'' CLEAN: build/.pkgd/k1
+'' WRITE: build/.pkgd/k1/tiko.toml :: [package]\nname = "a"\n\n[dependencies]\nx = { url = "https://example.invalid/x.tar.gz" }\n
+'' WRITE: build/.pkgd/k1/main.tiko :: print 1\n
+'' ARGS: --print-graph build/.pkgd/k1/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1350: dependency 'x': a url dependency needs 'hash' (tiko fetch prints it) -- 
+'' EXPECT-OUT: build/.pkgd/k1/tiko.toml(5) (kinds: path, url+hash, git+tag or rev)
