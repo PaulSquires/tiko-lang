@@ -1,0 +1,17 @@
+'' A VALUE-FORM MATCH WITH A NARROW ARM AND A USTRING ARM (T102, book Ch 10 sumvalue.tiko). The
+'' value form is rewritten into a chain of iif, and Check held those iifs to fbc's error 24
+'' (T88): TKO0946, naming an iif the program never wrote. A match is tiko's own, so its iif --
+'' marked NF_MATCH_IIF by the parser -- takes a literal or STRING arm beside a USTRING arm and
+'' gives a USTRING, which LowerStringIif_ already builds from either kind. A written iif is
+'' unchanged (diagnostics/iif-string-kinds), and a WSTRING arm in a match is still refused
+'' (diagnostics/match-wstring-arms). No fbc ground truth: fbc has no match.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/match-string-arms-run.tiko -o tests/mir/matchstringarmsrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/matchstringarmsrun.exe
+'' RUN: tests/mir/matchstringarmsrun.exe
+'' EXPECT-RUN-OUT: cash|card ending 4242|transfer
+'' EXPECT-RUN-OUT: ünï 3 -1
+'' EXPECT-RUN-OUT: big ✓
+'' EXPECT-RUN-OUT: unknown

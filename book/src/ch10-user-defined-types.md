@@ -242,8 +242,9 @@ card's `ustring` first; only the live variant's fields are ever built or destroy
 A `match` used as a value cannot yet mix a string literal with `ustring` text: `Cash => "cash"`
 beside `Card( last4 ) => "card ending " & last4` is refused with `TKO0946: iif cannot choose
 between a narrow string and a ustring` (`examples/ch10/sumvalue.tiko`), a message about `iif`
-that the program never wrote. Until work item T102 is fixed, write such a `match` as a statement
-with a `return` in each arm, as `Describe` does.
+that the program never wrote. Work item T102 is fixed after 0.2.1, and the next release carries
+the fix; with 0.2.1, write such a `match` as a statement with a `return` in each arm, as
+`Describe` does.
 ```
 
 ## Fields narrower than a byte

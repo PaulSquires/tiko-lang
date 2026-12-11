@@ -19,6 +19,13 @@ function MakeIdent( byref p as Tko.ParserState, byref t as Tko.Token ) as Tko.No
     dim as Tko.NodeId n = Tko.NewNode( *p.ast, Tko.N_IDENT, t.loc, p.ast->IdentPoolCount( ) - 1 )
     '' A FUNCTION-LIKE MACRO'S NAME WITHOUT '(' -- see TF_BARE_FNMACRO.
     if (t.flags and Tko.TF_BARE_FNMACRO) <> 0 then p.ast->OrFlags( n, Tko.NF_BARE_MACRO )
+    '' AN IIF THE PARSER WROTE ITSELF is a value-form match's (parser/match.tiko is the only
+    '' writer of a synthesised KW_IIF). A macro's re-lexed token is synthesised TOO, and
+    '' carries TF_FROM_MACRO, which no match token does: a user's iif stays a user's.
+    if (cast( Tko.TokenKind, t.kind ) = Tko.KW_IIF) andalso _
+       ((t.flags and (Tko.TF_SYNTHESISED or Tko.TF_FROM_MACRO)) = Tko.TF_SYNTHESISED) then
+        p.ast->OrFlags( n, Tko.NF_MATCH_IIF )
+    end if
     return n
 end function
 

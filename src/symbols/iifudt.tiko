@@ -160,6 +160,14 @@ sub CheckIifUdt_ ( byref c as Ctx, byval id as NodeId )
     dim as boolean mixed = (len( sk1 ) > 0) andalso (len( sk2 ) > 0)
     if mixed then mixed = (sk1 <> sk2)
     if mixed then mixed = (IifCondConst_( c, cast( NodeId, c.ast->ChildSlot( lp->first ) ) ) = false)
+    '' A VALUE-FORM MATCH'S ARMS take a narrow value beside a ustring one (T102). 'Cash =>
+    '' "cash"' next to 'Card( n ) => "card " & n' is the obvious way to write it, and the
+    '' match is tiko's own, so fbc's error 24 is not the rule there: the result is a USTRING,
+    '' which LowerStringIif_ already builds from either kind of arm. A WSTRING arm stays
+    '' refused -- that mix has no single obvious result.
+    if mixed andalso ((c.ast->Flags( lp->target ) and NF_MATCH_IIF) <> 0) then
+        mixed = ((sk1 = "wstring") orelse (sk2 = "wstring"))
+    end if
     if mixed then
         c.diags->Report( TKO0946, PointRange( c.ast->Loc( id ) ), sk1, sk2 )
         return

@@ -1,0 +1,38 @@
+'' A VALUE-FORM MATCH TAKES A NARROW ARM BESIDE A USTRING ONE (T102). Each 'match' below was
+'' TKO0946 -- 'iif cannot choose between a narrow string and a ustring' -- because the value form
+'' is rewritten into a chain of iif, and Check held those to fbc's rule for a written one.
+enum Payment
+    Cash
+    Card( last4 as ustring )
+    Transfer( bank as ustring, ref as int64 )
+end enum
+dim as string fallback = "unknown"
+function D( byref p as Payment ) as ustring
+    return match p
+        Cash             => "cash"
+        Card( last4 )    => "card ending " & last4
+        Transfer( b, r ) => "transfer"
+    end match
+end function
+print D( Cash ); "|"; D( Card( "4242" ) ); "|"; D( Payment.Transfer( "N", 1 ) )
+'' A ustring arm first and a narrow one last; 'var' takes USTRING: len counts 3, not 5 bytes.
+dim as Payment q = Card( "ünï" )
+var s = match q
+    Card( l ) => l
+    else      => "other"
+end match
+print s; len( s ); " "; sizeof( s ) = sizeof( ustring )
+'' A narrow VARIABLE arm, a guard, and the match used directly in a print.
+dim as int32 n = 7
+dim as ustring big = "big ✓"
+print match n
+    1 to 5        => fallback
+    any if n > 6  => big
+    else          => "mid"
+end match
+n = 2
+print match n
+    1 to 5        => fallback
+    any if n > 6  => big
+    else          => "mid"
+end match
