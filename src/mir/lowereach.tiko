@@ -361,6 +361,18 @@ function LowerForEachIter _
     end if
 
     if bound = false then
+        '' 'for each v as float64 in a' over an Array( of int32 ): Value( ) hands back the
+        '' ELEMENT's width and the variable has its own, as the array path below already
+        '' converts. The i32 went into the f64 slot as it was (TKO0993 from the verifier),
+        '' and a same-width mismatch was stored bit for bit. What reaches here is a scalar
+        '' pair: symbols/eachconv.tiko refuses the rest.
+        if (lvt <> Tko.TYPE_NONE) andalso (emt <> MT_AGG) then
+            dim as MirType lmt = LowerType( lvt, *c.types )
+            if (lmt <> MT_VOID) andalso (lmt <> MT_AGG) andalso (lmt <> emt) then
+                ev = Coerce( c, ev, lmt, IsUnsignedType( c, elT ) )
+                if ev.kind = cast( uint8, MV_NONE ) then return false
+            end if
+        end if
         dim as MirInst stv
         stv.op = cast( uint16, M_STORE )
         stv.ty = cast( uint8, MT_VOID )
