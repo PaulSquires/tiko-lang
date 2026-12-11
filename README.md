@@ -94,7 +94,7 @@ and run on Windows, Linux and macOS before it is published.
   clang. Across the ten Benchmarks Game programs, written to the same algorithm in tiko, C, Rust,
   Go and Zig, it is on par with C on eight of them, on Windows and on Linux
   ([bench/](bench/README.md)).
-- **Tiny, dependency-free executables.** Hello world is a 25 KB `.exe` that imports only
+- **Tiny, dependency-free executables.** Hello world is a 15 KB `.exe` that imports only
   `kernel32.dll` and `ucrtbase.dll`, both part of Windows. You don't install a runtime and you
   don't need Visual Studio.
 - **No garbage collector, no pauses.** Strings and containers free themselves at the end of
@@ -140,7 +140,7 @@ end sub
 ```
 
 **Channels, not locks.** Arguments are copied at the `spawn`, and a `for each` over a channel
-ends when the sender closes it.
+ends when the sender closes it. Build it with `-mt`.
 
 ```vb
 #import "std/tasks"
@@ -189,8 +189,8 @@ end function )
 print "cube root of 27 ="; cbrt( 27.0 )
 ```
 
-Every snippet on this page was compiled and run with the packaged Windows toolchain on
-2026-09-30.
+Every snippet on this page was compiled and run with the packaged Windows toolchain of
+tiko 0.2.1 on 2026-12-11.
 
 ## Diagnostics that point at the problem
 
@@ -324,9 +324,9 @@ Source files are `.tiko` and headers are `.ti`. `tiko --help` lists every option
 
 ## Status
 
-- **Self-hosting.** Built by itself twice, the compiler is byte-identical at `-O0` and `-O2`,
-  on Windows and on Linux x86-64, at `-O2` on Linux arm64, and at `-O0` on macOS.
-- **Tested.** 1,058 suite tests pass. Behaviour is checked differentially: 2,000
+- **Self-hosting.** Built by itself twice, the compiler is byte-identical at `-O0` and `-O2`
+  on Windows, Linux x86-64 and Linux arm64, and at `-O0` on macOS.
+- **Tested.** 2,980 suite tests pass on Windows. Behaviour is checked differentially: 2,000
   fuzz-generated programs print the same output as under the reference implementation.
 - **Not there yet:** ARM64 on Windows, installers, a package manager, and CodeView debug
   info.
