@@ -20,10 +20,11 @@
 ''     for each byref e as double ...   error 24, as 'dim byref as double r = arr(0)'
 ''     for each byref e as ulong ...    7, 8: an integer of the same size binds
 ''
-'' So a mismatch 'dim' refuses is TKO1350 and a byref one TKO1351. A conversion 'dim' takes
-'' through a CONSTRUCTOR, a CAST or a BASE TYPE is TKO1352: lowering binds the element where
-'' it lies (mir/lowereach.tiko) and has no path that builds a T from it, so it would have
-'' copied the bytes. Numbers, booleans, enums, pointers and the two var-len strings convert.
+'' So a mismatch 'dim' refuses is TKO1350 and a byref one TKO1351. Numbers, booleans, enums,
+'' pointers and the two var-len strings convert; a BASE takes a derived element, and a UDT
+'' whose one-parameter constructor takes the element is built by it (EachBuilt_). What else
+'' 'dim' converts -- an 'operator cast', a constructor of another shape, a string from a
+'' character pointer -- is TKO1352: the loop has no path that builds a T from it.
 
 #import "std/containers"
 #include once "symbols/sem.ti"
@@ -94,6 +95,18 @@ private function EachDimTakes_( byref c as Ctx, byval dt as TypeId, byval et as 
     return false
 end function
 
+'' A UDT the loop builds itself (mir/lowereach.tiko EachConvInit_): a BASE of the element,
+'' copied as 'dim as Base b = derived' copies, or one whose constructor takes the element
+'' (Tko.Check.EachConvCtor). fbc-modern 1.20: 'as Box' over longs 70 80, 'as Animal' over Dogs
+'' the base part.
+private function EachBuilt_( byref c as Ctx, byval dt as TypeId, byval et as TypeId ) as boolean
+    if c.types->Kind( dt ) <> TK_UDT then return false
+    if (c.types->Kind( et ) = TK_UDT) andalso DerivesFrom_( c, et, dt ) then return true
+    dim as boolean pByref = false
+    dim as TypeId pT = TYPE_NONE
+    return Tko.Check.EachConvCtor( *c.ast, *c.syms, *c.types, *c.names, *c.info, dt, et, pByref, pT ) <> SYMBOL_NONE
+end function
+
 sub CheckForEachElemType_( byref c as Ctx, byval id as NodeId )
     dim as StmtPayload ptr sp = c.ast->StmtOf( id )
     if sp->c = NODE_NONE then return          '' no 'as': the variable IS the element's type
@@ -127,6 +140,8 @@ sub CheckForEachElemType_( byref c as Ctx, byval id as NodeId )
             return
         end if
     elseif EachVarLenStr_( c, et ) andalso EachVarLenStr_( c, dt ) then
+        return
+    elseif EachBuilt_( c, dt, et ) then
         return
     elseif EachDimTakes_( c, dt, et ) then
         c.diags->Report( TKO1352, r, c.types->Name( et ), c.types->Name( dt ) )

@@ -324,6 +324,61 @@ function StructorCastCost _
     return best
 end function
 
+'' A value one conversion instruction reaches: a number, a boolean, an enum or a pointer.
+private function EcScalar_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as boolean
+    dim as Tko.TypeId u = types.Unqualify( t )
+    select case types.Kind( u )
+    case Tko.TK_ENUM, Tko.TK_POINTER : return true
+    case Tko.TK_BUILTIN
+        select case Tko.BuiltinClass( types.BuiltinOf( u ) )
+        case Tko.TC_INT, Tko.TC_INTPTR, Tko.TC_FLOAT, Tko.TC_BOOL : return true
+        end select
+    end select
+    return false
+end function
+
+function EachConvCtor _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, _
+      byval d as Tko.TypeId, byval e as Tko.TypeId, _
+      byref pByref as boolean, byref pT as Tko.TypeId ) as Tko.SymbolId
+
+    pByref = false : pT = Tko.TYPE_NONE
+    if (d = Tko.TYPE_NONE) orelse (e = Tko.TYPE_NONE) then return Tko.SYMBOL_NONE
+    dim as Tko.TypeId du = types.Unqualify( d )
+    dim as Tko.TypeId eu = types.Unqualify( e )
+    if types.Kind( du ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+    dim as Tko.SymbolId head = StructorNamed( syms, types, names, du, "__ctor" )
+    if head = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
+    dim as containers.Array( of uint32 ) one
+    one.Push( cast( uint32, eu ) )
+    dim as Tko.SymbolId pick = PickStructor( ast, syms, types, names, info, head, one )
+    if pick = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
+    dim as Tko.NodeId pn = SpProcNode_( ast, syms, pick )
+    if pn = Tko.NODE_NONE then return Tko.SYMBOL_NONE
+    dim as Tko.StmtPayload ptr pp = SpStmt_( ast, pn )
+    dim as Tko.NodeId prm = Tko.NODE_NONE
+    for k as int32 = 0 to pp->count - 1
+        dim as Tko.NodeId x = ast.ChildAt( pp->first, k )
+        if ast.Kind( x ) <> Tko.N_PARAM then continue for
+        if prm <> Tko.NODE_NONE then return Tko.SYMBOL_NONE        '' two parameters, a default among them
+        prm = x
+    next
+    if prm = Tko.NODE_NONE then return Tko.SYMBOL_NONE
+    if (ast.Flags( prm ) and Tko.NF_VARIADIC) <> 0 then return Tko.SYMBOL_NONE
+    dim as Tko.TypeId t = info.TypeOf_( SpStmt_( ast, prm )->a )
+    if t = Tko.TYPE_NONE then return Tko.SYMBOL_NONE
+    if types.Kind( types.Unqualify( t ) ) = Tko.TK_REFERENCE then t = types.Inner( types.Unqualify( t ) )
+    if (ast.Flags( prm ) and Tko.NF_BYREF) <> 0 then
+        if types.Unqualify( t ) <> eu then return Tko.SYMBOL_NONE   '' the element's own storage
+        pByref = true
+    elseif (EcScalar_( types, t ) = false) orelse (EcScalar_( types, eu ) = false) then
+        return Tko.SYMBOL_NONE
+    end if
+    pT = t
+    return pick
+end function
+
 '' THE CONSTRUCTOR (or 'let') OVERLOAD FOR A SET OF ARGUMENT TYPES, from the chain at
 '' 'first_'; NONE for no viable one, and NONE for a tie -- an ambiguous construction, not
 '' a silent pick. 'tiesOut', when given, receives how many other candidates tied the winner
