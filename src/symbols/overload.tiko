@@ -154,6 +154,7 @@ private function UserConvCost_ _
                         if (sc >= CONV_NONE) andalso (depth = 0) then
                             sc = Tko.Check.StructorCastCost( *c.ast, *c.syms, *c.types, *c.names, f, pt )   '' a string or numeric chain, one level
                         end if
+                        if (sc >= CONV_NONE) andalso (depth = 0) then sc = Tko.Check.UdtCastCtorCost( *c.syms, *c.types, *c.names, f, pt )   '' ...and a UDT one: fbc 15 for 'takeD( e )' (structpick.tiko)
                         if sc < CONV_NONE then
                             if (CONV_USERDEF + sc) < best then best = CONV_USERDEF + sc
                         end if

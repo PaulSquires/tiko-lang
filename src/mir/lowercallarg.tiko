@@ -654,6 +654,24 @@ private function UdtConvTemp_ _
             if srcA.kind = cast( uint8, MV_NONE ) then return false
             av = LowerExprLoad( c, srcA, MT_AGG, SizeOfType( c, cpu ) )
         end if
+    elseif (chainCast <> Tko.SYMBOL_NONE) andalso (c.types->Kind( cpu ) = Tko.TK_UDT) then
+        '' A UDT PARAMETER THE ARGUMENT REACHES THROUGH ITS CAST takes the cast's result: BY VALUE
+        '' for a byval one (CtorByvalUdtCastArg_), and for a byref one the address of a temporary
+        '' holding it -- the pointer EmitMemberCall hands back for a cast returning a plain UDT by
+        '' value is no address (TKO0993). Measured on fbc-modern 1.20, 'takeD( e )' over 'byval x
+        '' as D', E casting to Other: 15 through 'constructor D( byval o as Other )', 16 through
+        '' 'byref o as Other'. tiko passed E's own bytes as the D (2), or stopped with TKO0993.
+        if byrefP = false then
+            if CtorByvalUdtCastArg_( c, cv, 0, argNode, av ) = false then return false
+        else
+            dim as int32 rslot = -1
+            dim as Tko.TypeId rtype = Tko.TYPE_NONE
+            if UdtConvTemp_( c, argNode, cpu, av, rslot, rtype ) = false then return false
+            if rslot >= 0 then
+                c.udtTemps.Push( cast( uint32, rslot ) )
+                c.udtTempTypes.Push( cast( uint32, rtype ) )
+            end if
+        end if
     elseif chainCast <> Tko.SYMBOL_NONE then
         dim as MirValue cself = LowerAddr( c, argNode )
         if cself.kind = cast( uint8, MV_NONE ) then return false
@@ -901,7 +919,7 @@ function ByvalStrCopyArg_ _
 end function
 
 '' ...AND FOR A BYVAL UDT PARAMETER THE ARGUMENT REACHES ONLY THROUGH ITS OWN 'operator cast'
-'' (structpick.tiko UdtCastCtorCost_): the cast, into a temporary, then the constructor.
+'' (structpick.tiko UdtCastCtorCost): the cast, into a temporary, then the constructor.
 '' Measured on fbc-modern 1.20, E casting to Other and 'constructor D( byval o as Other )':
 '' 'dim as D d = e', 'D( e )' and 'new D( e )' all run E's cast and pass its result (15),
 '' where tiko copied E's own bytes as the Other (2), or refused 'D( e )' (TKO0632). A
@@ -1045,6 +1063,29 @@ end function
 '' Whether argument 'i' of 'callee' has to be CONVERTED rather than passed. True only
 '' when the parameter is a UDT and the argument is not already one of that type -- an
 '' argument of the same type is a copy, and both other cases are somebody else's path.
+'' A one-parameter constructor of 'pt' whose UDT parameter 'at' reaches only through one of its
+'' own casts (structpick.tiko UdtCastCtorCost) -- the argument conversion overload.tiko scores.
+function UdtCastCtorReaches_( byref c as Ctx, byval pt as Tko.TypeId, byval at as Tko.TypeId ) as boolean
+    dim as Tko.SymbolId cur = StructorOf( c, pt, "__ctor" )
+    dim as int32 guard = 0
+    while (cur <> Tko.SYMBOL_NONE) andalso (guard < 256)
+        guard += 1
+        dim as Tko.Symbol ptr cs = c.syms->SymbolAt( cur )
+        if cs = nullptr then exit while
+        if Tko.Check.StructorTakesOne( *c.ast, *c.syms, cur ) then
+            dim as Tko.TypeId cpt = ParamTypeAt( c, cur, 0 )
+            if cpt <> Tko.TYPE_NONE then
+                cpt = c.types->Unqualify( cpt )
+                if c.types->Kind( cpt ) = Tko.TK_REFERENCE then cpt = c.types->Unqualify( c.types->Inner( cpt ) )
+                if (cpt <> c.types->Unqualify( pt )) andalso _
+                   (Tko.Check.UdtCastCtorCost( *c.syms, *c.types, *c.names, at, cpt ) < Tko.Check.CONV_NONE) then return true
+            end if
+        end if
+        cur = cs->nextOverload
+    wend
+    return false
+end function
+
 private function ArgNeedsUdtConv_ _
     ( byref c as Ctx, byval callee as Tko.SymbolId, byval idx as int32, _
       byval argNode as Tko.NodeId ) as boolean
@@ -1091,6 +1132,8 @@ private function ArgNeedsUdtConv_ _
     if c.types->Kind( at ) = Tko.TK_UDT then
         if c.types->BaseDistance( at, pt ) >= 0 then return false
         if HasUdtConvCtor_( c, pt, at ) then return true
+        '' ...OR ONE TAKING WHAT THE ARGUMENT CASTS TO (UdtCastCtorReaches_): fbc 15 for 'takeD( e )'.
+        if UdtCastCtorReaches_( c, pt, at ) then return true
         '' ...OR THE ARGUMENT CASTS TO IT -- see UdtCastArgOk_, which is the same
         '' test the conversion makes, so a yes here is a conversion that happens.
         dim as boolean nIsRef

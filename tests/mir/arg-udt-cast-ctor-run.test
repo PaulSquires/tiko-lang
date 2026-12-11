@@ -1,0 +1,13 @@
+'' RUN: an argument reaching a UDT parameter through a constructor taking what it casts to
+'' (symbols/overload.tiko UserConvCost_, mir/lowercallarg.tiko UdtCastCtorReaches_). Output
+'' identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/arg-udt-cast-ctor-run.bas -o tests/mir/argudtcastctor.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/argudtcastctor.exe
+'' RUN: tests/mir/argudtcastctor.exe
+'' EXPECT-RUN-OUT:  15 15 16 16
+'' EXPECT-RUN-OUT:  <e2> <e2> {e2} {e2}
+'' EXPECT-RUN-OUT:  45 ovD 15 m 15
+'' EXPECT-RUN-OUT:  36 36 29

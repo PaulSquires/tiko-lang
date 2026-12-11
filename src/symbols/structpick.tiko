@@ -238,8 +238,8 @@ end function
 '' survey: fmt's 'appender( buf )', a memory_buffer cast to its base buffer<char>). A BYVAL
 '' parameter too, measured on fbc-modern 1.20: 'dim as D d = e' over 'constructor D( byval o
 '' as Other )' and E's 'operator cast( ) as Other' prints 15 ([cast][ctor]); tiko copied E's
-'' bytes as the Other (2) and refused 'D( e )'. Lowering: CtorByvalUdtCastArg_.
-private function UdtCastCtorCost_ _
+'' bytes as the Other (2) and refused 'D( e )'. Lowering: CtorByvalUdtCastArg_. So does a D argument (overload.tiko).
+function UdtCastCtorCost _
     ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
       byref names as Tko.Interner, byval at as Tko.TypeId, byval pt as Tko.TypeId ) as int32
     if (at = Tko.TYPE_NONE) orelse (pt = Tko.TYPE_NONE) then return CONV_NONE
@@ -574,7 +574,7 @@ function PickStructor _
                         cost = ConversionCost( at2, pt2, types )
                         if cost >= CONV_NONE then cost = StructorUserConvCost( ast, syms, types, names, info, at2, pt2 )
                         if cost >= CONV_NONE then cost = StructorCastCost( ast, syms, types, names, at2, pt2 )
-                        if cost >= CONV_NONE then cost = UdtCastCtorCost_( syms, types, names, at2, pt2 )
+                        if cost >= CONV_NONE then cost = UdtCastCtorCost( syms, types, names, at2, pt2 )
                     end if
                     ai += 1
                     if cost >= CONV_NONE then
