@@ -176,6 +176,17 @@ function EachCtorBuild_ _
     dim as int64 pn, en
     dim as int32 pf = EachStrFlav_( c, pu, pn )
     dim as int32 ef = EachStrFlav_( c, eT, en )
+    dim as Tko.TypeId tT = pu                   '' the temporary's type, for the copy-back
+    dim as MirValue wtmp                        '' a widened copy, deleted after the call
+    dim as boolean wDel = false
+    dim as int32 pk = 0                         '' a 'zstring ptr' (1) or 'wstring ptr' (2)
+    if c.types->Kind( pu ) = Tko.TK_POINTER then
+        dim as Tko.TypeId pi = c.types->Unqualify( c.types->Inner( pu ) )
+        if c.types->Kind( pi ) = Tko.TK_BUILTIN then
+            if c.types->BuiltinOf( pi ) = Tko.TY_ZSTRING then pk = 1
+            if c.types->BuiltinOf( pi ) = Tko.TY_WSTRING then pk = 2
+        end if
+    end if
     dim as boolean byrefCast = false            '' a byref UDT the element only casts to
     if pByref andalso (c.types->Kind( pu ) = Tko.TK_UDT) then
         dim as Tko.TypeId eu0 = c.types->Unqualify( eT )
@@ -203,6 +214,43 @@ function EachCtorBuild_ _
         if EachStrXfer_( c, tmp, pu, src, eT ) = false then return false
         PushV_( args, tmp )
         after = iif( ef >= EF_FIXZ, 3, 1 )
+    elseif (pk <> 0) andalso (pByref = false) andalso (ef <> EF_NONE) then
+        '' A ZSTRING / WSTRING POINTER: the element's own NUL-ended characters where they are
+        '' that kind, as 'dim' passes them -- a var-len string's data, a 'zstring * N' itself.
+        '' A 'string * N' has no NUL here, so a narrow copy, written back after the call
+        '' (fbc-modern 1.20 passes its element: 'z(pq   )5', then 'Mq   '); a 'wstring * N'
+        '' into a 'zstring ptr' a narrow copy; a narrow string into a 'wstring ptr' one widened
+        '' by fb_StrToWstr, as 'dim' widens it.
+        dim as MirValue cp
+        if ((pk = 1) andalso (ef = EF_VARN)) orelse ((pk = 2) andalso (ef = EF_VARU)) then
+            cp = LowerExprLoad( c, src, MT_PTR )
+        elseif ((pk = 1) andalso (ef = EF_FIXZ)) orelse ((pk = 2) andalso (ef = EF_FIXW)) then
+            cp = src
+        else
+            if (ef = EF_FIXF) orelse (ef = EF_FIXW) then
+                tT = c.types->Builtin( Tko.TY_STRING )
+                if EcTemp_( c, c.types->target.stringBytes, tmp ) = false then return false
+                ZeroStrDescriptor( c, tmp )
+                if EachStrXfer_( c, tmp, tT, src, eT ) = false then return false
+                cp = LowerExprLoad( c, tmp, MT_PTR )
+                after = iif( ef = EF_FIXF, 3, 1 )
+            elseif ef = EF_VARN then
+                cp = LowerExprLoad( c, src, MT_PTR )
+            elseif ef = EF_FIXZ then
+                cp = src
+            else
+                return false
+            end if
+            if pk = 2 then
+                dim as containers.Array( of uint32 ) wa
+                PushV_( wa, cp )
+                wtmp = EmitRtl( c, RTL_STR_TO_WSTR, wa )
+                cp = wtmp
+                wDel = true
+            end if
+        end if
+        if cp.kind = cast( uint8, MV_NONE ) then return false
+        PushV_( args, cp )
     elseif (pf = EF_VARN) orelse (pf = EF_VARU) then
         if EcTemp_( c, c.types->target.stringBytes, tmp ) = false then return false
         ZeroStrDescriptor( c, tmp )
@@ -256,8 +304,13 @@ function EachCtorBuild_ _
     end if
     if PushCtorDefaults_( c, ctor, 1, args ) = false then return false
     EmitStructorCall( c, ctor, -1, @dst, @args )
+    if wDel then
+        dim as containers.Array( of uint32 ) wd
+        PushV_( wd, wtmp )
+        EmitRtl( c, RTL_WSTR_DELETE, wd )
+    end if
     if after = 3 then
-        if EachStrXfer_( c, src, eT, tmp, pu ) = false then return false   '' the copy-back
+        if EachStrXfer_( c, src, eT, tmp, tT ) = false then return false   '' the copy-back
         after = 1
     end if
     if after = 1 then

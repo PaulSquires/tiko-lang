@@ -344,6 +344,17 @@ private function EcVarStr_( byref types as Tko.TypeContext, byval t as Tko.TypeI
     return (types.BuiltinOf( t ) = Tko.TY_STRING) orelse (types.BuiltinOf( t ) = Tko.TY_USTRING)
 end function
 
+'' A 'zstring ptr' (1) or 'wstring ptr' (2), const or not; else 0.
+private function EcStrPtr_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as int32
+    dim as Tko.TypeId u = types.Unqualify( t )
+    if types.Kind( u ) <> Tko.TK_POINTER then return 0
+    u = types.Unqualify( types.Inner( u ) )
+    if types.Kind( u ) <> Tko.TK_BUILTIN then return 0
+    if types.BuiltinOf( u ) = Tko.TY_ZSTRING then return 1
+    if types.BuiltinOf( u ) = Tko.TY_WSTRING then return 2
+    return 0
+end function
+
 '' Any string a loop element can be: var-len, or fixed ('zstring * N', 'wstring * N',
 '' 'string * N', 'ustring * N' -- an array of the character builtin).
 private function EcStringy_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as boolean
@@ -410,6 +421,18 @@ function EachConvCtor _
         end if
         pByref = true
     elseif EcScalar_( types, t ) andalso EcScalar_( types, eu ) then
+    elseif (EcStrPtr_( types, tu ) <> 0) andalso EcStringy_( types, eu ) then
+        '' A ZSTRING / WSTRING POINTER takes the element's characters (fbc-modern 1.20: 'z(ab)2'
+        '' from a string, 'w(ab)2' from one widened); a ustring into a 'zstring ptr' is not
+        '' taken: 'dim' refuses it (TKO0806), fbc-modern's loop crashes on it.
+        if EcStrPtr_( types, tu ) = 1 then
+            dim as Tko.TypeId ec = eu
+            if types.Kind( ec ) = Tko.TK_ARRAY then ec = types.Unqualify( types.Inner( ec ) )
+            if (types.BuiltinOf( ec ) = Tko.TY_USTRING) orelse (types.BuiltinOf( ec ) = Tko.TY_FIXUSTR) then
+                pT = t                          '' the one refusal that names its parameter
+                return Tko.SYMBOL_NONE
+            end if
+        end if
     elseif EcVarStr_( types, tu ) andalso EcStringy_( types, eu ) then
         '' A BYVAL STRING takes the element converted to its flavour (mir/loweachconv.tiko)...
     elseif EcVarStr_( types, tu ) andalso (types.Kind( eu ) = Tko.TK_UDT) then

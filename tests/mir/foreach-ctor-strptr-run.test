@@ -1,0 +1,14 @@
+'' RUN: 'for each f as D' through a 'zstring ptr' / 'wstring ptr' constructor over strings of
+'' every flavour (mir/loweachconv.tiko EachCtorBuild_). Output identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/foreach-ctor-strptr-run.bas -o tests/mir/foreachctorstrptr.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/foreachctorstrptr.exe
+'' RUN: tests/mir/foreachctorstrptr.exe
+'' EXPECT-RUN-OUT: z(ab)2 z(cde)3 z()0 MbMde
+'' EXPECT-RUN-OUT: z(fg)2 Mghij
+'' EXPECT-RUN-OUT: z(pq   )5 z(rst  )5 Mq   Mst  
+'' EXPECT-RUN-OUT: z(kl)2 z(mno)3 z(it0)3 z(it1)3 
+'' EXPECT-RUN-OUT: w(kl)2 w(mno)3 w(Mb)2 w(Mde)3 w()0 w(Mg)2 w(hij)3 w(Mq   )5 w(Mst  )5 w(uv)2 w(wxy)3 
+'' EXPECT-RUN-OUT: c(Mb)7 c(Mde)7 c()7 
