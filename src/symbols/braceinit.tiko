@@ -105,6 +105,12 @@ private sub BrArrayList_ _
     if knownLo andalso knownHi andalso (hi >= lo) andalso (count_ > hi - lo + 1) then
         c.diags->Report( TKO0618, PointRange( c.ast->Loc( n ) ), c.names->Spelling( nm ) )
     end if
+    '' FEWER VALUES THAN IT HOLDS leaves the rest to the element's DEFAULT constructor -- fbc's 183
+    '' over a UDT without one, as 'dim as Named a(1)' is (latechecks.tiko, TKO0657). tiko built only
+    '' the listed elements, and the destructor still ran over the rest, never constructed.
+    if knownLo andalso knownHi andalso (hi >= lo) andalso (count_ < hi - lo + 1) andalso (c.types->Kind( elemT ) = TK_UDT) then
+        if HasDefaultCtor_( c, elemT, false ) = false then c.diags->Report( TKO0657, PointRange( c.ast->Loc( n ) ), c.names->Spelling( nm ) )
+    end if
     for i as int32 = 0 to count_ - 1
         dim as NodeId el = cast( NodeId, c.ast->ChildSlot( first_ + i ) )
         select case c.ast->Kind( el )
