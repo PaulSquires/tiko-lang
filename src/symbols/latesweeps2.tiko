@@ -100,7 +100,12 @@ function UdtPairConverts_ ( byref c as Ctx, byval dst as TypeId, byval src as Ty
         guard += 1
         dim as Symbol ptr cs = c.syms->SymbolAt( cur )
         if cs = nullptr then exit while
-        if c.types->Kind( ValueType_( c, cs->type_ ) ) = TK_UDT then return true
+        '' ...A CAST YIELDING THE DESTINATION ITSELF. Any UDT vouched: an S casting to an unrelated
+        '' O made 'q = s' and 'dim as T q = s' copy S's bytes into the T -- a T owning a string
+        '' crashed -- where fbc-modern 1.20 refuses both (181 by assignment, 24 as an initialiser),
+        '' as it does a cast to a type DERIVED from T. A constructor or 'let' taking O, reached
+        '' through the cast, answers above (structpick.tiko UdtCastCtorCost_).
+        if ValueType_( c, cs->type_ ) = dst then return true
         cur = cs->nextOverload
     wend
     return false
