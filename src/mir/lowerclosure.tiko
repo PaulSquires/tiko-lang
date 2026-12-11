@@ -94,11 +94,18 @@ function LowerClosureAddr_ _
             '' 'needle = "zzz"' had the closure searching for zzz -- fbc's own C is
             '' 'fb_StrAssign( &TMP + 8, -1, &NEEDLE, -1, 0 )' into a zeroed field,
             '' with a generated destructor that fb_StrDeletes it.
+            ''
+            '' THE FIELD'S FLAVOUR IS PASSED, because a field address carries none and
+            '' an unflavoured destination is taken as narrow: a ustring capture was
+            '' copied with fb_UStrAssignToA, which wrote narrow bytes into the ustring
+            '' field -- the right length, and "wide" printed as two CJK characters
+            '' (T103).
             dim as Tko.TypeId cvt = c.info->TypeOf_( cn )
             dim as int64 cvn
             if IsStringType( c, cvt ) andalso (StrSwapKind_( c, cvt, cvn ) = 0) then
                 ZeroStrDescriptor( c, dst )
-                if LowerStringAssignTo( c, dst, Tko.NODE_NONE, cn ) = false then
+                if LowerStringAssignTo( c, dst, Tko.NODE_NONE, cn, _
+                        iif( IsUStringType( c, cvt ), 1, 0 ) ) = false then
                     return false
                 end if
                 continue for

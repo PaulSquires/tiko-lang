@@ -1,0 +1,20 @@
+'' A BYVAL USTRING CAPTURE (T103, book Ch 21 ustringcapture.tiko): the capture was copied into the
+'' closure's ustring field with fb_UStrAssignToA, a NARROW store, because a field address carries no
+'' string flavour and LowerStringAssignTo took an unflavoured destination as narrow. The length was
+'' right and the text was not: "wide" printed as two CJK characters. Covered: a plain lambda (copy
+'' taken at evaluation, mutated in the closure, the outer variable untouched), a delegate whose
+'' closure moved to the heap and a copy of it, a narrow and a wide capture side by side, and a byref
+'' ustring capture, which was always right. No fbc ground truth: fbc has no ustring.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/lambda-capture-ustring-run.tiko -o tests/mir/lambdacaptureustringrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/lambdacaptureustringrun.exe
+'' RUN: tests/mir/lambdacaptureustringrun.exe
+'' EXPECT-RUN-OUT: wide 4
+'' EXPECT-RUN-OUT: wide! 5
+'' EXPECT-RUN-OUT: changed
+'' EXPECT-RUN-OUT: [héllo]
+'' EXPECT-RUN-OUT: [héllo]
+'' EXPECT-RUN-OUT: narrow 6 ünïcode 7
+'' EXPECT-RUN-OUT: ünïcode+

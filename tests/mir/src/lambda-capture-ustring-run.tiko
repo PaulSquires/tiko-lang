@@ -1,0 +1,40 @@
+'' A BYVAL USTRING CAPTURE IS A USTRING (T103). Every byval case below printed garbage before
+'' the fix: the copy into the closure's field went through fb_UStrAssignToA, a narrow store.
+
+'' A plain lambda: the copy is taken when the lambda is evaluated, and is the closure's own.
+dim as ustring u = "wide"
+var c = sub[ byval u ]( )
+    print u; len( u )
+    u &= "!"
+end sub
+u = "changed"
+c( )
+c( )
+print u
+
+'' The same capture through a delegate, whose closure is moved to the heap.
+type Act as delegate sub( )
+function Make( byval word as ustring ) as Act
+    return sub[ byval word ]( )
+        print "[" & word & "]"
+    end sub
+end function
+dim as Act a = Make( "héllo" )
+a( )
+dim as Act b = a
+b( )
+
+'' Two captures of each flavour side by side: the narrow one was always right.
+dim as string s = "narrow"
+dim as ustring w = "ünïcode"
+var both = sub[ byval s, byval w ]( )
+    print s; len( s ); " "; w; len( w )
+end sub
+both( )
+
+'' A byref ustring capture was always right too.
+var r = sub[ byref w ]( )
+    w &= "+"
+end sub
+r( )
+print w
