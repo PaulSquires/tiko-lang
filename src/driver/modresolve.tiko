@@ -361,7 +361,20 @@ private function Register_ _
         end if
     end if
     dim as string declarer = iif( node >= 0, ctx.pkgNodeId[node], m.name )
+    '' AN INDEX PACKAGE'S DEPENDENCIES are its index entry's, which the lock step linked; its
+    '' own manifest's are not read (PACKAGES-0.2.1 §5.2).
+    if (node >= 0) andalso (ctx.pkgNodeKind[node] = "index") then
+        for i as int32 = 0 to ctx.pkgFetchFrom.Count - 1
+            if ctx.pkgFetchFrom[i] <> declarer then continue for
+            dim as int32 dn = valint( ctx.pkgFetchNode[i] )
+            ctx.pkgDepOwner.Push( idx ) : ctx.pkgDepName.Push( ctx.pkgFetchName[i] ) : ctx.pkgDepPath.Push( ctx.pkgNodeDir[dn] )
+            ctx.pkgDepKey.Push( ctx.pkgNodeChain[dn] )
+        next
+    end if
     for k as int32 = 0 to m.depNames.Count - 1
+        if (node >= 0) andalso (ctx.pkgNodeKind[node] = "index") then exit for
+        '' [dev-dependencies]: 'tiko test' only.
+        if (m.depDev[k] = "1") andalso (ctx.options.pkgDev = false) then continue for
         dim as string dpath = m.depPaths[k], dkey = m.depNames[k]
         if m.depKinds[k] <> "path" then
             dim as int32 dn = Tko.Pkg.NodeOf( ctx, declarer, m.depNames[k] )

@@ -174,6 +174,114 @@ put("evil/tiko.toml", '[package]\nname = "evilapp"\n\n[dependencies]\n'
     'evil = { url = "file:../fx/evil.tar.gz", hash = "%s" }\n' % ids["lexicon"])
 put("evil/main.tiko", 'print 1\n')
 
+# ---------------------------------------------------------------- the index (K2)
+# index/: a file: package index. packages/<owner>/<name>.toml per package, archives/ beside,
+# every source relative to the index. search.toml for 'tiko search'.
+#   paulsquires/textutil  1.0.0, 1.1.0, 2.0.0
+#   paulsquires/csv       1.2.0 (textutil 1.0), 1.3.0 (1.1), 1.4.0 yanked, 1.5.0 needs tiko 9.0
+#   jane/fmt              1.0.0 (textutil 1.1)
+ix = {}
+
+
+def ixpkg(owner, name, ver, files, deps=None, tiko=None, yanked=False):
+    top = "%s-%s" % (name, ver)
+    src = "archives/%s-%s-%s.tar.gz" % (owner, name, ver)
+    put("index/" + src, targz(top, files))
+    ix.setdefault("%s/%s" % (owner, name), []).append((ver, src, tree_id(files), deps or {}, tiko, yanked))
+    ids["ix_%s_%s" % (name, ver)] = tree_id(files)
+
+
+for ver in ("1.0.0", "1.1.0", "2.0.0"):
+    ixpkg("paulsquires", "textutil", ver, {
+        "tiko.toml": ('[package]\nname = "textutil"\nversion = "%s"\n' % ver).encode(),
+        "text/text.tiko": mod("text", 'public function Version( ) as string\n    return "textutil %s"\nend function\n' % ver)})
+for ver, tu, tk, y in (("1.2.0", "1.0", None, False), ("1.3.0", "1.1", None, False),
+                       ("1.4.0", "1.1", None, True), ("1.5.0", "1.1", "9.0", False)):
+    ixpkg("paulsquires", "csv", ver, {
+        "tiko.toml": ('[package]\nname = "csv"\nversion = "%s"\n\n[dependencies]\n'
+                      'tu = { pkg = "paulsquires/textutil", version = "%s" }\n' % (ver, tu)).encode(),
+        "row/row.tiko": mod("row", '#import "tu/text"\npublic function Describe( ) as string\n'
+                            '    return "csv %s + " & text.Version( )\nend function\n' % ver)},
+          deps={"tu": "paulsquires/textutil@" + tu}, tiko=tk, yanked=y)
+ixpkg("jane", "fmt", "1.0.0", {
+    "tiko.toml": b'[package]\nname = "fmt"\nversion = "1.0.0"\n\n[dependencies]\n'
+                 b'textutil = { pkg = "paulsquires/textutil", version = "1.1" }\n',
+    "show/show.tiko": mod("show", '#import "textutil/text"\npublic function Render( ) as string\n'
+                          '    return "fmt 1.0.0 + " & text.Version( )\nend function\n')},
+      deps={"textutil": "paulsquires/textutil@1.1"})
+
+
+def entry(pid, vers, yank_also=()):
+    t = '[package]\nname = "%s"\n' % pid
+    for ver, src, tree, deps, tk, y in vers:
+        t += '\n[[version]]\nv = "%s"\n' % ver
+        if tk:
+            t += 'tiko = "%s"\n' % tk
+        t += 'source = "%s"\ntree = "%s"\n' % (src, tree)
+        if deps:
+            t += "deps = { %s }\n" % ", ".join('%s = "%s"' % kv for kv in sorted(deps.items()))
+        if y or ver in yank_also:
+            t += "yanked = true\n"
+    return t
+
+
+for pid, vers in ix.items():
+    put("index/packages/%s.toml" % pid, entry(pid, vers))
+put("index/config.toml", '# A fixture index (tests/packages). An index served over https has the same layout.\n'
+    '[index]\nname = "fixture"\n')
+put("index/search.toml", ''.join('\n[[package]]\nname = "%s"\ndescription = "%s"\nkeywords = [%s]\nlatest = "%s"\n'
+    % (n, d, ", ".join('"%s"' % k for k in kw), l) for n, d, kw, l in (
+        ("jane/fmt", "Formatting over textutil", ["format", "text"], "1.0.0"),
+        ("paulsquires/csv", "CSV rows", ["csv", "parse"], "1.3.0"),
+        ("paulsquires/textutil", "Text helpers", ["text", "string"], "2.0.0"))).lstrip("\n"))
+
+# The projects on the index, each read with TIKO_INDEX=file:<its copy of index/>.
+put("ix/diamond/tiko.toml", '[package]\nname = "diamond"\n\n[dependencies]\n'
+    'csv = { pkg = "paulsquires/csv", version = "1.2" }\nfmt = { pkg = "jane/fmt", version = "1.0" }\n')
+put("ix/diamond/main.tiko", '#import "csv/row"\n#import "fmt/show"\nprint row.Describe( )\nprint show.Render( )\n')
+put("ix/major/tiko.toml", '[package]\nname = "major"\n\n[dependencies]\n'
+    'textutil = { pkg = "paulsquires/textutil", version = "2.0" }\ncsv = { pkg = "paulsquires/csv", version = "1.3" }\n')
+put("ix/major/main.tiko", 'print 1\n')
+put("ix/upd/tiko.toml", '[package]\nname = "upd"\n\n[dependencies]\n'
+    '# the csv rows\ncsv = { pkg = "paulsquires/csv", version = "1.2" }   # raised by tiko update\n')
+put("ix/upd/main.tiko", '#import "csv/row"\nprint row.Describe( )\n')
+put("ix/edit/tiko.toml", '[package]\nname = "edit"\n\n# kept as it is\n[dependencies]\n'
+    '# the rows\ncsv = { pkg = "paulsquires/csv", version = "1.3" }\n')
+put("ix/edit/main.tiko", '#import "csv/row"\nprint row.Describe( )\n')
+put("ix/edit/t/dev_test.tiko", '#import "std/testing"\n#import "fmt/show"\n\ntest "a dev dependency"\n'
+    '    testing.Expect( show.Render( ) = "fmt 1.0.0 + textutil 1.1.0" )\nend test\n')
+put("ix/toonew/tiko.toml", '[package]\nname = "toonew"\n\n[dependencies]\n'
+    'csv = { pkg = "paulsquires/csv", version = "1.4" }\n')
+put("ix/toonew/main.tiko", 'print 1\n')
+put("ix/missing/tiko.toml", '[package]\nname = "missing"\n\n[dependencies]\n'
+    'nada = { pkg = "nobody/nothing", version = "1.0" }\n')
+put("ix/missing/main.tiko", 'print 1\n')
+# csv.toml with 1.3.0 yanked as well: written over the index copy by index-yanked.test.
+csv_later = entry("paulsquires/csv", ix["paulsquires/csv"], yank_also=("1.3.0",))
+
 put("ids.txt", "".join("%s %s\n" % kv for kv in sorted(ids.items())))
 for k, v in sorted(ids.items()):
     print(k, v)
+
+# index-yanked.test: generated, for it carries csv.toml with 1.3.0 yanked, tree ids and all.
+esc = csv_later.replace("\\", "\\\\").replace("\n", "\\n")
+with open(os.path.join(ROOT, "tests", "packages", "index-yanked.test"), "w", encoding="utf-8", newline="\n") as f:
+    f.write("\n".join([
+        "'' PACKAGES K2, A YANKED VERSION (generated by src/contrib/packages/gen-pkgfixtures.py): 'tiko update'",
+        "'' raises upd's csv from 1.2 to 1.3 (1.4.0 is yanked, 1.5.0 needs tiko 9.0); the index then yanks",
+        "'' 1.3.0 too, and 'tiko fetch' on the current lock keeps it, warning TKO1372.",
+        "'' TEST: cli",
+        "'' ENV: TIKO_PKGSTORE=build/.pkgt/yank/store",
+        "'' ENV: TIKO_INDEX=file:build/.pkgt/yank/index",
+        "'' CLEAN: build/.pkgt/yank",
+        "'' COPY: tests/packages/src => build/.pkgt/yank",
+        "'' STEP: update --manifest build/.pkgt/yank/ix/upd",
+        "'' STEP-OUT: csv: 1.2 -> 1.3",
+        "'' WRITE: build/.pkgt/yank/index/packages/paulsquires/csv.toml :: " + esc,
+        "'' ARGS: fetch --manifest build/.pkgt/yank/ix/upd",
+        "'' EXPECT-EXIT: 0",
+        "'' EXPECT-OUT: TKO1372",
+        "'' EXPECT-OUT: 'paulsquires/csv' 1.3.0 is yanked",
+        "'' EXPECT-FILE-HAS: build/.pkgt/yank/ix/upd/tiko.toml :: version = \"1.3\" }   # raised by tiko update",
+        "'' EXPECT-FILE-HAS: build/.pkgt/yank/ix/upd/tiko.lock :: version = \"1.3.0\"",
+        ""]))

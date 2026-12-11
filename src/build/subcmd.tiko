@@ -7,6 +7,7 @@
 #include once "build/events.ti"
 #include once "build/lock.ti"
 #include once "build/plan.ti"
+#include once "build/pkgcmd.ti"
 #include once "build/testdoc.ti"
 #include once "c2t/c2t.ti"
 #include once "driver/driver.ti"
@@ -22,7 +23,7 @@ namespace Tko.Build
 
 function IsCommand( byref w as string ) as boolean
     select case w
-    case "build", "run", "check", "clean", "metadata", "test", "doc", "fetch"
+    case "build", "run", "check", "clean", "metadata", "test", "doc", "fetch", "add", "remove", "update", "tree", "search"
         return true
     end select
     return false
@@ -52,7 +53,7 @@ private function ParseArgs_ _
         end if
         select case w
         case "-target", "-o", "-x", "--options", "--message-format", "--diagnostics-file", "--profile", "--format", "--manifest", "-j", _
-             "--timeout", "--filter"
+             "--timeout", "--filter", "--as", "--url", "--git", "--tag", "--why", "--index"
             if i + 1 >= args.Count then
                 diags.ReportGlobal( Tko.TKO0101, w )
                 return false
@@ -67,6 +68,22 @@ private function ParseArgs_ _
             case "--profile"         : a.profile = v : a.hasProfile = true
             case "--manifest"        : a.manifest = v
             case "--filter"          : a.filters.Push( v )
+            case "--index"
+                a.pkgIndex = v
+                a.extra.Push( "--index" ) : a.extra.Push( v )
+            case "--as", "--url", "--git", "--tag", "--why"
+                '' The package verbs' own: 'add' takes four, 'tree' --why.
+                if ((w = "--why") andalso (a.verb <> "tree")) orelse ((w <> "--why") andalso (a.verb <> "add")) then
+                    diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                    ok = false
+                end if
+                select case w
+                case "--as"  : a.pkgAs = v
+                case "--url" : a.pkgUrl = v
+                case "--git" : a.pkgGit = v
+                case "--tag" : a.pkgTag = v
+                case "--why" : a.pkgWhy = v
+                end select
             case "--timeout"
                 '' HOISTED: a digit test beside a comparison is warning 38.
                 dim as boolean digits = (len( v ) > 0)
@@ -107,6 +124,12 @@ private function ParseArgs_ _
         '' THE PACKAGE STORE (PACKAGES-0.2.1 §3.2): passed on to every run, which does the lock step.
         case "--offline", "--locked"
             a.extra.Push( w )
+        case "--dev", "--major"
+            if a.verb <> iif( w = "--dev", "add", "update" ) then
+                diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                ok = false
+            end if
+            if w = "--dev" then a.pkgDev = true else a.pkgMajor = true
         case "--verify"
             if a.verb <> "fetch" then
                 diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
@@ -568,6 +591,8 @@ private function FetchCommand_ _
         if x = "--locked" then ctx.options.pkgLocked = true
     next
     ctx.options.pkgVerify = a.verifyPkgs
+    ctx.options.pkgIndex = a.pkgIndex
+    ctx.options.pkgAskIndex = true
     if Tko.Pkg.LockStep( ctx, mdir, m ) = false then return Tko.EXIT_USER_ERROR
     '' By id, as tiko.lock lists them, whether the lock was read or just made.
     dim as Tko.StrVec order
@@ -646,6 +671,9 @@ function Entry( byref args as Tko.StrVec ) as int32
     dim as int32 rc = Tko.EXIT_CMDLINE
     if ok andalso (a.verb = "fetch") then
         rc = FetchCommand_( a, hasM, m, mdir, ctx, obs )
+        ok = false
+    elseif ok andalso IsPkgVerb( a.verb ) then
+        rc = PkgCommand( a, hasM, m, mdir, ctx, obs )
         ok = false
     elseif ok andalso (a.verb = "test") then
         dim as Tko.StrVec pf0

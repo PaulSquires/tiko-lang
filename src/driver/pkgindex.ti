@@ -1,0 +1,59 @@
+'' pkgindex.ti -- the package index, read one package at a time (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §4.2, §5.2; phase K2).
+''
+'' THE INDEX is a directory of TOML files, served or local:
+''     packages/<owner>/<name>.toml   one per package: [package], then a [[version]] per release
+''     search.toml                    [[package]] name, description, keywords, latest
+'' Which index: --index <url>, else TIKO_INDEX, else https://index.tiko-lang.net/. A local
+'' index is file:///<absolute path> or file:<path relative to the working directory>; the
+'' lock records the index AS WRITTEN, so a lock made from a relative one is the same on
+'' every host.
+''
+'' AN HTTPS INDEX is read through pkghttp's HttpGet and cached in the package store, under
+'' _index/<host and path>/, each file with its ETag beside it: the next read sends
+'' If-None-Match, and a 304 reads the cache. When the index cannot be reached at all, a
+'' cached copy is used as it is; the default index then tries its raw GitHub fallback.
+''
+'' A version's source, when it has no scheme, is relative to the index's own location --
+'' how a fixture index, or a copy of one, carries its archives beside it.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+
+namespace Tko.Pkg
+
+const PKG_DEFAULT_INDEX  as string = "https://index.tiko-lang.net/"
+const PKG_FALLBACK_INDEX as string = "https://raw.githubusercontent.com/PaulSquires/tiko-packages/main/"
+
+'' The index this run uses, as written.
+declare function IndexWritten( byref ctx as Tko.CompilerContext ) as string
+
+'' The index's location as an absolute base ending in '/': "file://<abs dir>/" or
+'' "https://host/path/".
+declare function IndexBase( byref written as string ) as string
+
+'' A version's source as a location FetchUrl takes: absolute as it is; relative, joined to
+'' the index's base.
+declare function IndexSource( byref written as string, byref source as string ) as string
+
+'' One file of the index, by its path below the base ("packages/paulsquires/csv.toml").
+'' 1: text holds it. 0: the index has no such file. -1: it could not be read (why says how).
+declare function IndexFile _
+    ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
+      byref rel as string, byref text_ as string, byref why as string ) as int32
+
+'' A package's versions, from its index entry, in the entry's order. Each is one record of
+'' TAB-separated fields:
+''     0 version   1 tiko (the oldest tiko it builds with)   2 source (as written)   3 tree
+''     4 yanked ("1" or "")   5 deps: "<local name>=<owner>/<name>@<requirement>" joined by chr(1)
+'' 1: read. 0: not in the index. -1: failed, TKO1365 reported.
+declare function IndexVersions _
+    ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
+      byref id as string, byref vers as StrVec ) as int32
+
+'' Field n (0-based) of a TAB-separated record.
+declare function PkgField( byref f as string, byval n as int32 ) as string
+
+end namespace

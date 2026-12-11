@@ -1,0 +1,19 @@
+'' PACKAGES K2, 'tiko tree': who reaches what, under which local name; --why, every chain to one
+'' package. 'tiko search' reads the index's search.toml.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/tree/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/tree/index
+'' CLEAN: build/.pkgt/tree
+'' COPY: tests/packages/src => build/.pkgt/tree
+'' STEP: tree --manifest build/.pkgt/tree/ix/diamond
+'' STEP-OUT:     csv  paulsquires/csv 1.2.0
+'' STEP-OUT:         tu  paulsquires/textutil 1.1.0
+'' STEP-OUT:     fmt  jane/fmt 1.0.0
+'' STEP-OUT:         textutil  paulsquires/textutil 1.1.0
+'' STEP: search csv parse
+'' STEP-OUT: paulsquires/csv  1.3.0  CSV rows
+'' STEP-NOT: textutil  2.0.0
+'' ARGS: tree --manifest build/.pkgt/tree/ix/diamond --why paulsquires/textutil
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: diamond -> csv (paulsquires/csv 1.2.0) -> tu (paulsquires/textutil 1.1.0)
+'' EXPECT-OUT: diamond -> fmt (jane/fmt 1.0.0) -> textutil (paulsquires/textutil 1.1.0)

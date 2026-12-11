@@ -1,0 +1,19 @@
+'' PACKAGES K2, THE DIAMOND: diamond takes csv 1.2 (which wants textutil 1.0) and fmt 1.0 (which
+'' wants textutil 1.1). MVS selects textutil 1.1.0 -- the highest minimum, the lowest version
+'' meeting it -- and both reach that one copy. A file: index (TIKO_INDEX), its archives beside it.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/dia/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/dia/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/dia/index
+'' CLEAN: build/.pkgt/dia
+'' COPY: tests/packages/src => build/.pkgt/dia
+'' STEP: -target windows-x86_64 build/.pkgt/dia/ix/diamond/main.tiko -o build/.pkgt/dia/diamond.exe
+'' ARGS: --locked --offline -target windows-x86_64 build/.pkgt/dia/ix/diamond/main.tiko -o build/.pkgt/dia/diamond.exe
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.pkgt/dia/ix/diamond/tiko.lock :: id = "paulsquires/textutil"\nkind = "index"\nindex = "file:build/.pkgt/dia/index"\nversion = "1.1.0"\nsource = "archives/paulsquires-textutil-1.1.0.tar.gz"
+'' EXPECT-FILE-HAS: build/.pkgt/dia/ix/diamond/tiko.lock :: deps = ["tu=paulsquires/textutil"]
+'' EXPECT-FILE-HAS: build/.pkgt/dia/ix/diamond/tiko.lock :: deps = ["textutil=paulsquires/textutil"]
+'' RUN: build/.pkgt/dia/diamond.exe
+'' EXPECT-RUN-OUT: csv 1.2.0 + textutil 1.1.0
+'' EXPECT-RUN-OUT: fmt 1.0.0 + textutil 1.1.0

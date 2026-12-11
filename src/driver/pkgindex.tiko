@@ -1,0 +1,187 @@
+'' pkgindex.tiko -- see pkgindex.ti.
+
+#import "std/containers"
+#import "std/fs"
+#include once "driver/pkgindex.ti"
+#include once "driver/pkghttp.ti"
+#include once "driver/tomlsub.ti"
+#include once "driver/modresolve.ti"
+#include once "support/diskcache.ti"
+#include once "support/discard.ti"
+
+namespace Tko.Pkg
+
+function PkgField( byref f as string, byval n as int32 ) as string
+    dim as int32 st = 1
+    for i as int32 = 1 to n
+        dim as int32 t = instr( st, f, chr( 9 ) )
+        if t = 0 then return ""
+        st = t + 1
+    next
+    dim as int32 e = instr( st, f, chr( 9 ) )
+    if e = 0 then e = len( f ) + 1
+    return mid( f, st, e - st )
+end function
+
+function IndexWritten( byref ctx as Tko.CompilerContext ) as string
+    if len( ctx.options.pkgIndex ) > 0 then return ctx.options.pkgIndex
+    dim as string e = environ( "TIKO_INDEX" )
+    if len( e ) > 0 then return e
+    return PKG_DEFAULT_INDEX
+end function
+
+private function Slashed_( byref s as string ) as string
+    dim as string r = s
+    for i as int32 = 0 to len( r ) - 1
+        if r[i] = 92 then r[i] = 47
+    next
+    if right( r, 1 ) <> "/" then r &= "/"
+    return r
+end function
+
+function IndexBase( byref written as string ) as string
+    dim as string low = lcase( written )
+    if left( low, 5 ) = "file:" then
+        dim as string p = iif( left( low, 7 ) = "file://", mid( written, 8 ), mid( written, 6 ) )
+        if (left( p, 1 ) = "/") andalso (mid( p, 3, 1 ) = ":") then p = mid( p, 2 )      '' file:///C:/x
+        return "file://" & Slashed_( Tko.Modules.AbsPath( p ) )
+    end if
+    return Slashed_( written )
+end function
+
+function IndexSource( byref written as string, byref source as string ) as string
+    if instr( source, "://" ) > 0 then return source
+    return IndexBase( written ) & source
+end function
+
+'' The cache file for an https index's file: <store>/_index/<host and path>/<rel>.
+private function CachePath_( byref storeRoot as string, byref base_ as string, byref rel as string ) as string
+    dim as string hp = mid( base_, instr( base_, "://" ) + 3 )
+    for i as int32 = 0 to len( hp ) - 1
+        select case hp[i]
+        case 58, 63, 42, 34, 60, 62, 124 : hp[i] = 95      '' : ? * " < > | -- not in a Windows name
+        end select
+    next
+    return storeRoot & "/_index/" & hp & rel
+end function
+
+private function OneFile_ _
+    ( byref storeRoot as string, byref base_ as string, byref rel as string, _
+      byref text_ as string, byref why as string ) as int32
+    if left( base_, 7 ) = "file://" then
+        dim as string p = mid( base_, 8 ) & rel
+        if fs.IsFile( p ) = false then return 0
+        if Tko.DiskCache.ReadAll( p, text_ ) = false then
+            why = "cannot read " & p
+            return -1
+        end if
+        return 1
+    end if
+    dim as string cache = CachePath_( storeRoot, base_, rel )
+    dim as string etag = "", haveCache = ""
+    dim as boolean cached = Tko.DiskCache.ReadAll( cache, haveCache )
+    if cached then Tko.DiskCache.ReadAll( cache & ".etag", etag )
+    dim as string tmp = storeRoot & "/_tmp/index-" & hex( clngint( timer * 1000000 ) )
+    TKO_DISCARD fs.CreateDirAll( tmp )
+    dim as containers.Array( of ubyte ) bytes
+    dim as int32 st = HttpGet( base_ & rel, tmp, etag, bytes, why )
+    TKO_DISCARD fs.RemoveDirAll( tmp )
+    select case st
+    case 304
+        text_ = haveCache
+        return 1
+    case 200
+        text_ = space( bytes.Count( ) )
+        for i as int32 = 0 to bytes.Count( ) - 1
+            text_[i] = bytes[i]
+        next
+        TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( cache ) )
+        if Tko.DiskCache.Commit( cache, text_, 0 ) then Tko.DiskCache.Commit( cache & ".etag", etag, 0 )
+        return 1
+    end select
+    if left( why, 8 ) = "HTTP 404" then return 0
+    '' UNREACHABLE: a cached copy stands, stale or not (PACKAGES-0.2.1 §12).
+    if cached then
+        text_ = haveCache
+        return 1
+    end if
+    return -1
+end function
+
+function IndexFile _
+    ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
+      byref rel as string, byref text_ as string, byref why as string ) as int32
+    dim as string base_ = IndexBase( written )
+    dim as int32 r = OneFile_( storeRoot, base_, rel, text_, why )
+    if (r < 0) andalso (base_ = PKG_DEFAULT_INDEX) then
+        dim as string why2
+        r = OneFile_( storeRoot, PKG_FALLBACK_INDEX, rel, text_, why2 )
+        if r < 0 then why &= "; the fallback " & PKG_FALLBACK_INDEX & ": " & why2
+    end if
+    return r
+end function
+
+function IndexVersions _
+    ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
+      byref id as string, byref vers as StrVec ) as int32
+    vers.Clear( )
+    '' Read once per run.
+    for i as int32 = 0 to ctx.pkgIndexIds.Count - 1
+        if ctx.pkgIndexIds[i] = id then
+            dim as string all_ = ctx.pkgIndexVers[i]
+            if all_ = chr( 3 ) then return 0
+            dim as int32 st = 1
+            while st <= len( all_ )
+                dim as int32 e = instr( st, all_, chr( 3 ) )
+                if e = 0 then e = len( all_ ) + 1
+                vers.Push( mid( all_, st, e - st ) )
+                st = e + 1
+            wend
+            return 1
+        end if
+    next
+    dim as string rel = "packages/" & id & ".toml"
+    dim as string text_, why
+    dim as int32 r = IndexFile( ctx, storeRoot, written, rel, text_, why )
+    if r < 0 then
+        ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & rel, why )
+        return -1
+    end if
+    if r = 0 then
+        ctx.pkgIndexIds.Push( id ) : ctx.pkgIndexVers.Push( chr( 3 ) )
+        return 0
+    end if
+    dim as Tko.Toml.Doc d
+    if Tko.Toml.ReadDoc( text_, d, why ) = false then
+        ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & rel, "not an index entry: " & why )
+        return -1
+    end if
+    dim as string all_ = ""
+    for i as int32 = 0 to 100000
+        dim as string p = "version[" & i & "]."
+        dim as string kind, v, tk, src, tree, y
+        if Tko.Toml.DocGet( d, p & "v", kind, v ) = false then exit for
+        if (Tko.Toml.DocGet( d, p & "source", kind, src ) = false) orelse (Tko.Toml.DocGet( d, p & "tree", kind, tree ) = false) then
+            ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & rel, "version " & v & " lacks source or tree" )
+            return -1
+        end if
+        Tko.Toml.DocGet( d, p & "tiko", kind, tk )
+        Tko.Toml.DocGet( d, p & "yanked", kind, y )
+        '' deps = { lname = "owner/name@min", ... }: each a record below the table.
+        dim as string deps = ""
+        dim as string dp = p & "deps."
+        for k as int32 = 0 to d.path.Count - 1
+            if (left( d.path[k], len( dp ) ) = dp) andalso (d.kind[k] = "s") then
+                deps &= iif( len( deps ) > 0, chr( 1 ), "" ) & mid( d.path[k], len( dp ) + 1 ) & "=" & d.value[k]
+            end if
+        next
+        dim as string one = v & chr( 9 ) & tk & chr( 9 ) & src & chr( 9 ) & tree & chr( 9 ) & _
+                            iif( y = "true", "1", "" ) & chr( 9 ) & deps
+        vers.Push( one )
+        all_ &= iif( len( all_ ) > 0, chr( 3 ), "" ) & one
+    next
+    ctx.pkgIndexIds.Push( id ) : ctx.pkgIndexVers.Push( all_ )
+    return 1
+end function
+
+end namespace

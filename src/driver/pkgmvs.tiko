@@ -1,0 +1,193 @@
+'' pkgmvs.tiko -- see pkgmvs.ti.
+
+#import "std/containers"
+#include once "driver/pkgmvs.ti"
+#include once "driver/pkgindex.ti"
+#include once "driver/semver.ti"
+
+namespace Tko.Pkg
+
+function CompilerVersionText( ) as string
+    return Tko.TKO_VERSION_MAJOR & "." & Tko.TKO_VERSION_MINOR & "." & Tko.TKO_VERSION_PATCH
+end function
+
+'' Can this tiko build a version that asks for tiko tk ("" asks nothing)?
+private function TikoFits_( byref tk as string ) as boolean
+    if len( tk ) = 0 then return true
+    dim as SemReq r
+    dim as SemVer me
+    dim as string e
+    if SemreqParse( tk, r, e ) = false then return false
+    if SemverParse( CompilerVersionText( ), me, e ) = false then return true
+    return SemverCompare( me, r.min_ ) >= 0
+end function
+
+private function Kept_( byref keep as StrVec, byref id as string, byref v as string ) as boolean
+    for each k as string in keep
+        if k = id & chr( 9 ) & v then return true
+    next
+    return false
+end function
+
+'' The lowest usable version matching req, as its record; "" with why when there is none.
+private function Pick_ _
+    ( byref ctx as Tko.CompilerContext, byref id as string, byref vers as StrVec, byref reqText as string, _
+      byref keep as StrVec, byref why as string ) as string
+    dim as SemReq r
+    dim as string e
+    if SemreqParse( reqText, r, e ) = false then
+        why = "the requirement '" & reqText & "': " & e
+        return ""
+    end if
+    dim as string best = ""
+    dim as SemVer bestV
+    dim as int32 matched = 0, yanked = 0
+    dim as string newestTooNew = "", newestNeeds = ""
+    dim as SemVer tooNewV
+    for each rec as string in vers
+        dim as SemVer v
+        if SemverParse( PkgField( rec, 0 ), v, e ) = false then continue for
+        if SemreqMatches( r, v ) = false then continue for
+        matched += 1
+        if (PkgField( rec, 4 ) = "1") andalso (Kept_( keep, id, PkgField( rec, 0 ) ) = false) then
+            yanked += 1
+            continue for
+        end if
+        if TikoFits_( PkgField( rec, 1 ) ) = false then
+            if (len( newestTooNew ) = 0) orelse (SemverCompare( v, tooNewV ) > 0) then
+                newestTooNew = PkgField( rec, 0 ) : newestNeeds = PkgField( rec, 1 ) : tooNewV = v
+            end if
+            continue for
+        end if
+        if (len( best ) = 0) orelse (SemverCompare( v, bestV ) < 0) then
+            best = rec
+            bestV = v
+        end if
+    next
+    if len( best ) > 0 then return best
+    if matched = 0 then
+        why = "the index lists no version matching it"
+    elseif len( newestTooNew ) > 0 then
+        why = "the newest, " & newestTooNew & ", needs tiko " & newestNeeds & "; this is tiko " & CompilerVersionText( )
+    else
+        why = "every version matching it is yanked"
+    end if
+    return ""
+end function
+
+function MvsSelect _
+    ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
+      byref reqs as StrVec, byref keep as StrVec, byref sel as StrVec, byref links as StrVec ) as boolean
+    sel.Clear( )
+    links.Clear( )
+    '' THE WALK: every (package, version) reached, with who reached it first.
+    dim as StrVec qFrom, qName, qId, qReq
+    for each r as string in reqs
+        qFrom.Push( PkgField( r, 0 ) ) : qName.Push( PkgField( r, 1 ) ) : qId.Push( PkgField( r, 2 ) ) : qReq.Push( PkgField( r, 3 ) )
+    next
+    dim as StrVec candId, candRec, candBy
+    dim as StrVec exactId, exactV, exactBy
+    dim as int32 at = 0
+    while at < qId.Count
+        dim as string from_ = qFrom[at], lname = qName[at], id = qId[at], req = qReq[at]
+        at += 1
+        dim as StrVec vers
+        dim as int32 got = IndexVersions( ctx, storeRoot, written, id, vers )
+        if got < 0 then return false
+        if got = 0 then
+            ctx.diags.ReportGlobal( Tko.TKO1371, id, IndexBase( written ), "required by '" & from_ & "' as '" & lname & "'" )
+            return false
+        end if
+        dim as string why
+        dim as string rec = Pick_( ctx, id, vers, req, keep, why )
+        if len( rec ) = 0 then
+            ctx.diags.ReportGlobal( Tko.TKO1370, id, req & " (required by '" & from_ & "')", why )
+            return false
+        end if
+        if left( req, 1 ) = "=" then
+            exactId.Push( id ) : exactV.Push( PkgField( rec, 0 ) ) : exactBy.Push( from_ )
+        end if
+        dim as boolean seen = false
+        for k as int32 = 0 to candId.Count - 1
+            if (candId[k] = id) andalso (PkgField( candRec[k], 0 ) = PkgField( rec, 0 )) then seen = true
+        next
+        if seen then continue while
+        candId.Push( id ) : candRec.Push( rec ) : candBy.Push( from_ )
+        dim as string deps = PkgField( rec, 5 )
+        dim as int32 st = 1
+        while st <= len( deps )
+            dim as int32 e = instr( st, deps, chr( 1 ) )
+            if e = 0 then e = len( deps ) + 1
+            dim as string one = mid( deps, st, e - st )
+            st = e + 1
+            dim as int32 eq = instr( one, "=" ), at_ = instrrev( one, "@" )
+            if (eq = 0) orelse (at_ < eq) then
+                ctx.diags.ReportGlobal( Tko.TKO1365, IndexBase( written ) & "packages/" & id & ".toml", _
+                                        "version " & PkgField( rec, 0 ) & ": a dependency '" & one & "' is not name = ""owner/name@version""" )
+                return false
+            end if
+            qFrom.Push( id ) : qName.Push( left( one, eq - 1 ) )
+            qId.Push( mid( one, eq + 1, at_ - eq - 1 ) ) : qReq.Push( mid( one, at_ + 1 ) )
+        wend
+    wend
+    '' THE SELECTION: each package's highest candidate, all of one class.
+    dim as StrVec ids
+    for k as int32 = 0 to candId.Count - 1
+        dim as boolean have = false
+        for each i as string in ids
+            if i = candId[k] then have = true
+        next
+        if have = false then ids.Push( candId[k] )
+    next
+    for each id as string in ids
+        dim as int32 best = -1
+        dim as SemVer bv
+        dim as string e
+        for k as int32 = 0 to candId.Count - 1
+            if candId[k] <> id then continue for
+            dim as SemVer v
+            SemverParse( PkgField( candRec[k], 0 ), v, e )
+            if best < 0 then
+                best = k : bv = v
+                continue for
+            end if
+            if SemverSameClass( v, bv ) = false then
+                dim as int32 lo = iif( SemverCompare( v, bv ) < 0, k, best ), hi = iif( lo = k, best, k )
+                ctx.diags.ReportGlobal( Tko.TKO1363, id, PkgField( candRec[lo], 0 ) & " by '" & candBy[lo] & "'", _
+                                        PkgField( candRec[hi], 0 ) & " by '" & candBy[hi] & "'" )
+                return false
+            end if
+            if SemverCompare( v, bv ) > 0 then
+                best = k : bv = v
+            end if
+        next
+        for q as int32 = 0 to exactId.Count - 1
+            if (exactId[q] = id) andalso (exactV[q] <> PkgField( candRec[best], 0 )) then
+                ctx.diags.ReportGlobal( Tko.TKO1363, id, "=" & exactV[q] & " by '" & exactBy[q] & "'", _
+                                        PkgField( candRec[best], 0 ) & " by '" & candBy[best] & "'" )
+                return false
+            end if
+        next
+        sel.Push( id & chr( 9 ) & candRec[best] )
+    next
+    '' THE LINKS: the outside requirements, then each selected version's own.
+    for each r as string in reqs
+        links.Push( PkgField( r, 0 ) & chr( 9 ) & PkgField( r, 1 ) & chr( 9 ) & PkgField( r, 2 ) )
+    next
+    for each s as string in sel
+        dim as string id = PkgField( s, 0 )
+        dim as string deps = PkgField( s, 6 )
+        dim as int32 st = 1
+        while st <= len( deps )
+            dim as int32 e = instr( st, deps, chr( 1 ) )
+            if e = 0 then e = len( deps ) + 1
+            dim as string one = mid( deps, st, e - st )
+            st = e + 1
+            dim as int32 eq = instr( one, "=" ), at_ = instrrev( one, "@" )
+            links.Push( id & chr( 9 ) & left( one, eq - 1 ) & chr( 9 ) & mid( one, eq + 1, at_ - eq - 1 ) )
+        wend
+    next
+    return true
+end function
+
+end namespace

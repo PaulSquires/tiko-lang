@@ -1,0 +1,34 @@
+'' pkgmvs.ti -- minimal version selection over the index (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §7.1, P8, P9; phase K2).
+''
+'' Each requirement ("paulsquires/csv" at "1.2") names the LOWEST version the index lists that
+'' satisfies it, can be used -- not yanked (unless the lock already holds it: TKO1372), built
+'' by this tiko or an older one -- and that version's own requirements are followed in turn.
+'' Every version reached this way is a candidate; the build gets each package's HIGHEST
+'' candidate (Go's MVS). Two candidates of one package in two compatibility classes, or a
+'' candidate past an exact '=' pin, are TKO1363: one version per program.
+''
+'' The result is the selection and the links: who reaches which package under which local
+'' name -- the roots' requirements, and each SELECTED version's own (a version that lost
+'' contributes candidates, never links).
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+
+namespace Tko.Pkg
+
+'' reqs: the requirements on the index from outside it, "from TAB lname TAB owner/name TAB
+'' requirement" (from is a root or path package's name, or a url/git node's id). keep: the
+'' versions the current tiko.lock holds, "owner/name TAB version", which may be yanked.
+'' sel: out, one record per package, "owner/name TAB <IndexVersions' record>". links: out,
+'' "from TAB lname TAB owner/name". False with the diagnostics reported.
+declare function MvsSelect _
+    ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
+      byref reqs as StrVec, byref keep as StrVec, byref sel as StrVec, byref links as StrVec ) as boolean
+
+'' The compiler's own version, for the [[version]] tiko field.
+declare function CompilerVersionText( ) as string
+
+end namespace

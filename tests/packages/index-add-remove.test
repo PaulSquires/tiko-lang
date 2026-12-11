@@ -1,0 +1,22 @@
+'' PACKAGES K2, 'tiko add' THEN 'tiko remove' gives tiko.toml back byte for byte -- comments,
+'' blank lines and order kept; 'add --dev' writes [dev-dependencies], which 'tiko test' links and a
+'' build does not.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/addrm/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/addrm/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/addrm/index
+'' CLEAN: build/.pkgt/addrm
+'' COPY: tests/packages/src => build/.pkgt/addrm
+'' STEP: add paulsquires/textutil@1.1 --as tx --manifest build/.pkgt/addrm/ix/edit
+'' STEP-OUT: added tx = { pkg = "paulsquires/textutil", version = "1.1" }
+'' STEP: remove tx --manifest build/.pkgt/addrm/ix/edit
+'' STEP: add jane/fmt --dev --manifest build/.pkgt/addrm/ix/edit
+'' STEP: test -target windows-x86_64 --manifest build/.pkgt/addrm/ix/edit build/.pkgt/addrm/ix/edit/t
+'' STEP-OUT: test a dev dependency ... ok
+'' STEP: remove fmt --manifest build/.pkgt/addrm/ix/edit
+'' ARGS: tree --manifest build/.pkgt/addrm/ix/edit
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.pkgt/addrm/ix/edit/tiko.toml :: [package]\nname = "edit"\n\n# kept as it is\n[dependencies]\n# the rows\ncsv = { pkg = "paulsquires/csv", version = "1.3" }\n
+'' EXPECT-FILE-NOT-HAS: build/.pkgt/addrm/ix/edit/tiko.toml :: tx =
+'' EXPECT-FILE-NOT-HAS: build/.pkgt/addrm/ix/edit/tiko.toml :: dev-dependencies

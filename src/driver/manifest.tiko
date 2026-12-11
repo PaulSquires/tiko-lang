@@ -7,12 +7,14 @@
 '' TKO0144 with the line, and so is a key or table the manifest does not have. What is read:
 ''
 ''     [package]                  name (required); exclude = ["docs", ...], what a package's
-''                                tree hash leaves out (PACKAGES-0.2.1 §4.3); version,
-''                                description, license, authors, repository, tiko accepted
-''                                and unused
+''                                tree hash leaves out (PACKAGES-0.2.1 §4.3); tiko, the oldest
+''                                tiko it builds with; version, description, license, authors,
+''                                repository accepted and unused
 ''     [dependencies]             x = { path = "..." } | { url = "...", hash = "sha256-tree1:..." }
-''                                | { git = "...", tag = "..." } | { git = "...", rev = "<sha>" },
+''                                | { git = "...", tag = "..." } | { git = "...", rev = "<sha>" }
+''                                | { pkg = "owner/name", version = "1.2" },
 ''                                or a [dependencies.x] table with the same keys (TKO1360)
+''     [dev-dependencies]         the same, taken by 'tiko test' only
 ''     [defines]                  NAME = "value": the package's modules see NAME
 ''     [dependencies.x.defines]   the root's say over dependency x's defines
 ''     [vendor.<module>]          links = ["static", "dynamic"]: the link modes the module
@@ -25,6 +27,7 @@
 #include once "driver/manifest.ti"
 #include once "driver/modresolve.ti"
 #include once "driver/tomlsub.ti"
+#include once "driver/semver.ti"
 #include once "support/diskcache.ti"
 #include once "support/text.ti"
 
@@ -109,7 +112,24 @@ end function
 ''     path                        "path+<dir, resolved against the manifest's>"
 ''     url + hash                  "url+<url>#<sha256-tree1:...>"   https://, file:///abs or file:rel
 ''     git + tag | git + rev       "git+<url>#tag=<t>" / "git+<url>#rev=<40 hex>"
-'' 'version' beside 'path' is accepted and unused, as before; 'pkg' is the index (K2).
+''     pkg + version               "pkg+<owner>/<name>@<requirement>"   the index (K2)
+'' 'version' beside 'path' is accepted and unused, as before.
+'' An index name, "owner/name": the owner [a-z0-9_-], the name [a-z][a-z0-9_]* (both lower
+'' case: they become a chain root, owner.name). "" when it is one.
+private function PkgName_( byref v as string ) as string
+    dim as int32 sl = instr( v, "/" )
+    if (sl < 2) orelse (sl = len( v )) orelse (instr( sl + 1, v, "/" ) > 0) then return "'pkg' is ""owner/name"", not '" & v & "'"
+    for i as int32 = 0 to len( v ) - 1
+        dim as uint8 ch = v[i]
+        if i = sl - 1 then continue for
+        dim as boolean ok = ((ch >= 97) andalso (ch <= 122)) orelse ((ch >= 48) andalso (ch <= 57)) orelse _
+                            (((ch = 95) orelse (ch = 45)) andalso (i > 0) andalso (i < sl - 1)) orelse ((ch = 95) andalso (i > sl))
+        if ok = false then return "'pkg' is lower-case owner/name ([a-z0-9_], '-' in the owner), not '" & v & "'"
+    next
+    if (v[sl] < 97) orelse (v[sl] > 122) then return "a package name starts with a letter: '" & v & "'"
+    return ""
+end function
+
 private function Dep_ _
     ( byref m as Manifest, byref acc as string, byref kind as string, byref spec as string, _
       byref pth as string ) as string
@@ -130,7 +150,22 @@ private function Dep_ _
     wend
     dim as string v, h, t
     pth = ""
-    if DepGet_( acc, "pkg", v ) then return "index dependencies ('pkg') are not available yet"
+    if DepGet_( acc, "pkg", v ) then
+        if (instr( keys, "|path|" ) > 0) orelse (instr( keys, "|url|" ) > 0) orelse (instr( keys, "|git|" ) > 0) orelse _
+           (instr( keys, "|hash|" ) > 0) orelse (instr( keys, "|tag|" ) > 0) orelse (instr( keys, "|rev|" ) > 0) then
+            return "'pkg' takes 'version' and nothing else"
+        end if
+        dim as string why_ = PkgName_( v )
+        if len( why_ ) > 0 then return why_
+        dim as string rq
+        if DepGet_( acc, "version", rq ) = false then return "'pkg' needs 'version' (tiko add writes one)"
+        dim as Tko.Pkg.SemReq sr
+        dim as string serr
+        if Tko.Pkg.SemreqParse( rq, sr, serr ) = false then return "version '" & rq & "': " & serr
+        kind = "pkg"
+        spec = "pkg+" & v & "@" & Tko.Pkg.SemreqText( sr )
+        return ""
+    end if
     if DepGet_( acc, "path", v ) then
         if (instr( keys, "|url|" ) > 0) orelse (instr( keys, "|git|" ) > 0) orelse (instr( keys, "|hash|" ) > 0) orelse _
            (instr( keys, "|tag|" ) > 0) orelse (instr( keys, "|rev|" ) > 0) then
@@ -141,7 +176,7 @@ private function Dep_ _
         spec = "path+" & pth
         return ""
     end if
-    if instr( keys, "|version|" ) > 0 then return "'version' needs 'pkg', and index dependencies are not available yet"
+    if instr( keys, "|version|" ) > 0 then return "'version' needs 'pkg' (the index): pkg = ""owner/name"""
     if DepGet_( acc, "url", v ) then
         if instr( keys, "|git|" ) > 0 then return "'url' and 'git' are two kinds; give one"
         if (instr( keys, "|tag|" ) > 0) orelse (instr( keys, "|rev|" ) > 0) then return "'tag' and 'rev' belong to 'git'"
@@ -361,8 +396,9 @@ function LoadManifest _
     if Tko.DiskCache.ReadAll( file_, text_ ) = false then return false
     m.dir_ = NormPath( dir_ )
     m.name = ""
+    m.tikoMin = ""
     '' THE DEPENDENCIES' KEYS, by name in file order, with the line each began on.
-    dim as Tko.StrVec dNames, dAcc, dLine
+    dim as Tko.StrVec dNames, dAcc, dLine, dDev
     dim as string table_ = ""
     dim as int32 lineNo = 0
     dim as int32 p = 1
@@ -392,6 +428,7 @@ function LoadManifest _
                     c.p = q + 1
                     if Tko.Toml.AtEnd( c ) = false then why = "text after a table header"
                     dim as boolean known = (table_ = "package") orelse (table_ = "dependencies") orelse (table_ = "defines") orelse _
+                                           (table_ = "dev-dependencies") orelse _
                                            RunTable_( table_ )
                     if (known = false) andalso (left( table_, 7 ) = "vendor.") then
                         known = true
@@ -406,7 +443,7 @@ function LoadManifest _
                         if okName = false then why = "'" & vm & "' in [vendor.<module>] is not a module path"
                     end if
                     if known = false then
-                        dim as boolean depT = (left( table_, 13 ) = "dependencies.")
+                        dim as boolean depT = (left( table_, 13 ) = "dependencies.") orelse (left( table_, 17 ) = "dev-dependencies.")
                         if depT = false then why = BuildTable_( m, table_ )
                     end if
                 end if
@@ -450,17 +487,20 @@ function LoadManifest _
                                 m.excludes.Push( one )
                             wend
                         end if
-                    case "version", "description", "license", "authors", "repository", "tiko"
+                    case "tiko"
+                        if kind <> "s" then why = "[package] tiko is a string, the oldest tiko it builds with" else m.tikoMin = v
+                    case "version", "description", "license", "authors", "repository"
                     case else
                         why = "unknown key '" & k & "' in [package]"
                     end select
-                case "dependencies"
+                case "dependencies", "dev-dependencies"
                     if kind <> "t" then
                         why = "a dependency is an inline table: " & k & " = { path = ""..."" }"
                     else
                         dim as string acc = ""
                         if DepPairs_( v, acc, why ) then
                             dNames.Push( Tko.Text.LowerAscii( k ) ) : dAcc.Push( acc ) : dLine.Push( str( lineNo ) )
+                            dDev.Push( iif( table_ = "dev-dependencies", "1", "" ) )
                         end if
                     end if
                 case "defines"
@@ -498,8 +538,9 @@ function LoadManifest _
                         why = BuildKey_( m, table_, k, v, kind )
                         exit select
                     end if
-                    '' [dependencies.x] or [dependencies.x.defines]
-                    dim as string rest = mid( table_, 14 )
+                    '' [dependencies.x] or [dependencies.x.defines]; [dev-dependencies.x]
+                    dim as boolean devT = (left( table_, 17 ) = "dev-dependencies.")
+                    dim as string rest = iif( devT, mid( table_, 18 ), mid( table_, 14 ) )
                     dim as int32 dt = instr( rest, "." )
                     if dt = 0 then
                         if kind <> "s" then
@@ -511,11 +552,12 @@ function LoadManifest _
                             next
                             if at < 0 then
                                 dNames.Push( rest ) : dAcc.Push( "" ) : dLine.Push( str( lineNo ) )
+                                dDev.Push( iif( devT, "1", "" ) )
                                 at = dNames.Count - 1
                             end if
                             dAcc[at] = dAcc[at] & k & chr( 1 ) & v & chr( 2 )
                         end if
-                    elseif mid( rest, dt + 1 ) = "defines" then
+                    elseif (devT = false) andalso (mid( rest, dt + 1 ) = "defines") then
                         if kind <> "s" then
                             why = "a define's value is a string"
                         else
@@ -547,6 +589,7 @@ function LoadManifest _
             ok = false
         else
             m.depNames.Push( dNames[q] ) : m.depPaths.Push( dp ) : m.depKinds.Push( dk ) : m.depSpecs.Push( ds )
+            m.depDev.Push( dDev[q] )
         end if
     next
     if ok andalso (len( m.name ) = 0) then

@@ -4,6 +4,7 @@
 #import "std/fs"
 #import "std/archive"
 #include once "driver/pkgstore.ti"
+#include once "driver/pkghttp.ti"
 #include once "driver/treehash.ti"
 #include once "driver/manifest.ti"
 #include once "driver/modresolve.ti"
@@ -162,10 +163,8 @@ private function Settle_ _
     return true
 end function
 
-'' The bytes behind a url: a file:// path read as it is; https:// through curl, which Windows
-'' 10 and later ship and every Linux and macOS has. NOT std/http: the pinned seed that builds
-'' the compiler cannot compile std/net (it predates 'discard'), so the compiler cannot link
-'' std/http until the seed moves (PACKAGES-0.2.1 §7.2, K1 results).
+'' The bytes behind a url: a file:// path read as it is; https:// through HttpGet (std/http,
+'' curl when there is no TLS library).
 private function Download_ _
     ( byref ctx as Tko.CompilerContext, byref loc as string, byref tmp as string, _
       byref bytes as containers.Array( of ubyte ), byref why as string ) as boolean
@@ -177,26 +176,8 @@ private function Download_ _
         end if
         return true
     end if
-    dim as string outp = tmp & "/download.tar.gz"
-    dim as string args = "-fsSL --proto =https -o " & Tko.Spawn.QuoteArg( outp ) & " " & Tko.Spawn.QuoteArg( loc )
-    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "curl", args, tmp & "/curl.log" )
-    if p = 0 then
-        why = "https:// needs 'curl' on PATH"
-        return false
-    end if
-    dim as int32 rc = Tko.Spawn.Wait( p )
-    if rc <> 0 then
-        dim as string lg
-        Tko.DiskCache.ReadAll( tmp & "/curl.log", lg )
-        why = "curl exited with " & rc & ": " & trim( lg, any chr( 10, 13, 32 ) )
-        return false
-    end if
-    var rd = fs.ReadAllBytes( outp, bytes )
-    if rd.IsOk( ) = false then
-        why = rd.Failure( ).Message( )
-        return false
-    end if
-    return true
+    dim as string etag = ""
+    return HttpGet( loc, tmp, etag, bytes, why ) = 200
 end function
 
 private function Extract_ _
@@ -216,7 +197,7 @@ end function
 function FetchUrl _
     ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
       byref loc as string, byref tree as string, byref entryDir as string ) as boolean
-    entryDir = UrlEntryDir( root, tree )
+    if len( entryDir ) = 0 then entryDir = UrlEntryDir( root, tree )
     dim as string have
     if EntryTree( entryDir, have ) then return true
     dim as string tmp = TmpDir_( ctx, root )

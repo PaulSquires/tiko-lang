@@ -4,6 +4,8 @@
 #import "std/fs"
 #include once "driver/pkglock.ti"
 #include once "driver/pkgstore.ti"
+#include once "driver/pkgindex.ti"
+#include once "driver/pkgmvs.ti"
 #include once "driver/treehash.ti"
 #include once "driver/tomlsub.ti"
 #include once "driver/modresolve.ti"
@@ -23,6 +25,7 @@ private sub SpecParts_( byref spec as string, byref kind as string, byref loc as
 end sub
 
 function IdentityOf( byref spec as string ) as string
+    if left( spec, 4 ) = "pkg+" then return mid( spec, 5, instrrev( spec, "@" ) - 5 )
     dim as string kind, loc, pin
     SpecParts_( spec, kind, loc, pin )
     if kind = "url" then return "url:" & mid( pin, len( TREEHASH_PREFIX ) + 1, 12 )
@@ -75,6 +78,11 @@ end function
 
 function ChainRootOf( byref id as string ) as string
     if left( id, 4 ) = "url:" then return "url.h" & mid( id, 5 )
+    '' AN INDEX PACKAGE: owner.name (P10).
+    if left( id, 4 ) <> "git:" then
+        dim as int32 sl = instr( id, "/" )
+        return Seg_( left( id, sl - 1 ) ) & "." & Seg_( mid( id, sl + 1 ) )
+    end if
     dim as string outp = "git"
     dim as string s = mid( id, 5 )
     dim as int32 st = 1
@@ -112,6 +120,7 @@ private function AddNode_ _
     ctx.pkgNodeTag.Push( tag ) : ctx.pkgNodeRev.Push( rev ) : ctx.pkgNodeTree.Push( tree )
     ctx.pkgNodeBase.Push( base_ ) : ctx.pkgNodeDir.Push( "" ) : ctx.pkgNodeDeps.Push( "" )
     ctx.pkgNodeChain.Push( ChainRootOf( id ) )
+    ctx.pkgNodeVersion.Push( "" ) : ctx.pkgNodeIndex.Push( "" )
     return ctx.pkgNodeId.Count - 1
 end function
 
@@ -161,6 +170,14 @@ private function Roots_ _
         end if
         at += 1
         for k as int32 = 0 to pm.depNames.Count - 1
+            '' [dev-dependencies]: the root's are locked always (a build and 'tiko test' share one
+            '' tiko.lock) and linked by 'tiko test' only (modresolve); a dependency's are not its user's.
+            if (pm.depDev[k] = "1") andalso (at > 1) then continue for
+            if (at > 1) andalso (instr( pm.depSpecs[k], "@=" ) > 0) then
+                ctx.diags.ReportGlobal( Tko.TKO1360, pm.depNames[k], "an exact '=' version is for an application's root " & _
+                                        "manifest, not '" & pm.name & "'s" )
+                return false
+            end if
             if pm.depKinds[k] = "path" then
                 dim as boolean again = false
                 for each d as string in dirs
@@ -215,7 +232,7 @@ private function Field_( byref f as string, byval n as int32 ) as string
 end function
 
 private function LockText_( byref ctx as Tko.CompilerContext, byref rootsWithId as StrVec ) as string
-    dim as string t = "# Written by tiko: the url and git dependencies of this package, pinned." & chr( 10 ) & _
+    dim as string t = "# Written by tiko: the index, url and git dependencies of this package, pinned." & chr( 10 ) & _
                       "# Commit it with the manifest." & chr( 10 ) & "version = 1" & chr( 10 )
     for each r as string in rootsWithId
         t &= chr( 10 ) & "[[root]]" & chr( 10 ) & "from = " & Q_( Field_( r, 0 ) ) & chr( 10 ) & _
@@ -230,7 +247,11 @@ private function LockText_( byref ctx as Tko.CompilerContext, byref rootsWithId 
     for each o as string in order
         dim as int32 i = valint( Field_( o, 1 ) )
         t &= chr( 10 ) & "[[package]]" & chr( 10 ) & "id = " & Q_( ctx.pkgNodeId[i] ) & chr( 10 ) & _
-             "kind = " & Q_( ctx.pkgNodeKind[i] ) & chr( 10 ) & "source = " & Q_( ctx.pkgNodeSource[i] ) & chr( 10 )
+             "kind = " & Q_( ctx.pkgNodeKind[i] ) & chr( 10 )
+        if ctx.pkgNodeKind[i] = "index" then
+            t &= "index = " & Q_( ctx.pkgNodeIndex[i] ) & chr( 10 ) & "version = " & Q_( ctx.pkgNodeVersion[i] ) & chr( 10 )
+        end if
+        t &= "source = " & Q_( ctx.pkgNodeSource[i] ) & chr( 10 )
         if len( ctx.pkgNodeTag[i] ) > 0 then t &= "tag = " & Q_( ctx.pkgNodeTag[i] ) & chr( 10 )
         if len( ctx.pkgNodeRev[i] ) > 0 then t &= "rev = " & Q_( ctx.pkgNodeRev[i] ) & chr( 10 )
         t &= "tree = " & Q_( ctx.pkgNodeTree[i] ) & chr( 10 ) & "deps = ["
@@ -280,20 +301,23 @@ private function ReadLock_ _
     next
     for i as int32 = 0 to 100000
         dim as string p = "package[" & i & "]."
-        dim as string id, k_, src, tag, rev, tree, deps
+        dim as string id, k_, src, tag, rev, tree, deps, ver, idx
         if Tko.Toml.DocGet( d, p & "id", kind, id ) = false then exit for
         dim as boolean ok = Tko.Toml.DocGet( d, p & "kind", kind, k_ ) andalso Tko.Toml.DocGet( d, p & "source", kind, src ) andalso _
                             Tko.Toml.DocGet( d, p & "tree", kind, tree )
-        if ok then ok = (k_ = "url") orelse (k_ = "git")
+        if ok then ok = (k_ = "url") orelse (k_ = "git") orelse (k_ = "index")
         if ok andalso (k_ = "git") then ok = Tko.Toml.DocGet( d, p & "rev", kind, rev )
+        if ok andalso (k_ = "index") then ok = Tko.Toml.DocGet( d, p & "version", kind, ver ) andalso Tko.Toml.DocGet( d, p & "index", kind, idx )
         if ok = false then
-            ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": [[package]] '" & id & "' lacks kind, source, tree or (git) rev" )
+            ctx.diags.ReportGlobal( Tko.TKO1369, path_ & ": [[package]] '" & id & "' lacks kind, source, tree, (git) rev or (index) version and index" )
             return false
         end if
         Tko.Toml.DocGet( d, p & "tag", kind, tag )
         Tko.Toml.DocGet( d, p & "deps", kind, deps )
         AddNode_( ctx, id, k_, src, tag, rev, tree, "" )
         ctx.pkgNodeDeps[ctx.pkgNodeDeps.Count - 1] = deps
+        ctx.pkgNodeVersion[ctx.pkgNodeVersion.Count - 1] = ver
+        ctx.pkgNodeIndex[ctx.pkgNodeIndex.Count - 1] = idx
     next
     '' Every id the lock names is one of its packages.
     for each r as string in lroots
@@ -314,6 +338,8 @@ private function Ensure_ _
     dim as string entry_, have
     if ctx.pkgNodeKind[i] = "url" then
         entry_ = UrlEntryDir( root, ctx.pkgNodeTree[i] )
+    elseif ctx.pkgNodeKind[i] = "index" then
+        entry_ = root & "/" & ctx.pkgNodeId[i] & "/" & ctx.pkgNodeVersion[i]
     else
         entry_ = GitEntryDir( root, ctx.pkgNodeId[i], ctx.pkgNodeRev[i] )
     end if
@@ -335,6 +361,8 @@ private function Ensure_ _
     dim as boolean ok
     if ctx.pkgNodeKind[i] = "url" then
         ok = FetchUrl( ctx, root, lname, ctx.pkgNodeSource[i], tree, entry_ )
+    elseif ctx.pkgNodeKind[i] = "index" then
+        ok = FetchUrl( ctx, root, lname, IndexSource( ctx.pkgNodeIndex[i], ctx.pkgNodeSource[i] ), tree, entry_ )
     else
         ok = FetchGit( ctx, root, lname, ctx.pkgNodeSource[i], ctx.pkgNodeId[i], rev, tree, entry_ )
     end if
@@ -357,8 +385,9 @@ end function
 '' own manifest's declarations can be read.
 private function Resolve_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byref roots as StrVec, byref bases as StrVec, _
-      byref rootsWithId as StrVec, byref locked_ as boolean ) as boolean
+      byref rootsWithId as StrVec, byref locked_ as boolean, byref keep as StrVec ) as boolean
     dim as StrVec qFrom, qName, qSpec, qBase
+    dim as StrVec reqs
     for i as int32 = 0 to roots.Count - 1
         qFrom.Push( Field_( roots[i], 0 ) ) : qName.Push( Field_( roots[i], 1 ) )
         qSpec.Push( Field_( roots[i], 2 ) ) : qBase.Push( bases[i] )
@@ -367,9 +396,15 @@ private function Resolve_ _
     while at < qFrom.Count
         dim as string from_ = qFrom[at], lname = qName[at], spec = qSpec[at], base_ = qBase[at]
         at += 1
+        dim as string id = IdentityOf( spec )
+        '' AN INDEX REQUIREMENT waits for MVS, below.
+        if left( spec, 4 ) = "pkg+" then
+            reqs.Push( from_ & chr( 9 ) & lname & chr( 9 ) & id & chr( 9 ) & mid( spec, instrrev( spec, "@" ) + 1 ) )
+            if at <= roots.Count then rootsWithId.Push( roots[at - 1] & chr( 9 ) & id )
+            continue while
+        end if
         dim as string kind, written, pin
         SpecParts_( spec, kind, written, pin )
-        dim as string id = IdentityOf( spec )
         dim as string loc = SourceLocation( written, base_ )
         dim as string tag = "", rev = "", tree = ""
         if kind = "url" then
@@ -419,6 +454,25 @@ private function Resolve_ _
         Link_( ctx, from_, lname, n )
         if at <= roots.Count then rootsWithId.Push( roots[at - 1] & chr( 9 ) & id )
     wend
+    if reqs.Count = 0 then return true
+    '' THE INDEX: MVS over every requirement met, then one node per selected version.
+    dim as string written = IndexWritten( ctx )
+    dim as StrVec sel, links
+    if MvsSelect( ctx, root, written, reqs, keep, sel, links ) = false then return false
+    for each sv as string in sel
+        dim as string id = PkgField( sv, 0 )
+        dim as int32 n = AddNode_( ctx, id, "index", PkgField( sv, 3 ), "", "", PkgField( sv, 4 ), "" )
+        ctx.pkgNodeVersion[n] = PkgField( sv, 1 )
+        ctx.pkgNodeIndex[n] = written
+        if PkgField( sv, 5 ) = "1" then
+            ctx.diags.ReportGlobal( Tko.TKO1372, id, PkgField( sv, 1 ), "tiko.lock keeps it; 'tiko update " & _
+                                    mid( id, instr( id, "/" ) + 1 ) & "' moves off it" )
+        end if
+        if Ensure_( ctx, root, n, id, locked_ ) = false then return false
+    next
+    for each l as string in links
+        Link_( ctx, PkgField( l, 0 ), PkgField( l, 1 ), NodeIndex_( ctx, PkgField( l, 2 ) ) )
+    next
     return true
 end function
 
@@ -427,7 +481,7 @@ end function
 private sub ClearNodes_( byref ctx as Tko.CompilerContext )
     ctx.pkgNodeId.Clear( ) : ctx.pkgNodeKind.Clear( ) : ctx.pkgNodeSource.Clear( ) : ctx.pkgNodeTag.Clear( )
     ctx.pkgNodeRev.Clear( ) : ctx.pkgNodeTree.Clear( ) : ctx.pkgNodeBase.Clear( ) : ctx.pkgNodeDir.Clear( )
-    ctx.pkgNodeDeps.Clear( ) : ctx.pkgNodeChain.Clear( )
+    ctx.pkgNodeDeps.Clear( ) : ctx.pkgNodeChain.Clear( ) : ctx.pkgNodeVersion.Clear( ) : ctx.pkgNodeIndex.Clear( )
     ctx.pkgFetchFrom.Clear( ) : ctx.pkgFetchName.Clear( ) : ctx.pkgFetchNode.Clear( )
 end sub
 
@@ -454,10 +508,13 @@ function LockStep _
     end if
 
     '' IS THE LOCK CURRENT? Its [[root]] set, ids aside, against the manifests'.
-    dim as StrVec lroots, want, have
+    dim as StrVec lroots, want, have, keep
     dim as boolean current = false
     if haveLock then
         if ReadLock_( ctx, lockPath, text_, lroots ) = false then return false
+        for i as int32 = 0 to ctx.pkgNodeId.Count - 1
+            if ctx.pkgNodeKind[i] = "index" then keep.Push( ctx.pkgNodeId[i] & chr( 9 ) & ctx.pkgNodeVersion[i] )
+        next
         for each r as string in roots
             want.Push( r )
         next
@@ -507,6 +564,20 @@ function LockStep _
             FirstDecl_( ctx, i, n1, f1 )
             if ok then ok = Ensure_( ctx, root, i, n1, locked_ )
         next
+        '' A LOCKED VERSION SINCE YANKED (tiko fetch, tree, update ask the index; a build does not).
+        if ok andalso ctx.options.pkgAskIndex andalso (ctx.options.pkgOffline = false) then
+            for i as int32 = 0 to nNodes - 1
+                if ctx.pkgNodeKind[i] <> "index" then continue for
+                dim as StrVec vers
+                if IndexVersions( ctx, root, ctx.pkgNodeIndex[i], ctx.pkgNodeId[i], vers ) <> 1 then continue for
+                for each rec as string in vers
+                    if (PkgField( rec, 0 ) = ctx.pkgNodeVersion[i]) andalso (PkgField( rec, 4 ) = "1") then
+                        ctx.diags.ReportGlobal( Tko.TKO1372, ctx.pkgNodeId[i], ctx.pkgNodeVersion[i], "tiko.lock keeps it; 'tiko update " & _
+                                                mid( ctx.pkgNodeId[i], instr( ctx.pkgNodeId[i], "/" ) + 1 ) & "' moves off it" )
+                    end if
+                next
+            next
+        end if
         if ok andalso ctx.options.pkgVerify then
             for i as int32 = 0 to nNodes - 1
                 dim as string n1, f1
@@ -522,7 +593,7 @@ function LockStep _
         '' MAKE IT: resolve, fetch, write.
         ClearNodes_( ctx )
         dim as StrVec rootsWithId
-        ok = Resolve_( ctx, root, roots, bases, rootsWithId, locked_ )
+        ok = Resolve_( ctx, root, roots, bases, rootsWithId, locked_, keep )
         if ok then
             SortStr_( rootsWithId )
             if Tko.DiskCache.Commit( lockPath, LockText_( ctx, rootsWithId ), 1 ) = false then
