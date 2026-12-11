@@ -120,21 +120,21 @@ function BuildImports _
     if scanOnly = false then Tko.Build.OnPlan( ctx.build, g.chains.Count + rootCount )
     if g.chains.Count = 0 then return true
 
-    '' --emit-ir AND --emit-asm name one file per root, and where each module's IR would go
-    '' is not decided. '-c' writes each module's object beside the output (RFC-0005 §6).
-    dim as boolean stops = (scanOnly = false) andalso (ctx.options.emitIr orelse ctx.options.emitAsm)
-    if stops then
-        ctx.diags.ReportGlobal( Tko.TKO0992, _
-            "--emit-ir and --emit-asm of a program that imports modules" )
-        return false
-    end if
+    '' --emit-ir AND --emit-asm WRITE THE ROOT'S FILE ONLY, as clang's '-S' does for one
+    '' translation unit: the modules it imports are built into the cache as for '--dump-ir',
+    '' because the root needs their interfaces, and nothing links them. They were TKO0992
+    '' (claude-docs REPORT-0.2.0 A1). The two flags are off while the modules compile -- each
+    '' would have written its IR over the root's file -- and back on for the root.
+    dim as boolean emits = (scanOnly = false) andalso (ctx.options.emitIr orelse ctx.options.emitAsm)
+    dim as boolean wasIr = ctx.options.emitIr, wasAsm = ctx.options.emitAsm
+    if emits then ctx.options.emitIr = false : ctx.options.emitAsm = false
     ctx.modObjPaths.Clear( )
 
     '' THE FILES ITS MODULES NEED AT RUN TIME ([vendor.<module>] runtime), for CopyVendorLibs
     '' to put beside the output after the link. Found from the graph, not the compiles, so a
     '' module the cache supplies has them too; looked for only by a run that will copy them,
     '' and before anything is compiled, so a package that lists a missing file fails at once.
-    dim as boolean copies = (scanOnly = false) andalso (ctx.options.noCopyLibs = false) andalso _
+    dim as boolean copies = (scanOnly = false) andalso (emits = false) andalso (ctx.options.noCopyLibs = false) andalso _
                             (ctx.options.compileOnly = false) andalso (ctx.options.outKind <> Tko.OUT_STATICLIB) andalso _
                             (len( ctx.options.outputPath ) > 0)
     if copies then
@@ -155,7 +155,7 @@ function BuildImports _
                 if seen = false then ctx.runtimeFiles.Push( paths[k] )
             next
         next
-        if missing then return false
+        if missing then return false   '' never with 'emits': no copy is made for an emit
     end if
 
     '' A RUN WITH NO OUTPUT -- '--dump-ir' and the other dumps -- still compiles every module it
@@ -326,6 +326,7 @@ function BuildImports _
         ctx.options.outputPath = ""
         TKO_DISCARD fs.RemoveDirAll( privDir )
     end if
+    if emits then ctx.options.emitIr = wasIr : ctx.options.emitAsm = wasAsm
     return (toolExit = Tko.EXIT_OK) andalso (Tko.Driver.FrontendFailed_( ctx ) = false)
 end function
 
