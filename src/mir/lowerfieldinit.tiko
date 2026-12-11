@@ -23,6 +23,9 @@ namespace Tko.Mir
 
 declare function StrSwapKind_ _
     ( byref c as Ctx, byval t as Tko.TypeId, byref n as int64 ) as int32
+declare function EachStrXfer_ _   '' mir/loweachconv.tiko
+    ( byref c as Ctx, byref dst as MirValue, byval dT as Tko.TypeId, _
+      byref src as MirValue, byval sT as Tko.TypeId ) as boolean
 
 '' THE '= value' A FIELD WAS DECLARED WITH, or NODE_NONE.
 ''
@@ -133,6 +136,7 @@ private function CtorArgsOnAddr_ _
     dim as containers.Array( of uint32 ) argId
     dim as containers.Array( of uint32 ) strTemps
     dim as containers.Array( of uint32 ) strTempTypes
+    dim as containers.Array( of uint32 ) argOwn   '' 1: a string's own descriptor, not a copy
     for i as int32 = 0 to args.Count - 1
         dim as Tko.NodeId a = cast( Tko.NodeId, args[i] )
         '' A STRING ARGUMENT IS A DESCRIPTOR, not the literal's bytes. 'A( "456" )' over
@@ -154,9 +158,11 @@ private function CtorArgsOnAddr_ _
         dim as MirValue av
         dim as Tko.TypeId at = c.info->TypeOf_( a )
         dim as boolean gotArg = false
+        dim as boolean own = false
         if IsStringType( c, at ) then
             if StrArgOwnDescriptor_( c, a, at ) then
                 gotArg = StrDescriptorOf_( c, a, av )
+                own = gotArg
             else
                 dim as int32 ts = -1
                 gotArg = ByvalStrTemp_( c, a, at, av, ts )
@@ -166,11 +172,16 @@ private function CtorArgsOnAddr_ _
                 end if
             end if
         end if
-        if gotArg = false then av = LowerExpr( c, a )
-        if av.kind = cast( uint8, MV_NONE ) then return false
+        '' ...A CALL RETURNING A UDT WAITS FOR ITS PARAMETER, which may want it through its cast
+        '' (CtorByvalUdtCastArg_, below): lowered here too, it ran twice.
+        dim as boolean late = (gotArg = false) andalso (c.ast->Kind( a ) = Tko.N_CALL) andalso _
+                              (c.types->Kind( c.types->Unqualify( at ) ) = Tko.TK_UDT)
+        if (gotArg = false) andalso (late = false) then av = LowerExpr( c, a )
+        if (av.kind = cast( uint8, MV_NONE )) andalso (late = false) then return false
         argT.Push( cast( uint32, at ) )
         argKind.Push( cast( uint32, av.kind ) )
         argId.Push( cast( uint32, av.id ) )
+        argOwn.Push( iif( own, 1u, 0u ) )
     next
 
     dim as Tko.SymbolId pick = PickCtor( c, ctors, argT )
@@ -194,6 +205,22 @@ private function CtorArgsOnAddr_ _
         av.ty = cast( uint8, LowerType( cast( Tko.TypeId, argT[ai] ), *c.types ) )
         av.id = argId[ai]
         dim as Tko.TypeId pt = c.info->TypeOf_( StmtOf( c, prm )->a )
+        '' A BYVAL UDT THE ARGUMENT ONLY CASTS TO: its cast, then this constructor, as the
+        '' declaration path builds it (CtorByvalUdtCastArg_). 'as D f = e' over 'constructor D(
+        '' byval o as Other )' copied E's bytes as the Other: fbc-modern 1.20 prints 36, tiko 6.
+        scope
+            dim as MirValue ucv
+            if CtorByvalUdtCastArg_( c, pick, ai, cast( Tko.NodeId, args[ai] ), ucv ) then
+                if ucv.kind = cast( uint8, MV_NONE ) then return false
+                cargs.Push( cast( uint32, ucv.kind ) ) : cargs.Push( cast( uint32, ucv.id ) )
+                ai += 1
+                continue for
+            end if
+        end scope
+        if av.kind = cast( uint8, MV_NONE ) then
+            av = LowerExpr( c, cast( Tko.NodeId, args[ai] ) )   '' a late call: see the loop above
+            if av.kind = cast( uint8, MV_NONE ) then return false
+        end if
         '' A NARROW STRING FOR A USTRING PARAMETER IS CONVERTED, into a USTRING temporary
         '' made from the narrow one -- fb_UStrAssignFromA, the call the declaration path
         '' makes through UStrParamArgTemp_. The argument loop above built its temporary at
@@ -241,6 +268,23 @@ private function CtorArgsOnAddr_ _
                 continue for
             end if
         end scope
+        '' ...AND A STRING'S OWN DESCRIPTOR FOR A BYVAL STRING PARAMETER IS COPIED, as fbc copies
+        '' it (ByvalStrCopyArg_): 'as Named h = gs' over 'constructor( byval s as string )'
+        '' handed the constructor 'gs' itself, and one assigning to its 's' rewrote it.
+        if (argOwn[ai] <> 0) andalso ParamIsIndirectStr_( c, pick, ai ) then
+            dim as Tko.TypeId spu = c.types->Unqualify( pt )
+            dim as int32 cs = NewTempLocal( c, MT_AGG, c.types->target.stringBytes )
+            if cs < 0 then return false
+            dim as MirValue cd
+            cd.kind = cast( uint8, MV_LOCAL ) : cd.ty = cast( uint8, MT_PTR ) : cd.id = cs
+            ZeroStrDescriptor( c, cd )
+            if EachStrXfer_( c, cd, spu, av, c.types->Unqualify( cast( Tko.TypeId, argT[ai] ) ) ) = false then return false
+            strTemps.Push( cast( uint32, cs ) )
+            strTempTypes.Push( cast( uint32, spu ) )
+            cargs.Push( cast( uint32, cd.kind ) ) : cargs.Push( cast( uint32, cd.id ) )
+            ai += 1
+            continue for
+        end if
         '' A BYREF PARAMETER TAKES AN ADDRESS, and this loop coerced every argument to
         '' the parameter's MIR type instead -- which for a UDT is the AGGREGATE, so the
         '' loaded value went out where the address belongs. See ByrefAggTempOf_ for the

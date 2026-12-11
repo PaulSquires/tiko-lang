@@ -26,9 +26,10 @@
 '' string or a UDT by value, the element or its base or a string by reference, later
 '' parameters defaulted -- and anything else by the element's 'operator cast' (EachBuilt_).
 '' What 'dim' converts beyond that is TKO1352: the loop has no path that builds a T from it.
-'' One shape is known -- a constructor taking a UDT the element only casts to, which fbc
-'' builds (8 15) and tiko's own 'dim' gets wrong (it copies the element). A zstring or
-'' wstring POINTER into a string is TKO1350: 'dim' refuses it.
+'' One shape is known -- a constructor taking a 'zstring ptr' over string elements, which fbc
+'' builds (2 3) and 'dim' reaches through CharPtrCtorInit_. A constructor taking a UDT the
+'' element only casts to, byval or byref, is built (fbc 8 15). A zstring or wstring POINTER
+'' into a string is TKO1350: 'dim' refuses it.
 
 #import "std/containers"
 #include once "symbols/sem.ti"

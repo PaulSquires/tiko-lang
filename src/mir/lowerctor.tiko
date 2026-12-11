@@ -446,7 +446,9 @@ function LowerConvCtorInit_ _
     if tookAddr then
     elseif fromArray then
         av = adv
-    elseif (CtorIndirectUdtArg_( c, pick, 0, init_, av ) = false) andalso (CtorArgValue_( c, init_, pt, av ) = false) then
+    elseif CtorByvalUdtCastArg_( c, pick, 0, init_, av ) then
+    elseif (CtorIndirectUdtArg_( c, pick, 0, init_, av ) = false) andalso _
+           (ByvalStrCopyArg_( c, pick, 0, init_, av ) = false) andalso (CtorArgValue_( c, init_, pt, av ) = false) then
         return false   '' CtorArgValue_'s temporary's copy-back: NarrowRefStrArg_
     end if
     if av.kind = cast( uint8, MV_NONE ) then return false
@@ -612,6 +614,9 @@ function LowerUserLetConv_ _
             end if
         end if
     end if
+    '' A BYVAL STRING PARAMETER TAKES THE CALLER'S COPY -- ByvalStrCopyArg_ (lowercallarg.tiko).
+    '' 'n = gs' over 'operator let( byval s as string )' handed the let 'gs' itself.
+    if (ulTook = false) andalso (ulByref = false) then ulTook = ByvalStrCopyArg_( c, pick, 0, value, av )
     if (ulTook = false) andalso (CtorArgValue_( c, value, pt, av ) = false) then
         '' ...A NARROW STRING RVALUE FOR 'byref as zstring' -- 'v = v & "def"' over a type that
         '' 'extends zstring' (manual udt/extendszstring1/2) -- passes its descriptor's
@@ -913,6 +918,12 @@ function LowerCtorInit _
             end if
         end if
 
+        '' A BYVAL UDT THE ARGUMENT ONLY CASTS TO -- CtorByvalUdtCastArg_ (lowercallarg.tiko).
+        if CtorByvalUdtCastArg_( c, pick, ai2, cast( Tko.NodeId, argNode[ai2] ), av ) then
+            if av.kind = cast( uint8, MV_NONE ) then return false
+            argKind[ai2] = av.kind : argId[ai2] = av.id : argT[ai2] = cast( uint32, pty ) : ai2 += 1
+            continue for
+        end if
         '' A BYVAL UDT PASSED INDIRECTLY TAKES A COPY'S ADDRESS -- CtorIndirectUdtArg_ (lowercallarg.tiko).
         if CtorIndirectUdtArg_( c, pick, ai2, cast( Tko.NodeId, argNode[ai2] ), av ) then
             if av.kind = cast( uint8, MV_NONE ) then return false
@@ -1262,7 +1273,11 @@ function PushCtorArgs_ _
         '' zstring-pointer and wide cases it knows were all reached through the other
         '' constructor path and not through this one.
         dim as MirValue av
-        if (CtorIndirectUdtArg_( c, ctor, pi - 1, ae, av ) = false) andalso (CtorArgValue_( c, ae, pt, av ) = false) then return false
+        if CtorByvalUdtCastArg_( c, ctor, pi - 1, ae, av ) then
+        elseif (CtorIndirectUdtArg_( c, ctor, pi - 1, ae, av ) = false) andalso _
+           (ByvalStrCopyArg_( c, ctor, pi - 1, ae, av ) = false) andalso (CtorArgValue_( c, ae, pt, av ) = false) then
+            return false
+        end if
         if av.kind = cast( uint8, MV_NONE ) then return false
         args.Push( cast( uint32, av.kind ) ) : args.Push( cast( uint32, av.id ) )
     next
