@@ -1,0 +1,19 @@
+'' RUN: a byval string or ustring constructor, let, setter or conversion parameter takes the
+'' caller's copy (mir/lowercallarg.tiko ByvalStrCopyArg_). Output identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/dim-ctor-byval-str-run.bas -o tests/mir/dimctorbyvalstr.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/dimctorbyvalstr.exe
+'' RUN: tests/mir/dimctorbyvalstr.exe
+'' EXPECT-RUN-OUT: [k1] k1
+'' EXPECT-RUN-OUT: [k2] k2
+'' EXPECT-RUN-OUT: [k3] k3
+'' EXPECT-RUN-OUT: [k4] k4
+'' EXPECT-RUN-OUT:  9 k5
+'' EXPECT-RUN-OUT: [zz][k6x] zz k6
+'' EXPECT-RUN-OUT: [u1][u2] u1 u2
+'' EXPECT-RUN-OUT: [f1][f2][uf] f1 f2 uf
+'' EXPECT-RUN-OUT: <s1> s1
+'' EXPECT-RUN-OUT: {s2} s2
+'' EXPECT-RUN-OUT: (s3) s3

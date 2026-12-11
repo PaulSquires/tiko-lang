@@ -163,6 +163,8 @@ end function
 '' itself: a constructor assigning to its 's' then rewrote the caller's string. fbc-modern
 '' 1.20 leaves it alone ('[keep] keep'), so the loop never lends it an element.
 ''     byval i as Inner   <- Inner        _ZN5INNERC1ERKS_( @tmp, @@gi ) ; ctor( @d, @tmp ) ; _ZN5INNERD1Ev( @tmp )
+'' A byref UDT the element only casts to takes the cast's result in a temporary, destroyed after
+'' the call, as 'dim' passes it (fbc-modern 1.20: ' 1 15').
 function EachCtorBuild_ _
     ( byref c as Ctx, byval ctor as Tko.SymbolId, byval pByref as boolean, byval pT as Tko.TypeId, _
       byval eT as Tko.TypeId, byref dst as MirValue, byref src as MirValue ) as boolean
@@ -174,7 +176,23 @@ function EachCtorBuild_ _
     dim as int64 pn, en
     dim as int32 pf = EachStrFlav_( c, pu, pn )
     dim as int32 ef = EachStrFlav_( c, eT, en )
-    if pByref andalso ((pf = EF_NONE) orelse (pf = ef)) then
+    dim as boolean byrefCast = false            '' a byref UDT the element only casts to
+    if pByref andalso (c.types->Kind( pu ) = Tko.TK_UDT) then
+        dim as Tko.TypeId eu0 = c.types->Unqualify( eT )
+        byrefCast = (eu0 <> pu) andalso (IsBaseOf_( c, pu, eu0 ) = false)
+    end if
+    if byrefCast then
+        '' ...ITS CAST'S RESULT, in a temporary destroyed after the call, as 'dim' passes it.
+        dim as int32 how = 0, cls = 0
+        dim as Tko.SymbolId cs = Tko.Check.EachCastPick( *c.ast, *c.syms, *c.types, *c.names, pu, eT, how, cls )
+        if cs = Tko.SYMBOL_NONE then return false
+        dim as int32 psz = SizeOfType( c, pu )
+        if psz <= 0 then return false
+        if EcTemp_( c, psz, tmp ) = false then return false
+        if EachCastBuild_( c, cs, how, cls, pu, tmp, src ) = false then return false
+        PushV_( args, tmp )
+        after = 2
+    elseif pByref andalso ((pf = EF_NONE) orelse (pf = ef)) then
         PushV_( args, src )                     '' the element, or its base part at offset 0
     elseif pByref then
         '' A BYREF STRING of another flavour gets a converted temporary, copied back into a

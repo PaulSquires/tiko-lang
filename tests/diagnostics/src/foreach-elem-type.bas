@@ -1,12 +1,13 @@
 '' 'for each x as T in seq' takes the element as 'dim as T x = element' would. A type that
 '' does not convert is TKO1350 (it was stored bit for bit: 'as Pt' over int32s gave e.x = 7),
 '' a byref one that differs TKO1351, and a conversion the loop has no path for -- a
-'' constructor taking a UDT that the element only CASTS to -- TKO1352. A zstring pointer is no
+'' constructor taking a 'zstring ptr' over string elements -- TKO1352. A zstring pointer is no
 '' string to 'dim' (fbc's error 24), so TKO1350 too.
 '' fbc-modern 1.20 takes the first three silently, refuses the fourth (error 24), converts the
-'' fifth (8 15) and prints nothing for the sixth. 'dim' refuses the first four and the sixth
-'' here. Constructors taking the element -- a scalar, by reference, a UDT copy -- convert:
-'' 'as Box', 'as Two' and 'as Wrap' are accepted.
+'' fifth (2 3) and prints nothing for the sixth. 'dim' refuses the first four and the sixth
+'' here. Constructors taking the element -- a scalar, by reference, a UDT copy, a UDT the
+'' element casts to (fbc 8 15) -- convert: 'as Box', 'as Two', 'as Wrap' and 'as FromOther'
+'' are accepted.
 type Pt
     as int32 x, y
 end type
@@ -50,6 +51,13 @@ end type
 constructor FromOther( byval o as Other )
     k = o.v
 end constructor
+type FromZ
+    as int32 n
+    declare constructor( byval p as zstring ptr )
+end type
+constructor FromZ( byval p as zstring ptr )
+    n = len( *p )
+end constructor
 type PtIt
     as int32 i
     declare function IsValid( ) as boolean
@@ -73,12 +81,13 @@ dim as int32 a(1) = {7, 8}
 dim as PtBag bag
 dim as Caster cst(1)
 dim as zstring ptr zps(1)
+dim as string strs(1)
 
 for each e1 as Pt in a : next
 for each e2 as string in a : next
 for each e3 as int32 in bag : next
 for each byref e4 as float64 in a : next
-for each e5 as FromOther in cst : next
+for each e5 as FromZ in strs : next
 for each e6 as string in zps : next
 
 '' Accepted: a number, a same-width integer by reference, the element's own type, constructors.
@@ -88,3 +97,4 @@ for each f3 as Pt in bag : next
 for each f4 as Box in a : next
 for each f5 as Two in a : next
 for each f6 as Wrap in bag : next
+for each f7 as FromOther in cst : next

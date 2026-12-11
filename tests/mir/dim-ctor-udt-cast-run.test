@@ -1,0 +1,14 @@
+'' RUN: a constructor taking a UDT the initialiser only casts to runs the cast, then the
+'' constructor (mir/lowercallarg.tiko CtorByvalUdtCastArg_, mir/loweachconv.tiko). Output
+'' identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/dim-ctor-udt-cast-run.bas -o tests/mir/dimctorudtcast.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/dimctorudtcast.exe
+'' RUN: tests/mir/dimctorudtcast.exe
+'' EXPECT-RUN-OUT:  15
+'' EXPECT-RUN-OUT:  8 15 15
+'' EXPECT-RUN-OUT:  36
+'' EXPECT-RUN-OUT:  16 <e2>
+'' EXPECT-RUN-OUT:  8 15 9 16 <e1> <e2>

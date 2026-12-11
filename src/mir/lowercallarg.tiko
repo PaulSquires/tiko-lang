@@ -751,6 +751,13 @@ private function UdtConvTemp_ _
                 c.strTemps.Push( cast( uint32, tslot ) )
             end if
             chainCast = StructorOf( c, au, "cast" )   '' converted: no second coercion below
+        elseif ParamIsIndirectStr_( c, cv, 0 ) then
+            '' ...AND ANY OTHER ARGUMENT FOR A BYVAL STRING PARAMETER takes the caller's copy
+            '' (ByvalStrCopyArg_). Measured on fbc-modern 1.20, 'takeN( s )' over 'byval n as
+            '' Named' and 'constructor Named( byval s as string )' prints '[k4] k4'; tiko lowered
+            '' the string as a value, declined, and stopped with TKO0994.
+            if ByvalStrCopyArg_( c, cv, 0, argNode, av ) = false then return false
+            chainCast = cv   '' converted: no second coercion below
         else
             av = LowerExpr( c, argNode )
         end if
@@ -866,6 +873,72 @@ function CtorIndirectUdtArg_ _
 
     if ParamIsIndirectUdt_( c, ctor, idx ) = false then return false
     return SetterUdtArg_( c, ctor, idx, argNode, outv )
+end function
+
+'' ...AND FOR A BYVAL VAR-LEN STRING OR USTRING PARAMETER, the caller's COPY (ByvalStrTemp_),
+'' deleted with the statement's temporaries. Measured on fbc-modern 1.20, 'dim as Named d = gs'
+'' and 'new Named( gs )' over 'constructor( byval s as string )' are
+''     fb_StrAssign( &TMP, -1, &GS, -1, 0 );  _ZN5NAMEDC1E8FBSTRING( &D, &TMP );  fb_StrDelete( &TMP )
+'' -- a literal, a concatenation, a function result and a 'zstring * N' alike. Both paths handed
+'' the constructor '@@gs' itself, so one assigning to its 's' rewrote the caller's string: fbc
+'' prints '[keep] keep', tiko '[keep] clobbered'. 'T( gs )' already took the copy (LowerCtorInit).
+'' An 'operator let' and a property setter are the same call ('n = gs', 'o.P = gs'), and so is a
+'' conversion constructor building an argument ('takeN( gs )', which stopped with TKO0994).
+'' FALSE, touching nothing, for any other parameter.
+function ByvalStrCopyArg_ _
+    ( byref c as Ctx, byval callee as Tko.SymbolId, byval idx as int32, _
+      byval argNode as Tko.NodeId, byref outv as MirValue ) as boolean
+
+    if ParamIsIndirectStr_( c, callee, idx ) = false then return false
+    dim as Tko.TypeId pt = c.types->Unqualify( ParamTypeAt( c, callee, idx ) )
+    dim as int32 slot = -1
+    if ByvalStrTemp_( c, argNode, pt, outv, slot ) = false then return false
+    if slot >= 0 then
+        c.f->locals[slot].frontendType = pt
+        c.strTemps.Push( cast( uint32, slot ) )
+    end if
+    return true
+end function
+
+'' ...AND FOR A BYVAL UDT PARAMETER THE ARGUMENT REACHES ONLY THROUGH ITS OWN 'operator cast'
+'' (structpick.tiko UdtCastCtorCost_): the cast, into a temporary, then the constructor.
+'' Measured on fbc-modern 1.20, E casting to Other and 'constructor D( byval o as Other )':
+'' 'dim as D d = e', 'D( e )' and 'new D( e )' all run E's cast and pass its result (15),
+'' where tiko copied E's own bytes as the Other (2), or refused 'D( e )' (TKO0632). A
+'' parameter passed indirectly takes the temporary's address, any other its value; one
+'' needing destruction dies with the statement. FALSE, touching nothing, for any other
+'' shape: a constructor of Other's own taking E keeps the paths it has.
+function CtorByvalUdtCastArg_ _
+    ( byref c as Ctx, byval ctor as Tko.SymbolId, byval idx as int32, _
+      byval argNode as Tko.NodeId, byref outv as MirValue ) as boolean
+
+    if ParamIsByref( c, ctor, idx ) orelse ParamIsArray( c, ctor, idx ) then return false
+    dim as Tko.TypeId pu = ParamTypeAt( c, ctor, idx )
+    if pu = Tko.TYPE_NONE then return false
+    pu = c.types->Unqualify( pu )
+    if c.types->Kind( pu ) <> Tko.TK_UDT then return false
+    dim as Tko.TypeId au = ArgUdtType_( c, argNode )
+    if (au = Tko.TYPE_NONE) orelse (c.types->Kind( au ) <> Tko.TK_UDT) orelse (au = pu) then return false
+    if c.types->BaseDistance( au, pu ) >= 0 then return false
+    if UdtCastToUdt_( c, au, pu ) = Tko.SYMBOL_NONE then return false
+    if HasUdtConvCtor_( c, pu, au ) then return false
+    dim as MirValue ta
+    dim as int32 tslot = -1
+    dim as Tko.TypeId ttype = Tko.TYPE_NONE
+    if UdtConvTemp_( c, argNode, pu, ta, tslot, ttype ) = false then
+        outv.kind = cast( uint8, MV_NONE )
+        return true
+    end if
+    if tslot >= 0 then
+        c.udtTemps.Push( cast( uint32, tslot ) )
+        c.udtTempTypes.Push( cast( uint32, ttype ) )
+    end if
+    if ParamIsIndirectUdt_( c, ctor, idx ) then
+        outv = ta
+    else
+        outv = LowerExprLoad( c, ta, MT_AGG, SizeOfType( c, pu ) )
+    end if
+    return true
 end function
 
 '' THE OPERAND OF A USER-DEFINED OPERATOR, converted to the parameter's type the way
