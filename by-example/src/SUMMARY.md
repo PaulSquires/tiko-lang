@@ -213,6 +213,7 @@
   - [Where files live](files/userdirs.md)
   - [Checksums and hashes](files/checksums.md)
   - [TOML settings](files/toml.md)
+  - [JSON](files/json.md)
   - [INI files](files/ini.md)
 - [Networking](net/index.md)
   - [Addresses](net/addresses.md)

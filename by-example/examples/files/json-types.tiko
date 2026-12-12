@@ -1,0 +1,28 @@
+#import "std/json"
+#import "std/containers"
+
+type Window
+    derive fields
+    as int32 Width = 800
+    as int32 Height = 600
+end type
+
+type Settings
+    derive fields
+    as ustring UserName
+    as Window MainWindow
+    as containers.Array( of ustring ) RecentFiles
+end type
+
+dim s as Settings
+s.UserName = "ada"
+s.RecentFiles.Push( "notes.txt" )
+
+'' A derive fields type to JSON: one line, keys in snake_case.
+print json.EncodeText( s, 0, json.JSON_NAMES_SNAKE ).ValueOr( "" )
+
+'' And back: a missing member keeps the field's initializer.
+dim t as Settings
+var r = json.DecodeText( "{""user_name"": ""lin"", ""main_window"": {""width"": 1024}}", _
+                         t, json.JSON_NAMES_SNAKE )
+if r.IsOk( ) then print t.UserName; t.MainWindow.Width; t.MainWindow.Height

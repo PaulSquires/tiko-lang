@@ -506,7 +506,8 @@ reads a `.zip`.
 
 A program that people install needs settings they can edit, and a program that produces data is
 often asked for a spreadsheet. `std/config` reads and writes the two configuration formats most
-programs meet, **TOML** and **INI**; the CSV writer sits in `std/strings`, beside `SplitCsv`.
+programs meet, **TOML** and **INI**; `std/json` reads and writes **JSON**, the format other
+programs and web services exchange; the CSV writer sits in `std/strings`, beside `SplitCsv`.
 
 ### Reading TOML
 
@@ -611,6 +612,107 @@ deletes a key and `Remove( section )` a whole section. `ToText( )` writes the fi
 the value that needed its quotes. A repeated key replaces the first one, which is what most INI
 readers do; `IniOptions.Duplicates = config.INI_DUP_ERROR` makes it an error instead.
 `config.LoadIni( path )` and `config.SaveIni( ini, path )` read and write the file itself.
+
+### Reading and writing JSON
+
+JSON has fewer types than TOML: null, true and false, numbers, strings, arrays, and objects of
+named members. It has no comments and no dates. `json.Parse` turns the text into a tree of
+`JsonValue`s; `json.ParseFile( path )` does the same for a file, and `json.ParseBytes` for UTF-8
+bytes already in memory:
+
+```tiko
+{{#include ../examples/ch25/jsonread.tiko}}
+```
+
+```text
+{{#include ../examples/ch25/jsonread.out}}
+```
+
+A lookup is a value or nothing here as well. `AtPointer( "/server/port" )` follows a **JSON
+Pointer** (RFC 6901): a `/` before each member name or array index, so `"/users/1/roles/0"` is the
+second user's first role. It returns an `Optional`, and `Setting` folds it into a `JsonValue`
+that is null when there is no such value. `IntOr`, `StringOr`, `BoolOr` and `FloatOr` give the
+value, or the default when it is null or of another kind, so `/server/wait` falls through to
+`30`. Where the program has to know which, `AsInt( )`, `AsString( )`, `AsBool( )` and
+`AsFloat( )` return an `Optional`. `Member( "login" )` reads one member of an object;
+`Path( "server.port" )` takes TOML's dotted form, for code that reads both formats.
+
+| JSON | `Kind( )` | Read with |
+|---|---|---|
+| `null` | `JSON_NULL` | `IsNull( )` |
+| `true`, `false` | `JSON_BOOL` | `AsBool( )`, `BoolOr( d )` |
+| `42`, `-7` | `JSON_INT` | `AsInt( )`, a 64-bit integer |
+| `3.5`, `1e-9`, an integer too big for 64 bits | `JSON_FLOAT` | `AsFloat( )`, which also reads an integer |
+| `"text"` | `JSON_STRING` | `AsString( )`, `StringOr( d )` |
+| `[ 1, 2 ]` | `JSON_ARRAY` | `Count( )` and `[ i ]` |
+| `{ "x": 1 }` | `JSON_OBJECT` | `Member`, `Get`, `Find`, `Has`, `Keys`, `KeyAt( i )` |
+
+**An integer keeps its digits.** `18446744073709551615` is too big for a 64-bit signed integer,
+so it is read as a float, but the digits are kept beside it: `AsUInt( )` gives them back
+exactly, and the writer writes them as they were read. A float is written as the shortest text
+that reads back as the same number, and a whole one keeps its `.0`, so `2.0` stays a float the
+next time it is read.
+
+An object keeps its members **in the order the text wrote them**, and writing it back keeps that
+order. Changing the tree works as it does for TOML: `Find( key )` gives a pointer into the tree,
+`SetKey`, `Push`, `RemoveKey` and `RemoveAt` edit it, and `FromInt`, `FromFloat`, `FromString`,
+`FromBool`, `NewArray` and `NewObject` make the values. `ToJson( )` writes one compact line;
+`WriteOptions.Indent` sets the spaces per level, `SortKeys` sorts the members by name, and
+`EscapeNonAscii` writes every character above 127 as an escape. `json.WriteFile( v, path )`
+writes the text through `fs.WriteAtomic`, so a reader never sees half a file.
+
+### When a JSON document is wrong
+
+The reader follows the standard, RFC 8259, to the letter, and a `JsonError` says where it
+stopped:
+
+```tiko
+{{#include ../examples/ch25/jsonerrors.tiko}}
+```
+
+```text
+{{#include ../examples/ch25/jsonerrors.out}}
+```
+
+**A member name is defined once.** The standard leaves a repeated name to each reader, and
+readers disagree on which value wins, so a document that repeats one is refused rather than
+read one way here and another way elsewhere. A trailing comma, a single-quoted string, a leading
+zero and a number too big for a float are all errors too. `Code( )` gives the reason as a
+`JsonErrorCode` (`JSON_SYNTAX`, `JSON_DUPLICATE_KEY`, `JSON_NUMBER_RANGE`, `JSON_INVALID_ESCAPE`,
+`JSON_TOO_DEEP` and the rest), and `Line( )` and `Column( )` the position, in characters.
+
+A file written by people often has comments and trailing commas, and `ParseOptions` relaxes the
+rules one at a time: `AllowComments`, `AllowTrailingCommas`, `Duplicates`
+(`JSON_DUP_LAST_WINS` or `JSON_DUP_FIRST_WINS`), and `ReplaceInvalidUtf8`. `MaxDepth`, 512 by
+default, limits how deeply arrays and objects nest, so a hostile document of a hundred thousand `[`
+is an error and not a stack overflow.
+
+### Your own types as JSON
+
+A type with `derive fields` (Chapter 13) can be written and read without building a tree by
+hand:
+
+```tiko
+{{#include ../examples/ch25/jsontypes.tiko}}
+```
+
+```text
+{{#include ../examples/ch25/jsontypes.out}}
+```
+
+`json.EncodeText( x, indent, naming )` writes every field as a member, a nested `derive fields`
+type as an object, a `containers.Array` as an array, and a `chrono` date, time or `TimeSpan` as
+its ISO 8601 text. `json.Encode( x )` gives the `JsonValue` instead. The naming says how a field
+name becomes a member name: `JSON_NAMES_AS_DECLARED`, `JSON_NAMES_SNAKE` (`RetryDelays` becomes
+`retry_delays`) or `JSON_NAMES_CAMEL` (`retryDelays`).
+
+`json.DecodeText( text, x, naming, strict )` reads the members back into the fields. **A member
+the text leaves out, or sets to null, leaves the field as it was**, so the field's initializer is
+the default, as `Host` shows. A value of the wrong kind is an error that names the field by its
+path, and with `strict` so is a member that names no field, which catches a misspelled setting.
+`json.Decode( v, x )` does the same from a `JsonValue`. A field of type `JsonValue` takes
+whatever the text holds there, for the part of a document whose shape is not known in advance.
+`std/config` does the same for TOML with `EncodeToml` and `DecodeToml`.
 
 ### Writing CSV
 
@@ -1140,6 +1242,10 @@ progress and resuming a large download; the
 - `std/config`: `ParseToml` / `LoadToml` give a `TomlValue` tree read with `Path` and `As…`, each
   an `Optional`; `ToTomlText` writes it back, without comments. `ParseIni` / `LoadIni` give an
   `IniFile` with `Get`, `SetValue` and `ToText`. Errors are `ConfigError`s with a line and column.
+- `std/json`: `Parse` / `ParseFile` give a `JsonValue` tree read with `AtPointer` and `IntOr`,
+  `StringOr` and the rest; `ToJson` writes it back, compact or indented. Strict by default,
+  relaxed through `ParseOptions`; errors are `JsonError`s with a line and column. `EncodeText` /
+  `DecodeText` map a `derive fields` type to and from JSON.
 - `strings.JoinCsvRow` and `strings.CsvWriter` write CSV that `SplitCsv` reads back.
 - `std/net`: `ParseIp` (strict) and `IpAddress`; `SocketAddress`; `Resolve`. `TcpListener.Bind` and
   `Accept`, `TcpStream.Connect` / `ConnectHost` — a `TcpStream` is an `fs.Stream`. `UdpSocket`
@@ -1178,14 +1284,16 @@ progress and resuming a large download; the
    print, and how would you report the mistake to the user who wrote the file?
 10. Read a TOML file of `[[items]]` tables, each with a `name` and a `price`, and write them to a
     CSV file with `CsvWriter`, a header row first.
-11. Change `tcpecho.tiko` so that the client sends three lines and the server answers each with its
+11. Give `jsontypes.tiko`'s `AppConfig` a field `as float64 Ratio` and set it to `z / z`, where `z`
+    is a `float64` holding 0. What does `EncodeText` answer, and why can JSON not hold that value?
+12. Change `tcpecho.tiko` so that the client sends three lines and the server answers each with its
     length, reading with a `TextReader` on the server's side. What happens if the client sends all
     three before the server reads any?
-12. Write `LinkReport( pageUrl, links )`: resolve each link of a page against its URL and print the
+13. Write `LinkReport( pageUrl, links )`: resolve each link of a page against its URL and print the
     ones that leave the page's host.
-13. Make `httpget.tiko`'s server answer `/old` with `302 Found` and a `Location: /notes` header, and
+14. Make `httpget.tiko`'s server answer `/old` with `302 Found` and a `Location: /notes` header, and
     fetch `/old`. What does `r.Value( ).Url` hold afterwards? Set `c.MaxRedirects = 0` and fetch it
     again.
-14. Give `transfer.tiko`'s `Transfer` a `CURLOPT_POSTQUOTE` list holding `rm note.txt`, so that
+15. Give `transfer.tiko`'s `Transfer` a `CURLOPT_POSTQUOTE` list holding `rm note.txt`, so that
     the fetch also removes the file from the server. Why must the list still exist when
     `curl_easy_perform` runs, and who frees it?

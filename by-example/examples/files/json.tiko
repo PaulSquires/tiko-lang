@@ -1,0 +1,44 @@
+#import "std/json"
+#import "std/fs"
+
+'' A settings file, written here so the example has one to read.
+dim scratch as ustring = fs.CreateTempDir( "tbe" ).Value( )
+dim path as ustring = fs.PathJoin( scratch, "app.json" )
+discard fs.WriteAllText( path, """
+    {
+      "name": "tbe",
+      "retries": 3,
+      "window": { "size": [800, 600] }
+    }
+    """ )
+
+var r = json.ParseFile( path )
+if r.IsOk( ) = false then
+    print r.Failure( ).Message( )
+    end 1
+end if
+dim cfg as json.JsonValue = r.Value( )
+
+'' The value at a JSON Pointer, or null, whose ...Or answers are the defaults.
+function Setting( byref v as json.JsonValue, byref p as ustring ) _
+        as json.JsonValue
+    return v.AtPointer( p ).ValueOr( json.JsonValue( ) )
+end function
+
+print "name:    "; Setting( cfg, "/name" ).StringOr( "" )
+print "retries:"; Setting( cfg, "/retries" ).IntOr( 1 )
+print "width:  "; Setting( cfg, "/window/size/0" ).IntOr( 0 )
+print "missing:"; Setting( cfg, "/window/dpi" ).IntOr( 96 )
+print "keys:    "; cfg.KeyAt( 0 ); ", "; cfg.KeyAt( 1 ); ", "; cfg.KeyAt( 2 )
+
+'' Change a value and write the file back, compact.
+cfg.SetKey( "retries", json.JsonValue.FromInt( 5 ) )
+if json.WriteFile( cfg, path ).IsOk( ) then
+    print "written: "; json.ParseFile( path ).ValueOr( json.JsonValue( ) ).ToJson( )
+end if
+
+'' A broken file is a value too.
+discard fs.WriteAllText( path, "{""retries"": 3, ""retries"": 4}" )
+var bad = json.ParseFile( path )
+if bad.IsOk( ) = false then print "broken:  "; bad.Failure( ).Message( )
+discard fs.RemoveDirAll( scratch )
