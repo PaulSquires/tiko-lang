@@ -3,9 +3,16 @@
 ''
 '' THE COMPILER BUILDS THE CHAIN, not an unwinder. Under -etrace every procedure keeps a
 '' TKORT_FRAME on its own stack -- its name, its file, the line it is at -- and links it in
-'' at entry with tko_FramePush and out before each 'ret' with tko_FramePop (the compiler's
-'' mir/lowerframe.tiko). The head is in the thread's error context, so the chain is per
-'' thread. A frame from code built without -etrace, or from C, is simply not there.
+'' at entry and out before each 'ret' (the compiler's mir/lowerframe.tiko). The head is in
+'' the thread's error context, so the chain is per thread. A frame from code built without
+'' -etrace, or from C, is simply not there.
+''
+'' LINKED WITH LOADS AND STORES: the compiler takes the head's address from
+'' tko_ErrorNameSlots (err/getset.tiko, frame_top two pointers past mod_name) once per
+'' procedure and does the push and pop itself. tko_FramePush and
+'' tko_FramePop were two opaque calls a procedure that survived inlining and cost 16x on a
+'' small call (claude-docs C1PERF-0.2.1); they stay for objects an older tiko built, and
+'' link into the same head.
 ''
 '' WHY NOT UNWIND. A Windows build's debug information is DWARF inside the PE, which
 '' dbghelp cannot read, so file and line would need a DWARF reader here or llvm-symbolizer on
@@ -31,6 +38,7 @@ type TKORT_FRAME
 	as zstring ptr     mod_name    '' 16
 	as int32           line_num    '' 24
 	as any ptr         ctx         '' 32: tko_FramePush's FB_ERRORCTX, so the pop needs no TLS
+	                               ''     (unset by the compiler's own push, FrameLink_)
 end type
 
 const FB_TLSKEY_ERROR as int32 = 0
@@ -69,6 +77,7 @@ end sub
 sub tkort_FramePop alias "tko_FramePop" ( byval f as TKORT_FRAME ptr )
 	cptr( FB_ERRORCTX ptr, f->ctx )->frame_top = f->prev
 end sub
+
 
 end extern
 

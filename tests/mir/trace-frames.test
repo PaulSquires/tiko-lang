@@ -1,8 +1,12 @@
-'' -etrace's MIR: a frame record pushed at each procedure's entry and popped before its ret.
+'' -etrace's MIR: a frame record pushed at each procedure's entry and popped before its ret,
+'' with loads and stores through tko_ErrorNameSlots' address of the chain's head -- no longer
+'' the two calls tko_FramePush / tko_FramePop, which survived inlining (claude-docs
+'' C1PERF-0.2.1; mir/lowerframe.tiko FrameLink_).
 '' TEST: cli
 '' ARGS: --dump-ir -etrace tests/codegen/src/trace-chain.tiko
 '' EXPECT-EXIT: 0
 '' EXPECT-OUT: verify: ok
 '' EXPECT-OUT: 0 statements not lowered
-'' EXPECT-OUT: tko_FramePush
-'' EXPECT-OUT: tko_FramePop
+'' EXPECT-OUT: tko_ErrorNameSlots
+'' EXPECT-NOT: tko_FramePush
+'' EXPECT-NOT: tko_FramePop

@@ -120,6 +120,13 @@ type FB_ERRORCTX field = 1
 	as int32          line_num    '' C int
 	as zstring ptr   mod_name
 	as zstring ptr   fun_name
+	'' TIKO'S OWN: the head of -etrace's chain of procedure frames (err/trace.tiko). HERE, one
+	'' pointer after fun_name, not after everything fbc has, because the compiler reaches
+	'' all three from ONE address -- tko_ErrorNameSlots, err/getset.tiko -- at constant
+	'' offsets, which is what lets LLVM prove the three are distinct and delete an inlined
+	'' callee's whole save/set/restore and push/pop (claude-docs C1PERF-0.2.1). Nothing reads
+	'' this type by offset but that call's users; the runtime goes by field name.
+	as any ptr       frame_top
 	as any ptr       res_lbl
 	as any ptr       resnxt_lbl
 	'' THE NON-LOCAL JUMP'S LANDING PAD. ON ERROR GOTO installs a handler in one
@@ -136,9 +143,8 @@ type FB_ERRORCTX field = 1
 	'' because this type is 'field = 1' and setjmp saves xmm registers.
 	as int32          jmp_armed
 	as uint8         jmp_raw(0 to 527)
-	'' TIKO'S OWN, AFTER EVERYTHING fbc HAS (err/trace.tiko): the head of -etrace's chain of
-	'' procedure frames, and the head as it was when ON ERROR armed the jump above.
-	as any ptr       frame_top
+	'' TIKO'S OWN, AFTER EVERYTHING fbc HAS (err/trace.tiko): -etrace's chain head (frame_top,
+	'' above) as it was when ON ERROR armed the jump above.
 	as any ptr       jmp_frame
 	'' -fcleanup-on-error (err/throw.tiko, the compiler's mir/lowercleanerr.tiko): the head of
 	'' the chain of opted-in frames that have cleanups, and the state of a walk in progress --

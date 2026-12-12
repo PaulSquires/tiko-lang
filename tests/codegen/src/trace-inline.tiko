@@ -1,0 +1,35 @@
+'' -etrace at -O2: the frame push and pop are loads and stores through the
+'' chain head's address, tko_ErrorNameSlots plus two pointers (mir/lowerframe.tiko FrameLink_), so LLVM inlines small procedures and deletes an inlined
+'' callee's push and pop. What must survive is the chain a failure prints:
+''
+''   - TWICE, inlined into the loop and called 1000 times, returned every time, so it must
+''     NOT be in the trace -- a pop lost to inlining would leave it linked under OUTER;
+''   - INNER, MIDDLE and OUTER, small enough to inline, must each still be there, at the
+''     line it had reached, most recent first.
+''
+'' 'error 5', not a bounds check, so the same program aborts under -etrace alone and under
+'' -exx -etrace (trace-inline-run.test, trace-inline-exx-run.test).
+
+function twice( byval x as integer ) as integer
+    return x * 2
+end function
+
+sub inner( byval i as integer )
+    if i > 3 then error 5
+end sub
+
+sub middle( byval i as integer )
+    inner( i + 1 )
+end sub
+
+sub outer( byval i as integer )
+    middle( i )
+end sub
+
+dim as integer s = 0
+for k as integer = 1 to 1000
+    s += twice( k )
+next
+print "sum"; s
+outer( val( "5" ) )
+print "not reached"
