@@ -1,0 +1,51 @@
+'' fmtlex.ti -- the formatter's own scanner (fmtlex.tiko): the text as LINES of tokens that keep
+'' every byte's place, comments and strings included. The compiler's lexer throws both away and
+'' works in logical lines; a formatter has to put back exactly what it did not change.
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Fmt
+
+    enum FmtTokKind
+        FT_WORD = 1     '' a name or keyword, with a '$' suffix if written
+        FT_NUM          '' 12, 1.5e-3, &hFF, 10ul
+        FT_STR          '' "..", !"..", $"..", to the closing quote or the line's end
+        FT_OP           '' = <> + - -> += ... and the one-character rest
+        FT_PUNCT        '' ( ) [ ] { } , ;
+        FT_COMMENT      '' ' to the end, REM to the end, or a /' '/ span on this line
+        FT_CONT         '' the '_' that continues a line
+        FT_PP           '' '#' and the directive word, as one token: '#include'
+    end enum
+
+    type FmtTok
+        as int32   kind     '' FmtTokKind
+        as int32   s        '' byte offset in the line, 0-based
+        as int32   e        '' ...one past its end
+        as string text
+        as string low      '' FT_WORD and FT_PP: lowercased
+    end type
+
+    type FmtLine
+        as string raw               '' the line, without its line end
+        as int32   firstTok          '' into the token array
+        as int32   tokCount
+        as boolean startsInComment   '' begins inside a /' '/ comment: its text is the comment's
+        as boolean continues         '' ends with '_': the statement goes on below
+        as boolean isContinuation    '' ...this is one of those lines below
+        as int32   indentCols        '' its leading whitespace, tabs counted as a level
+        as int32   leadBytes         '' ...and in bytes
+        as boolean blank             '' nothing but whitespace
+    end type
+
+    type FmtTokVec as containers.Array( of FmtTok )
+    type FmtLineVec as containers.Array( of FmtLine )
+
+    '' Splits 'src' into lines and tokens. 'eol' is the text's own line end (CRLF if its first
+    '' one is), 'bom' a UTF-8 byte-order mark it starts with (or "").
+    declare sub LexLines _
+        ( byref src as string, byval tabCols as int32, byref lines as FmtLineVec, _
+          byref toks as FmtTokVec, byref eol as string, byref bom as string )
+
+end namespace

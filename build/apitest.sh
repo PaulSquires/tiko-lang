@@ -109,4 +109,19 @@ else
     echo "FAIL  v5: overlay and module root"; echo "$out" | sed 's/^/      /'; FAIL=1
 fi
 
+# v6: the formatter through the DLL -- the same bytes 'tiko fmt --stdout' writes, and a refusal.
+out=$($H $DLL tests/fmt/src/messy.tiko format 2>&1 | tr -d "\r")
+want=$(printf 'rc=0 line=0\n'; cat tests/fmt/expected/messy.out)
+if [ "$out" = "$want" ]; then
+    echo "ok    v6: TIKOPARSER_FORMAT == tiko fmt --stdout"
+else
+    echo "FAIL  v6: TIKOPARSER_FORMAT"; echo "$out" | head -20 | sed 's/^/      /'; FAIL=1
+fi
+out=$($H $DLL tests/diagnostics/src/fmt-unbalanced.tiko format 2>&1)
+if echo "$out" | grep -qF "rc=-3 line=4" && echo "$out" | grep -qF "closes a 'if' block"; then
+    echo "ok    v6: TIKOPARSER_FORMAT refuses, with the line"
+else
+    echo "FAIL  v6: TIKOPARSER_FORMAT refusal"; echo "$out" | sed 's/^/      /'; FAIL=1
+fi
+
 [ "$FAIL" = "0" ] && echo "apitest: ok" || { echo "apitest: FAILED"; exit 1; }

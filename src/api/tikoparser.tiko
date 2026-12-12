@@ -15,6 +15,7 @@
 #include once "driver/cmdline.ti"
 #include once "driver/scan.ti"
 #include once "support/text.ti"
+#include once "fmt/fmt.ti"
 
 type U16Vec_ as containers.Array( of uint16 )
 
@@ -296,4 +297,50 @@ sub tikoparser_free alias "TIKOPARSER_FREE" ( byval pResult as TKP_RESULT ptr ) 
     if pResult->refs then deallocate( pResult->refs )
     if pResult->stringPool then deallocate( pResult->stringPool )
     deallocate( pResult )
+end sub
+
+'' A copy the host frees with TIKOPARSER_FREE_TEXT.
+private function DupZ_( byref t as string ) as zstring ptr
+    dim as zstring ptr z = callocate( len( t ) + 1 )
+    if z = nullptr then return nullptr
+    if len( t ) > 0 then memcpy( z, strptr( t ), len( t ) )
+    return z
+end function
+
+function tikoparser_format alias "TIKOPARSER_FORMAT" _
+    ( byval pszText as zstring ptr, byval options as TKP_FMT_OPTIONS ptr, _
+      byval ppszOut as zstring ptr ptr, byval pLine as int32 ptr ) as int32 export
+
+    if ppszOut = nullptr then return TKP_E_BADARGS
+    *ppszOut = nullptr
+    if pLine <> nullptr then *pLine = 0
+    if pszText = nullptr then return TKP_E_BADARGS
+    dim as Tko.Fmt.FmtOptions o
+    if options <> nullptr then
+        if (options->version < 6) orelse (options->version > TKP_VERSION) then return TKP_E_VERSION
+        if options->indent <> 0 then
+            if (options->indent < 1) orelse (options->indent > 16) then return TKP_E_BADARGS
+            o.indent = options->indent
+        end if
+        o.useTabs = (options->useTabs <> 0)
+        select case options->keywordCase
+        case TKP_FMT_CASE_KEEP  : o.keywordCase = Tko.Fmt.FMT_CASE_KEEP
+        case TKP_FMT_CASE_LOWER : o.keywordCase = Tko.Fmt.FMT_CASE_LOWER
+        case TKP_FMT_CASE_UPPER : o.keywordCase = Tko.Fmt.FMT_CASE_UPPER
+        case else : return TKP_E_BADARGS
+        end select
+    end if
+    dim as string src = *pszText, outp, why
+    dim as int32 whyLine = 0
+    if Tko.Fmt.FormatText( src, o, outp, why, whyLine ) = false then
+        *ppszOut = DupZ_( why )
+        if pLine <> nullptr then *pLine = whyLine
+        return TKP_E_REFUSED
+    end if
+    *ppszOut = DupZ_( outp )
+    return TKP_OK
+end function
+
+sub tikoparser_free_text alias "TIKOPARSER_FREE_TEXT" ( byval psz as zstring ptr ) export
+    if psz <> nullptr then deallocate( psz )
 end sub

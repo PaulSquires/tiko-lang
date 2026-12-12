@@ -1,0 +1,55 @@
+'' fmt.ti -- 'tiko fmt': the source formatter, shared by the command line (build/fmtcmd.tiko) and
+'' an editor (api/tikoparser.tiko, TIKOPARSER_FORMAT). REPORT-0.2.1 C3.
+''
+'' WHAT IT CHANGES, and nothing else:
+''   - every line's INDENTATION, from the block structure (sub/if/for/select/type/... and their
+''     ends), one level = FmtOptions.indent spaces (or a tab). A continuation line ('_') moves by
+''     the same amount as its statement's first line, so an alignment the author chose survives.
+''     A SELECT's (or a MATCH's) CASE lines keep the style the block already has: at the
+''     SELECT's level, or one in; a TYPE's 'private:' / 'public:' sections likewise. A NAMESPACE's
+''     or an EXTERN block's body is indented or not as most of its declarations already are.
+''   - trailing whitespace; more than two blank lines in a row; blank lines at the end; a
+''     missing final newline.
+''   - a missing space AFTER A COMMA, and a missing space either side of a BINARY OPERATOR
+''     (= <> < > <= >= + - * / \ ^ & and the compound assignments). Spaces are only ever
+''     INSERTED: two spaces that line up a table stay two. An '&' glued to a word or a number
+''     ('32767&', 'n&') may be a type suffix and is left alone.
+''   - KEYWORD CASE (FmtOptions.keywordCase): lower by default. A word after '.' or '->' is a
+''     member and is never touched; an intrinsic statement word (PRINT, COLOR ...) only when it
+''     starts a statement, because raylib's 'Color' is a type -- and not then when the file uses
+''     the name as its own ('Line( e, s )', 'Line as long', 'Len = 3').
+''
+'' WHAT IT NEVER TOUCHES: strings, comments, preprocessor lines (#define, #include ...: their
+'' indentation too), '#macro' bodies, '#if 0' regions, labels, the inside of an ASM block's lines,
+'' and a UTF-16 file (it is returned as it came).
+''
+'' THE SAFETY NET: the input and the output are both lexed by the COMPILER'S lexer, and the two
+'' token streams must be the same (identifiers and keywords compared case-folded, literals byte
+'' for byte, runs of line ends as one). If they are not, or the block structure does not match up
+'' (an END that closes nothing, a block left open), the text is REFUSED and nothing is written.
+'' A formatter that guesses is worse than none.
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Fmt
+
+    const FMT_CASE_KEEP  = 0
+    const FMT_CASE_LOWER = 1
+    const FMT_CASE_UPPER = 2
+
+    type FmtOptions
+        as int32   indent = 4           '' spaces per level
+        as boolean useTabs = false      '' one tab per level instead
+        as int32   keywordCase = FMT_CASE_LOWER
+    end type
+
+    '' Formats 'src'. TRUE with the result in 'outp' (equal to 'src' when it was already
+    '' formatted); FALSE when the text is refused, 'why' saying why and 'whyLine' where (1-based,
+    '' 0 = the whole text).
+    declare function FormatText _
+        ( byref src as string, byref o as FmtOptions, byref outp as string, _
+          byref why as string, byref whyLine as int32 ) as boolean
+
+end namespace

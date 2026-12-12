@@ -1,0 +1,47 @@
+'' messy.tiko -- the input of tests/fmt: every rule 'tiko fmt' applies, written wrong.
+#include once "std/strings.ti"
+
+type Point
+    private:
+        x as Int32
+    public:
+        y as int32
+        declare function Len2( ) as int32
+end type
+
+namespace Geo
+
+function Point.Len2( ) as Int32
+    return x * x + y * y
+end function
+
+end namespace
+
+sub Show( byval n as int32 )
+    dim a as Int32 = n + 1, b as int32
+    if a > 2 then
+        print a, n
+    elseif a = 2 then
+        print "two"   ' a comment:   kept as it is
+    else
+        b = -a
+    end if
+    select case n
+    case 1
+        print "one"
+    case else
+        print "other,unchanged"
+    end select
+    for i as int32 = 0 to n - 1
+        print i ; " "; _
+                    i * 2
+    next
+    dim f as function( byval x as int32 ) as int32 = _
+        function( byval x as int32 ) as int32
+            return x + 1
+        end function
+    dim as int32 big = 32767&
+end sub
+
+
+Show( 3 )
