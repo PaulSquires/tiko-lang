@@ -140,7 +140,9 @@ print Fmt( "hello", who )
 print Fmt( "mixed", 42, 2.5, bs, "lit", bs & "!" )
 print Fmt( "none" )
 print Fmt( 7 )
-dim as FArg pre( 0 to 1 ) = { FArg( "x" ), FArg( 9 ) }
+'' 'shared': FArg is destroyed (a ustring field) and has no default constructor, so a
+'' brace list over a plain 'dim' array of it is TKO0657 (fbc: 183).
+dim shared as FArg pre( 0 to 1 ) = { FArg( "x" ), FArg( 9 ) }
 print Fmt( "spread", pre( ) )
 Pick( 1 )
 Pick( 1, 2 )
