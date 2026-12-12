@@ -17,7 +17,16 @@ function RunSteps_ _
         dim as string rest = mid( st, tb + 1 )
         select case kind
         case "CLEAN"
-            '' EMPTY, not absent: tiko writes into an -o directory, it does not make one.
+            '' A FILE is removed, and nothing made in its place.
+            if fs.IsFile( rest ) then
+                dim as FsResultBool rf = fs.RemoveFile( rest )
+                if rf.IsOk( ) = false then
+                    why = "CLEAN: could not remove " & rest & ": " & rf.Failure( ).Message( )
+                    return false
+                end if
+                continue for
+            end if
+            '' A DIRECTORY is EMPTY, not absent: tiko writes into an -o directory, it does not make one.
             if fs.IsDir( rest ) then discard fs.RemoveDirAll( rest )   '' judged just below
             if fs.IsDir( rest ) then
                 why = "CLEAN: could not remove " & rest
@@ -64,7 +73,18 @@ function RunSteps_ _
                 why = "WRITE: no '::' in " & rest
                 return false
             end if
-            if WriteTextFile( Trim_( left( rest, sp - 1 ) ), Unescape_( Trim_( mid( rest, sp + 2 ) ) ), why ) = false then
+            dim as string wpath = Trim_( left( rest, sp - 1 ) )
+            '' The file's directory is made first: a WRITE needs no CLEAN or COPY to have made it.
+            dim as int32 cut = instrrev( wpath, "/" )
+            if instrrev( wpath, chr( 92 ) ) > cut then cut = instrrev( wpath, chr( 92 ) )
+            if cut > 1 then
+                dim as FsResultBool wd = fs.CreateDirAll( left( wpath, cut - 1 ) )
+                if wd.IsOk( ) = false then
+                    why = "WRITE: could not create " & left( wpath, cut - 1 ) & ": " & wd.Failure( ).Message( )
+                    return false
+                end if
+            end if
+            if WriteTextFile( wpath, Unescape_( Trim_( mid( rest, sp + 2 ) ) ), why ) = false then
                 why = "WRITE: " & why
                 return false
             end if
