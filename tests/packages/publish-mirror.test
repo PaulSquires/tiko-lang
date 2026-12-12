@@ -1,0 +1,16 @@
+'' PACKAGES K4, 'tiko publish --mirror' (the mirror job's helper): every version of nat in nidx/,
+'' its source and both native assets kept under <out>/paulsquires.nat-1.0.0/, each checked to its
+'' tree; a second run with that tag in --have makes nothing; gone's origin is missing, so its
+'' version is refused and nothing of it is kept.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/mr/store
+'' CLEAN: build/.pkgt/mr
+'' COPY: tests/packages/src => build/.pkgt/mr
+'' STEP: publish --mirror paulsquires/nat --index file:build/.pkgt/mr/nidx --out build/.pkgt/mr/out
+'' STEP-OUT: mirrored paulsquires.nat-1.0.0 (3 assets)
+'' WRITE: build/.pkgt/mr/have.txt :: paulsquires.nat-1.0.0\n
+'' STEP: publish --mirror paulsquires/nat --index file:build/.pkgt/mr/nidx --out build/.pkgt/mr/out2 --have build/.pkgt/mr/have.txt
+'' STEP-OUT: tiko publish --mirror: paulsquires/nat: nothing new
+'' ARGS: publish --mirror paulsquires/gone --index file:build/.pkgt/mr/nidx --out build/.pkgt/mr/out
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1375: publish: paulsquires.gone-1.0.0 source:

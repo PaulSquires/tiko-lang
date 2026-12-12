@@ -1,0 +1,258 @@
+'' semver.tiko -- package versions and requirements. See semver.ti for the rules.
+
+#import "std/containers"
+#include once "driver/semver.ti"
+
+namespace Tko.Pkg
+
+private function IsDigit_( byval ch as uint8 ) as boolean
+    return (ch >= 48) andalso (ch <= 57)
+end function
+
+'' [0-9A-Za-z-]: what a pre-release or build identifier is made of.
+private function IdentChar_( byval ch as uint8 ) as boolean
+    return IsDigit_( ch ) orelse ((ch >= 65) andalso (ch <= 90)) orelse _
+           ((ch >= 97) andalso (ch <= 122)) orelse (ch = 45)
+end function
+
+private function AllDigits_( byref s as string ) as boolean
+    if len( s ) = 0 then return false
+    for i as int32 = 0 to len( s ) - 1
+        if IsDigit_( s[i] ) = false then return false
+    next
+    return true
+end function
+
+'' A version number: digits, no leading zero unless it is "0", at most 18 digits so it fits.
+private function Number_( byref s as string, byref n as int64, byref what as string, byref err_ as string ) as boolean
+    if AllDigits_( s ) = false then
+        err_ = "the " & what & " is not a number: '" & s & "'"
+        return false
+    end if
+    if (len( s ) > 1) andalso (s[0] = 48) then
+        err_ = "the " & what & " has a leading zero: '" & s & "'"
+        return false
+    end if
+    if len( s ) > 18 then
+        err_ = "the " & what & " is too large: '" & s & "'"
+        return false
+    end if
+    n = vallng( s )
+    return true
+end function
+
+'' Dot-separated identifiers, each non-empty and of IdentChar_; a numeric one (pre-release
+'' only) without a leading zero.
+private function Idents_( byref s as string, byval numericRule as boolean, byref what as string, byref err_ as string ) as boolean
+    if len( s ) = 0 then
+        err_ = "the " & what & " is empty"
+        return false
+    end if
+    dim as int32 st = 1
+    do
+        dim as int32 dt = instr( st, s, "." )
+        dim as string one_ = iif( dt = 0, mid( s, st ), mid( s, st, dt - st ) )
+        if len( one_ ) = 0 then
+            err_ = "the " & what & " has an empty identifier: '" & s & "'"
+            return false
+        end if
+        for i as int32 = 0 to len( one_ ) - 1
+            if IdentChar_( one_[i] ) = false then
+                err_ = "the " & what & " may hold only letters, digits, '-' and '.': '" & s & "'"
+                return false
+            end if
+        next
+        if numericRule andalso AllDigits_( one_ ) andalso (len( one_ ) > 1) andalso (one_[0] = 48) then
+            err_ = "a numeric " & what & " identifier has a leading zero: '" & one_ & "'"
+            return false
+        end if
+        if dt = 0 then exit do
+        st = dt + 1
+    loop
+    return true
+end function
+
+'' MAJOR[.MINOR[.PATCH]] with exactly 'want' parts when want > 0, else 1 to 3; the parts
+'' not written are 0. Returns how many were written, or 0 with err_.
+private function Core_( byref s as string, byval want as int32, byref v as SemVer, byref err_ as string ) as int32
+    dim as string p(0 to 2)
+    dim as int32 n = 0
+    dim as int32 st = 1
+    do
+        dim as int32 dt = instr( st, s, "." )
+        if n = 3 then
+            err_ = "a version has at most three numbers: '" & s & "'"
+            return 0
+        end if
+        p(n) = iif( dt = 0, mid( s, st ), mid( s, st, dt - st ) )
+        n += 1
+        if dt = 0 then exit do
+        st = dt + 1
+    loop
+    if (want > 0) andalso (n <> want) then
+        err_ = "a version is MAJOR.MINOR.PATCH: '" & s & "'"
+        return 0
+    end if
+    v.major = 0 : v.minor = 0 : v.patch = 0
+    if Number_( p(0), v.major, "major version", err_ ) = false then return 0
+    if n >= 2 then
+        if Number_( p(1), v.minor, "minor version", err_ ) = false then return 0
+    end if
+    if n >= 3 then
+        if Number_( p(2), v.patch, "patch version", err_ ) = false then return 0
+    end if
+    return n
+end function
+
+'' Split "core[-pre][+build]" and check the pre-release and build parts.
+private function Split_( byref text_ as string, byref core as string, byref v as SemVer, byref err_ as string ) as boolean
+    dim as string s = text_
+    v.pre = ""
+    v.build = ""
+    dim as int32 pl = instr( s, "+" )
+    if pl > 0 then
+        v.build = mid( s, pl + 1 )
+        s = left( s, pl - 1 )
+        if Idents_( v.build, false, "build metadata", err_ ) = false then return false
+    end if
+    dim as int32 mn = instr( s, "-" )
+    if mn > 0 then
+        v.pre = mid( s, mn + 1 )
+        s = left( s, mn - 1 )
+        if Idents_( v.pre, true, "pre-release", err_ ) = false then return false
+    end if
+    core = s
+    return true
+end function
+
+function SemverParse( byref text_ as string, byref v as SemVer, byref err_ as string ) as boolean
+    err_ = ""
+    if len( text_ ) = 0 then
+        err_ = "a version is empty"
+        return false
+    end if
+    dim as string core
+    if Split_( text_, core, v, err_ ) = false then return false
+    return Core_( core, 3, v, err_ ) = 3
+end function
+
+function SemverText( byref v as SemVer ) as string
+    dim as string s = v.major & "." & v.minor & "." & v.patch
+    if len( v.pre ) > 0 then s &= "-" & v.pre
+    if len( v.build ) > 0 then s &= "+" & v.build
+    return s
+end function
+
+'' Pre-release identifiers, §11.4: numeric ones numerically and below alphanumeric ones,
+'' alphanumeric ones by ASCII, and a longer list above its own prefix.
+private function ComparePre_( byref a as string, byref b as string ) as int32
+    if a = b then return 0
+    if len( a ) = 0 then return 1           '' a release is above any of its pre-releases
+    if len( b ) = 0 then return -1
+    dim as int32 ia = 1, ib = 1
+    do
+        dim as int32 da = instr( ia, a, "." )
+        dim as int32 db = instr( ib, b, "." )
+        dim as string xa = iif( da = 0, mid( a, ia ), mid( a, ia, da - ia ) )
+        dim as string xb = iif( db = 0, mid( b, ib ), mid( b, ib, db - ib ) )
+        if xa <> xb then
+            dim as boolean na = AllDigits_( xa ), nb = AllDigits_( xb )
+            if na andalso nb then
+                if len( xa ) <> len( xb ) then return iif( len( xa ) < len( xb ), -1, 1 )
+                return iif( xa < xb, -1, 1 )
+            end if
+            if na then return -1
+            if nb then return 1
+            return iif( xa < xb, -1, 1 )
+        end if
+        if (da = 0) andalso (db = 0) then return 0
+        if da = 0 then return -1
+        if db = 0 then return 1
+        ia = da + 1
+        ib = db + 1
+    loop
+    return 0
+end function
+
+function SemverCompare( byref a as SemVer, byref b as SemVer ) as int32
+    if a.major <> b.major then return iif( a.major < b.major, -1, 1 )
+    if a.minor <> b.minor then return iif( a.minor < b.minor, -1, 1 )
+    if a.patch <> b.patch then return iif( a.patch < b.patch, -1, 1 )
+    return ComparePre_( a.pre, b.pre )
+end function
+
+function SemverSameClass( byref a as SemVer, byref b as SemVer ) as boolean
+    if a.major <> b.major then return false
+    if a.major > 0 then return true
+    if a.minor <> b.minor then return false
+    if a.minor > 0 then return true
+    return a.patch = b.patch
+end function
+
+function SemreqParse( byref text_ as string, byref r as SemReq, byref err_ as string ) as boolean
+    err_ = ""
+    dim as string s = trim( text_ )
+    r.exact = false
+    if left( s, 1 ) = "=" then
+        r.exact = true
+        s = mid( s, 2 )
+    end if
+    if len( s ) = 0 then
+        err_ = "a version requirement is empty"
+        return false
+    end if
+    dim as uint8 c0 = s[0]
+    if IsDigit_( c0 ) = false then
+        err_ = "a version requirement is a version such as ""1.2"" or ""=1.2.3"", not '" & text_ & "'"
+        return false
+    end if
+    dim as string core
+    if Split_( s, core, r.min_, err_ ) = false then return false
+    if len( r.min_.build ) > 0 then
+        err_ = "a version requirement has no build metadata: '" & text_ & "'"
+        return false
+    end if
+    r.parts = Core_( core, iif( r.exact, 3, 0 ), r.min_, err_ )
+    if r.parts = 0 then return false
+    if (len( r.min_.pre ) > 0) andalso (r.parts < 3) then
+        err_ = "a pre-release requirement names MAJOR.MINOR.PATCH: '" & text_ & "'"
+        return false
+    end if
+    return true
+end function
+
+function SemreqText( byref r as SemReq ) as string
+    dim as string s
+    select case r.parts
+    case 1 : s = str( r.min_.major )
+    case 2 : s = r.min_.major & "." & r.min_.minor
+    case else : s = r.min_.major & "." & r.min_.minor & "." & r.min_.patch
+    end select
+    if len( r.min_.pre ) > 0 then s &= "-" & r.min_.pre
+    return iif( r.exact, "=", "" ) & s
+end function
+
+'' The class a requirement covers is the one its written minimum fixes: "0" is the whole of
+'' 0.x.y, "0.0" the whole of 0.0.z, so a requirement written short reaches further than its
+'' zero-filled minimum would.
+private function InClass_( byref r as SemReq, byref v as SemVer ) as boolean
+    dim as SemVer m = r.min_
+    if v.major <> m.major then return false
+    if (m.major > 0) orelse (r.parts = 1) then return true
+    if v.minor <> m.minor then return false
+    if (m.minor > 0) orelse (r.parts = 2) then return true
+    return v.patch = m.patch
+end function
+
+function SemreqMatches( byref r as SemReq, byref v as SemVer ) as boolean
+    if r.exact then return SemverCompare( r.min_, v ) = 0
+    if len( v.pre ) > 0 then
+        dim as boolean sameCore = (v.major = r.min_.major) andalso (v.minor = r.min_.minor) andalso _
+                                  (v.patch = r.min_.patch)
+        if (len( r.min_.pre ) = 0) orelse (sameCore = false) then return false
+    end if
+    if SemverCompare( v, r.min_ ) < 0 then return false
+    return InClass_( r, v )
+end function
+
+end namespace

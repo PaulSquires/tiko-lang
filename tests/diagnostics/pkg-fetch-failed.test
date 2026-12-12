@@ -1,0 +1,10 @@
+'' TKO1365: A URL THAT CANNOT BE FETCHED -- a file: url naming no file.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/k8/store
+'' CLEAN: build/.pkgd/k8
+'' WRITE: build/.pkgd/k8/tiko.toml :: [package]\nname = "a"\n\n[dependencies]\nx = { url = "file:missing.tar.gz", hash = "sha256-tree1:ba1f5acc1ba64ac014529e444213e54094b0e778c049597b4cb86bdcdf773be9" }\n
+'' WRITE: build/.pkgd/k8/main.tiko :: print 1\n
+'' ARGS: --print-graph build/.pkgd/k8/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1365: fetching 'file://
+'' EXPECT-OUT: missing.tar.gz' failed:

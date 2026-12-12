@@ -387,8 +387,8 @@ things:
 4. **Settings for a library.** That is `[defines]`, and it needs a section of its own.
 
 The file is a small subset of TOML: tables, strings, integers, booleans, inline tables and arrays
-of strings. Anything it does not recognise is `TKO0144`, naming the file and line. `version` is
-recorded for a future package manager and not otherwise used.
+of strings. Anything it does not recognise is `TKO0144`, naming the file and line. `version`
+matters once the package is published to the index, which the next section covers.
 
 ### Where an import is looked for
 
@@ -405,6 +405,130 @@ For `#import "acme/text/pad"`, tiko tries these in order and takes the first tha
 Nothing found is `TKO0140`, and the message lists every place it looked. `std` is special: it is
 always the toolchain's, so no project can replace the standard library by accident. And one build
 may not find two different directories both claiming the same package name (`TKO0149`).
+
+## Packages from the index
+
+A path dependency names a directory that is already on your disk. A package someone else
+published comes from the **index**, a public list of packages at
+[index.tiko-lang.net](https://index.tiko-lang.net/). Each entry names a package's versions, where
+each version's source archive is, and that archive's content hash.
+
+### Adding one
+
+```text
+tiko search toml
+tiko add paulsquires/toml
+```
+
+`tiko add` picks the newest version that is not yanked and that this tiko can build, and writes
+it into `tiko.toml` as a requirement:
+
+```toml
+[dependencies]
+toml = { pkg = "paulsquires/toml", version = "1.0" }
+```
+
+`version = "1.0"` means 1.0 or anything newer with the same major version. The left-hand name,
+`toml`, is what the code imports. The package's modules are then imported like any others:
+
+```tiko
+#import "toml/toml"
+
+dim as toml.Doc d
+if toml.Parse( "[server]" & chr( 10 ) & "port = 8080", d ) then
+    dim as int64 port
+    if toml.GetInt64( d, "server.port", port ) then print "port"; port
+end if
+toml.Free( d )
+```
+
+The first build fetches the package into the **package store**, a cache shared by every project
+on the machine, and checks the archive's content hash against the index. Then it writes
+`tiko.lock`, which records the exact version and hash of every package the program uses,
+dependencies of dependencies included. Commit `tiko.lock` with the project: everyone who builds
+it gets the same packages.
+
+When two packages need the same third one at different versions, tiko takes the lowest version
+that meets every requirement. That is the highest of the minimums. It never takes a newer version
+just because one exists. `tiko update` raises requirements on purpose: `tiko update toml` moves
+one package, `tiko update` all of them, within their major version (`--major` crosses it).
+
+| Command | What it does |
+|---|---|
+| `tiko add owner/name` | add a dependency from the index |
+| `tiko remove name` | remove one |
+| `tiko update [name]` | move to newer versions within the major version |
+| `tiko tree` | show what depends on what; `--why name` shows the chains to one |
+| `tiko fetch` | fetch everything `tiko.lock` names, nothing else |
+| `tiko vendor` | copy everything `tiko.lock` names into the project's `vendor/` |
+
+`--offline` builds without the network, from the store, and fails if anything is missing.
+`--locked` fails instead of changing `tiko.lock`. A build server uses both.
+
+### Prebuilt libraries
+
+Some packages wrap a C library. They ship it as **prebuilt natives**: one archive per target,
+holding only `lib/`, with its hash in the index like the source's. `tiko add` says so:
+
+```text
+note: paulsquires/toml 1.0.0 ships prebuilt native libraries (linux-x86_64, macos-arm64,
+windows-x86_64; licences: MIT): tiko fetches the build target's and checks its hash, but cannot
+check what it does
+```
+
+Only the build target's archive is fetched; `-target linux-x86_64` fetches that one. A shared
+library such as `toml.dll` is copied beside the program, as a vendor package's is.
+`#import "toml/toml" link static` links the library into the program instead, when the package
+offers both. A package with no library for your target says which ones it has (`TKO1376`).
+
+### Vendoring
+
+`tiko vendor` copies every package `tiko.lock` names into `vendor/` in the project, with every
+target's prebuilt libraries. From then on `vendor/` is the project's package store. A checkout
+builds with `tiko build --offline --locked` on a machine with no network and an empty store.
+`tiko.lock` is not changed. Delete `vendor/` to go back to the shared store.
+
+### Publishing one
+
+```text
+tiko new --lib greet
+```
+
+`tiko new --lib` makes a package ready to publish: `tiko.toml` with the fields the index wants,
+one module and one test. `--natives` adds `csrc/` for C sources, the script that builds them per
+target, and a GitHub workflow that attaches the libraries to each release.
+
+To publish a version, push the package to GitHub, tag it, and let tiko open the pull request:
+
+```text
+git tag v1.0.0
+git push origin v1.0.0
+tiko publish --check --open-pr
+```
+
+`tiko publish --check` runs every check in one pass and reports every problem it finds:
+
+- the manifest's fields;
+- dependencies only on index packages;
+- a version above every published one;
+- the tag's archive identical to your working tree;
+- every module compiling as a dependency, and linking when the package has prebuilt libraries.
+
+`--open-pr` then writes the index entry and opens the pull request. The index's own CI checks it
+again. A new version of a package that is already in the index merges itself once CI passes. A
+new package waits for a person to review it.
+
+A published version never changes and is never deleted. When one turns out to be broken, **yank**
+it:
+
+```text
+tiko publish --yank 1.0.0 --open-pr
+```
+
+A yanked version is skipped when tiko picks a version. A project whose `tiko.lock` already names
+it still builds, with a warning (`TKO1372`), so nobody's build breaks overnight. The index also
+keeps its own copy of every source and library archive. If a package's repository disappears,
+tiko fetches from that copy, and the hash still decides what is accepted.
 
 ## Settings that cross the boundary, and settings that do not
 

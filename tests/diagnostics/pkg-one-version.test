@@ -1,0 +1,9 @@
+'' TKO1363: ONE IDENTITY, TWO COMMITS. lib1 takes scratch by tag v0.1.0, lib2 by HEAD's commit:
+'' one program links one version of a package (PACKAGES-0.2.1 P9).
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/k4/store
+'' CLEAN: build/.pkgd/k4
+'' COPY: tests/packages/src => build/.pkgd/k4
+'' ARGS: --print-graph build/.pkgd/k4/conflict/app/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1363: 'git:fx/scratch' is required as 2903c43750015f65e59c621dce589fed2141b44f by 'lib1' and as fccb8c2a768b4a2317e0ab4a903bee9345d996eb by 'lib2'

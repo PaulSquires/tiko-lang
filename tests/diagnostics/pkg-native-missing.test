@@ -1,0 +1,9 @@
+'' TKO1376: a package that ships natives has none for the target asked for (macos-arm64).
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/nat1/store
+'' ENV: TIKO_INDEX=file:build/.pkgd/nat1/nidx
+'' CLEAN: build/.pkgd/nat1
+'' COPY: tests/packages/src => build/.pkgd/nat1
+'' ARGS: fetch -target macos-arm64 --manifest build/.pkgd/nat1/nx/natapp
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1376: 'paulsquires/nat 1.0.0' has no prebuilt library for macos-arm64 (it ships linux-x86_64, windows-x86_64)

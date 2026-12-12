@@ -1,0 +1,284 @@
+'' manifestedit.tiko -- see manifestedit.ti.
+
+#import "std/containers"
+#include once "driver/manifestedit.ti"
+
+namespace Tko.Modules
+
+'' THE TEXT AS LINES, each without its terminator; nl is the file's own ("\r\n" when it has
+'' one anywhere), and endNl says whether the last line had one.
+private sub Split_( byref text_ as string, byref ls as Tko.StrVec, byref nl as string, byref endNl as boolean )
+    nl = iif( instr( text_, chr( 13, 10 ) ) > 0, chr( 13, 10 ), chr( 10 ) )
+    ls.Clear( )
+    endNl = (len( text_ ) = 0) orelse (right( text_, 1 ) = chr( 10 ))
+    dim as int32 st = 1
+    while st <= len( text_ )
+        dim as int32 e = instr( st, text_, chr( 10 ) )
+        if e = 0 then e = len( text_ ) + 1
+        dim as string l = mid( text_, st, e - st )
+        if right( l, 1 ) = chr( 13 ) then l = left( l, len( l ) - 1 )
+        ls.Push( l )
+        st = e + 1
+    wend
+end sub
+
+private function Join_( byref ls as Tko.StrVec, byref nl as string, byval endNl as boolean ) as string
+    dim as string r = ""
+    for i as int32 = 0 to ls.Count - 1
+        r &= ls[i]
+        if (i < ls.Count - 1) orelse endNl then r &= nl
+    next
+    return r
+end function
+
+'' A table header's name ("dependencies", "dependencies.csv"), or "" when the line is not
+'' one. An array-of-tables header comes back with its brackets ("[package]").
+private function Header_( byref l as string ) as string
+    dim as string t = trim( l, any " " & chr( 9 ) )
+    if left( t, 1 ) <> "[" then return ""
+    if left( t, 2 ) = "[[" then
+        dim as int32 e = instr( t, "]]" )
+        if e = 0 then return ""
+        return "[" & trim( mid( t, 3, e - 3 ) ) & "]"
+    end if
+    dim as int32 e = instr( t, "]" )
+    if e = 0 then return ""
+    return trim( mid( t, 2, e - 2 ) )
+end function
+
+'' A key line's key (quotes taken off), or "" when the line holds no key.
+private function Key_( byref l as string ) as string
+    dim as string t = trim( l, any " " & chr( 9 ) )
+    if (len( t ) = 0) orelse (left( t, 1 ) = "#") orelse (left( t, 1 ) = "[") then return ""
+    dim as int32 eq = instr( t, "=" )
+    if eq = 0 then return ""
+    dim as string k = trim( left( t, eq - 1 ) )
+    if (len( k ) >= 2) andalso (left( k, 1 ) = """") andalso (right( k, 1 ) = """") then k = mid( k, 2, len( k ) - 2 )
+    return k
+end function
+
+'' Where a value starting at position st (1-based) in l ends: the position just past it, or
+'' 0 when it does not end on this line (an inline table or array spread over lines).
+private function ValueEnd_( byref l as string, byval st as int32 ) as int32
+    dim as int32 depth = 0, i = st
+    dim as boolean inStr_ = false
+    while i <= len( l )
+        dim as string c = mid( l, i, 1 )
+        if inStr_ then
+            if c = "\" then
+                i += 1
+            elseif c = """" then
+                inStr_ = false
+                if depth = 0 then return i + 1
+            end if
+        else
+            select case c
+            case """" : inStr_ = true
+            case "{", "[" : depth += 1
+            case "}", "]"
+                depth -= 1
+                if depth = 0 then return i + 1
+            case "#"
+                if depth > 0 then return 0
+                return i
+            case " ", chr( 9 )
+                if depth = 0 then return i
+            end select
+        end if
+        i += 1
+    wend
+    if (depth = 0) andalso (inStr_ = false) then return i
+    return 0
+end function
+
+'' The value's start on a key line: just past '=' and its blanks.
+private function ValueStart_( byref l as string ) as int32
+    dim as int32 i = instr( l, "=" ) + 1
+    while (i <= len( l )) andalso ((mid( l, i, 1 ) = " ") orelse (mid( l, i, 1 ) = chr( 9 )))
+        i += 1
+    wend
+    return i
+end function
+
+'' The lines of table t: [first, last] key lines' span, header at h; h = -1 when absent.
+private sub Section_( byref ls as Tko.StrVec, byref t as string, byref h as int32, byref after as int32 )
+    h = -1
+    after = -1
+    for i as int32 = 0 to ls.Count - 1
+        if Header_( ls[i] ) = t then
+            h = i
+            exit for
+        end if
+    next
+    if h < 0 then exit sub
+    '' after: the line past the section's last non-blank line.
+    after = h + 1
+    for i as int32 = h + 1 to ls.Count - 1
+        if len( Header_( ls[i] ) ) > 0 then exit for
+        if len( trim( ls[i], any " " & chr( 9 ) ) ) > 0 then after = i + 1
+    next
+end sub
+
+private function FindKey_( byref ls as Tko.StrVec, byval h as int32, byref k as string ) as int32
+    for i as int32 = h + 1 to ls.Count - 1
+        if len( Header_( ls[i] ) ) > 0 then exit for
+        if Key_( ls[i] ) = k then return i
+    next
+    return -1
+end function
+
+function ManifestSetDep _
+    ( byref text_ as string, byval dev as boolean, byref lname as string, byref inline_ as string ) as string
+    dim as Tko.StrVec ls
+    dim as string nl
+    dim as boolean endNl
+    Split_( text_, ls, nl, endNl )
+    dim as string t = iif( dev, "dev-dependencies", "dependencies" )
+    dim as string other = iif( dev, "dependencies", "dev-dependencies" )
+    for i as int32 = 0 to ls.Count - 1
+        dim as string hd = Header_( ls[i] )
+        if (hd = t & "." & lname) orelse (hd = other & "." & lname) then
+            return "'" & lname & "' is written as a [" & hd & "] table; 'tiko remove " & lname & "' first"
+        end if
+    next
+    dim as int32 h, after
+    Section_( ls, other, h, after )
+    if (h >= 0) andalso (FindKey_( ls, h, lname ) >= 0) then
+        return "'" & lname & "' is already in [" & other & "]"
+    end if
+    Section_( ls, t, h, after )
+    dim as string line_ = lname & " = " & inline_
+    if h < 0 then
+        '' A NEW TABLE, at the end, a blank line before it.
+        if (ls.Count > 0) andalso (endNl = false) then endNl = true
+        if (ls.Count > 0) andalso (len( trim( ls[ls.Count - 1] ) ) > 0) then ls.Push( "" )
+        ls.Push( "[" & t & "]" )
+        ls.Push( line_ )
+        endNl = true
+        text_ = Join_( ls, nl, endNl )
+        return ""
+    end if
+    dim as int32 k = FindKey_( ls, h, lname )
+    if k >= 0 then
+        dim as int32 vs = ValueStart_( ls[k] )
+        dim as int32 ve = ValueEnd_( ls[k], vs )
+        if ve = 0 then return "'" & lname & "'s value spans lines; edit it by hand"
+        ls[k] = left( ls[k], vs - 1 ) & inline_ & mid( ls[k], ve )
+    else
+        '' AFTER THE TABLE'S LAST LINE, so blank lines and comments before the next stay put.
+        ls.Push( "" )
+        for i as int32 = ls.Count - 1 to after + 1 step -1
+            ls[i] = ls[i - 1]
+        next
+        ls[after] = line_
+        if after = ls.Count - 1 then endNl = true
+    end if
+    text_ = Join_( ls, nl, endNl )
+    return ""
+end function
+
+function ManifestRemoveDep( byref text_ as string, byref lname as string ) as string
+    dim as Tko.StrVec ls, out_
+    dim as string nl
+    dim as boolean endNl
+    Split_( text_, ls, nl, endNl )
+    '' A [dependencies.x] BLOCK, and its .defines: from its header to the next header.
+    dim as boolean found = false
+    dim as int32 i = 0
+    while i < ls.Count
+        dim as string hd = Header_( ls[i] )
+        if (hd = "dependencies." & lname) orelse (hd = "dev-dependencies." & lname) orelse _
+           (hd = "dependencies." & lname & ".defines") orelse (hd = "dev-dependencies." & lname & ".defines") then
+            found = true
+            i += 1
+            while (i < ls.Count) andalso (len( Header_( ls[i] ) ) = 0)
+                i += 1
+            wend
+            continue while
+        end if
+        out_.Push( ls[i] )
+        i += 1
+    wend
+    if found = false then
+        dim as string tables(1) = { "dependencies", "dev-dependencies" }
+        for q as int32 = 0 to 1
+            dim as int32 h, after
+            Section_( out_, tables(q), h, after )
+            if h < 0 then continue for
+            dim as int32 k = FindKey_( out_, h, lname )
+            if k < 0 then continue for
+            if ValueEnd_( out_[k], ValueStart_( out_[k] ) ) = 0 then return "'" & lname & "'s value spans lines; edit it by hand"
+            dim as Tko.StrVec t2
+            for j as int32 = 0 to out_.Count - 1
+                if j <> k then t2.Push( out_[j] )
+            next
+            '' A TABLE LEFT EMPTY AT THE END goes too, with the blank line before it: what
+            '' 'tiko add' appends when there was none, so add then remove gives the file back.
+            Section_( t2, tables(q), h, after )
+            dim as boolean tail_ = true
+            for j as int32 = h + 1 to t2.Count - 1
+                if len( trim( t2[j], any " " & chr( 9 ) ) ) > 0 then tail_ = false
+            next
+            if tail_ then
+                dim as int32 cut = h
+                if (h > 0) andalso (len( trim( t2[h - 1], any " " & chr( 9 ) ) ) = 0) then cut = h - 1
+                out_.Clear( )
+                for j as int32 = 0 to cut - 1
+                    out_.Push( t2[j] )
+                next
+            else
+                out_ = t2
+            end if
+            found = true
+            exit for
+        next
+    end if
+    if found = false then return "no dependency '" & lname & "' in [dependencies] or [dev-dependencies]"
+    text_ = Join_( out_, nl, endNl )
+    return ""
+end function
+
+function ManifestSetVersion( byref text_ as string, byref lname as string, byref req as string ) as string
+    dim as Tko.StrVec ls
+    dim as string nl
+    dim as boolean endNl
+    Split_( text_, ls, nl, endNl )
+    dim as string tables(1) = { "dependencies", "dev-dependencies" }
+    for q as int32 = 0 to 1
+        '' THE INLINE FORM: version = "..." inside the line's braces.
+        dim as int32 h, after
+        Section_( ls, tables(q), h, after )
+        if h >= 0 then
+            dim as int32 k = FindKey_( ls, h, lname )
+            if k >= 0 then
+                dim as string l = ls[k]
+                dim as int32 vs = ValueStart_( l )
+                if ValueEnd_( l, vs ) = 0 then return "'" & lname & "'s value spans lines; edit it by hand"
+                dim as int32 p = instr( vs, l, "version" )
+                if p = 0 then return "'" & lname & "' has no version to raise"
+                dim as int32 q1 = instr( p, l, """" )
+                dim as int32 q2 = iif( q1 > 0, instr( q1 + 1, l, """" ), 0 )
+                if q2 = 0 then return "'" & lname & "'s version is not a string on its line"
+                ls[k] = left( l, q1 ) & req & mid( l, q2 )
+                text_ = Join_( ls, nl, endNl )
+                return ""
+            end if
+        end if
+        '' THE BLOCK FORM: a version = "..." line under [dependencies.x].
+        Section_( ls, tables(q) & "." & lname, h, after )
+        if h >= 0 then
+            dim as int32 k = FindKey_( ls, h, "version" )
+            if k < 0 then return "[" & tables(q) & "." & lname & "] has no version to raise"
+            dim as string l = ls[k]
+            dim as int32 q1 = instr( l, """" )
+            dim as int32 q2 = iif( q1 > 0, instr( q1 + 1, l, """" ), 0 )
+            if q2 = 0 then return "'" & lname & "'s version is not a string on its line"
+            ls[k] = left( l, q1 ) & req & mid( l, q2 )
+            text_ = Join_( ls, nl, endNl )
+            return ""
+        end if
+    next
+    return "no dependency '" & lname & "' in [dependencies] or [dev-dependencies]"
+end function
+
+end namespace

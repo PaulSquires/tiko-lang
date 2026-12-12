@@ -1,0 +1,55 @@
+'' pkglock.ti -- tiko.lock, and the lock step every build of a package runs first (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §5.3, §6 step 2; phase K1).
+''
+'' THE NODES. A url or git dependency is a PACKAGE NODE: one identity, one directory in the
+'' package store, one chain root the package's modules are named under.
+''     url   identity url:<the tree id's first 12 hex>   chain root url.h<12 hex>
+''     git   identity git:<host>/<path>                  chain root git.<host>.<path segments>
+''           (the location without its scheme, user, '.git' or '.bundle', lower case; a
+''           local path without its leading '../' and './')
+'' The same identity reached twice is one node; a git identity asked for at two commits is
+'' TKO1363 -- one version per program. Path dependencies are not nodes: they stay as they are.
+''
+'' THE LOCK, beside the root manifest:
+''     version = 1
+''     [[root]]     from = "<package>"  name = "<local name>"  spec = "<as declared>"
+''                  one per url or git dependency of the root manifest and of every path
+''                  package it reaches -- what the lock was made for
+''     [[package]]  id, kind, source (where it was fetched from), tag (git, when declared by
+''                  tag), rev (git), tree, deps = ["<local name>=<id>", ...]
+'' sorted by from/name and by id, LF only. It is STALE when the manifests' [[root]] set is not
+'' the lock's: then it is made again (resolve, fetch, write), or TKO1362 under --locked.
+''
+'' A RELATIVE LOCATION -- 'file:x.tar.gz', a git path -- is resolved against the declaring
+'' manifest's directory; in a fetched package, against the place the package was fetched from.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+#include once "driver/manifest.ti"
+
+namespace Tko.Pkg
+
+'' Run the lock step for the root package (m, read from rootDir): fill ctx's node tables
+'' (pkgNode*, pkgFetch*) from tiko.lock, resolving and fetching as needed. True at once,
+'' at no cost, when no manifest in reach declares a url or git dependency and there is no
+'' lock. False with the diagnostics reported.
+'' 'tiko vendor' (K4): the marker that makes a project's vendor/ its package store.
+const VENDOR_MARKER as string = "tiko-vendor.toml"
+
+'' One target's natives of a locked node into its store entry; true when it ships none.
+declare function NodeNative( byref ctx as Tko.CompilerContext, byval i as int32, byref target as string ) as boolean
+
+declare function LockStep _
+    ( byref ctx as Tko.CompilerContext, byref rootDir as string, byref m as Tko.Modules.Manifest ) as boolean
+
+'' The node a declaration resolves to: declarer is the package's name (root and path
+'' packages) or its node's id (a fetched package). -1 when there is none.
+declare function NodeOf( byref ctx as Tko.CompilerContext, byref declarer as string, byref lname as string ) as int32
+
+'' The identity and chain root of a declaration's spec (manifest.ti's depSpecs form).
+declare function IdentityOf( byref spec as string ) as string
+declare function ChainRootOf( byref id as string ) as string
+
+end namespace

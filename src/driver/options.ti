@@ -81,6 +81,12 @@ namespace Tko
     '' THE ANONYMOUS PACKAGE'S ROOT, where no tiko.toml is found: otherwise the first root's directory.
     '' 'tiko test' passes it, its generated main standing in out/test/ below the project.
     OPT( OPT_PKGROOT,   "--package-root", OPTK_VALUE, OPTCAT_INPUT, "dir",     "the root of the package the inputs belong to when no project.toml/tiko.toml names one" )
+    '' THE PACKAGE STORE AND tiko.lock (claude-docs PACKAGES-0.2.1 §3.2, §6; driver/pkglock.ti).
+    OPT( OPT_OFFLINE,   "--offline",  OPTK_FLAG,  OPTCAT_INPUT,   "",         "fetch nothing: url and git dependencies come from the package store or fail" )
+    OPT( OPT_LOCKED,    "--locked",   OPTK_FLAG,  OPTCAT_INPUT,   "",         "refuse to change tiko.lock: a lock out of date with the manifests is an error" )
+    OPT( OPT_PKGVERIFY, "--verify-packages", OPTK_FLAG, OPTCAT_INPUT, "",     "hash every fetched dependency in the store again before building" )
+    OPT( OPT_PKGINDEX,  "--index",    OPTK_VALUE, OPTCAT_INPUT,   "url",      "the package index (else TIKO_INDEX, else https://index.tiko-lang.net/)" )
+    OPT( OPT_PKGDEV,    "--dev-dependencies", OPTK_FLAG, OPTCAT_INPUT, "",    "take [dev-dependencies] too ('tiko test' passes it)" )
     OPT( OPT_DEFINE,    "-d",         OPTK_VALUE, OPTCAT_INPUT,   "name=val", "define a preprocessor symbol" )
     OPT( OPT_LIBPATH,   "-p",         OPTK_VALUE, OPTCAT_INPUT,   "dir",      "add a library search path" )
     OPT( OPT_LIB,       "-l",         OPTK_VALUE, OPTCAT_INPUT,   "name",     "link against a library" )
@@ -204,6 +210,9 @@ namespace Tko
     OPT( OPT_DUMPIR,    "--dump-ir",      OPTK_FLAG, OPTCAT_DEVEL, "",        "dump MIR" )
     OPT( OPT_DUMPIR_PREABI, "--dump-ir-pre-abi", OPTK_FLAG, OPTCAT_DEVEL, "", "dump MIR as the frontend made it, before the ABI pass" )
     OPT( OPT_VERIFY_SELFTEST, "--verify-selftest", OPTK_FLAG, OPTCAT_DEVEL, "", "run the MIR verifier over modules built to fail it" )
+    OPT( OPT_DUMPSEMVER, "--dump-semver", OPTK_VALUE, OPTCAT_DEVEL, "file", "run a file of package-version commands and stop (src/driver/pkgdump.ti)" )
+    OPT( OPT_DUMPTREEHASH, "--dump-treehash", OPTK_VALUE, OPTCAT_DEVEL, "dir", "print a directory's sha256-tree1 lines and id and stop; 'dir,a,b' excludes a and b" )
+    OPT( OPT_DUMPTOML, "--dump-toml", OPTK_VALUE, OPTCAT_DEVEL, "file", "print a TOML-subset file as flat records and stop" )
     OPT( OPT_EMITIR,    "--emit-ir",      OPTK_FLAG, OPTCAT_DEVEL, "",        "write LLVM IR and stop" )
     OPT( OPT_EMITASM,   "--emit-asm",     OPTK_FLAG, OPTCAT_DEVEL, "",        "write assembly and stop" )
     OPT( OPT_KEEPTEMPS, "--keep-temps",   OPTK_FLAG, OPTCAT_DEVEL, "",        "retain intermediate files" )
@@ -405,6 +414,13 @@ namespace Tko
         as boolean dumpIr
         as boolean dumpIrPreAbi     '' --dump-ir-pre-abi: the MIR the frontend made
         as boolean verifySelfTest   '' --verify-selftest: the verifier's own fixtures
+        as string  pkgDump          '' --dump-semver/-treehash/-toml: "<kind>:<argument>" (pkgdump.ti)
+        as boolean pkgOffline       '' --offline
+        as boolean pkgLocked        '' --locked
+        as boolean pkgVerify        '' --verify-packages ('tiko fetch --verify')
+        as string  pkgIndex         '' --index <url>
+        as boolean pkgDev           '' --dev-dependencies
+        as boolean pkgAskIndex      '' tiko fetch / tree / update: a current lock's versions are checked for yanks
         as boolean allowUnlowered
         as boolean emitIr
         as boolean emitAsm

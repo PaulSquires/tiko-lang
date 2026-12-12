@@ -1,0 +1,14 @@
+'' TWO DEPENDENCIES, ONE LOCAL NAME: lib1 and lib2 each call a dependency 'core' -- lib1's is a
+'' url package (lexicon), lib2's a git one (scratch). Each is registered under its own chain
+'' root, so both link into one program (PACKAGES-0.2.1 §6 step 3).
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/two/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/two/store
+'' CLEAN: build/.pkgt/two
+'' COPY: tests/packages/src => build/.pkgt/two
+'' ARGS: -target windows-x86_64 build/.pkgt/two/twocore/app/main.tiko -o build/.pkgt/two/two.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.pkgt/two/two.exe
+'' EXPECT-RUN-OUT: lib1: word
+'' EXPECT-RUN-OUT: 42

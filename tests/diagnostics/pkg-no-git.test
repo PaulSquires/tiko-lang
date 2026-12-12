@@ -1,0 +1,11 @@
+'' TKO1366: A GIT DEPENDENCY AND NO git ON PATH. (--print-graph runs no clang, so an empty PATH
+'' stops nothing else.)
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/k9/store
+'' ENV: PATH=build/.pkgd/k9/nothing
+'' CLEAN: build/.pkgd/k9
+'' WRITE: build/.pkgd/k9/tiko.toml :: [package]\nname = "a"\n\n[dependencies]\nx = { git = "https://example.invalid/x.git", tag = "v1" }\n
+'' WRITE: build/.pkgd/k9/main.tiko :: print 1\n
+'' ARGS: --print-graph build/.pkgd/k9/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1366: git dependency 'x' needs 'git' on PATH

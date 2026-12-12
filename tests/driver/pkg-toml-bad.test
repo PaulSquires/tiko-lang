@@ -1,0 +1,7 @@
+'' A TOML-SUBSET DOCUMENT THAT REDEFINES AN ARRAY OF TABLES AS A TABLE is refused, with its
+'' line: '[version]' after '[[version]]'. The records before it are still printed.
+'' TEST: cli
+'' ARGS: --dump-toml tests/driver/src/pkg/bad.toml
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: 2: version[0].v = s 1
+'' EXPECT-OUT: error: line 3: the table [version] is defined twice

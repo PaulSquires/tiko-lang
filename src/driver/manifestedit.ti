@@ -1,0 +1,30 @@
+'' manifestedit.ti -- 'tiko add', 'remove' and 'update' rewriting tiko.toml (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §3.2; phase K2).
+''
+'' THE EDIT IS TEXTUAL AND NARROW: only the dependency's own line, or its own
+'' [dependencies.x] block, changes. Every other byte -- comments, blank lines, order, the
+'' file's line endings -- stays. A dependency written in a form these cannot rewrite (a
+'' value spread over lines, a key that is not on a line of its own) is refused with a
+'' reason, never half-edited.
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Modules
+
+'' Add, or replace, `lname = <inline>` in [dependencies] (dev: [dev-dependencies]). inline is
+'' the whole value, braces included. A table that does not exist is appended. "" on success,
+'' else why.
+declare function ManifestSetDep _
+    ( byref text_ as string, byval dev as boolean, byref lname as string, byref inline_ as string ) as string
+
+'' Remove dependency lname: its line in [dependencies] or [dev-dependencies], or its
+'' [dependencies.lname] block and that block's .defines. "" on success, else why.
+declare function ManifestRemoveDep( byref text_ as string, byref lname as string ) as string
+
+'' Set dependency lname's version requirement to req, in its inline table or its block.
+'' "" on success, else why.
+declare function ManifestSetVersion( byref text_ as string, byref lname as string, byref req as string ) as string
+
+end namespace

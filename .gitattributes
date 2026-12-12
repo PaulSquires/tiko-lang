@@ -81,3 +81,10 @@ pkg/vendor/*/patches/*.patch text eol=lf
 # byte for byte -- sample.txt with CRLF would no longer be what the reference tools compressed.
 pkg/vendor/compression/src/*.sh text eol=lf
 examples/compression/fixtures/** -text
+
+# THE PACKAGE MANAGER'S FIXTURES ARE BYTES (claude-docs PACKAGES-0.2.1 §5.4): a tree hash is
+# over the files exactly, and the archives are binary. Checked out as CRLF on Windows and LF
+# elsewhere, tests/driver/src/pkg/tree would hash differently on each.
+tests/driver/src/pkg/** -text
+tests/codegen/src/archive/** -text
+tests/packages/src/** -text

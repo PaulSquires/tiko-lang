@@ -1,0 +1,10 @@
+'' TKO1363 ON THE INDEX: major takes textutil 2.0 and csv 1.3, whose textutil is 1.1 -- two
+'' compatibility classes of one package, both requirers named.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/ix1/store
+'' ENV: TIKO_INDEX=file:build/.pkgd/ix1/index
+'' CLEAN: build/.pkgd/ix1
+'' COPY: tests/packages/src => build/.pkgd/ix1
+'' ARGS: --print-graph build/.pkgd/ix1/ix/major/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1363: 'paulsquires/textutil' is required as 1.1.0 by 'paulsquires/csv' and as 2.0.0 by 'major'

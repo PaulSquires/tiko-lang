@@ -1,0 +1,18 @@
+'' PACKAGES K4, 'tiko publish --yank': csv 1.3.0 yanked in an index checkout (only its flag
+'' added), 1.4.0 unyanked; a version the index does not have is refused, as is yanking twice.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/yk/store
+'' CLEAN: build/.pkgt/yk
+'' COPY: tests/packages/src => build/.pkgt/yk
+'' STEP: publish --yank 1.3.0 --package paulsquires/csv --write build/.pkgt/yk/index
+'' STEP-OUT: yanked paulsquires/csv 1.3.0 in packages/paulsquires/csv.toml
+'' STEP: publish --unyank 1.4.0 --package paulsquires/csv --write build/.pkgt/yk/index
+'' STEP-OUT: unyanked paulsquires/csv 1.4.0
+'' STEP-EXIT: 1
+'' STEP: publish --yank 1.3.0 --package paulsquires/csv --write build/.pkgt/yk/index
+'' STEP-OUT: is already yanked
+'' ARGS: publish --yank 9.9.9 --package paulsquires/csv --write build/.pkgt/yk/index
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1375: publish: paulsquires/csv 9.9.9: the index has no such version
+'' EXPECT-FILE-HAS: build/.pkgt/yk/index/packages/paulsquires/csv.toml :: deps = { tu = "paulsquires/textutil@1.1" }\n
+'' EXPECT-FILE-HAS: build/.pkgt/yk/index/packages/paulsquires/csv.toml :: yanked = true\n\n[[version]]\nv = "1.4.0"

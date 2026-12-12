@@ -1,0 +1,23 @@
+'' PACKAGES K4, PREBUILT NATIVES: paulsquires/nat ships assets for windows-x86_64 and
+'' linux-x86_64. A fetch puts the build target's into the package's entry (lib/ beside its
+'' source, a sidecar listing it) and locks every target's; -target linux-x86_64 adds that one
+'' (the cross fetch); --verify still passes, the natives left out of the source tree; and a
+'' program on it builds and runs.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/nat/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/nat/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/nat/nidx
+'' CLEAN: build/.pkgt/nat
+'' COPY: tests/packages/src => build/.pkgt/nat
+'' STEP: fetch --manifest build/.pkgt/nat/nx/natapp
+'' STEP: fetch -target linux-x86_64 --manifest build/.pkgt/nat/nx/natapp
+'' STEP: fetch --verify --manifest build/.pkgt/nat/nx/natapp
+'' ARGS: -target windows-x86_64 build/.pkgt/nat/nx/natapp/main.tiko -o build/.pkgt/nat/natapp.exe
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.pkgt/nat/store/paulsquires/nat/1.0.0/lib/nat_windows_x86_64.txt :: native library for windows-x86_64
+'' EXPECT-FILE-HAS: build/.pkgt/nat/store/paulsquires/nat/1.0.0/lib/nat_linux_x86_64.txt :: native library for linux-x86_64
+'' EXPECT-FILE-HAS: build/.pkgt/nat/store/paulsquires/nat/1.0.0.native-linux-x86_64 :: lib/nat_linux_x86_64.txt
+'' EXPECT-FILE-HAS: build/.pkgt/nat/nx/natapp/tiko.lock :: natives = ["linux-x86_64=archives/nat-1.0.0-linux-x86_64.tar.gz#sha256-tree1:
+'' RUN: build/.pkgt/nat/natapp.exe
+'' EXPECT-RUN-OUT: nat 1.0.0

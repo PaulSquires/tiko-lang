@@ -7,6 +7,8 @@
 #include once "build/events.ti"
 #include once "build/lock.ti"
 #include once "build/plan.ti"
+#include once "build/pkgcmd.ti"
+#include once "build/publish.ti"
 #include once "build/testdoc.ti"
 #include once "c2t/c2t.ti"
 #include once "driver/driver.ti"
@@ -14,6 +16,7 @@
 #include once "driver/manifest.ti"
 #include once "driver/modcache.ti"
 #include once "driver/modresolve.ti"
+#include once "driver/pkglock.ti"
 #include once "support/spawn.ti"
 #include once "support/diskcache.ti"
 
@@ -21,7 +24,7 @@ namespace Tko.Build
 
 function IsCommand( byref w as string ) as boolean
     select case w
-    case "build", "run", "check", "clean", "metadata", "test", "doc"
+    case "build", "run", "check", "clean", "metadata", "test", "doc", "fetch", "add", "remove", "update", "tree", "search", "publish", "new", "vendor"
         return true
     end select
     return false
@@ -51,7 +54,9 @@ private function ParseArgs_ _
         end if
         select case w
         case "-target", "-o", "-x", "--options", "--message-format", "--diagnostics-file", "--profile", "--format", "--manifest", "-j", _
-             "--timeout", "--filter"
+             "--timeout", "--filter", "--as", "--url", "--git", "--tag", "--why", "--index", _
+             "--source", "--write", "--base", "--author", "--owner-id", "--natives-base", "--out", "--have", _
+             "--yank", "--unyank", "--package"
             if i + 1 >= args.Count then
                 diags.ReportGlobal( Tko.TKO0101, w )
                 return false
@@ -66,6 +71,42 @@ private function ParseArgs_ _
             case "--profile"         : a.profile = v : a.hasProfile = true
             case "--manifest"        : a.manifest = v
             case "--filter"          : a.filters.Push( v )
+            case "--index"
+                a.pkgIndex = v
+                a.extra.Push( "--index" ) : a.extra.Push( v )
+            case "--source", "--write", "--base", "--author", "--owner-id", "--natives-base", "--out", "--have", _
+                 "--yank", "--unyank", "--package"
+                if a.verb <> "publish" then
+                    diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                    ok = false
+                end if
+                select case w
+                case "--source"   : a.pkgSource = v
+                case "--write"    : a.pkgWrite = v
+                case "--base"     : a.pkgBaseDir = v
+                case "--author"   : a.pkgAuthor = v
+                case "--owner-id" : a.pkgOwnerId = v
+                case "--natives-base" : a.pkgNativesBase = v
+                case "--out"      : a.pkgOut = v
+                case "--have"     : a.pkgHave = v
+                case "--yank"     : a.pkgYank = v
+                case "--unyank"   : a.pkgYank = v : a.pkgUnyank = true
+                case "--package"  : a.pkgPackage = v
+                end select
+            case "--as", "--url", "--git", "--tag", "--why"
+                '' The package verbs' own: 'add' takes four, 'tree' --why; 'publish' --tag.
+                if ((w = "--why") andalso (a.verb <> "tree")) orelse _
+                   ((w <> "--why") andalso (a.verb <> "add") andalso ((w <> "--tag") orelse (a.verb <> "publish"))) then
+                    diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                    ok = false
+                end if
+                select case w
+                case "--as"  : a.pkgAs = v
+                case "--url" : a.pkgUrl = v
+                case "--git" : a.pkgGit = v
+                case "--tag" : a.pkgTag = v
+                case "--why" : a.pkgWhy = v
+                end select
             case "--timeout"
                 '' HOISTED: a digit test beside a comparison is warning 38.
                 dim as boolean digits = (len( v ) > 0)
@@ -103,6 +144,38 @@ private function ParseArgs_ _
             a.verbose = true
         case "--no-run"
             a.noRun = true
+        '' THE PACKAGE STORE (PACKAGES-0.2.1 §3.2): passed on to every run, which does the lock step.
+        case "--offline", "--locked"
+            a.extra.Push( w )
+        case "--dev", "--major"
+            if a.verb <> iif( w = "--dev", "add", "update" ) then
+                diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                ok = false
+            end if
+            if w = "--dev" then a.pkgDev = true else a.pkgMajor = true
+        case "--check", "--open-pr", "--lib", "--mirror", "--natives"
+            if a.verb <> iif( (w = "--lib") orelse (w = "--natives"), "new", "publish" ) then
+                diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                ok = false
+            end if
+            select case w
+            case "--check"   : a.pkgCheck = true
+            case "--open-pr" : a.pkgOpenPr = true
+            case "--lib"     : a.newLib = true
+            case "--mirror"  : a.pkgMirror = true
+            case "--natives" : a.newNatives = true
+            end select
+        case "--verify"
+            if a.verb = "publish" then
+                a.pkgVerifyEntry = true
+                i += 1
+                continue while
+            end if
+            if a.verb <> "fetch" then
+                diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                ok = false
+            end if
+            a.verifyPkgs = true
         '' NOTHING READ FROM OR WRITTEN TO THE CACHE, modules or roots (B3).
         case "--no-cache"
             a.extra.Push( "--no-module-cache" )
@@ -522,10 +595,81 @@ private function Metadata_ _
     end if
     dim as string sj = obs.searchJson
     if len( sj ) = 0 then sj = "null"
+    '' THE PACKAGE NODES (PACKAGES-0.2.1 §6 step 6): each url or git dependency, from the lock
+    '' the graph runs above made or checked.
+    dim as string kj = ""
+    if hasM then
+        if Tko.Pkg.LockStep( ctx, mdir, m ) = false then rc = Tko.EXIT_USER_ERROR
+        for i as int32 = 0 to ctx.pkgNodeId.Count - 1
+            kj &= iif( len( kj ) > 0, ",", "" ) & "{""id"":" & JsonStr( ctx.pkgNodeId[i] ) & ",""kind"":" & _
+                  JsonStr( ctx.pkgNodeKind[i] ) & ",""source"":" & JsonStr( ctx.pkgNodeSource[i] ) & _
+                  ",""rev"":" & JsonStr( ctx.pkgNodeRev[i] ) & ",""tree"":" & JsonStr( ctx.pkgNodeTree[i] ) & _
+                  ",""dir"":" & JsonStr( ctx.pkgNodeDir[i] ) & ",""chain"":" & JsonStr( ctx.pkgNodeChain[i] ) & _
+                  ",""native"":" & iif( len( ctx.pkgNodeNatives[i] ) > 0, "true", "false" ) & "}"
+        next
+    end if
     print "{""format"":" & EVENT_FORMAT & ",""package"":" & pkg & ",""profiles"":[" & pj & _
-          "],""targets"":[" & tj & "],""modules"":[" & mj & "],""searchPaths"":" & sj & _
+          "],""targets"":[" & tj & "],""modules"":[" & mj & "],""packages"":[" & kj & "],""searchPaths"":" & sj & _
           ",""units"":[" & uj & "]}" & chr( 10 );
     return rc
+end function
+
+'' 'tiko fetch [--verify] [--offline] [--locked]' (PACKAGES-0.2.1 §3.2): the lock step alone --
+'' tiko.lock made or checked, every package it names in the store -- and one line per package.
+private function FetchCommand_ _
+    ( byref a as BuildArgs, byval hasM as boolean, byref m as Tko.Modules.Manifest, byref mdir as string, _
+      byref ctx as Tko.CompilerContext, byref obs as Observer ) as int32
+    if hasM = false then
+        ctx.diags.ReportGlobal( Tko.TKO0144, "'tiko fetch' needs a project.toml or tiko.toml" )
+        return Tko.EXIT_USER_ERROR
+    end if
+    if a.words.Count > 0 then
+        ctx.diags.ReportGlobal( Tko.TKO0154, a.words[0], "tiko fetch" )
+        return Tko.EXIT_CMDLINE
+    end if
+    for each x as string in a.extra
+        if x = "--offline" then ctx.options.pkgOffline = true
+        if x = "--locked" then ctx.options.pkgLocked = true
+    next
+    ctx.options.pkgVerify = a.verifyPkgs
+    ctx.options.pkgIndex = a.pkgIndex
+    ctx.options.pkgAskIndex = true
+    '' -target: whose prebuilt natives to fetch (K4) -- another target's, for a cross build.
+    if len( a.target ) > 0 then
+        dim as boolean known = false
+        dim as Tko.TargetId t = Tko.TargetFromName( a.target, known )
+        if known = false then
+            ctx.diags.ReportGlobal( Tko.TKO0103, a.target )
+            return Tko.EXIT_CMDLINE
+        end if
+        ctx.options.target = t
+        ctx.options.targetName = a.target
+    end if
+    if Tko.Pkg.LockStep( ctx, mdir, m ) = false then return Tko.EXIT_USER_ERROR
+    '' By id, as tiko.lock lists them, whether the lock was read or just made.
+    dim as Tko.StrVec order
+    for i as int32 = 0 to ctx.pkgNodeId.Count - 1
+        dim as string k = ctx.pkgNodeId[i] & chr( 9 ) & i
+        dim as int32 j = order.Count
+        order.Push( k )
+        while j > 0
+            if order[j - 1] <= k then exit while
+            order[j] = order[j - 1]
+            j -= 1
+        wend
+        order[j] = k
+    next
+    for each o as string in order
+        dim as int32 i = valint( mid( o, instr( o, chr( 9 ) ) + 1 ) )
+        if obs.json then
+            EmitLine( obs, """event"":""package"",""id"":" & JsonStr( ctx.pkgNodeId[i] ) & ",""kind"":" & _
+                           JsonStr( ctx.pkgNodeKind[i] ) & ",""tree"":" & JsonStr( ctx.pkgNodeTree[i] ) & _
+                           ",""dir"":" & JsonStr( ctx.pkgNodeDir[i] ) & ",""chain"":" & JsonStr( ctx.pkgNodeChain[i] ) )
+        else
+            print ctx.pkgNodeId[i] & "  " & ctx.pkgNodeTree[i] & "  " & ctx.pkgNodeDir[i]
+        end if
+    next
+    return Tko.EXIT_OK
 end function
 
 function Entry( byref args as Tko.StrVec ) as int32
@@ -575,9 +719,18 @@ function Entry( byref args as Tko.StrVec ) as int32
         if Tko.Modules.LoadManifest( ctx, mdir, m ) = false then ok = false
     end if
     '' 'tiko test' AND 'tiko doc' TAKE DIRECTORIES AND FILES, not targets: their own commands
-    '' (build/testcmd.tiko, build/doccmd.tiko) from here.
+    '' (build/testcmd.tiko, build/doccmd.tiko) from here; 'tiko fetch' takes nothing.
     dim as int32 rc = Tko.EXIT_CMDLINE
-    if ok andalso (a.verb = "test") then
+    if ok andalso (a.verb = "fetch") then
+        rc = FetchCommand_( a, hasM, m, mdir, ctx, obs )
+        ok = false
+    elseif ok andalso ((a.verb = "publish") orelse (a.verb = "new")) then
+        rc = PublishCommand( a, hasM, m, mdir, ctx, obs )
+        ok = false
+    elseif ok andalso IsPkgVerb( a.verb ) then
+        rc = PkgCommand( a, hasM, m, mdir, ctx, obs )
+        ok = false
+    elseif ok andalso (a.verb = "test") then
         dim as Tko.StrVec pf0
         if a.hasProfile then ok = ProfileFlags( m, a.profile, pf0, ctx.diags )
         if ok then rc = TestCommand( a, hasM, m, mdir, ctx, obs )

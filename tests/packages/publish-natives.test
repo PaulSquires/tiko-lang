@@ -1,0 +1,18 @@
+'' PACKAGES K4, PUBLISHING NATIVES: pub/natpkg names natives for windows-x86_64 and linux-x86_64.
+'' 'tiko publish --check' fetches each asset (--natives-base), takes its tree, links the package
+'' against this target's, and writes native, natives and native-licenses into the entry; then
+'' 'tiko publish --verify' re-fetches every asset to its tree and links again.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKGSTORE=build/.pkgt/pn/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/pn/pubidx/main
+'' CLEAN: build/.pkgt/pn
+'' COPY: tests/packages/src => build/.pkgt/pn
+'' STEP: publish --check --source file:../../fx/natpkg-1.0.0.tar.gz --natives-base file:../../fx/ --manifest build/.pkgt/pn/pub/natpkg --write build/.pkgt/pn/pubidx/main
+'' STEP-OUT: wrote packages/paulsquires/natpkg.toml
+'' ARGS: publish --verify paulsquires/natpkg --index file:build/.pkgt/pn/pubidx/main --base build/.pkgt/pn/pubidx/pr --author PaulSquires:1001
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: tiko publish --verify: paulsquires/natpkg: ok (1 new version)
+'' EXPECT-FILE-HAS: build/.pkgt/pn/pubidx/main/packages/paulsquires/natpkg.toml :: native = true
+'' EXPECT-FILE-HAS: build/.pkgt/pn/pubidx/main/packages/paulsquires/natpkg.toml :: native-licenses = ["MIT"]
+'' EXPECT-FILE-HAS: build/.pkgt/pn/pubidx/main/packages/paulsquires/natpkg.toml :: natives = { windows-x86_64 = { url = "file:../../fx/natpkg-1.0.0-windows-x86_64.tar.gz", tree = "sha256-tree1:

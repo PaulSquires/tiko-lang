@@ -10,9 +10,21 @@ namespace Tko.Modules
 type Manifest
     as string  dir_          '' the directory holding project.toml or tiko.toml
     as string  name          '' [package] name, lower case
-    '' [dependencies] x = { path = "..." }: the key, and the path resolved against dir_.
+    '' [dependencies] x = { ... }: the key; for a path dependency the path resolved against
+    '' dir_ ("" for the others); the kind -- path, url, git, pkg -- and the spec, "<kind>+<source>":
+    '' path+<dir>, url+<url>#<sha256-tree1:...>, git+<url>#tag=<t> or #rev=<sha> (manifest.tiko
+    '' Dep_). A url or git dependency's directory is the package store's, through tiko.lock.
     as StrVec  depNames
     as StrVec  depPaths
+    as StrVec  depKinds
+    as StrVec  depSpecs
+    '' "1" for a [dev-dependencies] entry (only 'tiko test' takes it), else "". pkg+ specs are
+    '' "pkg+<owner>/<name>@<requirement>" (PACKAGES-0.2.1 §3.1; K2).
+    as StrVec  depDev
+    '' [package] tiko: the oldest tiko the package builds with, as written ("" when absent).
+    as string  tikoMin
+    '' [package] exclude: what the package's tree hash leaves out (PACKAGES-0.2.1 §4.3, §5.4).
+    as StrVec  excludes
     '' [defines], as NAME=value, the form '-d' takes.
     as StrVec  defines
     '' [dependencies.x.defines]: honoured only in the root's manifest. ddDep[k] is x.

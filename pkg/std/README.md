@@ -28,6 +28,7 @@ libraries in `inc/fb`; that directory is gone, and its code lives here.
 | `std/codec` | base64, base32, hex, percent-encoding; endian get/put; LEB128 varints | |
 | `std/uuids` | `Uuid`, `NewV4`, `NewV7`, `Parse` | |
 | `std/hash` | `Hasher`: CRC-32/32C, Adler-32, FNV-1a, xxHash64, MD5, SHA-1, SHA-2; `Hmac( of H )`; `DigestFile` | |
+| `std/archive` | `Inflate` (raw DEFLATE), `Gunzip`, `TarReader`, `ExtractTar`/`ExtractTarGz` (pax, GNU and ustar; strip components; refuses links, devices, unsafe or clashing paths before writing anything; size and entry limits), `CheckPath` | |
 | `std/os` | `Args`, `GetEnv`/`SetEnv`/`Environment`/`ExpandEnv`, host facts, `ExitWith`, `CatchInterrupt` and the interrupt flag | |
 | `std/hardware` | what machine this is: `GetSystem` (maker, model, serial number, UUID, board), `GetFirmware` (vendor, version, ISO release date), `GetCpu` (name, cores, threads, hybrid split, max MHz), `GetDisks` and `DiskOf` (model, serial, size, sector sizes, bus, SSD), `GetSmbios` and its decoders; Windows, Linux and macOS (sysctl and IOKit: no SMBIOS there), no rights needed except Linux's serial, UUID and raw table | |
 | `std/process` | `Command`, `Child`, `PipeStream`, `ExitStatus`, `Run`, `Capture`, `Shell` | |

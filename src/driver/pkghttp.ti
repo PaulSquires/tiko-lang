@@ -1,0 +1,22 @@
+'' pkghttp.ti -- one GET for the package manager: archives and index files (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §7.2; phase K2).
+''
+'' std/http with certificate checks always on, redirects followed. It falls back to the
+'' system curl when std/tls has no TLS library (TLS_UNAVAILABLE: macOS without openssl@3, a
+'' Linux without libssl.so.3) or TIKO_FETCH=curl (a proxy: std/http has no CONNECT yet). The
+'' curl path sends no If-None-Match, so it always answers 200.
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Pkg
+
+'' GET url. etag, when not "", is sent as If-None-Match and comes back as the reply's ETag
+'' ("" when it has none). 200: bytes hold the body. 304: not modified, bytes empty. 0: failed,
+'' why says how (a status like 404 included). tmp is a scratch directory for curl's files.
+declare function HttpGet _
+    ( byref url as string, byref tmp as string, byref etag as string, _
+      byref bytes as containers.Array( of ubyte ), byref why as string ) as int32
+
+end namespace

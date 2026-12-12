@@ -1,0 +1,378 @@
+#module "archive"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+using containers
+using outcome
+'' std/archive: archtar -- tar (POSIX ustar, pax, GNU long names), read from memory, and
+'' extraction into a directory.
+
+public enum TarKind
+    TAR_FILE = 0            '' '0', NUL or '7'
+    TAR_DIR                 '' '5'
+    TAR_SYMLINK             '' '2'
+    TAR_HARDLINK            '' '1'
+    TAR_OTHER               '' a device, a FIFO ('3', '4', '6')
+end enum
+
+'' One member. Name is the full path, pax and GNU long names applied, as written in the
+'' archive ('/'-separated, a trailing '/' of a directory removed); NameUtf8 is the same bytes.
+public type TarEntry
+    as ustring  Name
+    as string   NameUtf8
+    as TarKind  Kind
+    as longint  Size            '' bytes of data; 0 for anything but a file
+    as long     Mode            '' the permission bits, octal 0777 and the rest
+    as ustring  LinkName        '' a link's target; "" otherwise
+    as longint  DataOffset      '' where the data starts in the archive
+end type
+
+public type TarReader
+    '' The archive's bytes, which the caller keeps alive while the reader is used.
+    declare sub Open( byval p as const ubyte ptr, byval n as longint )
+    '' The next member into e: true, or false at the end of the archive.
+    declare function NextEntry( byref e as TarEntry ) as ArcResultBool
+    '' The first byte of e's data.
+    declare const function DataOf( byref e as const TarEntry ) as const ubyte ptr
+
+    as const ubyte ptr src
+    as longint srcLen
+    as longint at
+end type
+
+sub TarReader.Open( byval p as const ubyte ptr, byval n as longint )
+    this.src = p
+    this.srcLen = n
+    this.at = 0
+end sub
+
+const function TarReader.DataOf( byref e as const TarEntry ) as const ubyte ptr
+    return this.src + e.DataOffset
+end function
+
+'' A NUL-terminated field of at most n bytes.
+private function Field_( byval p as const ubyte ptr, byval n as int32 ) as string
+    dim as int32 k = 0
+    while (k < n) andalso (p[k] <> 0)
+        k += 1
+    wend
+    dim as string s = space( k )
+    for i as int32 = 0 to k - 1
+        s[i] = p[i]
+    next
+    return s
+end function
+
+'' A numeric field: octal digits (spaces and NULs around them), or GNU base-256 when the
+'' first byte's top bit is set. -1 when it is neither.
+private function Number_( byval p as const ubyte ptr, byval n as int32 ) as longint
+    if (p[0] and &h80) <> 0 then
+        if (p[0] and &h40) <> 0 then return -1           '' negative
+        dim as longint v = p[0] and &h3F
+        for i as int32 = 1 to n - 1
+            if v > (&h7FFFFFFFFFFFFFFFll shr 8) then return -1
+            v = (v shl 8) or p[i]
+        next
+        return v
+    end if
+    dim as int32 i = 0
+    while (i < n) andalso (p[i] = 32)
+        i += 1
+    wend
+    dim as longint v = 0
+    dim as boolean any_ = false
+    while (i < n) andalso (p[i] >= asc( "0" )) andalso (p[i] <= asc( "7" ))
+        if v > (&h7FFFFFFFFFFFFFFFll shr 3) then return -1
+        v = v * 8 + (p[i] - asc( "0" ))
+        any_ = true
+        i += 1
+    wend
+    while i < n
+        if (p[i] <> 0) andalso (p[i] <> 32) then return -1
+        i += 1
+    wend
+    return iif( any_, v, 0 )
+end function
+
+private function ZeroBlock_( byval p as const ubyte ptr ) as boolean
+    for i as int32 = 0 to 511
+        if p[i] <> 0 then return false
+    next
+    return true
+end function
+
+'' The checksum: the header's bytes summed with its own field read as spaces. Old tars summed
+'' signed bytes; either sum is accepted.
+private function ChecksumOk_( byval p as const ubyte ptr ) as boolean
+    dim as longint want = Number_( p + 148, 8 )
+    if want < 0 then return false
+    dim as longint u = 0, signed_ = 0
+    for i as int32 = 0 to 511
+        dim as int32 b = iif( (i >= 148) andalso (i < 156), 32, p[i] )
+        u += b
+        signed_ += iif( b >= 128, b - 256, b )
+    next
+    return (u = want) orelse (signed_ = want)
+end function
+
+'' pax records "<len> <key>=<value>\n": the path, linkpath and size ones, which are all a
+'' reader of package archives needs; the rest are skipped.
+private function Pax_( byval p as const ubyte ptr, byval n as longint, byref path_ as string, _
+                       byref link_ as string, byref size_ as longint ) as boolean
+    dim as longint i = 0
+    while i < n
+        dim as longint st = i
+        dim as longint reclen = 0
+        while (i < n) andalso (p[i] >= asc( "0" )) andalso (p[i] <= asc( "9" ))
+            reclen = reclen * 10 + (p[i] - asc( "0" ))
+            if reclen > n then return false
+            i += 1
+        wend
+        if (i >= n) orelse (p[i] <> 32) orelse (reclen <= 0) orelse (st + reclen > n) then return false
+        if p[st + reclen - 1] <> 10 then return false
+        dim as string rec = space( reclen - (i + 1 - st) - 1 )
+        for k as longint = 0 to len( rec ) - 1
+            rec[k] = p[i + 1 + k]
+        next
+        dim as int32 eq = instr( rec, "=" )
+        if eq = 0 then return false
+        dim as string key = left( rec, eq - 1 )
+        dim as string value_ = mid( rec, eq + 1 )
+        select case key
+        case "path" : path_ = value_
+        case "linkpath" : link_ = value_
+        case "size"
+            size_ = 0
+            if len( value_ ) = 0 then return false
+            for k as int32 = 0 to len( value_ ) - 1
+                if (value_[k] < asc( "0" )) orelse (value_[k] > asc( "9" )) then return false
+                size_ = size_ * 10 + (value_[k] - asc( "0" ))
+            next
+        end select
+        i = st + reclen
+    wend
+    return true
+end function
+
+function TarReader.NextEntry( byref e as TarEntry ) as ArcResultBool
+    dim as string paxPath, paxLink, longName, longLink
+    dim as longint paxSize = -1
+    do
+        if this.at + 512 > this.srcLen then
+            if this.at = this.srcLen then return Ok( of boolean, ArchiveError )( false )   '' no end blocks: tolerated
+            return ArcFailB( ARC_TRUNCATED, "", "a tar header is cut off" )
+        end if
+        dim as const ubyte ptr h = this.src + this.at
+        if ZeroBlock_( h ) then
+            this.at = this.srcLen
+            return Ok( of boolean, ArchiveError )( false )
+        end if
+        if ChecksumOk_( h ) = false then return ArcFailB( ARC_CHECKSUM, "", "tar header at byte " & this.at )
+        dim as longint size_ = Number_( h + 124, 12 )
+        if size_ < 0 then return ArcFailB( ARC_CORRUPT, "", "a tar size field at byte " & this.at )
+        dim as uint8 typ = h[156]
+        if (paxSize >= 0) andalso (typ <> asc( "x" )) andalso (typ <> asc( "g" )) then size_ = paxSize
+        dim as longint data_ = this.at + 512
+        dim as longint next_ = data_ + ((size_ + 511) \ 512) * 512
+        if (data_ + size_ > this.srcLen) orelse (next_ > this.srcLen) then
+            return ArcFailB( ARC_TRUNCATED, Field_( h, 100 ), "the member's data is cut off" )
+        end if
+        select case typ
+        case asc( "x" )
+            if Pax_( this.src + data_, size_, paxPath, paxLink, paxSize ) = false then
+                return ArcFailB( ARC_CORRUPT, "", "a pax header at byte " & this.at )
+            end if
+            this.at = next_
+            continue do
+        case asc( "g" )
+            this.at = next_                                   '' global pax: a GitHub archive's commit id
+            continue do
+        case asc( "L" ), asc( "K" )
+            dim as string s = Field_( this.src + data_, iif( size_ > &h7FFFFFFF, &h7FFFFFFF, clng( size_ ) ) )
+            if typ = asc( "L" ) then longName = s else longLink = s
+            this.at = next_
+            continue do
+        end select
+
+        dim as string nm = Field_( h, 100 )
+        dim as boolean ustar = (h[257] = asc( "u" )) andalso (h[258] = asc( "s" )) andalso (h[259] = asc( "t" )) andalso _
+                               (h[260] = asc( "a" )) andalso (h[261] = asc( "r" ))
+        if ustar andalso (h[262] = 0) then                    '' POSIX ustar: the prefix field
+            dim as string pre = Field_( h + 345, 155 )
+            if len( pre ) > 0 then nm = pre & "/" & nm
+        end if
+        if len( longName ) > 0 then nm = longName
+        if len( paxPath ) > 0 then nm = paxPath
+        dim as string lk = Field_( h + 157, 100 )
+        if len( longLink ) > 0 then lk = longLink
+        if len( paxLink ) > 0 then lk = paxLink
+
+        select case typ
+        case 0, asc( "0" ), asc( "7" ) : e.Kind = TAR_FILE
+        case asc( "5" ) : e.Kind = TAR_DIR
+        case asc( "2" ) : e.Kind = TAR_SYMLINK
+        case asc( "1" ) : e.Kind = TAR_HARDLINK
+        case asc( "3" ), asc( "4" ), asc( "6" ) : e.Kind = TAR_OTHER
+        case else
+            return ArcFailB( ARC_UNSUPPORTED, nm, "tar entry type '" & chr( typ ) & "'" )
+        end select
+        if (e.Kind = TAR_FILE) andalso (len( nm ) > 0) andalso (right( nm, 1 ) = "/") then e.Kind = TAR_DIR
+        while (len( nm ) > 1) andalso (right( nm, 1 ) = "/")
+            nm = left( nm, len( nm ) - 1 )
+        wend
+        e.NameUtf8 = nm
+        e.Name = nm
+        e.LinkName = lk
+        e.Mode = clng( Number_( h + 100, 8 ) and &hFFF )
+        e.Size = iif( e.Kind = TAR_FILE, size_, 0 )
+        e.DataOffset = data_
+        this.at = next_
+        return Ok( of boolean, ArchiveError )( true )
+    loop
+    return Ok( of boolean, ArchiveError )( false )
+end function
+
+'' ------------------------------------------------------------------ extraction
+
+'' What ExtractTar will write, gathered and checked before anything is.
+type ArcPlan_
+    as string  rel          '' the path below the destination, UTF-8
+    as boolean isDir
+    as longint offset
+    as longint size
+end type
+
+'' Drop n leading components; "" when the path has no more than n.
+private function Strip_( byref p as string, byval n as int32 ) as string
+    dim as string s = p
+    while (len( s ) > 2) andalso (left( s, 2 ) = "./")
+        s = mid( s, 3 )
+    wend
+    if s = "." then return ""                               '' 'tar -C dir .' names the directory itself
+    for k as int32 = 1 to n
+        dim as int32 sl = instr( s, "/" )
+        if sl = 0 then return ""
+        s = mid( s, sl + 1 )
+    next
+    return s
+end function
+
+'' Register one path in the case-folded map: 1 a file, 2 a directory. "" or why it clashes.
+private function Claim_( byref seen as Map( of string, long ), byref rel as string, byval kind as long ) as string
+    '' Every parent is a directory.
+    dim as int32 sl = instr( rel, "/" )
+    while sl > 0
+        dim as string parent = lcase( left( rel, sl - 1 ) )
+        dim as long was = 0
+        if seen.TryGet( parent, was ) then
+            if was = 1 then return "'" & left( rel, sl - 1 ) & "' is a file and a directory"
+        else
+            seen.Put( parent, 2 )
+        end if
+        sl = instr( sl + 1, rel, "/" )
+    wend
+    dim as string key = lcase( rel )
+    dim as long was = 0
+    if seen.TryGet( key, was ) then
+        if (kind = 2) andalso (was = 2) then return ""
+        return "'" & rel & "' is in the archive twice, or twice in different case"
+    end if
+    seen.Put( key, kind )
+    return ""
+end function
+
+'' EXTRACTTAR: the tar in tarData, below destDir (created if missing; an existing file is
+'' overwritten). Every member is checked first -- see the module header -- and nothing is
+'' written unless all pass. files receives the path of each file written, relative to
+'' destDir and '/'-separated, in archive order; the result is their number.
+public function ExtractTar( tarData as Array( of ubyte ), byref destDir as const ustring, _
+                            byref opts as const ExtractOptions, files as Array( of ustring ) ) as ArcResultLong
+    dim as TarReader rd
+    rd.Open( tarData.Data( ), tarData.Count( ) )
+    dim as Array( of ArcPlan_ ) plan
+    dim as Map( of string, long ) seen
+    dim as longint total = 0
+    dim as long entries = 0
+    do
+        dim as TarEntry e
+        dim as ArcResultBool r = rd.NextEntry( e )
+        if r.IsOk( ) = false then return Fail( of long, ArchiveError )( r.Failure( ) )
+        if r.Value( ) = false then exit do
+        entries += 1
+        if entries > opts.Limits.MaxEntries then
+            return ArcFail( ARC_TOO_LARGE, e.Name, "more than " & opts.Limits.MaxEntries & " members" )
+        end if
+        select case e.Kind
+        case TAR_SYMLINK, TAR_HARDLINK
+            return ArcFail( ARC_LINK, e.Name, "a link to '" & e.LinkName & "'" )
+        case TAR_OTHER
+            return ArcFail( ARC_LINK, e.Name, "a device or FIFO" )
+        end select
+        dim as string rel = Strip_( e.NameUtf8, opts.StripComponents )
+        if len( rel ) = 0 then continue do                 '' the stripped top directory itself
+        dim as string why = ArcPathProblem( rel, opts.Limits.MaxPathLen )
+        if len( why ) > 0 then return ArcFail( ARC_UNSAFE_PATH, e.Name, why )
+        why = Claim_( seen, rel, iif( e.Kind = TAR_DIR, 2, 1 ) )
+        if len( why ) > 0 then return ArcFail( ARC_UNSAFE_PATH, e.Name, why )
+        total += e.Size
+        if total > opts.Limits.MaxBytes then
+            return ArcFail( ARC_TOO_LARGE, e.Name, "the files hold more than " & opts.Limits.MaxBytes & " bytes" )
+        end if
+        with plan.Emplace( )
+            .rel = rel
+            .isDir = (e.Kind = TAR_DIR)
+            .offset = e.DataOffset
+            .size = e.Size
+        end with
+    loop
+
+    dim as ustring root = destDir
+    if fs.IsDir( root ) = false then
+        dim as fs.FsResultBool mk = fs.CreateDirAll( root )
+        if mk.IsOk( ) = false then return ArcFail( ARC_IO, "", mk.Failure( ).Message( ) & ": " & root )
+    end if
+    dim as long written = 0
+    for i as long = 0 to plan.Count( ) - 1
+        dim as ustring target = root & "/" & plan[i].rel
+        dim as string parentRel = ""
+        dim as int32 sl = instrrev( plan[i].rel, "/" )
+        if plan[i].isDir then
+            parentRel = plan[i].rel
+        elseif sl > 0 then
+            parentRel = left( plan[i].rel, sl - 1 )
+        end if
+        if len( parentRel ) > 0 then
+            dim as ustring pdir = root & "/" & parentRel
+            if fs.IsDir( pdir ) = false then
+                dim as fs.FsResultBool mk = fs.CreateDirAll( pdir )
+                if mk.IsOk( ) = false then return ArcFail( ARC_IO, plan[i].rel, mk.Failure( ).Message( ) )
+            end if
+        end if
+        if plan[i].isDir then continue for
+        dim as Array( of ubyte ) bytes_
+        dim as long n = clng( plan[i].size )
+        if n > 0 then
+            bytes_.Reserve( n )
+            arc_memcpy( bytes_.Data( ), tarData.Data( ) + plan[i].offset, n )
+            bytes_.SetCount( n )
+        end if
+        dim as fs.FsResultBool w = fs.WriteAllBytes( target, bytes_ )
+        if w.IsOk( ) = false then return ArcFail( ARC_IO, plan[i].rel, w.Failure( ).Message( ) )
+        files.Push( plan[i].rel )
+        written += 1
+    next
+    return Ok( of long, ArchiveError )( written )
+end function
+
+'' EXTRACTTARGZ: read a .tar.gz (or .tgz) file, gunzip it within opts.Limits, extract it.
+public function ExtractTarGz( byref archivePath as const ustring, byref destDir as const ustring, _
+                              byref opts as const ExtractOptions, files as Array( of ustring ) ) as ArcResultLong
+    dim as Array( of ubyte ) packed
+    dim as fs.FsResultI64 rd = fs.ReadAllBytes( archivePath, packed )
+    if rd.IsOk( ) = false then return ArcFail( ARC_IO, "", rd.Failure( ).Message( ) & ": " & archivePath )
+    dim as Array( of ubyte ) tar_
+    dim as ArcResultLong g = Gunzip( packed, tar_, opts.Limits )
+    if g.IsOk( ) = false then return g
+    packed.Clear( )
+    return ExtractTar( tar_, destDir, opts, files )
+end function

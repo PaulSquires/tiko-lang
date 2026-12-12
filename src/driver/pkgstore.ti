@@ -1,0 +1,79 @@
+'' pkgstore.ti -- the package store: where fetched dependencies live (claude-docs
+'' docs/tiko-comparison/PACKAGES-0.2.1.md §5.5, phase K1).
+''
+'' THE STORE is TIKO_PKGSTORE, else <the user's cache>/tiko/pkg (DiskCache.UserCacheDir). When
+'' neither can be made, TKO1368 and a store below the project (<manifest dir>/out/pkgstore).
+''     _url/<64 hex>/            a url dependency, by its tree hash
+''     _git/<id path>/<rev>/     a git dependency, by its identity and commit
+''     <entry>.tree              the entry's verified tree id: written LAST, so an entry
+''                               without one is incomplete and is fetched again
+''     _tmp/                     downloads and extractions in progress, renamed in when verified
+''     _lock                     held while the store is written (build/lock.ti's lock)
+''
+'' A FETCH extracts into _tmp, hashes the tree with the package's own [package] exclude
+'' (treehash.ti), and moves it into place only when the hash is the one expected: a planted
+'' byte never reaches the store. Errors are reported here, against the dependency's name:
+'' TKO1364 hash, TKO1365 fetch, TKO1366 no git, TKO1367 archive.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+
+namespace Tko.Pkg
+
+'' The store's root, made if missing; "" when it cannot be (the caller warns TKO1368).
+declare function StoreRoot( byref fallback as string ) as string
+
+'' A url dependency's entry: <root>/_url/<the tree id's 64 hex digits>.
+declare function UrlEntryDir( byref root as string, byref tree as string ) as string
+'' A git dependency's entry: <root>/_git/<the identity's path>/<rev>.
+declare function GitEntryDir( byref root as string, byref gitId as string, byref rev as string ) as string
+'' Is the entry complete -- its .tree written -- and what does that say?
+declare function EntryTree( byref entryDir as string, byref tree as string ) as boolean
+
+'' The source a url or git dependency is fetched from: a relative file path (file:x, or a git
+'' path) is resolved against the declaring manifest's directory; anything else is as written.
+declare function SourceLocation( byref written as string, byref manifestDir as string ) as string
+
+'' Take and release the store's lock; false with TKO1365 when another tiko holds it too long.
+declare function StoreLockTake( byref ctx as Tko.CompilerContext, byref root as string, byref what as string ) as boolean
+declare sub StoreLockRelease( byref ctx as Tko.CompilerContext )
+
+'' Fetch a url dependency into its entry, verifying tree. True with the entry's directory:
+'' entryDir as given, or, given "", the url layout's (_url/<tree hex>).
+declare function FetchUrl _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
+      byref loc as string, byref tree as string, byref entryDir as string ) as boolean
+
+'' A git dependency: the commit a tag names (git ls-remote), false with TKO1365/1366. root is
+'' the store in use (StoreRoot, or LockStep's fallback): git's log goes below its _tmp.
+declare function GitResolveTag _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
+      byref loc as string, byref tag as string, byref rev as string ) as boolean
+
+'' Fetch a git dependency's commit into its entry (git clone + git archive). tree is the id to
+'' verify against, or "" to compute it (a first resolve); true with the entry and its id. A
+'' rev that names a tag object comes back as the commit it peels to.
+declare function FetchGit _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
+      byref loc as string, byref gitId as string, byref rev as string, byref tree as string, _
+      byref entryDir as string ) as boolean
+
+'' Re-hash an entry and compare it with its .tree (tiko fetch --verify): TKO1364 when not.
+'' PREBUILT NATIVES (K4): whether an entry has a target's asset (tree "" = any), the files
+'' every asset put in it, and the fetch of one asset into an entry (PACKAGES-0.2.1 §4.4).
+declare function NativeTarget( byref ctx as Tko.CompilerContext ) as string
+declare function NativeTree( byref entryDir as string, byref target as string, byref tree as string ) as boolean
+declare function SaveAsset _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref loc as string, byref outFile as string, _
+      byref why as string ) as boolean
+declare function NativeHave( byref entryDir as string, byref target as string, byref tree as string ) as boolean
+declare sub NativeFiles( byref entryDir as string, byref files as StrVec )
+declare function FetchNative _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, byref loc as string, _
+      byref tree as string, byref entryDir as string, byref target as string ) as boolean
+
+declare function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
+
+end namespace

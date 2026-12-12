@@ -1,0 +1,14 @@
+'' TKO1368: NO USABLE PACKAGE STORE. TIKO_PKGSTORE names a path below a file, which cannot be made
+'' (and wins over the user's cache): tiko warns and keeps one below the project, in out/pkgstore.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgd/k13/app1/main.tiko/store
+'' CLEAN: build/.pkgd/k13
+'' COPY: tests/packages/src => build/.pkgd/k13
+'' ARGS: --print-graph build/.pkgd/k13/app1/main.tiko
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: warning TKO1368: package store unavailable:
+'' EXPECT-OUT: url.h5c07f5722cd9.hello
+'' EXPECT-FILE: build/.pkgd/k13/app1/out/pkgstore/_url/5c07f5722cd9a3deb488d2ebc923ce7bf3315c2016068350abd2fd9043341f5c.tree
+'' EXPECT-FILE: build/.pkgd/k13/app1/out/pkgstore/_git/fx/scratch/2903c43750015f65e59c621dce589fed2141b44f.tree
+'' git's log goes below the fallback store's _tmp, never into the working directory.
+'' EXPECT-NO-FILE: git-1.log

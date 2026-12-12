@@ -1,0 +1,19 @@
+'' PACKAGES, PHASE K1 (claude-docs PACKAGES-0.2.1 §9): a project with a url dependency (greet,
+'' whose own manifest takes lexicon by a url relative to the place greet came from) and a git
+'' dependency by tag (scratch, from a git bundle: the tag's commit returns 42, HEAD 43) builds,
+'' links and runs. The packages land in TIKO_PKGSTORE, and tiko.lock pins all three. No network:
+'' file: urls and a bundle (src/contrib/packages/gen-pkgfixtures.py).
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/run/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/run/store
+'' CLEAN: build/.pkgt/run
+'' COPY: tests/packages/src => build/.pkgt/run
+'' ARGS: -target windows-x86_64 build/.pkgt/run/app1/main.tiko -o build/.pkgt/run/app1.exe
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.pkgt/run/app1/tiko.lock :: id = "git:fx/scratch"\nkind = "git"
+'' EXPECT-FILE-HAS: build/.pkgt/run/app1/tiko.lock :: deps = ["lex=url:ba1f5acc1ba6"]
+'' EXPECT-FILE-HAS: build/.pkgt/run/app1/tiko.lock :: rev = "2903c43750015f65e59c621dce589fed2141b44f"
+'' RUN: build/.pkgt/run/app1.exe
+'' EXPECT-RUN-OUT: hello from greet, word
+'' EXPECT-RUN-OUT: 42

@@ -1,0 +1,18 @@
+'' RUN: std/archive (claude-docs PACKAGES-0.2.1 §7.3, phase K0) -- raw DEFLATE at levels 0, 1,
+'' 6, 9 and the fixed, Huffman-only and RLE strategies (stored blocks past 65535 bytes, length
+'' 258 runs, a distance of 32768); gzip with every optional header field and two members; tar
+'' in pax (a global header, long names), GNU ('L') and ustar (the prefix field) forms extracted
+'' with --strip 1; and each refusal by its code: a match before any output, block type 3, a
+'' stored length against its complement, an over-subscribed code, truncation, CRC-32 and
+'' size, a foreign method, trailing data, links, a FIFO, '..', an absolute path, a case clash,
+'' a name twice, a file and a directory at one path, Windows device names, a backslash, a
+'' trailing dot, a colon, a name that is not UTF-8, the entry and byte limits, a bad header
+'' checksum -- a refused archive writing nothing. Every expected value is Python's
+'' (src/contrib/archive/gen-archtest.py writes tests/codegen/src/archive/).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-archive.tiko -o tests/codegen/stdarchive.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdarchive.exe
+'' RUN: tests/codegen/stdarchive.exe
+'' EXPECT-RUN-OUT: ok

@@ -1,0 +1,12 @@
+'' 'tiko fetch': the lock step alone. It writes tiko.lock and prints each package, by id, with
+'' its tree id and store directory.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/fetch/store
+'' CLEAN: build/.pkgt/fetch
+'' COPY: tests/packages/src => build/.pkgt/fetch
+'' ARGS: fetch --manifest build/.pkgt/fetch/app1
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT-SEQ: git:fx/scratch  sha256-tree1:de57ba6fef62b628e8bc5ee4c913c9635d2fcd8eaf29f844c753cef364400f36
+'' EXPECT-OUT-SEQ: url:5c07f5722cd9  sha256-tree1:5c07f5722cd9a3deb488d2ebc923ce7bf3315c2016068350abd2fd9043341f5c
+'' EXPECT-OUT-SEQ: url:ba1f5acc1ba6  sha256-tree1:ba1f5acc1ba64ac014529e444213e54094b0e778c049597b4cb86bdcdf773be9
+'' EXPECT-FILE: build/.pkgt/fetch/app1/tiko.lock

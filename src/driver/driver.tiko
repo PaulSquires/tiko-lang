@@ -38,6 +38,7 @@
 #include once "types/udtlayout.ti"
 #include once "types/vtable.ti"
 #include once "driver/scan.ti"
+#include once "driver/pkgdump.ti"
 
 namespace Tko
 
@@ -800,8 +801,7 @@ function Run _
     '' are computed on demand from 'target' and no layout is cached.
     ctx.types.Attach( @ctx.names, Tko.TargetLayoutFor( ctx.options.target ) )
 
-    '' THE EDITOR SCAN (src/driver/scan.tiko): into the caller's result when parser.dll
-    '' asked, into this one -- to be printed -- for '--dump-scan'.
+    '' THE EDITOR SCAN (src/driver/scan.tiko): into parser.dll's result, or into this one for '--dump-scan'.
     dim as Tko.Scan.ScanResult localScan
     if scanOut <> nullptr then
         ctx.scan = scanOut
@@ -827,7 +827,8 @@ function Run _
         print Tko.Cmdline.HelpText( ctx.options.helpCategory );
         return Tko.DiagOut.Finish( ctx, Tko.EXIT_OK )
     end if
-    '' ...and so does --clean-module-cache, which takes no input (ADR 0017 §21).
+    '' ...and so do --clean-module-cache (ADR 0017 §21) and the package dumps, which take no input.
+    if len( ctx.options.pkgDump ) > 0 then return Tko.DiagOut.Finish( ctx, Tko.Pkg.DumpRun( ctx ) )
     if ctx.options.cleanModuleCache then
         print Tko.Modules.CleanModuleCache( ctx );
         return Tko.DiagOut.Finish( ctx, Tko.EXIT_OK )
@@ -839,8 +840,7 @@ function Run _
         return Tko.DiagOut.Finish( ctx, Tko.CImportDriver.Run( ctx, ptl.clangExe ) )
     end if
 
-    '' THE VERIFIER'S FIXTURES take no input (mir/verifytest.tiko): EXIT_ICE unless every
-    '' one was judged as expected.
+    '' THE VERIFIER'S FIXTURES take no input (mir/verifytest.tiko): EXIT_ICE unless all are as expected.
     if ctx.options.verifySelfTest then
         dim as string vst = Tko.Mir.VerifySelfTest( ctx.names )
         print vst;

@@ -1,0 +1,53 @@
+'' semver.ti -- package versions and the requirements a manifest writes for them
+'' (claude-docs docs/tiko-comparison/PACKAGES-0.2.1.md §3.1, P8).
+''
+'' A VERSION is SemVer 2.0.0: MAJOR.MINOR.PATCH, an optional '-' pre-release of dot-separated
+'' identifiers, an optional '+' build that is kept as written and never compared. No leading
+'' 'v', no leading zero in a number or a numeric pre-release identifier.
+''
+'' A REQUIREMENT is one of:
+''     "1", "1.2", "1.2.3"   at least that version, in the same COMPATIBILITY CLASS
+''     "=1.2.3"              exactly that version (an application's root manifest only;
+''                           the caller enforces where it may appear)
+'' The class is the major for 1.0.0 and up, the minor for 0.x, the patch for 0.0.x -- Cargo's
+'' caret rule: "0.3" is 0.3.0 up to 0.4.0, "0.0.3" is 0.0.3 alone. A pre-release version
+'' matches only a requirement whose own minimum is a pre-release of the same MAJOR.MINOR.PATCH
+'' (or an exact one), so "1.2" never selects 1.3.0-beta.
+
+#pragma once
+
+#include once "tko.ti"
+
+namespace Tko.Pkg
+
+type SemVer
+    as int64   major
+    as int64   minor
+    as int64   patch
+    as string  pre          '' the pre-release identifiers, dot-separated; "" for a release
+    as string  build        '' the build metadata as written; ignored by every comparison
+end type
+
+type SemReq
+    as SemVer  min_
+    as boolean exact        '' "=1.2.3"
+    as int32   parts        '' how many of MAJOR.MINOR.PATCH were written: 1, 2 or 3
+end type
+
+'' Parse a version. False with the reason in err_.
+declare function SemverParse( byref text_ as string, byref v as SemVer, byref err_ as string ) as boolean
+'' The version as text, build metadata included.
+declare function SemverText( byref v as SemVer ) as string
+'' -1, 0 or 1, by SemVer 2.0.0 §11 precedence (build metadata ignored).
+declare function SemverCompare( byref a as SemVer, byref b as SemVer ) as int32
+'' Do a and b share a compatibility class (one may stand in for the other under MVS)?
+declare function SemverSameClass( byref a as SemVer, byref b as SemVer ) as boolean
+
+'' Parse a requirement. False with the reason in err_.
+declare function SemreqParse( byref text_ as string, byref r as SemReq, byref err_ as string ) as boolean
+'' The requirement as text, in its canonical spelling ("1.2", "=1.2.3").
+declare function SemreqText( byref r as SemReq ) as string
+'' Does v satisfy r?
+declare function SemreqMatches( byref r as SemReq, byref v as SemVer ) as boolean
+
+end namespace

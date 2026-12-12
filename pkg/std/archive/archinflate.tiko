@@ -1,0 +1,430 @@
+#module "archive"
+#import "std/containers"
+#import "std/outcome"
+#import "std/hash"
+using containers
+using outcome
+'' std/archive: archinflate -- DEFLATE (RFC 1951) and gzip (RFC 1952).
+
+extern "C"
+    declare function arc_memcpy alias "memcpy" _
+        ( byval d as any ptr, byval s as const any ptr, byval n as uinteger ) as any ptr
+end extern
+
+const ARC_MAXBITS = 15          '' the longest code DEFLATE allows
+const ARC_MAXLCODES = 286       '' literal/length codes a dynamic block may declare
+const ARC_MAXDCODES = 30        '' distance codes
+const ARC_FIXLCODES = 288       '' literal/length codes of the fixed block
+
+'' A canonical Huffman code: how many codes of each length, and the symbols in code order.
+type ArcHuff
+    as int16 count(0 to ARC_MAXBITS)
+    as int16 symbol(0 to ARC_FIXLCODES - 1)
+end type
+
+type ArcInflater
+    as const ubyte ptr src
+    as longint srcLen
+    as longint pos_             '' next input byte
+    as uint32  bitbuf
+    as int32   bitcnt
+    as ubyte ptr outp           '' the output so far: outCount bytes of outCap
+    as longint outCount
+    as longint outCap
+    as longint maxOut
+    as ArchiveErrorCode code    '' ARC_OK while all is well
+    as string  why
+end type
+
+private sub Fail_( byref s as ArcInflater, byval c as ArchiveErrorCode, byref why as string )
+    if s.code = ARC_OK then
+        s.code = c
+        s.why = why
+    end if
+end sub
+
+'' n bits (0..16), first bit lowest. Past the end of the input: 0 and ARC_TRUNCATED.
+private function Bits_( byref s as ArcInflater, byval n as int32 ) as uint32
+    dim as uint32 v = s.bitbuf
+    while s.bitcnt < n
+        if s.pos_ >= s.srcLen then
+            Fail_( s, ARC_TRUNCATED, "the DEFLATE stream ends early" )
+            return 0
+        end if
+        v or= cast( uint32, s.src[s.pos_] ) shl s.bitcnt
+        s.pos_ += 1
+        s.bitcnt += 8
+    wend
+    s.bitbuf = v shr n
+    s.bitcnt -= n
+    return v and ((cast( uint32, 1 ) shl n) - 1)
+end function
+
+private function Room_( byref s as ArcInflater, byval more as longint ) as boolean
+    dim as longint need = s.outCount + more
+    if need <= s.outCap then return true
+    if need > s.maxOut then
+        Fail_( s, ARC_TOO_LARGE, "the data unpacks to more than " & s.maxOut & " bytes" )
+        return false
+    end if
+    dim as longint cap = iif( s.outCap < 65536, 65536, s.outCap * 2 )
+    while cap < need
+        cap *= 2
+    wend
+    if cap > s.maxOut then cap = s.maxOut
+    dim as ubyte ptr p = reallocate( s.outp, cap )
+    if p = nullptr then
+        Fail_( s, ARC_TOO_LARGE, "out of memory at " & cap & " bytes" )
+        return false
+    end if
+    s.outp = p
+    s.outCap = cap
+    return true
+end function
+
+'' A stored block: the rest of the current byte is dropped, then LEN and its complement.
+private sub Stored_( byref s as ArcInflater )
+    s.bitbuf = 0
+    s.bitcnt = 0
+    if s.pos_ + 4 > s.srcLen then
+        Fail_( s, ARC_TRUNCATED, "a stored block's length is cut off" )
+        exit sub
+    end if
+    dim as uint32 n = s.src[s.pos_] or (cast( uint32, s.src[s.pos_ + 1] ) shl 8)
+    dim as uint32 nc = s.src[s.pos_ + 2] or (cast( uint32, s.src[s.pos_ + 3] ) shl 8)
+    s.pos_ += 4
+    if n <> ((not nc) and &hFFFF) then
+        Fail_( s, ARC_CORRUPT, "a stored block's length does not match its complement" )
+        exit sub
+    end if
+    if s.pos_ + n > s.srcLen then
+        Fail_( s, ARC_TRUNCATED, "a stored block is cut off" )
+        exit sub
+    end if
+    if Room_( s, n ) = false then exit sub
+    if n > 0 then arc_memcpy( s.outp + s.outCount, s.src + s.pos_, n )
+    s.outCount += n
+    s.pos_ += n
+end sub
+
+'' Build h from n code lengths. 0 for a complete code, > 0 for an incomplete one, < 0 for an
+'' over-subscribed one (lengths that no prefix code can have).
+private function Construct_( byref h as ArcHuff, byval lengths as const int16 ptr, byval n as int32 ) as int32
+    for l as int32 = 0 to ARC_MAXBITS
+        h.count(l) = 0
+    next
+    for sym as int32 = 0 to n - 1
+        h.count(lengths[sym]) += 1
+    next
+    if h.count(0) = n then return 0             '' no codes: complete, and never decoded from
+    dim as int32 left_ = 1
+    for l as int32 = 1 to ARC_MAXBITS
+        left_ shl= 1
+        left_ -= h.count(l)
+        if left_ < 0 then return left_
+    next
+    dim as int16 offs(0 to ARC_MAXBITS)
+    offs(1) = 0
+    for l as int32 = 1 to ARC_MAXBITS - 1
+        offs(l + 1) = offs(l) + h.count(l)
+    next
+    for sym as int32 = 0 to n - 1
+        if lengths[sym] <> 0 then
+            h.symbol(offs(lengths[sym])) = sym
+            offs(lengths[sym]) += 1
+        end if
+    next
+    return left_
+end function
+
+'' One symbol, a bit at a time: the canonical code of each length is consecutive, so the
+'' code read so far is in range for this length or a longer one is needed.
+private function Decode_( byref s as ArcInflater, byref h as ArcHuff ) as int32
+    dim as int32 code = 0, first = 0, index = 0
+    for l as int32 = 1 to ARC_MAXBITS
+        code or= Bits_( s, 1 )
+        if s.code <> ARC_OK then return -1
+        dim as int32 cnt = h.count(l)
+        if code - cnt < first then return h.symbol(index + (code - first))
+        index += cnt
+        first += cnt
+        first shl= 1
+        code shl= 1
+    next
+    Fail_( s, ARC_CORRUPT, "a Huffman code is not in the table" )
+    return -1
+end function
+
+'' The literal/length and distance symbols of one block, until end-of-block (256).
+private sub Codes_( byref s as ArcInflater, byref lencode as ArcHuff, byref distcode as ArcHuff )
+    static as const int16 lbase(0 to 28) = { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, _
+                                             35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 }
+    static as const int16 lext(0 to 28) = { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, _
+                                            3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }
+    static as const int32 dbase(0 to 29) = { 1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, _
+                                             257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, _
+                                             8193, 12289, 16385, 24577 }
+    static as const int16 dext(0 to 29) = { 0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, _
+                                            7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13 }
+    do
+        dim as int32 sym = Decode_( s, lencode )
+        if s.code <> ARC_OK then exit sub
+        if sym < 256 then
+            if Room_( s, 1 ) = false then exit sub
+            s.outp[s.outCount] = sym
+            s.outCount += 1
+        elseif sym = 256 then
+            exit sub
+        else
+            sym -= 257
+            if sym >= 29 then
+                Fail_( s, ARC_CORRUPT, "an invalid length code" )
+                exit sub
+            end if
+            dim as int32 length_ = lbase(sym) + Bits_( s, lext(sym) )
+            dim as int32 dsym = Decode_( s, distcode )
+            if s.code <> ARC_OK then exit sub
+            if dsym >= 30 then
+                Fail_( s, ARC_CORRUPT, "an invalid distance code" )
+                exit sub
+            end if
+            dim as int32 dist = dbase(dsym) + Bits_( s, dext(dsym) )
+            if s.code <> ARC_OK then exit sub
+            if dist > s.outCount then
+                Fail_( s, ARC_CORRUPT, "a distance too far back" )
+                exit sub
+            end if
+            if Room_( s, length_ ) = false then exit sub
+            '' Byte by byte: a copy may overlap what it is writing (distance < length).
+            dim as ubyte ptr d = s.outp + s.outCount
+            dim as const ubyte ptr f = d - dist
+            for k as int32 = 0 to length_ - 1
+                d[k] = f[k]
+            next
+            s.outCount += length_
+        end if
+    loop
+end sub
+
+private sub Fixed_( byref s as ArcInflater )
+    dim as int16 lengths(0 to ARC_FIXLCODES - 1)
+    for sym as int32 = 0 to 143 : lengths(sym) = 8 : next
+    for sym as int32 = 144 to 255 : lengths(sym) = 9 : next
+    for sym as int32 = 256 to 279 : lengths(sym) = 7 : next
+    for sym as int32 = 280 to 287 : lengths(sym) = 8 : next
+    dim as ArcHuff lencode, distcode
+    Construct_( lencode, @lengths(0), ARC_FIXLCODES )
+    for sym as int32 = 0 to ARC_MAXDCODES - 1 : lengths(sym) = 5 : next
+    Construct_( distcode, @lengths(0), ARC_MAXDCODES )
+    Codes_( s, lencode, distcode )
+end sub
+
+private sub Dynamic_( byref s as ArcInflater )
+    static as const int16 order(0 to 18) = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 }
+    dim as int16 lengths(0 to ARC_MAXLCODES + ARC_MAXDCODES - 1)
+    dim as int32 nlen = Bits_( s, 5 ) + 257
+    dim as int32 ndist = Bits_( s, 5 ) + 1
+    dim as int32 ncode = Bits_( s, 4 ) + 4
+    if s.code <> ARC_OK then exit sub
+    if (nlen > ARC_MAXLCODES) orelse (ndist > ARC_MAXDCODES) then
+        Fail_( s, ARC_CORRUPT, "a dynamic block declares too many codes" )
+        exit sub
+    end if
+    for k as int32 = 0 to ncode - 1
+        lengths(order(k)) = Bits_( s, 3 )
+    next
+    for k as int32 = ncode to 18
+        lengths(order(k)) = 0
+    next
+    if s.code <> ARC_OK then exit sub
+    dim as ArcHuff lencode, distcode
+    if Construct_( lencode, @lengths(0), 19 ) <> 0 then
+        Fail_( s, ARC_CORRUPT, "the code-length code is not complete" )
+        exit sub
+    end if
+    dim as int32 idx = 0
+    while idx < nlen + ndist
+        dim as int32 sym = Decode_( s, lencode )
+        if s.code <> ARC_OK then exit sub
+        if sym < 16 then
+            lengths(idx) = sym
+            idx += 1
+        else
+            dim as int32 len_ = 0
+            dim as int32 rep
+            if sym = 16 then
+                if idx = 0 then
+                    Fail_( s, ARC_CORRUPT, "a repeat with no length before it" )
+                    exit sub
+                end if
+                len_ = lengths(idx - 1)
+                rep = 3 + Bits_( s, 2 )
+            elseif sym = 17 then
+                rep = 3 + Bits_( s, 3 )
+            else
+                rep = 11 + Bits_( s, 7 )
+            end if
+            if s.code <> ARC_OK then exit sub
+            if idx + rep > nlen + ndist then
+                Fail_( s, ARC_CORRUPT, "code lengths repeat past their end" )
+                exit sub
+            end if
+            for k as int32 = 1 to rep
+                lengths(idx) = len_
+                idx += 1
+            next
+        end if
+    wend
+    if lengths(256) = 0 then
+        Fail_( s, ARC_CORRUPT, "no code for the end of the block" )
+        exit sub
+    end if
+    '' An incomplete code is allowed only when it is a single code: one used symbol.
+    dim as int32 err_ = Construct_( lencode, @lengths(0), nlen )
+    if (err_ < 0) orelse ((err_ > 0) andalso (nlen - lencode.count(0) <> 1)) then
+        Fail_( s, ARC_CORRUPT, "the literal/length code is not a prefix code" )
+        exit sub
+    end if
+    err_ = Construct_( distcode, @lengths(nlen), ndist )
+    if (err_ < 0) orelse ((err_ > 0) andalso (ndist - distcode.count(0) <> 1)) then
+        Fail_( s, ARC_CORRUPT, "the distance code is not a prefix code" )
+        exit sub
+    end if
+    Codes_( s, lencode, distcode )
+end sub
+
+'' Inflate src[0 .. n-1] onto s's output. Returns the input bytes the stream used; on failure
+'' s.code says why.
+private function Run_( byref s as ArcInflater ) as longint
+    dim as uint32 last_
+    do
+        last_ = Bits_( s, 1 )
+        dim as uint32 typ = Bits_( s, 2 )
+        if s.code <> ARC_OK then exit do
+        select case typ
+        case 0 : Stored_( s )
+        case 1 : Fixed_( s )
+        case 2 : Dynamic_( s )
+        case else : Fail_( s, ARC_CORRUPT, "a block of the reserved type 3" )
+        end select
+        if s.code <> ARC_OK then exit do
+    loop until last_ = 1
+    return s.pos_                '' the partial last byte belongs to the stream
+end function
+
+private sub Init_( byref s as ArcInflater, byval p as const ubyte ptr, byval n as longint, byval maxOut as longint )
+    s.src = p
+    s.srcLen = n
+    s.pos_ = 0
+    s.bitbuf = 0
+    s.bitcnt = 0
+    s.outp = nullptr
+    s.outCount = 0
+    s.outCap = 0
+    s.maxOut = maxOut
+    s.code = ARC_OK
+    s.why = ""
+end sub
+
+'' Append s's output to out_ and release it.
+private sub Deliver_( byref s as ArcInflater, out_ as Array( of ubyte ) )
+    if s.outCount > 0 then
+        dim as long base_ = out_.Count( )
+        out_.Reserve( base_ + s.outCount )
+        arc_memcpy( out_.Data( ) + base_, s.outp, s.outCount )
+        out_.SetCount( base_ + s.outCount )
+    end if
+    if s.outp <> nullptr then deallocate( s.outp )
+    s.outp = nullptr
+end sub
+
+'' INFLATE: the raw DEFLATE stream in src (no zlib or gzip framing), appended to out_.
+'' The result is the number of bytes appended.
+public function Inflate overload ( src as Array( of ubyte ), out_ as Array( of ubyte ), byref lim as const ArchiveLimits ) as ArcResultLong
+    dim as ArcInflater s
+    Init_( s, src.Data( ), src.Count( ), lim.MaxBytes )
+    Run_( s )
+    if s.code <> ARC_OK then
+        if s.outp <> nullptr then deallocate( s.outp )
+        return ArcFail( s.code, "", s.why )
+    end if
+    dim as long n = s.outCount
+    Deliver_( s, out_ )
+    return Ok( of long, ArchiveError )( n )
+end function
+
+public function Inflate overload ( src as Array( of ubyte ), out_ as Array( of ubyte ) ) as ArcResultLong
+    dim as ArchiveLimits lim
+    return Inflate( src, out_, lim )
+end function
+
+private function LE32_( byval p as const ubyte ptr ) as uint32
+    return p[0] or (cast( uint32, p[1] ) shl 8) or (cast( uint32, p[2] ) shl 16) or (cast( uint32, p[3] ) shl 24)
+end function
+
+'' GUNZIP: every gzip member in src, one after another, appended to out_; each member's CRC-32
+'' and length are checked. The result is the number of bytes appended.
+public function Gunzip overload ( src as Array( of ubyte ), out_ as Array( of ubyte ), byref lim as const ArchiveLimits ) as ArcResultLong
+    dim as const ubyte ptr p = src.Data( )
+    dim as longint n = src.Count( )
+    dim as longint at = 0
+    dim as longint total = 0
+    dim as int32 member = 0
+    do
+        if n - at < 18 then return ArcFail( ARC_TRUNCATED, "", "a gzip member is shorter than its header and trailer" )
+        if (p[at] <> 31) orelse (p[at + 1] <> 139) then return ArcFail( ARC_CORRUPT, "", "not gzip data (no 1F 8B signature)" )
+        if p[at + 2] <> 8 then return ArcFail( ARC_UNSUPPORTED, "", "gzip compression method " & p[at + 2] & " (only 8, DEFLATE)" )
+        dim as uint32 flg = p[at + 3]
+        if (flg and &hE0) <> 0 then return ArcFail( ARC_CORRUPT, "", "reserved gzip flag bits are set" )
+        dim as longint h = at + 10
+        if (flg and 4) <> 0 then                                  '' FEXTRA
+            if h + 2 > n then return ArcFail( ARC_TRUNCATED, "", "the gzip extra field is cut off" )
+            h += 2 + (p[h] or (cast( uint32, p[h + 1] ) shl 8))
+        end if
+        for k as int32 = 0 to 1                                    '' FNAME, FCOMMENT: zero-terminated
+            dim as uint32 bit_ = iif( k = 0, 8, 16 )
+            if (flg and bit_) <> 0 then
+                while (h < n) andalso (p[h] <> 0)
+                    h += 1
+                wend
+                h += 1
+            end if
+        next
+        if (flg and 2) <> 0 then h += 2                           '' FHCRC
+        if h > n then return ArcFail( ARC_TRUNCATED, "", "the gzip header is cut off" )
+        dim as ArcInflater s
+        Init_( s, p + h, n - h, lim.MaxBytes - total )
+        dim as longint used = Run_( s )
+        if s.code <> ARC_OK then
+            if s.outp <> nullptr then deallocate( s.outp )
+            return ArcFail( s.code, "", s.why )
+        end if
+        h += used
+        if h + 8 > n then
+            if s.outp <> nullptr then deallocate( s.outp )
+            return ArcFail( ARC_TRUNCATED, "", "the gzip trailer is cut off" )
+        end if
+        dim as hash.Crc32 crc
+        if s.outCount > 0 then crc.Update( s.outp, s.outCount )
+        dim as uint32 want = LE32_( p + h )
+        dim as uint32 size_ = LE32_( p + h + 4 )
+        if (crc.Sum32( ) <> want) orelse (size_ <> cast( uint32, s.outCount and &hFFFFFFFF )) then
+            if s.outp <> nullptr then deallocate( s.outp )
+            return ArcFail( ARC_CHECKSUM, "", "gzip member " & (member + 1) & ": the CRC-32 or length does not match" )
+        end if
+        total += s.outCount
+        Deliver_( s, out_ )
+        at = h + 8
+        member += 1
+        if at >= n then exit do
+        if (n - at < 2) orelse (p[at] <> 31) orelse (p[at + 1] <> 139) then
+            return ArcFail( ARC_CORRUPT, "", "data after the last gzip member" )
+        end if
+    loop
+    return Ok( of long, ArchiveError )( clng( total ) )
+end function
+
+public function Gunzip overload ( src as Array( of ubyte ), out_ as Array( of ubyte ) ) as ArcResultLong
+    dim as ArchiveLimits lim
+    return Gunzip( src, out_, lim )
+end function

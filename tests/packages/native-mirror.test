@@ -1,0 +1,19 @@
+'' PACKAGES K4, THE MIRROR: the index's config.toml names mirror/. paulsquires/gone's origin
+'' archive does not exist, so its source comes from mirror/paulsquires.gone-1.0.0/; nat's
+'' windows asset, deleted from its origin, comes from the mirror too. The tree decides either
+'' way, and the lock keeps the origin.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/mir/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/mir/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/mir/nidx
+'' CLEAN: build/.pkgt/mir
+'' COPY: tests/packages/src => build/.pkgt/mir
+'' WRITE: build/.pkgt/mir/nidx/archives/nat-1.0.0-windows-x86_64.tar.gz :: not a tar.gz any more
+'' STEP: fetch --manifest build/.pkgt/mir/nx/natapp
+'' ARGS: -target windows-x86_64 build/.pkgt/mir/nx/goneapp/main.tiko -o build/.pkgt/mir/goneapp.exe
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.pkgt/mir/store/paulsquires/nat/1.0.0/lib/nat_windows_x86_64.txt :: native library for windows-x86_64
+'' EXPECT-FILE-HAS: build/.pkgt/mir/nx/goneapp/tiko.lock :: source = "archives/paulsquires-gone-1.0.0.tar.gz"
+'' RUN: build/.pkgt/mir/goneapp.exe
+'' EXPECT-RUN-OUT: gone 1.0.0, from the mirror

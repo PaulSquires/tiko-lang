@@ -50,6 +50,7 @@ RANGES = [
     (1330, 1339, "Error propagation"),
     (1340, 1349, "Strict files"),
     (1350, 1359, "For each element types"),
+    (1360, 1379, "Packages"),
 ]
 
 

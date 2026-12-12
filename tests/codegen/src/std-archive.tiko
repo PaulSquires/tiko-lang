@@ -1,0 +1,223 @@
+'' std/archive (claude-docs docs/tiko-comparison/PACKAGES-0.2.1.md §7.3, phase K0): every
+'' vector in tests/codegen/src/archive/vectors.txt, generated with the expected values by
+'' src/contrib/archive/gen-archtest.py from Python's zlib, gzip, tarfile and hashlib.
+''   inflate / gunzip   the bytes and their SHA-256, or the error code
+''   tar                extract (with the vector's strip and limits) into build/.archive-test,
+''                      then hash what was WRITTEN, read back from disk; a refused archive
+''                      must leave the directory empty
+''   path               CheckPath's verdict
+'' Run from the repository's root, as the test runner does. Prints "ok" and nothing else.
+#import "std/archive"
+#import "std/containers"
+#import "std/hash"
+#import "std/fs"
+using containers
+
+dim shared as int32 fails = 0
+dim shared as int32 cases = 0
+
+sub Check( byref what as string, byval ok as boolean )
+    cases += 1
+    if ok = false then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+function CodeName( byval c as archive.ArchiveErrorCode ) as string
+    select case c
+    case archive.ARC_OK          : return "ARC_OK"
+    case archive.ARC_TRUNCATED   : return "ARC_TRUNCATED"
+    case archive.ARC_CORRUPT     : return "ARC_CORRUPT"
+    case archive.ARC_CHECKSUM    : return "ARC_CHECKSUM"
+    case archive.ARC_UNSUPPORTED : return "ARC_UNSUPPORTED"
+    case archive.ARC_TOO_LARGE   : return "ARC_TOO_LARGE"
+    case archive.ARC_UNSAFE_PATH : return "ARC_UNSAFE_PATH"
+    case archive.ARC_LINK        : return "ARC_LINK"
+    case archive.ARC_IO          : return "ARC_IO"
+    end select
+    return "?"
+end function
+
+function Unhex( byref h as string ) as string
+    if h = "-" then return ""
+    dim as string s = space( len( h ) \ 2 )
+    for i as int32 = 0 to len( s ) - 1
+        s[i] = valint( "&h" & mid( h, i * 2 + 1, 2 ) )
+    next
+    return s
+end function
+
+function Words( byref ln as string ) as Array( of string )
+    dim as Array( of string ) w
+    dim as int32 st = 1
+    while st <= len( ln )
+        dim as int32 sp = instr( st, ln, " " )
+        if sp = 0 then sp = len( ln ) + 1
+        if sp > st then w.Push( mid( ln, st, sp - st ) )
+        st = sp + 1
+    wend
+    return w
+end function
+
+const DIR_ = "tests/codegen/src/archive/"
+const OUTDIR = "build/.archive-test"
+
+'' One inflate or gunzip vector.
+sub Stream( byref w as Array( of string ) )
+    dim as Array( of ubyte ) src, out_
+    var rd = fs.ReadAllBytes( DIR_ & w[1], src )
+    if rd.IsOk( ) = false then
+        Check( w[1] & ": cannot read the fixture", false )
+        exit sub
+    end if
+    dim as archive.ArchiveLimits lim
+    dim as int32 at = 2
+    if w[0] = "inflatecap" then
+        lim.MaxBytes = vallng( w[2] )
+        at = 3
+    end if
+    dim as archive.ArcResultLong r
+    if w[0] = "gunzip" then r = archive.Gunzip( src, out_, lim ) else r = archive.Inflate( src, out_, lim )
+    if w[at] = "ok" then
+        if r.IsOk( ) = false then
+            Check( w[1] & ": " & r.Failure( ).Message( ), false )
+            exit sub
+        end if
+        Check( w[1] & ": the result is the length", r.Value( ) = out_.Count( ) )
+        Check( w[1] & ": length " & out_.Count( ) & ", want " & w[at + 1], out_.Count( ) = valint( w[at + 1] ) )
+        Check( w[1] & ": SHA-256", hash.DigestHex( hash.HASH_SHA256, out_ ) = w[at + 2] )
+    else
+        if r.IsOk( ) then
+            Check( w[1] & ": succeeded, want " & w[at + 1], false )
+        else
+            Check( w[1] & ": " & CodeName( r.Failure( ).Code( ) ) & ", want " & w[at + 1] & " (" & r.Failure( ).Message( ) & ")", _
+                   CodeName( r.Failure( ).Code( ) ) = w[at + 1] )
+        end if
+    end if
+end sub
+
+'' Everything below dir, as "<sha256>  <path>\n" sorted by path: what was written.
+function Listing( byref root as string, byref files as Array( of ustring ), byref n as int32 ) as string
+    dim as Array( of string ) rels
+    for i as int32 = 0 to files.Count( ) - 1
+        dim as string p = files[i]
+        rels.Push( p )
+    next
+    Sort( rels )
+    dim as string all_ = ""
+    for i as int32 = 0 to rels.Count( ) - 1
+        dim as Array( of ubyte ) b
+        var rd = fs.ReadAllBytes( root & "/" & rels[i], b )
+        if rd.IsOk( ) = false then return "unreadable " & rels[i]
+        all_ &= hash.DigestHex( hash.HASH_SHA256, b ) & "  " & rels[i] & chr( 10 )
+    next
+    n = rels.Count( )
+    return hash.DigestHex( hash.HASH_SHA256, all_ )
+end function
+
+'' How many files are below dir (refused archives must write none).
+function CountFiles( byref root as string ) as int32
+    dim as int32 n = 0
+    if fs.IsDir( root ) = false then return 0
+    for each e in fs.WalkDir( root )
+        if e.IsOk( ) andalso e.Value( ).IsFile( ) then n += 1
+    next
+    return n
+end function
+
+sub Tar( byref w as Array( of string ) )
+    dim as string dest = OUTDIR & "/" & w[1]
+    if fs.IsDir( dest ) then
+        var rm = fs.RemoveDirAll( dest )
+        if rm.IsOk( ) = false then print "cannot clear "; dest
+    end if
+    dim as archive.ExtractOptions opts
+    opts.StripComponents = valint( w[2] )
+    opts.Limits.MaxEntries = valint( w[3] )
+    opts.Limits.MaxBytes = vallng( w[4] )
+    dim as Array( of ustring ) files
+    dim as archive.ArcResultLong r = archive.ExtractTarGz( DIR_ & w[1], dest, opts, files )
+    if w[5] = "ok" then
+        if r.IsOk( ) = false then
+            Check( w[1] & ": " & r.Failure( ).Message( ), false )
+            exit sub
+        end if
+        dim as int32 n = 0
+        dim as string h = Listing( dest, files, n )
+        Check( w[1] & ": " & n & " files, want " & w[6], n = valint( w[6] ) )
+        Check( w[1] & ": the result counts the files", r.Value( ) = n )
+        Check( w[1] & ": the files' SHA-256 listing", h = w[7] )
+        Check( w[1] & ": nothing written but the files", CountFiles( dest ) = n )
+    else
+        if r.IsOk( ) then
+            Check( w[1] & ": succeeded, want " & w[6], false )
+        else
+            Check( w[1] & ": " & CodeName( r.Failure( ).Code( ) ) & ", want " & w[6] & " (" & r.Failure( ).Message( ) & ")", _
+                   CodeName( r.Failure( ).Code( ) ) = w[6] )
+        end if
+        Check( w[1] & ": a refused archive writes nothing", CountFiles( dest ) = 0 )
+    end if
+end sub
+
+sub PathCase( byref w as Array( of string ) )
+    dim as string p = Unhex( w[1] )
+    dim as ustring why = archive.CheckPath( p )
+    if w[2] = "ok" then
+        Check( "path '" & p & "': " & why, len( why ) = 0 )
+    else
+        Check( "path '" & p & "' was accepted", len( why ) > 0 )
+    end if
+end sub
+
+dim as Array( of ustring ) lines_
+var rl = fs.ReadAllLines( DIR_ & "vectors.txt", lines_ )
+if rl.IsOk( ) = false then
+    print "FAIL cannot read vectors.txt"
+    end 1
+end if
+for i as int32 = 0 to lines_.Count( ) - 1
+    dim as string ln = lines_[i]
+    if (len( ln ) = 0) orelse (left( ln, 1 ) = "#") then continue for
+    dim as Array( of string ) w = Words( ln )
+    select case w[0]
+    case "inflate", "inflatecap", "gunzip" : Stream( w )
+    case "tar" : Tar( w )
+    case "path" : PathCase( w )
+    case else : Check( "unknown vector " & w[0], false )
+    end select
+next
+
+'' The reader on its own: a GitHub-style archive's members, pax global header skipped.
+scope
+    dim as Array( of ubyte ) gzbytes, tarbytes
+    var rd = fs.ReadAllBytes( DIR_ & "t-github.tar.gz", gzbytes )
+    var g = archive.Gunzip( gzbytes, tarbytes )
+    Check( "gunzip t-github", g.IsOk( ) )
+    dim as archive.TarReader tr
+    tr.Open( tarbytes.Data( ), tarbytes.Count( ) )
+    dim as int32 nfile = 0, ndir = 0
+    dim as string deep = ""
+    do
+        dim as archive.TarEntry e
+        var r = tr.NextEntry( e )
+        if r.IsOk( ) = false then
+            Check( "reader: " & r.Failure( ).Message( ), false )
+            exit do
+        end if
+        if r.Value( ) = false then exit do
+        if e.Kind = archive.TAR_FILE then nfile += 1
+        if e.Kind = archive.TAR_DIR then ndir += 1
+        if right( e.NameUtf8, 10 ) = "deep.tiko" then deep = e.NameUtf8
+        if right( e.NameUtf8, 10 ) = "/deep.tiko" then deep = e.NameUtf8
+    loop
+    Check( "reader: 7 files, got " & nfile, nfile = 7 )
+    Check( "reader: 2 directories, got " & ndir, ndir = 2 )
+    Check( "reader: the pax path of a long name, got '" & deep & "'", len( deep ) > 100 )
+end scope
+
+if fails = 0 then
+    print "ok"
+else
+    print fails; " of"; cases; " checks failed"
+end if

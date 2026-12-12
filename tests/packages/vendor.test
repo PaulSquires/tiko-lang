@@ -1,0 +1,21 @@
+'' PACKAGES K4, 'tiko vendor': natapp's locked packages copied into its vendor/, nat with both
+'' targets' natives, and vendor/tiko-vendor.toml written; from then on vendor/ is the
+'' project's store, so '--offline --locked' builds and runs from it and the lock is untouched.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/vnd/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/vnd/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/vnd/nidx
+'' CLEAN: build/.pkgt/vnd
+'' COPY: tests/packages/src => build/.pkgt/vnd
+'' STEP: vendor --manifest build/.pkgt/vnd/nx/natapp
+'' STEP-OUT: vendored 1 package into
+'' STEP: -target windows-x86_64 --offline --locked build/.pkgt/vnd/nx/natapp/main.tiko -o build/.pkgt/vnd/natapp.exe
+'' ARGS: fetch --offline --locked --manifest build/.pkgt/vnd/nx/natapp
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: nx/natapp/vendor/paulsquires/nat/1.0.0
+'' EXPECT-FILE-HAS: build/.pkgt/vnd/nx/natapp/vendor/paulsquires/nat/1.0.0/lib/nat_linux_x86_64.txt :: native library for linux-x86_64
+'' EXPECT-FILE-HAS: build/.pkgt/vnd/nx/natapp/vendor/paulsquires/nat/1.0.0.native-windows-x86_64 :: lib/nat_windows_x86_64.txt
+'' EXPECT-FILE-HAS: build/.pkgt/vnd/nx/natapp/vendor/tiko-vendor.toml :: Made by 'tiko vendor'
+'' RUN: build/.pkgt/vnd/natapp.exe
+'' EXPECT-RUN-OUT: nat 1.0.0

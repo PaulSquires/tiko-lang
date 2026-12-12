@@ -1,0 +1,71 @@
+'' pkghttp.tiko -- see pkghttp.ti.
+
+#import "std/containers"
+#import "std/fs"
+#import "std/http"
+#import "std/tls"
+#include once "driver/pkghttp.ti"
+#include once "support/diskcache.ti"
+#include once "support/spawn.ti"
+
+namespace Tko.Pkg
+
+private function Curl_ _
+    ( byref url as string, byref tmp as string, byref bytes as containers.Array( of ubyte ), byref why as string ) as int32
+    dim as string outp = tmp & "/download.bin"
+    dim as string args = "-fsSL --proto =https -o " & Tko.Spawn.QuoteArg( outp ) & " " & Tko.Spawn.QuoteArg( url )
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "curl", args, tmp & "/curl.log" )
+    if p = 0 then
+        why = "no TLS library for https, and no 'curl' on PATH"
+        return 0
+    end if
+    dim as int32 rc = Tko.Spawn.Wait( p )
+    if rc <> 0 then
+        dim as string lg
+        Tko.DiskCache.ReadAll( tmp & "/curl.log", lg )
+        why = "curl exited with " & rc & ": " & trim( lg, any chr( 10, 13, 32 ) )
+        return 0
+    end if
+    var rd = fs.ReadAllBytes( outp, bytes )
+    if rd.IsOk( ) = false then
+        why = rd.Failure( ).Message( )
+        return 0
+    end if
+    return 200
+end function
+
+function HttpGet _
+    ( byref url as string, byref tmp as string, byref etag as string, _
+      byref bytes as containers.Array( of ubyte ), byref why as string ) as int32
+    bytes.Clear( )
+    if environ( "TIKO_FETCH" ) = "curl" then
+        etag = ""
+        return Curl_( url, tmp, bytes, why )
+    end if
+    dim as http.Client c
+    c.MaxBodyBytes = 1024ll * 1024 * 1024
+    c.UserAgent = "tiko/" & Tko.TKO_VERSION_MAJOR & "." & Tko.TKO_VERSION_MINOR & "." & Tko.TKO_VERSION_PATCH
+    dim as http.Request req = http.Request( "GET", url )
+    if len( etag ) > 0 then req.Header.SetValue( "If-None-Match", etag )
+    var r = c.Send( req )
+    if r.IsOk( ) = false then
+        if (r.Failure( ).Code( ) = http.HTTP_TLS_FAILED) andalso (r.Failure( ).TlsCode( ) = tls.TLS_UNAVAILABLE) then
+            etag = ""
+            return Curl_( url, tmp, bytes, why )
+        end if
+        why = r.Failure( ).Message( )
+        return 0
+    end if
+    if r.Value( ).StatusCode = 304 then return 304
+    if r.Value( ).IsSuccess( ) = false then
+        why = "HTTP " & r.Value( ).StatusCode & " " & r.Value( ).Reason
+        return 0
+    end if
+    var e = r.Value( ).Header.Get( "ETag" )
+    etag = ""
+    if e.HasValue( ) then etag = e.Value( )
+    bytes = r.Value( ).Body
+    return 200
+end function
+
+end namespace
