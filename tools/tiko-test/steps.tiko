@@ -1,0 +1,94 @@
+'' steps.tiko -- a test's STEPS (CLEAN, COPY, WRITE, STEP-EXIT, STEP), run in order.
+'' Included by tikotest.tiko; split out at the 1500-line lint cap.
+
+'' THE STEPS, in order (see the header). False, with why, at the first that fails.
+function RunSteps_ _
+    ( byref tc as TestCase, byref opts as Options, byval tgt as string, _
+      byref why as string, byval slotId as int32 ) as boolean
+
+    dim as string outText = ""
+    dim as int32 n = 0
+    '' A STEP's required exit status, 0 unless a STEP-EXIT just before it said otherwise:
+    '' 'tiko c2t' exits 2 for a translation with TODOs, and a test compiles that output next.
+    dim as int32 stepWant = 0
+    for each st as string in tc.steps
+        dim as int32 tb = instr( st, chr( 9 ) )
+        dim as string kind = left( st, tb - 1 )
+        dim as string rest = mid( st, tb + 1 )
+        select case kind
+        case "CLEAN"
+            '' EMPTY, not absent: tiko writes into an -o directory, it does not make one.
+            if fs.IsDir( rest ) then discard fs.RemoveDirAll( rest )   '' judged just below
+            if fs.IsDir( rest ) then
+                why = "CLEAN: could not remove " & rest
+                return false
+            end if
+            dim as FsResultBool mk = fs.CreateDirAll( rest )
+            if mk.IsOk( ) = false then
+                why = "CLEAN: could not create " & rest & ": " & mk.Failure( ).Message( )
+                return false
+            end if
+        case "COPY"
+            dim as int32 ar = instr( rest, "=>" )
+            if ar = 0 then
+                why = "COPY: no '=>' in " & rest
+                return false
+            end if
+            dim as string src = Trim_( left( rest, ar - 1 ) )
+            dim as string dst = Trim_( mid( rest, ar + 2 ) )
+            if fs.IsDir( src ) then
+                dim as FsResultBool md = fs.CreateDirAll( dst )
+                if md.IsOk( ) = false then
+                    why = "COPY: could not create " & dst & ": " & md.Failure( ).Message( )
+                    return false
+                end if
+                dim as FsResultI64 cd = fs.CopyDir( src, dst )
+                if cd.IsOk( ) = false then
+                    why = "COPY: could not copy " & src & " to " & dst & ": " & cd.Failure( ).Message( )
+                    return false
+                end if
+            else
+                dim as FsResultBool cf = fs.CopyFile( src, dst, true )
+                if cf.IsOk( ) = false then
+                    why = "COPY: could not copy " & src & " to " & dst & ": " & cf.Failure( ).Message( )
+                    return false
+                end if
+            end if
+            if FileExists_( dst ) = false andalso fs.IsDir( dst ) = false then
+                why = "COPY: nothing at " & dst
+                return false
+            end if
+        case "WRITE"
+            dim as int32 sp = instr( rest, "::" )
+            if sp = 0 then
+                why = "WRITE: no '::' in " & rest
+                return false
+            end if
+            if WriteTextFile( Trim_( left( rest, sp - 1 ) ), Unescape_( Trim_( mid( rest, sp + 2 ) ) ), why ) = false then
+                why = "WRITE: " & why
+                return false
+            end if
+        case "STEP-EXIT"
+            stepWant = valint( rest )
+        case "STEP"
+            n += 1
+            dim as int32 rc = RunTko( opts.tikoPath, WithTarget_( tgt, rest ), outText, slotId )
+            if rc <> stepWant then
+                why = "STEP " & n & " exited " & rc & ", expected " & stepWant & ":" & chr( 10 ) & outText
+                return false
+            end if
+            stepWant = 0
+        case "STEP-OUT"
+            if instr( outText, rest ) = 0 then
+                why = "STEP " & n & " output does not contain: " & rest & chr( 10 ) & outText
+                return false
+            end if
+        case "STEP-NOT"
+            if instr( outText, rest ) > 0 then
+                why = "STEP " & n & " output contains: " & rest & chr( 10 ) & outText
+                return false
+            end if
+        end select
+    next
+    return true
+end function
