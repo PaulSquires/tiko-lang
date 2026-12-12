@@ -95,7 +95,8 @@ end sub
 '' list's TKO0618. tiko used to store them anyway, a row's extras spilling into the next.
 private sub BrArrayList_ _
     ( byref c as Ctx, byval n as NodeId, byval depth as int32, byval dims as int32, _
-      byval elemT as TypeId, byval arrT as TypeId, byval nm as InternId )
+      byval elemT as TypeId, byval arrT as TypeId, byval nm as InternId, byval byCtor as boolean = false, _
+      byval quiet as boolean = false )
     dim as ListPayload ptr lp = c.ast->ListOf( n )
     dim as int32 first_ = lp->first
     dim as int32 count_ = lp->count
@@ -108,7 +109,18 @@ private sub BrArrayList_ _
     '' FEWER VALUES THAN IT HOLDS leaves the rest to the element's DEFAULT constructor -- fbc's 183
     '' over a UDT without one, as 'dim as Named a(1)' is (latechecks.tiko, TKO0657). tiko built only
     '' the listed elements, and the destructor still ran over the rest, never constructed.
-    if knownLo andalso knownHi andalso (hi >= lo) andalso (count_ < hi - lo + 1) andalso (c.types->Kind( elemT ) = TK_UDT) then
+    '' ...AND ANY LIST AT ALL, over a type that is destroyed, for an array that is neither
+    '' 'shared' nor 'static' (byCtor): fbc-modern 1.20's 183 for 'dim as FS a(1) = { 1, 2 }', FS
+    '' holding a string and declaring only 'constructor( byval k as long )' -- in a procedure,
+    '' a scope or at module level; the same type 'shared' or 'static', a type that is not
+    '' destroyed (OBJECT-derived included), or an array field take it.
+    if byCtor andalso (depth = 0) andalso (c.types->Kind( elemT ) = TK_UDT) then
+        if (HasDefaultCtor_( c, elemT, false ) = false) andalso PassedByHiddenRef_( c, elemT, 0, false ) then
+            c.diags->Report( TKO0657, PointRange( c.ast->Loc( n ) ), c.names->Spelling( nm ) )
+            quiet = true                         '' once, not again for a short row
+        end if
+    end if
+    if (quiet = false) andalso knownLo andalso knownHi andalso (hi >= lo) andalso (count_ < hi - lo + 1) andalso (c.types->Kind( elemT ) = TK_UDT) then
         if HasDefaultCtor_( c, elemT, false ) = false then c.diags->Report( TKO0657, PointRange( c.ast->Loc( n ) ), c.names->Spelling( nm ) )
     end if
     for i as int32 = 0 to count_ - 1
@@ -116,7 +128,7 @@ private sub BrArrayList_ _
         select case c.ast->Kind( el )
         case N_INITIALIZER
             if depth + 1 < dims then
-                BrArrayList_( c, el, depth + 1, dims, elemT, arrT, nm )
+                BrArrayList_( c, el, depth + 1, dims, elemT, arrT, nm, false, quiet )
             else
                 BrReportList_( c, el )
             end if
@@ -132,7 +144,7 @@ end sub
 '' 'named' is false for a 'var', which has no type of its own to judge.
 private sub BrDeclInit_ _
     ( byref c as Ctx, byval init as NodeId, byval t as TypeId, byval nm as InternId, _
-      byval isVar as boolean, byval declDims as int32 = 0 )
+      byval isVar as boolean, byval declDims as int32 = 0, byval byCtor as boolean = false )
     if init = NODE_NONE then return
     dim as NodeKind ik = c.ast->Kind( init )
     if isVar then
@@ -153,7 +165,7 @@ private sub BrDeclInit_ _
         '' extern's rank, so its nested list is not reported a second time.
         if declDims > dims then dims = declDims
         if dims < 1 then dims = 1
-        BrArrayList_( c, init, 0, dims, c.types->Unqualify( c.types->Inner( u ) ), u, nm )
+        BrArrayList_( c, init, 0, dims, c.types->Unqualify( c.types->Inner( u ) ), u, nm, byCtor )
         return
     end if
     if TcNeedsCtor_( c, u, 0 ) then return           '' collinit.tiko, TKO0757
@@ -197,7 +209,11 @@ private sub BrWalk_ _
         if bnds <> NODE_NONE then
             if c.ast->Kind( bnds ) = N_BLOCK then declDims = c.ast->ListOf( bnds )->count
         end if
-        if (s <> nullptr) orelse isVar then BrDeclInit_( c, init, t, nm, isVar, declDims )
+        '' A VARIABLE neither 'shared' nor 'static' -- nor an extern or a module's import, built
+        '' where it is defined -- constructs each element when its declaration runs.
+        dim as boolean byCtor = false
+        if s <> nullptr then byCtor = ((s->flags and (SYMF_SHARED or SYMF_STATIC or SYMF_EXTERN or SYMF_IMPORTED or SYMF_COMMON)) = 0)
+        if (s <> nullptr) orelse isVar then BrDeclInit_( c, init, t, nm, isVar, declDims, byCtor )
         '' ...AND AN ORDINARY INITIALIZER IS AN EXPRESSION like any other: 'f( { 1 } )'.
         if init <> NODE_NONE then
             select case c.ast->Kind( init )
