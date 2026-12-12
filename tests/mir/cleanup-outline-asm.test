@@ -1,0 +1,11 @@
+'' -fcleanup-on-error, -O2: a procedure that registers a cleanup has no setjmp any more -- the
+'' landing is its own function, <proc>$cln, called by the runtime's walk (lowercleanerr.tiko) --
+'' so it is inlined like any other. With the setjmp it never was: 3 call sites and a setjmp in
+'' C1PERF-0.2.1's probe. See the source.
+'' TEST: cli
+'' CLEAN: build/.coa
+'' ARGS: -fcleanup-on-error -target windows-x86_64 -O2 --emit-asm tests/mir/src/cleanup-inline.tiko -o build/.coa/inline.s
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.coa/inline.s :: fb_PrintInt
+'' EXPECT-FILE-NOT-HAS: build/.coa/inline.s :: setjmp
+'' EXPECT-FILE-NOT-HAS: build/.coa/inline.s :: callq\tLABEL

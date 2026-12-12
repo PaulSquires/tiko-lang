@@ -211,10 +211,11 @@ sub BeginProcFrame_ _
 
     fr.traced = ((c.tikoChecks and 2) <> 0)   '' -etrace
     fr.names = ((c.errFlags and 256) <> 0)    '' -elocation, in -exx
-    '' ONE tko_ErrorNameSlots FOR BOTH: the names at 0 and 1 pointer, the trace chain's head at
-    '' 2. Constant offsets from one address are what let LLVM prove the three distinct; from
+    '' ONE tko_ErrorNameSlots FOR ALL THREE: the names at 0 and 1 pointer, the trace chain's head
+    '' at 2, -fcleanup-on-error's chain head and depth at 3 and 4 (lowercleanerr.tiko). Unused,
+    '' as in a procedure with no cleanup, LLVM drops it: it is memory(none). Constant offsets from one address are what let LLVM prove the three distinct; from
     '' two calls it could not, and each check's loads kept the other's stores alive.
-    if fr.traced orelse fr.names then
+    if fr.traced orelse fr.names orelse ((c.tikoChecks and 4) <> 0) then
         dim as containers.Array( of uint32 ) none_
         fr.slots = EmitRtl( c, RTL_ERROR_NAME_SLOTS, none_ )
         if fr.slots.kind = cast( uint8, MV_NONE ) then

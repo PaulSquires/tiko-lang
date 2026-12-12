@@ -30,18 +30,38 @@
 
 const FB_TLSKEY_ERROR as int32 = 0
 
-'' -fcleanup-on-error's frame record: the compiler's mir/lowercleanerr.tiko writes 'state' and
-'' allocates the whole of it, 576 bytes, on the stack of every opted-in procedure that has a
-'' cleanup; tko_CleanPush fills the rest. 'depth' counts the records below it, so ON ERROR can
-'' say which records lie between the throw and its handler (fb_ErrorJmpBuf).
+'' -fcleanup-on-error's frame record, on the stack of every opted-in procedure that has a
+'' cleanup (the compiler's mir/lowercleanerr.tiko). 'depth' counts the records below it, so ON
+'' ERROR can say which records lie between the throw and its handler (fb_ErrorJmpBuf).
+''
+'' TWO KINDS, by 'fn'. NORMALLY the frame's landing is its own function, '<proc>$cln': the
+'' compiler links the record in and out itself (through tko_ErrorNameSlots' cln_top and
+'' cln_depth), and the walk CALLS fn with the record -- every frame still on the stack, since
+'' the walk runs inside the throw -- which runs the live cleanups and returns. The record is
+'' then 40 bytes and the addresses of the locals the landing touches. No setjmp: it made the
+'' procedure uninlinable (returns_twice) and cost 7.5 ns a call (claude-docs C1PERF-0.2.1).
+''
+'' A FALLBACK, fn null: a landing the compiler could not move out keeps its setjmp, the walk
+'' longjmps into 'jb', and the landing calls tko_CleanContinue. tko_CleanPush links that kind
+'' in, and objects an older tiko built: their 576-byte record put jb at 32, and the buffer at
+'' 48 still fits it.
 type TKORT_CLNREC
 	as TKORT_CLNREC ptr prev      '' 0
-	as any ptr          ctx       '' 8: the thread's FB_ERRORCTX, so the pop needs no TLS
+	as any ptr          ctx       '' 8: the thread's FB_ERRORCTX, so the pop needs no TLS (fallback only)
 	as any ptr          frame_top '' 16: -etrace's head at entry, the head again when the walk lands here
 	as int32            state     '' 24: which cleanups are live -- the compiler's numbering
 	as int32            depth     '' 28
-	as uint8            jb(0 to 543)   '' 32: the setjmp buffer, rounded up to 16 inside
+	as sub cdecl( byval r as any ptr ) fn   '' 32: the outlined landing, or null for the setjmp kind
+	as any ptr          pad_      '' 40
+	as uint8            jb(0 to 543)   '' 48: the setjmp buffer, rounded up to 16 inside
 end type
+
+'' cln_top changed: cln_depth follows it, so the compiler's push can number a record without
+'' reading the one below.
+private sub hCleanDepth( byval ctx as FB_ERRORCTX ptr )
+	dim as TKORT_CLNREC ptr t = cptr( TKORT_CLNREC ptr, ctx->cln_top )
+	if( t = nullptr ) then ctx->cln_depth = 0 else ctx->cln_depth = t->depth
+end sub
 
 extern "rtlib"
 	declare function fb_TlsGetCtx alias "fb_TlsGetCtx" _
@@ -186,15 +206,24 @@ private function hCleanRec( byval ctx as FB_ERRORCTX ptr ) as TKORT_CLNREC ptr
 	return r
 end function
 
+'' THE WALK: each record deeper than the handler, newest first, taken off the chain and then
+'' cleaned up -- by calling its landing, or by jumping into its setjmp, whose landing comes
+'' back here through tko_CleanContinue. Then the handler, or the abort.
 private sub hCleanNext( byval ctx as FB_ERRORCTX ptr )
-	dim as TKORT_CLNREC ptr r = hCleanRec( ctx )
-	if( r <> nullptr ) then
+	do
+		dim as TKORT_CLNREC ptr r = hCleanRec( ctx )
+		if( r = nullptr ) then exit do
 		ctx->cln_top = r->prev
+		hCleanDepth( ctx )
 		ctx->frame_top = r->frame_top   '' -etrace: that procedure heads the chain while it cleans up
-		dim as uinteger a = cast( uinteger, @r->jb(0) )
-		a = (a + 15) and (not cast( uinteger, 15 ))
-		fb_ErrorJmpGoAt( cast( any ptr, a ) )
-	end if
+		if( r->fn <> nullptr ) then
+			r->fn( r )
+		else
+			dim as uinteger a = cast( uinteger, @r->jb(0) )
+			a = (a + 15) and (not cast( uinteger, 15 ))
+			fb_ErrorJmpGoAt( cast( any ptr, a ) )
+		end if
+	loop
 	dim as int32 mode = ctx->cln_mode
 	ctx->cln_mode = 0
 	if( mode = 1 ) then
@@ -377,6 +406,7 @@ sub fb_ErrorJmpGo alias "fb_ErrorJmpGo" ( )
 		if( cptr( TKORT_CLNREC ptr, ctx->cln_top )->depth <= *hJmpDepth( ctx ) ) then exit while
 		ctx->cln_top = cptr( TKORT_CLNREC ptr, ctx->cln_top )->prev
 	wend
+	hCleanDepth( ctx )
 	fb_ErrorJmpGoAt( cast( any ptr, a ) )
 end sub
 
@@ -388,9 +418,11 @@ extern "rtlib"
 '' ON ERROR can be nested and restored. The plain-C setjmp helpers above used to sit
 '' INSIDE this block, an extern "c" nested in an extern "rtlib"; lib/rt lint refused it.
 
-'' -fcleanup-on-error (mir/lowercleanerr.tiko): an opted-in procedure with a cleanup links its
-'' record in at entry and setjmps into what this returns; it unlinks it before every 'ret'. The
-'' landing block of that setjmp runs the frame's live cleanups and calls tko_CleanContinue.
+'' -fcleanup-on-error's FALLBACK (mir/lowercleanerr.tiko), and objects an older tiko built: a
+'' procedure whose landing stayed in place links its record in at entry and setjmps into what
+'' this returns; it unlinks it before every 'ret'. The landing block of that setjmp runs the
+'' frame's live cleanups and calls tko_CleanContinue. The usual record is linked by the
+'' compiler itself and never comes here.
 function tkort_CleanPush alias "tko_CleanPush" ( byval r as TKORT_CLNREC ptr ) as any ptr
 	dim as FB_ERRORCTX ptr ctx = hCtx( )
 	r->prev = cptr( TKORT_CLNREC ptr, ctx->cln_top )
@@ -398,7 +430,9 @@ function tkort_CleanPush alias "tko_CleanPush" ( byval r as TKORT_CLNREC ptr ) a
 	r->frame_top = ctx->frame_top
 	r->depth = 1
 	if( r->prev <> nullptr ) then r->depth = r->prev->depth + 1
+	r->fn = nullptr
 	ctx->cln_top = r
+	ctx->cln_depth = r->depth
 	dim as uinteger a = cast( uinteger, @r->jb(0) )
 	a = (a + 15) and (not cast( uinteger, 15 ))
 	return cast( any ptr, a )
@@ -406,6 +440,7 @@ end function
 
 sub tkort_CleanPop alias "tko_CleanPop" ( byval r as TKORT_CLNREC ptr )
 	cptr( FB_ERRORCTX ptr, r->ctx )->cln_top = r->prev
+	hCleanDepth( cptr( FB_ERRORCTX ptr, r->ctx ) )
 end sub
 
 '' DOES NOT RETURN: the next frame of the walk, or the handler, or the abort.

@@ -127,6 +127,14 @@ type FB_ERRORCTX field = 1
 	'' callee's whole save/set/restore and push/pop (claude-docs C1PERF-0.2.1). Nothing reads
 	'' this type by offset but that call's users; the runtime goes by field name.
 	as any ptr       frame_top
+	'' TIKO'S OWN, for the same reason: -fcleanup-on-error's chain of frame records
+	'' (err/throw.tiko) -- its head, and the head's depth, 0 for none -- at 3 and 4 pointers
+	'' past mod_name. The compiler pushes and pops a record itself, with loads and stores
+	'' (mir/lowercleanerr.tiko), and the depth here lets it number the record without
+	'' reading the one below, which may be null. Every change to cln_top keeps it in step.
+	as any ptr       cln_top
+	as int32         cln_depth
+	as int32         cln_pad
 	as any ptr       res_lbl
 	as any ptr       resnxt_lbl
 	'' THE NON-LOCAL JUMP'S LANDING PAD. ON ERROR GOTO installs a handler in one
@@ -146,12 +154,11 @@ type FB_ERRORCTX field = 1
 	'' TIKO'S OWN, AFTER EVERYTHING fbc HAS (err/trace.tiko): -etrace's chain head (frame_top,
 	'' above) as it was when ON ERROR armed the jump above.
 	as any ptr       jmp_frame
-	'' -fcleanup-on-error (err/throw.tiko, the compiler's mir/lowercleanerr.tiko): the head of
-	'' the chain of opted-in frames that have cleanups, and the state of a walk in progress --
-	'' 1 on the way to the handler, 2 on the way to an abort, with what the abort will say. The
-	'' chain's depth when ON ERROR armed is INSIDE jmp_raw, past every jmp_buf (throw.tiko
-	'' hJmpDepth), so ON LOCAL ERROR's save and restore of the buffer carry it too.
-	as any ptr       cln_top
+	'' -fcleanup-on-error (err/throw.tiko, the compiler's mir/lowercleanerr.tiko): the state of
+	'' a walk in progress -- 1 on the way to the handler, 2 on the way to an abort, with what
+	'' the abort will say; the chain itself is cln_top, above. The chain's depth when ON ERROR
+	'' armed is INSIDE jmp_raw, past every jmp_buf (throw.tiko hJmpDepth), so ON LOCAL ERROR's
+	'' save and restore of the buffer carry it too.
 	as int32         cln_mode
 	as int32         cln_skip      '' a hardware fault's throw: no walk (error/signals.tiko)
 	as int32         cln_errnum
