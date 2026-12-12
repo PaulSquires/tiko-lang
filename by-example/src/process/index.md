@@ -25,6 +25,7 @@ reaching the end of the program is a successful exit, code 0.
 The pages in this section take each channel in turn:
 
 - [Command-line arguments](args.md): `command( n )` and its relatives.
+- [Parsing arguments](cli.md): flags, options, commands and `--help` from one declaration, with std/cli.
 - [Environment variables](environment.md): `environ` and `setenviron`.
 - [Exit codes](exit.md): `end n`.
 - [The os module](os.md): arguments, the environment and the machine, without losing anything.

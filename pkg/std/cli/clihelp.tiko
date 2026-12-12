@@ -1,0 +1,204 @@
+#module "cli"
+#import "std/containers"
+#import "std/outcome"
+#import "std/os"
+#import "std/numeric"
+using containers
+using outcome
+'' std/cli: help -- the usage line and the Arguments / Options / Commands columns, wrapped to
+'' SetWidth( n ), else $COLUMNS, else 80.
+
+const CLI_HELP_INDENT = 2
+const CLI_HELP_GAP = 2
+const CLI_HELP_MAXCOL = 28                              '' a longer left side puts its text below
+
+private function helpWidth( byval w as int32 ) as int32
+    if( w <= 0 ) then
+        w = 80
+        dim as Optional( of ustring ) c = os.GetEnv( "COLUMNS" )
+        if( c.HasValue( ) ) then
+            dim as string t = c.Value( )
+            dim as Optional( of int64 ) n = numeric.TryParseLongInt( t )
+            if( n.HasValue( ) andalso n.Value( ) > 0 andalso n.Value( ) < 10000 ) then w = n.Value( )
+        end if
+    end if
+    if( w < 40 ) then w = 40
+    return w
+end function
+
+'' Words onto lines of at most w code points; a longer word sits alone.  A bracketed group --
+'' "[default: 1]" -- is one word, so an annotation is never split across lines.
+private function wrapWords( byref text as const ustring, byval w as int32 ) as Array( of ustring )
+    dim as Array( of ustring ) lines
+    dim as ustring cur, word
+    dim as int32 n = len( text ), depth = 0
+    for i as int32 = 1 to n + 1
+        dim as ustring c
+        if( i <= n ) then c = mid( text, i, 1 )
+        if( c = "[" ) then depth += 1
+        if( c = "]" andalso depth > 0 ) then depth -= 1
+        if( i > n orelse ( c = " " andalso depth = 0 ) orelse c = !"\n" ) then
+            if( len( word ) > 0 ) then
+                if( len( cur ) = 0 ) then
+                    cur = word
+                elseif( len( cur ) + 1 + len( word ) <= w ) then
+                    cur &= " " & word
+                else
+                    lines.Push( cur )
+                    cur = word
+                end if
+                word = ""
+            end if
+            if( c = !"\n" ) then
+                lines.Push( cur )
+                cur = ""
+                depth = 0
+            end if
+        else
+            word &= c
+        end if
+    next
+    if( len( cur ) > 0 orelse lines.Count( ) = 0 ) then lines.Push( cur )
+    return lines
+end function
+
+private function paragraph( byref text as const ustring, byval w as int32 ) as ustring
+    dim as Array( of ustring ) lines = wrapWords( text, w )
+    dim as ustring s
+    for i as int32 = 0 to lines.Count( ) - 1
+        s &= lines[ i ] & !"\n"
+    next
+    return s
+end function
+
+'' A section's rows: left side, then text wrapped beside it (or below, when the left is long).
+private function section( byref title as const ustring, byref lefts as Array( of ustring ), _
+                          byref texts as Array( of ustring ), byval w as int32 ) as ustring
+    if( lefts.Count( ) = 0 ) then return ""
+    dim as int32 col = 0
+    for i as int32 = 0 to lefts.Count( ) - 1
+        if( len( lefts[ i ] ) <= CLI_HELP_MAXCOL andalso len( lefts[ i ] ) > col ) then col = len( lefts[ i ] )
+    next
+    dim as int32 textAt = CLI_HELP_INDENT + col + CLI_HELP_GAP
+    dim as int32 avail = w - textAt
+    if( avail < 20 ) then avail = 20
+    dim as ustring s = !"\n" & title & !":\n"
+    for i as int32 = 0 to lefts.Count( ) - 1
+        dim as Array( of ustring ) lines
+        if( len( texts[ i ] ) > 0 ) then lines = wrapWords( texts[ i ], avail )
+        dim as ustring head = space( CLI_HELP_INDENT ) & lefts[ i ]
+        dim as int32 first = 0
+        if( len( lefts[ i ] ) > col ) then
+            s &= head & !"\n"
+        elseif( lines.Count( ) > 0 ) then
+            s &= head & space( textAt - len( head ) ) & lines[ 0 ] & !"\n"
+            first = 1
+        else
+            s &= head & !"\n"
+        end if
+        for k as int32 = first to lines.Count( ) - 1
+            s &= space( textAt ) & lines[ k ] & !"\n"
+        next
+    next
+    return s
+end function
+
+'' The help text with what the declaration adds: [default: ..] [env: ..] and the rest.
+private function specText( byref s as const Spec ) as ustring
+    dim as ustring t = s.hHelp
+    dim as ustring more
+    if( s.hType = CLI_T_CHOICE ) then
+        more &= " [possible values: "
+        for i as int32 = 0 to s.hChoices.Count( ) - 1
+            if( i > 0 ) then more &= ", "
+            more &= s.hChoices.Item( i )
+        next
+        more &= "]"
+    end if
+    if( s.hHasRange ) then more &= " [range: " & s.hLo & ".." & s.hHi & "]"
+    if( s.hHasDefault ) then more &= " [default: " & s.hDefault & "]"
+    if( len( s.hEnv ) > 0 ) then more &= " [env: " & s.hEnv & "]"
+    if( len( t ) = 0 ) then return mid( more, 2 )
+    return t & more
+end function
+
+private function positionalUsage( byref s as const Spec ) as ustring
+    dim as ustring u = "<" & s.hLong & ">"
+    if( s.hMany ) then u &= "..."
+    if( s.hRequired = FALSE ) then u = "[" & u & "]"
+    return u
+end function
+
+function Parser.Usage( ) as ustring
+    dim as ustring u = this.hPath & " [OPTIONS]"
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ i ]
+        if( s.hKind = CLI_KIND_OPTION andalso s.hRequired andalso s.hHidden = FALSE ) then
+            u &= " " & specDisplay( s ) & " <" & s.hValueName & ">"
+        end if
+    next
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ i ]
+        if( s.hKind = CLI_KIND_POSITIONAL andalso s.hHidden = FALSE ) then u &= " " & positionalUsage( s )
+    next
+    if( this.hCmds.Count( ) > 0 ) then u &= " <COMMAND>"
+    return u
+end function
+
+function Parser.Help( ) as ustring
+    dim as int32 w = helpWidth( this.hWidth )
+    dim as ustring s = "Usage: " & this.Usage( ) & !"\n"
+    if( len( this.hAbout ) > 0 ) then s &= !"\n" & paragraph( this.hAbout, w )
+
+    dim as Array( of ustring ) lefts, texts
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec p = this.hSpecs[ i ]
+        if( p.hKind = CLI_KIND_POSITIONAL andalso p.hHidden = FALSE ) then
+            lefts.Push( "<" & p.hLong & ">" & iif( p.hMany, "...", "" ) )
+            texts.Push( specText( p ) )
+        end if
+    next
+    s &= section( "Arguments", lefts, texts, w )
+
+    lefts.Clear( )
+    texts.Clear( )
+    dim as boolean anyShort = FALSE
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec p = this.hSpecs[ i ]
+        if( p.hKind <> CLI_KIND_POSITIONAL andalso p.hHidden = FALSE andalso len( p.hShort ) > 0 ) then anyShort = TRUE
+    next
+    '' the program's own options first, then --help and --version
+    for pass as int32 = 0 to 1
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec p = this.hSpecs[ i ]
+        if( p.hKind = CLI_KIND_POSITIONAL orelse p.hHidden ) then continue for
+        if( ( p.hBuiltin <> 0 ) <> ( pass = 1 ) ) then continue for
+        dim as ustring l
+        if( len( p.hShort ) > 0 ) then
+            l = "-" & p.hShort
+            if( len( p.hLong ) > 0 ) then l &= ", --" & p.hLong
+        else
+            l = iif( anyShort, "    ", "" ) & "--" & p.hLong
+        end if
+        if( p.hKind = CLI_KIND_OPTION ) then
+            l &= " <" & p.hValueName & ">"
+            if( p.hMany ) then l &= "..."
+        end if
+        lefts.Push( l )
+        texts.Push( specText( p ) )
+    next
+    next
+    s &= section( "Options", lefts, texts, w )
+
+    lefts.Clear( )
+    texts.Clear( )
+    for i as int32 = 0 to this.hCmds.Count( ) - 1
+        dim as Parser ptr c = cast( Parser ptr, this.hCmds[ i ] )
+        lefts.Push( c->hName )
+        texts.Push( c->hAbout )
+    next
+    s &= section( "Commands", lefts, texts, w )
+
+    if( len( this.hEpilog ) > 0 ) then s &= !"\n" & paragraph( this.hEpilog, w )
+    return s
+end function

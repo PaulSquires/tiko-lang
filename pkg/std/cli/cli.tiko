@@ -1,0 +1,291 @@
+#module "cli"
+#import "std/containers"
+#import "std/outcome"
+using containers
+using outcome
+'' std/cli -- command-line arguments: declare what the program takes, parse argv against
+'' it, ask the result.  Generated --help, typed values, subcommands, GNU syntax on every OS
+'' (C:\dev\docs\tiko-stdlib\RFC-0001 section 10, decision S10).
+''
+''     #import "std/cli"
+''
+''     dim p as cli.Parser = cli.Parser( "pack", "Pack files into an archive." )
+''     p.AddFlag( "verbose", "v", "Print each file" ).AsCount( )
+''     p.AddOption( "level", "l", "N", "Compression level" ).AsInt( 6 ).Range( 0, 9 )
+''     p.AddPositional( "files", "Files to pack" ).Many( ).Required( )
+''     dim a as cli.Args = p.ParseOrExit( )
+''     print a.GetInt( "level" ), a.GetCount( "verbose" ), a.GetList( "files" ).Count( )
+''
+'' SYNTAX ACCEPTED (both OSes)
+''   --name, --name=value, --name value    long; '--name value' only for an option (takes a value)
+''   -v, -vvv, -abc                        short flags, bundled
+''   -l6, -l 6, -l=6, -vl6                 short option with its value, also at a bundle's end
+''   --no-name                             FALSE, for a flag declared Negatable( )
+''   --                                    what follows is positional; what the positionals
+''                                         cannot hold goes to Rest( )
+''   -                                     a positional (stdin, by convention)
+''   -5, -1.5                              a positional, when no short name is a digit
+''   Options and positionals may be interleaved.  An option's value is the next argument
+''   whatever it looks like ('-l -5').  Not accepted: a unique prefix of a long name (it
+''   breaks when a later version adds a name), @file, /flag.
+''
+'' DECLARING.  AddFlag (Bool unless AsCount), AddOption (String unless AsInt / AsFloat /
+''   AsChoice), AddPositional (String likewise), AddCommand (a nested Parser).  Each Add
+''   returns the new Spec by reference for the modifiers: Required, Many, Default( text ),
+''   Range( lo, hi ), Negatable, Hidden, Env( "VAR" ).  The reference is good until the next
+''   Add on the same parser -- chain the modifiers in the one statement.  --help (and -h,
+''   unless the program takes -h itself) is always there; SetVersion adds --version.
+''   A parser with commands takes no positionals: its first non-option argument is the
+''   command, and every argument after it belongs to that command.
+''   A declaration that cannot be right -- a name used twice, a two-letter short name, a
+''   type set twice, Required with a Default, a Default that its own type rejects -- is
+''   runtime error 1, raised the first time the code runs.
+''
+'' PARSING.  ParseArgs( argv ) / Parse( ) (os.Args( ) without argv[0]) answer a
+''   CliResult: the Args, or the CliError for the first mistake in the command line.
+''   ParseOrExit( ) answers the Args, or does what a command-line tool does: --help and
+''   --version print to stdout and exit 0; a mistake prints the message, the usage line and
+''   a pointer to --help on stderr and exits 2.  A value comes from the command line, else
+''   the Env( ) variable, else the Default.
+''
+'' READING.  Args.GetBool / GetCount / GetString / GetInt / GetFloat / GetList by the long
+''   name (the short letter when there is none; the name for a positional).  Has( name )
+''   says whether it was given -- on the command line or through its variable -- rather than
+''   defaulted.  A name never declared, or asked as the wrong type, is runtime error 1; so is
+''   GetString / GetInt / GetFloat on a Many spec (GetList answers those).  An optional value
+''   that was not given and has no default reads as FALSE, 0 or "".
+''   CommandName( ) and SubArgs( ) walk into a subcommand; Rest( ) is what followed '--'.
+''
+'' HELP.  Usage line, about, then Arguments / Options / Commands, wrapped to SetWidth( n ),
+''   else $COLUMNS, else 80 columns.  Hidden specs are left out.
+
+public enum CliErrorCode
+    CLI_UNKNOWN_OPTION = 1      '' "--verbos"; Suggestion( ) may name the nearest
+    CLI_MISSING_VALUE           '' an option at the end of the line, with no value
+    CLI_INVALID_VALUE           '' "abc" for an AsInt option; a choice not in the list
+    CLI_OUT_OF_RANGE            '' outside Range( lo, hi )
+    CLI_MISSING_REQUIRED        '' a Required option or positional not given
+    CLI_UNEXPECTED_POSITIONAL   '' more positionals than were declared
+    CLI_UNKNOWN_COMMAND         '' Suggestion( ) may name the nearest
+    CLI_DUPLICATE               '' an option without Many( ) given twice
+    CLI_UNEXPECTED_VALUE        '' "--verbose=1": a flag takes no value
+end enum
+
+public function CliErrorMessage( byval c as CliErrorCode ) as ustring
+    select case c
+    case CLI_UNKNOWN_OPTION        : return "unknown option"
+    case CLI_MISSING_VALUE         : return "missing value"
+    case CLI_INVALID_VALUE         : return "invalid value"
+    case CLI_OUT_OF_RANGE          : return "value out of range"
+    case CLI_MISSING_REQUIRED      : return "missing required argument"
+    case CLI_UNEXPECTED_POSITIONAL : return "unexpected argument"
+    case CLI_UNKNOWN_COMMAND       : return "unknown command"
+    case CLI_DUPLICATE             : return "given more than once"
+    case CLI_UNEXPECTED_VALUE      : return "unexpected value"
+    end select
+    return "unknown error"
+end function
+
+public type CliError
+    '' Default-constructible because Result default-constructs its failure.
+    declare constructor( )
+    declare constructor( byval c as CliErrorCode, byref subj as const ustring, byref given as const ustring, _
+                         byref detailText as const ustring, byref suggest as const ustring, byref path as const ustring )
+    declare const function Code( ) as CliErrorCode
+    declare const function Subject( ) as ustring      '' "--level", "-x", "<files>"; "" when none
+    declare const function Value( ) as ustring        '' the argument as given: a bad value, an unknown command
+    declare const function Detail( ) as ustring       '' "expected an integer", ...; "" when none
+    declare const function Suggestion( ) as ustring   '' "--verbose" for "--verbos"; "" when none is near
+    declare const function CommandPath( ) as ustring  '' "pack" or "pack add": the parser that refused it
+    declare const function Message( ) as ustring      '' "unknown option '--verbos' (did you mean '--verbose'?)"
+private:
+    as CliErrorCode m_code
+    as ustring m_subj, m_value, m_detail, m_suggest, m_path
+end type
+
+constructor CliError( )
+    this.m_code = CLI_INVALID_VALUE
+end constructor
+
+constructor CliError( byval c as CliErrorCode, byref subj as const ustring, byref given as const ustring, _
+                      byref detailText as const ustring, byref suggest as const ustring, byref path as const ustring )
+    this.m_code = c
+    this.m_subj = subj
+    this.m_value = given
+    this.m_detail = detailText
+    this.m_suggest = suggest
+    this.m_path = path
+end constructor
+
+const function CliError.Code( ) as CliErrorCode
+    return this.m_code
+end function
+
+const function CliError.Subject( ) as ustring
+    return this.m_subj
+end function
+
+const function CliError.Value( ) as ustring
+    return this.m_value
+end function
+
+const function CliError.Detail( ) as ustring
+    return this.m_detail
+end function
+
+const function CliError.Suggestion( ) as ustring
+    return this.m_suggest
+end function
+
+const function CliError.CommandPath( ) as ustring
+    return this.m_path
+end function
+
+const function CliError.Message( ) as ustring
+    dim as ustring m
+    select case this.m_code
+    case CLI_UNKNOWN_OPTION
+        m = "unknown option '" & this.m_subj & "'"
+    case CLI_MISSING_VALUE
+        m = "option '" & this.m_subj & "' needs a value"
+    case CLI_INVALID_VALUE
+        m = "invalid value '" & this.m_value & "' for '" & this.m_subj & "'"
+    case CLI_OUT_OF_RANGE
+        m = "value '" & this.m_value & "' for '" & this.m_subj & "' is out of range"
+    case CLI_MISSING_REQUIRED
+        if( left( this.m_subj, 1 ) = "<" ) then
+            m = "missing required argument '" & this.m_subj & "'"
+        else
+            m = "missing required option '" & this.m_subj & "'"
+        end if
+    case CLI_UNEXPECTED_POSITIONAL
+        m = "unexpected argument '" & this.m_value & "'"
+    case CLI_UNKNOWN_COMMAND
+        m = "unknown command '" & this.m_value & "'"
+    case CLI_DUPLICATE
+        m = "option '" & this.m_subj & "' given more than once"
+    case CLI_UNEXPECTED_VALUE
+        m = "option '" & this.m_subj & "' takes no value"
+    case else
+        m = CliErrorMessage( this.m_code )
+    end select
+    if( len( this.m_detail ) > 0 ) then m &= ": " & this.m_detail
+    if( len( this.m_suggest ) > 0 ) then m &= " (did you mean '" & this.m_suggest & "'?)"
+    return m
+end function
+
+'' What a Spec is and holds (module-internal).
+const CLI_KIND_FLAG = 1
+const CLI_KIND_OPTION = 2
+const CLI_KIND_POSITIONAL = 3
+
+const CLI_T_BOOL = 1
+const CLI_T_COUNT = 2
+const CLI_T_STRING = 3
+const CLI_T_INT = 4
+const CLI_T_FLOAT = 5
+const CLI_T_CHOICE = 6
+
+const CLI_BUILTIN_HELP = 1
+const CLI_BUILTIN_VERSION = 2
+
+const CLI_SRC_NONE = 0          '' not given: the default, if any
+const CLI_SRC_LINE = 1
+const CLI_SRC_ENV = 2
+
+public type Spec
+    declare constructor( )
+    '' The value's type: one, at most.  A flag is Bool or Count; an option or a positional
+    '' String, Int, Float or Choice.  AsInt( d ) / AsFloat( d ) also set the default.
+    declare function AsBool( ) byref as Spec
+    declare function AsCount( ) byref as Spec
+    declare function AsString( ) byref as Spec
+    declare function AsInt( ) byref as Spec
+    declare function AsInt( byval default_ as int64 ) byref as Spec
+    declare function AsFloat( ) byref as Spec
+    declare function AsFloat( byval default_ as float64 ) byref as Spec
+    declare function AsChoice( byref choices as const ustring ) byref as Spec   '' "fast|best|none"
+    '' Modifiers.
+    declare function Required( ) byref as Spec             '' options and positionals
+    declare function Many( ) byref as Spec                 '' a repeatable option; a variadic last positional
+    declare function Default( byref text as const ustring ) byref as Spec   '' as it would be typed
+    declare function Range( byval lo as int64, byval hi as int64 ) byref as Spec   '' Int and Float, inclusive
+    declare function Negatable( ) byref as Spec            '' a Bool flag: --no-name gives FALSE
+    declare function Hidden( ) byref as Spec               '' left out of --help
+    declare function Env( byref var_ as const ustring ) byref as Spec   '' the value when not on the line
+
+    '' Internal: what was declared.
+    as int32 hKind, hType, hBuiltin
+    as boolean hTypeSet, hRequired, hMany, hHasDefault, hHasRange, hNegatable, hHidden
+    as ustring hLong, hShort, hValueName, hHelp, hDefault, hEnv
+    as int64 hLo, hHi
+    as Array( of ustring ) hChoices
+end type
+
+public type Args
+    declare constructor( )
+    declare constructor( byref other as const Args )
+    declare operator let( byref other as const Args )
+    declare destructor( )
+    declare const function Has( byref name_ as const ustring ) as boolean
+    declare const function GetBool( byref name_ as const ustring ) as boolean
+    declare const function GetCount( byref name_ as const ustring ) as int32
+    declare const function GetString( byref name_ as const ustring ) as ustring
+    declare const function GetInt( byref name_ as const ustring ) as int64
+    declare const function GetFloat( byref name_ as const ustring ) as float64
+    declare const function GetList( byref name_ as const ustring ) as Array( of ustring )
+    declare const function CommandName( ) as ustring     '' "" when no command was given
+    declare function SubArgs( ) byref as Args            '' the command's own Args
+    declare const function Rest( ) as Array( of ustring )   '' what followed '--' and no positional took
+
+    '' Internal: one row per declared name, values kept as text (already checked).
+    as Array( of ustring ) hNames
+    as Array( of int32 ) hTypes, hSources, hCounts
+    as Array( of boolean ) hManys
+    as Array( of int32 ) hValOwner                       '' the row each value belongs to
+    as Array( of ustring ) hVals
+    as ustring hCmd
+    as Args ptr hSub
+    as Array( of ustring ) hRest
+    as boolean hStop                                     '' --help / --version was given, here or below
+    declare const function hFind( byref name_ as const ustring ) as int32
+end type
+
+public type CliResult as Result( of Args, CliError )
+
+public type Parser
+    '' An empty name is argv[0]'s base name without its extension.
+    declare constructor( byref name_ as const ustring = "", byref about as const ustring = "" )
+    declare constructor( byref other as const Parser )
+    declare operator let( byref other as const Parser )
+    declare destructor( )
+    declare function AddFlag( byref long_ as const ustring, byref short_ as const ustring, _
+                              byref helpText as const ustring ) byref as Spec
+    declare function AddOption( byref long_ as const ustring, byref short_ as const ustring, _
+                                byref valueName as const ustring, byref helpText as const ustring ) byref as Spec
+    declare function AddPositional( byref name_ as const ustring, byref helpText as const ustring ) byref as Spec
+    declare function AddCommand( byref name_ as const ustring, byref about as const ustring ) byref as Parser
+    declare sub SetVersion( byref v as const ustring )   '' adds --version
+    declare sub SetEpilog( byref text as const ustring ) '' the last paragraph of --help
+    declare sub SetWidth( byval columns as int32 )       '' help width; 0: $COLUMNS, else 80
+    declare function Parse( ) as CliResult
+    declare function ParseArgs( byref argv as Array( of ustring ) ) as CliResult
+    declare function ParseOrExit( ) as Args
+    declare function Help( ) as ustring
+    declare function Usage( ) as ustring                 '' "pack [OPTIONS] <files>..."
+
+    '' Internal.
+    as ustring hName, hAbout, hVersion, hEpilog, hPath
+    as int32 hWidth
+    as Array( of Spec ) hSpecs
+    as Array( of any ptr ) hCmds                         '' Parser ptrs, owned
+    declare function hFindSpec( byref key as const ustring ) as int32
+    declare function hFindLong( byref long_ as const ustring ) as int32
+    declare function hFindShort( byref short_ as const ustring ) as int32
+    declare function hFindCommand( byref name_ as const ustring ) as Parser ptr
+    declare function hNewSpec( byval kind as int32, byref long_ as const ustring, byref short_ as const ustring, _
+                               byref helpText as const ustring ) byref as Spec
+    declare sub hCheckDecl( )
+    declare function hRun( byref argv as Array( of ustring ), byval first as int32, byref a as Args, _
+                           byref e as CliError ) as boolean
+end type

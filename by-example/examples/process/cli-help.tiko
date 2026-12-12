@@ -1,0 +1,44 @@
+#import "std/cli"
+#import "std/containers"
+
+dim p as cli.Parser = cli.Parser( "tool", "A tool with commands." )
+p.AddFlag( "quiet", "q", "Say less" )
+p.SetVersion( "1.4.0" )
+p.SetWidth( 72 )
+dim byref as cli.Parser build = p.AddCommand( "build", "Compile the project" )
+build.AddOption( "jobs", "j", "N", _
+    "Parallel jobs" ).AsInt( 4 ).Env( "TOOL_JOBS" )
+build.AddPositional( "target", "What to build" )
+
+'' The help text --help prints, for the program and for one command.
+print p.Help( )
+print build.Help( )
+
+'' ParseArgs answers a Result instead of exiting: the Args, or why not.
+sub Try( byref p as cli.Parser, byref words as const ustring )
+    dim as containers.Array( of ustring ) argv
+    dim as ustring w
+    for i as int32 = 1 to len( words ) + 1
+        if( i > len( words ) orelse mid( words, i, 1 ) = " " ) then
+            if( len( w ) > 0 ) then argv.Push( w )
+            w = ""
+        else
+            w &= mid( words, i, 1 )
+        end if
+    next
+    dim r as cli.CliResult = p.ParseArgs( argv )
+    if( r.IsOk( ) ) then
+        dim a as cli.Args = r.Value( )
+        if( a.CommandName( ) = "build" ) then
+            print words; " -> build "; a.SubArgs( ).GetString( "target" ); _
+                  ", jobs"; a.SubArgs( ).GetInt( "jobs" )
+        end if
+    else
+        print words; " -> error: "; r.Failure( ).Message( )
+    end if
+end sub
+
+Try( p, "build app -j 8" )
+Try( p, "biuld app" )
+Try( p, "build --jobs many" )
+Try( p, "build -j 2 app extra" )

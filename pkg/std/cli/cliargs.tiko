@@ -1,0 +1,130 @@
+#module "cli"
+#import "std/containers"
+#import "std/numeric"
+using containers
+'' std/cli: Args -- the parse result, read by name.  Values were checked while parsing, so
+'' reading one cannot fail; asking for a name never declared, or as the wrong type, is
+'' runtime error 1.
+
+constructor Args( )
+    this.hSub = nullptr
+end constructor
+
+private sub argsCopy( byref dst as Args, byref src as const Args )
+    dst.hNames = src.hNames
+    dst.hTypes = src.hTypes
+    dst.hSources = src.hSources
+    dst.hCounts = src.hCounts
+    dst.hManys = src.hManys
+    dst.hValOwner = src.hValOwner
+    dst.hVals = src.hVals
+    dst.hCmd = src.hCmd
+    dst.hRest = src.hRest
+    dst.hStop = src.hStop
+    dst.hSub = nullptr
+    if( src.hSub <> nullptr ) then dst.hSub = new Args( *src.hSub )
+end sub
+
+constructor Args( byref other as const Args )
+    argsCopy( this, other )
+end constructor
+
+operator Args.let( byref other as const Args )
+    if( @this = @other ) then exit operator
+    if( this.hSub <> nullptr ) then delete this.hSub
+    argsCopy( this, other )
+end operator
+
+destructor Args( )
+    if( this.hSub <> nullptr ) then delete this.hSub
+    this.hSub = nullptr
+end destructor
+
+const function Args.hFind( byref name_ as const ustring ) as int32
+    for i as int32 = 0 to this.hNames.Count( ) - 1
+        if( this.hNames.Item( i ) = name_ ) then return i
+    next
+    return -1
+end function
+
+'' The row for a name, which must exist.
+private function argsRow( byref a as const Args, byref name_ as const ustring ) as int32
+    dim as int32 r = a.hFind( name_ )
+    if( r < 0 ) then error 1                            '' never declared
+    return r
+end function
+
+'' The last value given for a row, or "" when none.
+private function argsLast( byref a as const Args, byval row as int32 ) as ustring
+    for i as int32 = a.hValOwner.Count( ) - 1 to 0 step -1
+        if( a.hValOwner.Item( i ) = row ) then return a.hVals.Item( i )
+    next
+    return ""
+end function
+
+'' A single-valued row of one of the types given (0 = not that slot).
+private function argsSingle( byref a as const Args, byref name_ as const ustring, _
+                             byval t1 as int32, byval t2 as int32 = 0 ) as int32
+    dim as int32 r = argsRow( a, name_ )
+    dim as int32 t = a.hTypes.Item( r )
+    if( t <> t1 andalso ( t2 = 0 orelse t <> t2 ) ) then error 1   '' asked as the wrong type
+    if( a.hManys.Item( r ) ) then error 1                         '' GetList answers a Many spec
+    return r
+end function
+
+const function Args.Has( byref name_ as const ustring ) as boolean
+    return this.hSources.Item( argsRow( this, name_ ) ) <> CLI_SRC_NONE
+end function
+
+const function Args.GetBool( byref name_ as const ustring ) as boolean
+    dim as int32 r = argsSingle( this, name_, CLI_T_BOOL )
+    return argsLast( this, r ) = "true"
+end function
+
+const function Args.GetCount( byref name_ as const ustring ) as int32
+    dim as int32 r = argsSingle( this, name_, CLI_T_COUNT )
+    return this.hCounts.Item( r )
+end function
+
+const function Args.GetString( byref name_ as const ustring ) as ustring
+    dim as int32 r = argsSingle( this, name_, CLI_T_STRING, CLI_T_CHOICE )
+    return argsLast( this, r )
+end function
+
+const function Args.GetInt( byref name_ as const ustring ) as int64
+    dim as int32 r = argsSingle( this, name_, CLI_T_INT )
+    dim as string v = argsLast( this, r )
+    if( len( v ) = 0 ) then return 0
+    return numeric.TryParseLongInt( v ).Value( )
+end function
+
+const function Args.GetFloat( byref name_ as const ustring ) as float64
+    dim as int32 r = argsSingle( this, name_, CLI_T_FLOAT )
+    dim as string v = argsLast( this, r )
+    if( len( v ) = 0 ) then return 0
+    return numeric.TryParseDouble( v ).Value( )
+end function
+
+const function Args.GetList( byref name_ as const ustring ) as Array( of ustring )
+    dim as int32 r = argsRow( this, name_ )
+    dim as int32 t = this.hTypes.Item( r )
+    if( t = CLI_T_BOOL orelse t = CLI_T_COUNT ) then error 1   '' a flag has no list
+    dim as Array( of ustring ) out_
+    for i as int32 = 0 to this.hValOwner.Count( ) - 1
+        if( this.hValOwner.Item( i ) = r ) then out_.Push( this.hVals.Item( i ) )
+    next
+    return out_
+end function
+
+const function Args.CommandName( ) as ustring
+    return this.hCmd
+end function
+
+function Args.SubArgs( ) byref as Args
+    if( this.hSub = nullptr ) then error 1              '' no command: ask CommandName( ) first
+    return *this.hSub
+end function
+
+const function Args.Rest( ) as Array( of ustring )
+    return this.hRest
+end function

@@ -1,0 +1,12 @@
+'' RUN: std/cli phase P2 -- subcommands two deep and the path their errors name, Env fallback
+'' and precedence, SetVersion, a command's help, and ParseOrExit's exits (0 for --help and
+'' --version on stdout, 2 with the message and usage on stderr) checked by starting the test
+'' again as a child; a declaration error is the child's runtime error 1
+'' (C:\dev\docs\tiko-stdlib\RFC-0001 section 10).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-cli-p2.tiko -o tests/codegen/stdclip2.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdclip2.exe
+'' RUN: tests/codegen/stdclip2.exe
+'' EXPECT-RUN-OUT: ok

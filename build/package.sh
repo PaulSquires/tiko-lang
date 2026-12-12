@@ -827,7 +827,8 @@ money|print money.DecimalFromInt( 12 ).ToString( )|12
 logs|print logs.LevelName( logs.LOG_WARN )|WARN
 tui|print str( tui.TuiStringWidth( "abc" ) )|3
 memory|dim as memory.SharedPtr( of long ) sp = memory.MakeSharedFrom( of long )( 9 ) : print str( *sp )|9
-hardware|print hardware.HwErrorMessage( hardware.HW_NOT_FOUND )|not found'
+hardware|print hardware.HwErrorMessage( hardware.HW_NOT_FOUND )|not found
+cli|print cli.CliErrorMessage( cli.CLI_UNKNOWN_OPTION )|unknown option'
 STD_TASKS='tasks|dim as tasks.WaitGroup wg : wg.Add( 1 ) : wg.Done( ) : print str( wg.Count( ) )|0'
 
 # verify_std_run <target> <tag> <checks> <extra tiko flags>
@@ -899,7 +900,8 @@ print win.UpperCase( "tiko" ); " "; hex( gdiplus.GDIP_ARGB( &hFF, 1, 2, 3 ) )
 ' > "$_tmp/syswin.tiko"
         ( cd "$OUT" && TIKO_MODCACHE=".verifysyswin.$_t/cache" "./${BINSUB}tiko$EXT" -target "$_t" \
             ".verifysyswin.$_t/syswin.tiko" -o ".verifysyswin.$_t/syswin$EXT" ) >"$_tmp/log" 2>&1 || true
-        if [ -f "$_tmp/syswin$EXT" ] && [ "$( "$_tmp/syswin$EXT" 2>/dev/null | tr -d '' )" = "TIKO FF010203" ]; then
+        if [ -f "$_tmp/syswin$EXT" ] && [ "$( "$_tmp/syswin$EXT" 2>/dev/null | tr -d '
+' )" = "TIKO FF010203" ]; then
             VERIFY_LINES="$VERIFY_LINES
   $_t  sys/win PASS -- all eight modules imported, compiled, linked and ran"
         else

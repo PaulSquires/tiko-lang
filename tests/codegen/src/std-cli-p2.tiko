@@ -1,0 +1,235 @@
+'' std/cli phase P2 (C:\dev\docs\tiko-stdlib\RFC-0001 section 10): subcommands two deep and
+'' where their errors are reported, Env fallback and its precedence, SetVersion, a command's
+'' help, and ParseOrExit's exits -- run by starting this program again as a child with
+'' CLI_P2_CHILD set, so the real argv, stdout, stderr and exit code are what is checked.
+'' A declaration error (a name used twice) is the child's runtime error 1.  Prints "ok".
+#import "std/cli"
+#import "std/os"
+#import "std/process"
+#import "std/containers"
+#import "std/outcome"
+using containers
+using outcome
+
+dim shared as int32 fails = 0
+sub Check( byval cond as boolean, byref what as const string )
+    if( cond = FALSE ) then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+function Words( byref cmdline as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) w
+    dim as ustring cur
+    for i as int32 = 1 to len( cmdline ) + 1
+        dim as ustring c = mid( cmdline, i, 1 )
+        if( i > len( cmdline ) orelse c = " " ) then
+            if( len( cur ) > 0 ) then w.Push( cur )
+            cur = ""
+        else
+            cur &= c
+        end if
+    next
+    return w
+end function
+
+function App( ) as cli.Parser
+    dim p as cli.Parser = cli.Parser( "app", "A tool with commands." )
+    p.AddFlag( "verbose", "v", "Say more" )
+    p.AddOption( "token", "t", "", "API token" ).Env( "CLI_P2_TOKEN" )
+    p.AddFlag( "debug", "", "Trace everything" ).Env( "CLI_P2_DEBUG" )
+    p.AddFlag( "jobs", "j", "More parallel" ).AsCount( ).Env( "CLI_P2_JOBS" )
+    p.SetVersion( "1.2.3" )
+    p.SetWidth( 80 )
+    dim byref as cli.Parser remote = p.AddCommand( "remote", "Manage remotes" )
+    dim byref as cli.Parser add = remote.AddCommand( "add", "Add a remote" )
+    add.AddFlag( "fetch", "f", "Fetch after adding" )
+    add.AddPositional( "name", "Remote name" ).Required( )
+    add.AddPositional( "url", "Remote URL" ).Required( )
+    remote.AddCommand( "remove", "Remove a remote" ).AddPositional( "name", "Remote name" ).Required( )
+    dim byref as cli.Parser commit = p.AddCommand( "commit", "Record changes" )
+    commit.AddOption( "message", "m", "TEXT", "Commit message" ).Required( )
+    commit.AddFlag( "all", "a", "Stage everything first" )
+    return p
+end function
+
+function Try( byref cmdline as const ustring ) as cli.CliResult
+    dim p as cli.Parser = App( )
+    dim as Array( of ustring ) w = Words( cmdline )
+    return p.ParseArgs( w )
+end function
+
+sub Refused( byref cmdline as const ustring, byval code as cli.CliErrorCode, byref msg as const ustring, _
+             byref path as const ustring )
+    dim r as cli.CliResult = Try( cmdline )
+    if( r.IsOk( ) ) then
+        print "FAIL accepted '"; cmdline; "'"
+        fails += 1
+        exit sub
+    end if
+    dim as cli.CliError e = r.Failure( )
+    Check( e.Code( ) = code, "code for '" & cmdline & "'" )
+    if( e.Message( ) <> msg ) then
+        print "FAIL message for '"; cmdline; "': "; e.Message( )
+        fails += 1
+    end if
+    if( e.CommandPath( ) <> path ) then
+        print "FAIL path for '"; cmdline; "': "; e.CommandPath( )
+        fails += 1
+    end if
+end sub
+
+'' ---- the child: ParseOrExit on the real command line
+dim as Optional( of ustring ) childMode = os.GetEnv( "CLI_P2_CHILD" )
+if( childMode.HasValue( ) ) then
+    if( childMode.Value( ) = "dup" ) then
+        dim p as cli.Parser = cli.Parser( "dup" )
+        p.AddFlag( "x", "", "" )
+        p.AddOption( "x", "", "", "" )                   '' runtime error 1
+        print "not reached"
+    else
+        dim p as cli.Parser = App( )
+        dim a as cli.Args = p.ParseOrExit( )
+        print "parsed "; a.CommandName( )
+    end if
+    end 0
+end if
+
+'' ---- subcommands, two deep
+scope
+    dim r as cli.CliResult = Try( "-v remote add origin https://x -f" )
+    Check( r.IsOk( ), "remote add parses" )
+    if( r.IsOk( ) ) then
+        dim a as cli.Args = r.Value( )
+        Check( a.GetBool( "verbose" ), "root flag before the command" )
+        Check( a.CommandName( ) = "remote", "command" )
+        dim byref as cli.Args ra = a.SubArgs( )
+        Check( ra.CommandName( ) = "add", "subcommand" )
+        dim byref as cli.Args aa = ra.SubArgs( )
+        Check( aa.GetString( "name" ) = "origin" andalso aa.GetString( "url" ) = "https://x", "positionals" )
+        Check( aa.GetBool( "fetch" ), "subcommand flag" )
+        dim b as cli.Args = a                           '' a copy owns its own SubArgs
+        Check( b.SubArgs( ).SubArgs( ).GetString( "url" ) = "https://x", "copied Args" )
+    end if
+    r = Try( "commit -m hi -a" )
+    Check( r.IsOk( ), "commit parses" )
+    if( r.IsOk( ) ) then
+        dim a as cli.Args = r.Value( )
+        Check( a.SubArgs( ).GetString( "message" ) = "hi" andalso a.SubArgs( ).GetBool( "all" ), "commit values" )
+    end if
+    r = Try( "" )
+    Check( r.IsOk( ), "no command is not an error" )
+    if( r.IsOk( ) ) then Check( r.Value( ).CommandName( ) = "", "no command name" )
+    r = Try( "remote add --help" )
+    Check( r.IsOk( ), "a command's --help skips its required check" )
+    if( r.IsOk( ) ) then Check( r.Value( ).SubArgs( ).SubArgs( ).GetBool( "help" ), "help two deep" )
+end scope
+
+Refused( "comit", cli.CLI_UNKNOWN_COMMAND, "unknown command 'comit' (did you mean 'commit'?)", "app" )
+Refused( "remote ad x y", cli.CLI_UNKNOWN_COMMAND, "unknown command 'ad' (did you mean 'add'?)", "app remote" )
+Refused( "remote add origin", cli.CLI_MISSING_REQUIRED, "missing required argument '<url>'", "app remote add" )
+Refused( "commit", cli.CLI_MISSING_REQUIRED, "missing required option '--message'", "app commit" )
+Refused( "commit -m x -v", cli.CLI_UNKNOWN_OPTION, "unknown option '-v'", "app commit" )
+
+'' ---- Env: the variable when not on the line; the line wins
+scope
+    discard os.SetEnv( "CLI_P2_TOKEN", "fromenv" )
+    discard os.SetEnv( "CLI_P2_DEBUG", "yes" )
+    discard os.SetEnv( "CLI_P2_JOBS", "3" )
+    dim r as cli.CliResult = Try( "" )
+    Check( r.IsOk( ), "env parses" )
+    if( r.IsOk( ) ) then
+        dim a as cli.Args = r.Value( )
+        Check( a.GetString( "token" ) = "fromenv" andalso a.Has( "token" ), "env option" )
+        Check( a.GetBool( "debug" ), "env flag" )
+        Check( a.GetCount( "jobs" ) = 3, "env count" )
+    end if
+    r = Try( "--token line -j" )
+    if( r.IsOk( ) ) then
+        Check( r.Value( ).GetString( "token" ) = "line", "line beats env" )
+        Check( r.Value( ).GetCount( "jobs" ) = 1, "line count beats env" )
+    end if
+    discard os.SetEnv( "CLI_P2_DEBUG", "maybe" )
+    Refused( "", cli.CLI_INVALID_VALUE, _
+             "invalid value 'maybe' for '--debug': expected true or false (from environment variable CLI_P2_DEBUG)", "app" )
+    discard os.UnsetEnv( "CLI_P2_TOKEN" )
+    discard os.UnsetEnv( "CLI_P2_DEBUG" )
+    discard os.UnsetEnv( "CLI_P2_JOBS" )
+    r = Try( "" )
+    if( r.IsOk( ) ) then Check( r.Value( ).Has( "token" ) = FALSE andalso r.Value( ).GetBool( "debug" ) = FALSE, "env unset" )
+end scope
+
+'' ---- version, and help with commands
+scope
+    dim r as cli.CliResult = Try( "--version" )
+    Check( r.IsOk( ), "--version parses" )
+    if( r.IsOk( ) ) then Check( r.Value( ).GetBool( "version" ), "--version given" )
+    dim p as cli.Parser = App( )
+    dim as ustring got = p.Help( )
+    Check( instr( got, !"Commands:\n  remote  Manage remotes\n  commit  Record changes\n" ) > 0, "commands section" )
+    Check( instr( got, !"      --version" ) > 0, "--version in help" )
+    Check( instr( got, "[env: CLI_P2_TOKEN]" ) > 0, "env in help" )
+end scope
+
+'' ---- ParseOrExit, in a child
+function Child( byref cmdline as const ustring, byref mode as const ustring, byref code as int32, _
+                byref outText as ustring, byref errText as ustring ) as boolean
+    dim as Array( of ustring ) me_ = os.Args( )
+    dim as process.Command c = process.Command( me_[ 0 ] )
+    dim as Array( of ustring ) w = Words( cmdline )
+    c.Args( w ).Env( "CLI_P2_CHILD", mode )
+    dim r as process.ProcResultOutput = process.Capture( c )
+    if( r.IsOk( ) = FALSE ) then
+        print "FAIL spawn: "; r.Failure( ).Message( )
+        fails += 1
+        return FALSE
+    end if
+    dim as process.ProcessOutput o = r.Value( )
+    code = o.Status.Code( )
+    outText = o.StdoutText( )
+    errText = o.StderrText( )
+    '' one line ending in what is compared
+    while( instr( outText, !"\r\n" ) > 0 )
+        dim as int32 k = instr( outText, !"\r\n" )
+        outText = left( outText, k - 1 ) & mid( outText, k + 1 )
+    wend
+    while( instr( errText, !"\r\n" ) > 0 )
+        dim as int32 k = instr( errText, !"\r\n" )
+        errText = left( errText, k - 1 ) & mid( errText, k + 1 )
+    wend
+    return TRUE
+end function
+
+scope
+    dim as int32 code
+    dim as ustring o, e
+    if( Child( "commit -m hi", "app", code, o, e ) ) then
+        Check( code = 0 andalso o = !"parsed commit\n", "child parses: " & code & " " & o )
+    end if
+    if( Child( "--version", "app", code, o, e ) ) then
+        Check( code = 0 andalso o = !"app 1.2.3\n", "child --version: " & code & " " & o )
+    end if
+    if( Child( "--help", "app", code, o, e ) ) then
+        Check( code = 0 andalso left( o, 31 ) = "Usage: app [OPTIONS] <COMMAND>" & !"\n", "child --help: " & code )
+        Check( len( e ) = 0, "help writes no stderr" )
+    end if
+    if( Child( "remote add -h", "app", code, o, e ) ) then
+        Check( code = 0 andalso left( o, 46 ) = "Usage: app remote add [OPTIONS] <name> <url>" & !"\n\n", "child command help: " & o )
+    end if
+    if( Child( "--bogus", "app", code, o, e ) ) then
+        Check( code = 2, "child error exit 2: " & code )
+        Check( len( o ) = 0, "error writes no stdout" )
+        Check( e = !"error: unknown option '--bogus'\n\nUsage: app [OPTIONS] <COMMAND>\n\n" & _
+                   !"For more information, try 'app --help'.\n", "child stderr: " & e )
+    end if
+    if( Child( "remote add x", "app", code, o, e ) ) then
+        Check( code = 2 andalso instr( e, "try 'app remote add --help'" ) > 0, "child command error: " & e )
+        Check( instr( e, "Usage: app remote add [OPTIONS] <name> <url>" ) > 0, "child command usage" )
+    end if
+    if( Child( "", "dup", code, o, e ) ) then
+        Check( code <> 0 andalso instr( o, "not reached" ) = 0, "declaration error stops: " & code )
+    end if
+end scope
+
+if( fails = 0 ) then print "ok"
