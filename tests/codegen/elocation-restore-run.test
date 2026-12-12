@@ -1,0 +1,16 @@
+'' RUN, -exx -O2: -elocation's names are saved, set and restored with loads and stores
+'' through tko_ErrorNameSlots (mir/lowerframe.tiko), not fbc's four calls, and what a
+'' program observes is unchanged: erfn( ) in a handler, the RESTORE after a callee returns,
+'' and the procedure an uncaught abort names -- all of it with the small procedures
+'' inlined. fbc 1.10.1 prints the same names, measured. See the source.
+'' TEST: cli
+'' ARGS: -exx -O2 -target windows-x86_64 tests/codegen/src/elocation-restore.bas -o tests/codegen/elocationrestore.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/elocationrestore.exe
+'' RUN: tests/codegen/elocationrestore.exe
+'' EXPECT-RUN-EXIT: 6
+'' EXPECT-RUN-OUT: catcher sees CATCHER
+'' EXPECT-RUN-OUT: outer sees OUTER
+'' EXPECT-RUN-OUT: runtime error 6 (out of bounds array access) at line 16 of
+'' EXPECT-RUN-OUT: elocation-restore.bas::INNER()
