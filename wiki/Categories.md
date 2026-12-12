@@ -75,6 +75,7 @@ Looking for a function by what it does? The [Function Finder](Function-Finder) g
 - [tiko build](Category-Tiko-Build) — 1 pages
 - [tiko test](Category-Tiko-Test) — 1 pages
 - [tiko doc](Category-Tiko-Doc) — 1 pages
+- [Packages from the index](Category-Tiko-Packages) — 1 pages
 - [__TIKO_COMPILER__](Category-Tiko-Compiler-Define) — 1 pages
 
 ## Compatibility reference (the FreeBASIC manual)

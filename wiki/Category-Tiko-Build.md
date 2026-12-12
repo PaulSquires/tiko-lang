@@ -17,6 +17,7 @@ The book's [Building and Shipping](https://tiko-lang.net/book/ch31-building-ship
 | `tiko metadata` | prints the project as one JSON object: targets, profiles, modules, search paths; compiles nothing |
 | `tiko test [dirs]` | builds the project's tests into one program and runs them -- see [tiko test](Category-Tiko-Test) |
 | `tiko doc [dirs]` | writes the API documentation of the project's modules into `out/doc/` -- see [tiko doc](Category-Tiko-Doc) |
+| `tiko add`, `remove`, `update`, `fetch`, `tree`, `search`, `vendor`, `new`, `publish` | packages from the index, `tiko.lock` and the package store -- see [Packages from the index](Category-Tiko-Packages) |
 
 ```
 tiko build    [<target>...] [--profile <p>] [-j <n>] [--options "<flags>"] [--manifest <path>]

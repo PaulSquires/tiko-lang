@@ -374,6 +374,21 @@ compiled or found in the cache, each program written, the totals at the end — 
 An editor's build task, a language server and a CI script read these instead of `tiko.toml`.
 ```
 
+### Packages on a build server
+
+A project that uses packages from the index (Chapter 15) commits its `tiko.lock`, and then a build
+server needs two lines:
+
+```text
+tiko fetch
+tiko build --profile release --offline --locked
+```
+
+`tiko fetch` downloads exactly what the lock names and checks every hash; the build then touches
+no network and fails, rather than resolving again, if `tiko.toml` and the lock disagree. A server
+with no network at all builds a project that has run `tiko vendor` and committed `vendor/`: the
+packages, with every target's prebuilt libraries, travel with the source.
+
 ## Shipping
 
 A program built for `windows-x86_64` needs only what every supported Windows already has:
@@ -385,7 +400,8 @@ DLL Name: KERNEL32.dll
 
 — the Universal C Runtime and the Windows kernel interface. tiko's own runtime is linked into
 the executable, so there is no tiko DLL to ship: the executable, plus any DLLs and data files of
-its own, is the whole program. On Linux the same program needs `libc.so.6`, `libm.so.6` and
+its own, is the whole program. A package's prebuilt shared library counts as one of those: the
+build copies it beside the program, and it ships with it. On Linux the same program needs `libc.so.6`, `libm.so.6` and
 `libtinfo.so.6`, the C library, the maths library and the terminal database, which every desktop
 and server distribution installs. A program built on one Linux distribution runs on others with
 the same or a newer C library — build on the oldest one to be supported. On macOS a tiko program

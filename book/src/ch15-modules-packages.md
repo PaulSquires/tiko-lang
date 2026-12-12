@@ -428,8 +428,10 @@ it into `tiko.toml` as a requirement:
 toml = { pkg = "paulsquires/toml", version = "1.0" }
 ```
 
-`version = "1.0"` means 1.0 or anything newer with the same major version. The left-hand name,
-`toml`, is what the code imports. The package's modules are then imported like any others:
+`version = "1.0"` means 1.0 or anything newer with the same major version. Below 1.0 the minor
+version plays that part: `"0.3"` is 0.3.0 up to, not including, 0.4.0. An application may pin one
+exact version with `"=1.2.3"`; a published package may not. The left-hand name, `toml`, is what
+the code imports, so `tiko add paulsquires/toml --as cfg` imports it as `cfg/toml`. The package's modules are then imported like any others:
 
 ```tiko
 #import "toml/toml"
@@ -443,7 +445,8 @@ toml.Free( d )
 ```
 
 The first build fetches the package into the **package store**, a cache shared by every project
-on the machine, and checks the archive's content hash against the index. Then it writes
+on the machine (`%LOCALAPPDATA%\tiko\pkg` on Windows, `~/.cache/tiko/pkg` on Linux and macOS,
+or `TIKO_PKGSTORE`), and checks the archive's content hash against the index. Then it writes
 `tiko.lock`, which records the exact version and hash of every package the program uses,
 dependencies of dependencies included. Commit `tiko.lock` with the project: everyone who builds
 it gets the same packages.
@@ -462,8 +465,26 @@ one package, `tiko update` all of them, within their major version (`--major` cr
 | `tiko fetch` | fetch everything `tiko.lock` names, nothing else |
 | `tiko vendor` | copy everything `tiko.lock` names into the project's `vendor/` |
 
-`--offline` builds without the network, from the store, and fails if anything is missing.
-`--locked` fails instead of changing `tiko.lock`. A build server uses both.
+`--offline` builds without the network, from the store, and fails if anything is missing
+(`TKO1361`). `--locked` fails instead of changing `tiko.lock` (`TKO1362`). A build server uses
+both.
+
+The index is not the only source. A dependency can name an archive by URL with its content hash,
+or a git repository at a tag, and `tiko add --url` or `tiko add --git … --tag …` works the hash
+out for you. Both are pinned in `tiko.lock` like an index package. A `[dev-dependencies]` table
+takes the same lines, for packages only `tiko test` links:
+
+```toml
+[dependencies]
+pdfgen  = { url = "https://example.org/pdfgen-0.9.tar.gz", hash = "sha256-tree1:9f2c…" }
+scratch = { git = "https://codeberg.org/jo/scratch", tag = "v0.1.0" }
+
+[dev-dependencies]
+testkit = { pkg = "acme/testkit", version = "0.3" }
+```
+
+A package published to the index may depend only on other index packages (`TKO1374`): `url`, `git`
+and `path` are for your own project.
 
 ### Prebuilt libraries
 
@@ -525,8 +546,10 @@ it:
 tiko publish --yank 1.0.0 --open-pr
 ```
 
-A yanked version is skipped when tiko picks a version. A project whose `tiko.lock` already names
-it still builds, with a warning (`TKO1372`), so nobody's build breaks overnight. The index also
+A yanked version is skipped when tiko picks a version: a requirement of `"1.0.0"` gets 1.0.1 when
+1.0.0 is yanked. A project whose `tiko.lock` already names it still builds, so nobody's build breaks
+overnight. A build never asks the index, so it says nothing; `tiko fetch`, `tiko tree` and
+`tiko update` warn (`TKO1372`), and `tiko update` moves the project off it. The index also
 keeps its own copy of every source and library archive. If a package's repository disappears,
 tiko fetches from that copy, and the hash still decides what is accepted.
 
@@ -880,6 +903,11 @@ module cache, so documenting an unchanged project compiles nothing.
   `TKO0919`. `#import … public` re-exports; otherwise imports never leak (`TKO0745`).
 - **A package is a directory tree with a `tiko.toml`**: a name, a root, `path` dependencies, and
   `[defines]` a program overrides through `[dependencies.NAME.defines]`.
+- **`tiko add owner/name`** takes a published package from the index. The build fetches it into a
+  store shared by every project, checks its hash, and pins every version in `tiko.lock`, which is
+  committed. tiko takes the highest of the minimums, never a newer version unasked; `tiko update`
+  moves on purpose. Prebuilt C libraries come per target, `tiko vendor` makes a project build with
+  no network, and `tiko publish --check --open-pr` publishes a tagged version.
 - **A module never sees its importer's macros or `-d` options**, which is what makes it cacheable,
   and which silently takes a module's `#else` branch if you expect otherwise.
 - **Modules initialise after what they import and finalise in reverse**, once each, the same on
@@ -909,3 +937,6 @@ module cache, so documenting an unchanged project compiles nothing.
    does the program gain, and what does the package lose?
 5. Take a header library of your own and convert it with the recipe. Which step needed a
    decision rather than an edit?
+6. A program depends on `a` and `b`. `a` requires `c` at `"1.2"`, `b` requires it at `"1.4"`, and the
+   index has `c` 1.2.0, 1.4.0, 1.4.2 and 1.7.0, with 1.4.0 yanked. Which version does the program
+   get, and which does it get after `tiko update`? What would `b` requiring `"2.0"` do?
