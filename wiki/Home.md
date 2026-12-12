@@ -33,7 +33,7 @@ tiko is a compiled, statically typed programming language for building fast, sel
 | [Compression Tutorial](Compression-Tutorial) | gzip, zip, zstd, xz, brotli, lz4 and bzip2 from `vendor/compression`: the tiko layer `codecs` (bytes, streams, files, .zip, the format detected), then each library's own C API; choose a format, notice damage, and ship the program |
 | [SSH Tutorial](SSH-Tutorial) | An SSH server from `vendor/libssh2`: connect and check the host key, log in with a key, files over SFTP, run a command, and ship the program |
 | [FTP, FTPS and SFTP Tutorial](FTP-Tutorial) | Files over FTP, FTPS, SFTP and SCP from `vendor/libcurl`: upload, list, download, the typed option setters, encryption, host keys, progress and resume, and ship the program |
-| [Packages and Modules Tutorial](Packages-and-Modules-Tutorial) | `#import` the standard library, a C library from `vendor` with `link static` or `link dynamic`, and modules of your own |
+| [Packages and Modules Tutorial](Packages-and-Modules-Tutorial) | `#import` the standard library, a C library from `vendor` with `link static` or `link dynamic`, modules of your own, and packages from the index with `tiko add` |
 | [tiko c2t Tutorial](C2t-Tutorial) | Translate a C library's header with `tiko c2t`, then use it with `#include` and `#foreignlib` |
 | [Notepad Tutorial](Notepad2-Tutorial) | A text editor from tkControls and tkApp, built from one source for Windows, Linux and macOS: menus, status bar, Find, unsaved-changes prompt, and a self-test that drives the window |
 | [Android Setup Tutorial](Android-Setup-Tutorial) | Set up a Windows PC with Android Studio, then build, install and run a tkControls app on the emulator or a phone |
@@ -76,7 +76,7 @@ Every listing in the book is a real program, compiled and run on Windows, Linux 
 
 ## The toolchain
 
-[tiko build](Category-Tiko-Build) · [tiko test](Category-Tiko-Test) · [tiko doc](Category-Tiko-Doc) · [C Header Import](Category-C-Header-Import) · [Foreign Library Linking](Category-Foreign-Library-Linking) · [LLVM Backend](Category-LLVM-Backend) · [__TIKO_COMPILER__](Category-Tiko-Compiler-Define)
+[tiko build](Category-Tiko-Build) · [tiko test](Category-Tiko-Test) · [tiko doc](Category-Tiko-Doc) · [Packages from the index](Category-Tiko-Packages) · [C Header Import](Category-C-Header-Import) · [Foreign Library Linking](Category-Foreign-Library-Linking) · [LLVM Backend](Category-LLVM-Backend) · [__TIKO_COMPILER__](Category-Tiko-Compiler-Define)
 
 ---
 

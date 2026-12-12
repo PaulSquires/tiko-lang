@@ -78,6 +78,7 @@
 - [tiko build](Category-Tiko-Build)
 - [tiko test](Category-Tiko-Test)
 - [tiko doc](Category-Tiko-Doc)
+- [Packages from the index](Category-Tiko-Packages)
 - [__TIKO_COMPILER__](Category-Tiko-Compiler-Define)
 
 ### FreeBASIC manual

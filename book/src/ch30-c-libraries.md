@@ -1249,6 +1249,13 @@ directory in **`TIKO_PATH`**, the list of directories `#import` searches, separa
 Windows and `:` on Linux and macOS. Because a translated library's headers include one another by relative
 path, any library can be a module this way, SDL's fifty-nine headers included.
 
+To share a binding module with people who do not have the library, publish it as a package with
+**prebuilt libraries** (Chapter 15). `tiko new --lib --natives name` lays one out: the C sources in
+`csrc/`, a module whose `#foreignlib` points at `../lib/name`, and a GitHub workflow that builds
+the library for Windows, Linux and macOS on each release tag. Whoever runs `tiko add` gets the
+module and, checked against its hash, the library for the target they build for. The index's
+`paulsquires/toml` is made this way around the tomlc17 C library.
+
 ## When something goes wrong
 
 Every failure in this table happened while this chapter was being written.
@@ -1310,7 +1317,8 @@ Every failure in this table happened while this chapter was being written.
   order.
 - A **binding header** holds a library's `#include` and `#foreignlib`, relative to itself. A
   **binding module** does the same with `public #include`, and is installed through `TIKO_PATH` —
-  which is exactly what a vendor package is.
+  which is exactly what a vendor package is. Published to the index with prebuilt libraries
+  (`tiko new --lib --natives`), it reaches other people through `tiko add`.
 
 ## Exercises
 
