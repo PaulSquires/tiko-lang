@@ -912,9 +912,9 @@ private sub CheckSubAsValue_ ( byref c as Ctx, byval id as NodeId )
     c.diags->Report( TKO0873, PointRange( c.ast->Loc( id ) ), c.names->Spelling( s->name ) )
 end sub
 
-private function UStrArgNode_ ( byref c as Ctx, byval a as NodeId ) as boolean
+function UStrArgNode_ ( byref c as Ctx, byval a as NodeId ) as boolean
     dim as BuiltinType bt = StrTermBt_( c, Unparen3_( c, a ) )
-    if bt = TY_USTRING then return true
+    if (bt = TY_USTRING) orelse (bt = TY_FIXUSTR) then return true
     if bt <> TY_STRING then return false
     return ExprHasStrKind_( c, a, false )
 end function
@@ -951,7 +951,7 @@ end function
 
 '' DOES EVERY CONSTRUCTOR OF udt REFUSE these arguments, one of them for a ustring meeting
 '' a 'zstring ptr'? False whenever that cannot be settled.
-private function CtorsRefuseUStrZptr_ _
+function CtorsRefuseUStrZptr_ _
     ( byref c as Ctx, byval udt as TypeId, byref args as NodeIdVec ) as boolean
 
     if args.Count = 0 then return false
@@ -1002,7 +1002,12 @@ private function CtorsRefuseUStrZptr_ _
                 dim as TypeId at = c.info->TypeOf_( a )
                 if isU then at = ustrT
                 if PlainConvType_( c, at ) = false then return false
-                if Tko.Check.ConversionCost( at, pt, *c.types, true ) >= Tko.Check.CONV_NONE then
+                '' A 'ustring * N' meets NO character pointer, a 'wstring ptr' either: fbc-modern
+                '' 1.20's 24 at 'dim as FW a = ux', where a var-len ustring builds FW.
+                if isU andalso (StrTermBt_( c, Unparen3_( c, a ) ) = TY_FIXUSTR) andalso (c.types->Kind( c.types->Unqualify( pt ) ) = TK_POINTER) then
+                    viable = false
+                    ruleHit = true
+                elseif Tko.Check.ConversionCost( at, pt, *c.types, true ) >= Tko.Check.CONV_NONE then
                     viable = false
                     if isU andalso IsZstrPtr4_( c, pt ) then ruleHit = true
                 end if
