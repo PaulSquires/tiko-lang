@@ -59,6 +59,16 @@ private function CtorArgValue_ _
                 dim as boolean wideArg = IsWideString_( c, at )
                 if wideArg = false then wideArg = (ask = 2) orelse (ask = 4)
                 if c.types->BuiltinOf( pin ) = Tko.TY_ZSTRING then
+                    '' A 'string * N' AND A WIDE STRING TAKE A TEMPORARY, as at a call (PtrStrArg_):
+                    '' fbc-modern 1.20 'dim as FZ a = fa(0)' over a 'string * 5' passes a terminated
+                    '' copy and writes it back ('z(pq   )5', then 'Mq   '), a 'wstring * 6' a narrow
+                    '' copy ('z(kl)2'). tiko passed the unterminated buffer, which read on into the
+                    '' next element, and dropped the wide one for FZ's missing default constructor.
+                    if (ask = 3) orelse (ask = 2) then
+                        dim as int32 zpk = PropPtrStrArg_( c, argNode, pt, outv )
+                        if zpk < 0 then return false
+                        if zpk > 0 then return true
+                    end if
                     if narrowArg then return ZstrDataOf_( c, argNode, outv )
                     if untyped then
                         if ZstrDataOf_( c, argNode, outv ) then return true
@@ -279,11 +289,13 @@ function CharPtrCtorInit_ _
     if sc = Tko.SYMBOL_NONE then return false
     if spt = Tko.TYPE_NONE then return false
     dim as MirValue iav
+    dim as int32 sbMark = c.strTemps.Count
     if CtorArgValue_( c, init_, spt, iav ) = false then return false
     dim as containers.Array( of uint32 ) iargs
     iargs.Push( cast( uint32, iav.kind ) )
     iargs.Push( cast( uint32, iav.id ) )
     EmitStructorCall( c, sc, slot, selfv, @iargs )
+    FlushStrCopyBacks( c, sbMark )   '' a 'string * N' argument's copy-back, right after the call
     return true
 end function
 
@@ -379,6 +391,7 @@ function LowerConvCtorInit_ _
     next
 
     dim as MirValue av
+    dim as int32 sbMark = c.strTemps.Count   '' FlushStrCopyBacks below
     '' A BYREF UDT PARAMETER TAKES AN ADDRESS, and the ARGUMENT'S OWN TYPE says so:
     '' the parameter's does NOT, because a reference is transparent to Check and
     '' TypeOf_ answers with the referent. So this asked CtorArgValue_ for a value,
@@ -456,6 +469,9 @@ function LowerConvCtorInit_ _
     cargs.Push( cast( uint32, av.kind ) )
     cargs.Push( cast( uint32, av.id ) )
     EmitStructorCall( c, pick, slot, selfv, @cargs )
+    '' ...AND A 'string * N' ARGUMENT IS WRITTEN BACK RIGHT AFTER THE CALL, as fbc does, not at
+    '' the end of the statement: 'print FZ( fa(1) ).s; fa(1)' reads it back in the same one.
+    FlushStrCopyBacks( c, sbMark )
     return true
 end function
 
@@ -1187,9 +1203,11 @@ function EmitTypeCtorInto_ _
     dim as Tko.StmtPayload ptr pp = StmtOf( c, cn )
 
     dim as containers.Array( of uint32 ) args
+    dim as int32 sbMark = c.strTemps.Count
     if PushCtorArgs_( c, ctor, cp->first, cp->count, args ) = false then return false
 
     EmitStructorCall( c, ctor, slot, nullptr, @args )
+    FlushStrCopyBacks( c, sbMark )   '' see LowerConvCtorInit_
     return true
 end function
 
@@ -1441,6 +1459,7 @@ function LowerBaseCtorCall_ _
     dim as Tko.SymbolId pick = PickCtor( c, ctors, argT )
     if pick = Tko.SYMBOL_NONE then return false
     dim as containers.Array( of uint32 ) cargs
+    dim as int32 sbMark = c.strTemps.Count
     if PushCtorArgs_( c, pick, cp->first, cp->count, cargs ) = false then return false
 
     dim as MirValue recv
@@ -1455,6 +1474,7 @@ function LowerBaseCtorCall_ _
     end if
     if recv.kind = cast( uint8, MV_NONE ) then return false
     EmitStructorCall( c, pick, -1, @recv, @cargs )
+    FlushStrCopyBacks( c, sbMark )   '' see LowerConvCtorInit_
     return true
 end function
 
