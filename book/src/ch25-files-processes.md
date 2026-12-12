@@ -738,6 +738,74 @@ pool of workers by.
 **Set the environment before starting threads.** On Linux and macOS, changing a variable while
 another thread reads the environment is not safe, whichever function does it.
 
+### Parsing the command line: std/cli
+
+`os.Args( )` gives a program its arguments; deciding what they mean is the part every tool writes
+again — which words are flags, which take a value, which value is a number, what to print for
+`--help`. `std/cli` does it from one declaration: say what the program takes, and the parser checks
+the command line, converts the values and writes the help text from the same description.
+
+```tiko
+{{#include ../examples/ch25/cliparse.tiko}}
+```
+
+Run as `tally -l --no-color -m4 report.txt -- -notes.txt`:
+
+```text
+{{#include ../examples/ch25/cliparse.out}}
+```
+
+A `Parser` holds three kinds of thing. **Flags**, from `AddFlag`, take no value: `--lines` or `-l`
+makes one `TRUE`, and `.AsCount( )` turns a flag into a counter for `-vvv`. **Options**, from
+`AddOption`, take one: `--min 4`, `--min=4`, `-m4` and `-m 4` all mean the same, and the value is a
+string unless `.AsInt`, `.AsFloat` or `.AsChoice( "a|b" )` says otherwise. **Positionals**, from
+`AddPositional`, are the words left over, in the order they were declared. Each `Add` returns the
+new specification by reference, so its modifiers chain in the same statement: `Required`, `Many` (an
+option that may repeat, or a last positional that takes every remaining word), `Default`,
+`Range( lo, hi )`, `Negatable` — which adds the `--no-color` spelling — `Hidden`, and `Env( "VAR" )`,
+which takes the value from an environment variable when the command line does not give one.
+
+The syntax is GNU's on every system. Short flags bundle (`-lw`, and `-lm4` ends with an option and
+its value); options and positionals may come in any order; and after `--` every word is positional,
+which is how `-notes.txt` reached the list of files above instead of being refused as an unknown
+option. A long name must be spelled out in full: accepting a unique prefix would make `--col` stop
+working the day a `--columns` option is added.
+
+`ParseOrExit` returns the parsed `Args` and handles the rest as command-line tools do. `--help`
+prints the text that `Help( )` returns, `--version` prints the name and the version that
+`SetVersion` gave, and both exit with code 0. A mistake prints a message, the usage line and a
+pointer to `--help` on stderr, and exits with code 2:
+
+```text
+error: value '0' for '--min' is out of range: expected 1 to 100
+```
+
+To handle a mistake yourself — in a test, or a program with its own idea of error reporting — call
+`ParseArgs( argv )` instead, which returns a `Result( of Args, CliError )`. The `CliError` has a
+`Code( )` (`CLI_UNKNOWN_OPTION`, `CLI_INVALID_VALUE`, `CLI_MISSING_REQUIRED` and six more), a
+`Message( )`, and a `Suggestion( )` when the word was one or two letters away from a real one:
+`--colr` gets "did you mean '--color'?".
+
+Values are read back by name: `GetBool`, `GetCount`, `GetString`, `GetInt`, `GetFloat`, and
+`GetList` for a `Many`. They were checked while parsing, so reading one cannot fail on bad input.
+Asking for a name that was never declared, or reading an `AsInt` option with `GetString`, is runtime
+error 1 instead — a mistake in the program, found the first time it runs. `Has( name )` says whether
+a value was given rather than defaulted: above, `color` reads `false` and was given, because
+`--no-color` was on the command line.
+
+A program with commands — `git commit`, `tiko build` — declares each with `AddCommand`, which
+returns a parser of its own:
+
+```tiko
+dim byref as cli.Parser build = p.AddCommand( "build", "Compile the project" )
+build.AddOption( "jobs", "j", "N", "Parallel jobs" ).AsInt( 4 )
+dim a as cli.Args = p.ParseOrExit( )
+if( a.CommandName( ) = "build" ) then print a.SubArgs( ).GetInt( "jobs" )
+```
+
+Every word after the command's name is the command's, and `build --help` prints the command's
+own help. Commands nest, so `remote add` is a command of a command.
+
 ### The hardware: std/hardware
 
 `std/os` describes the system a program runs under; `std/hardware` describes the machine itself:

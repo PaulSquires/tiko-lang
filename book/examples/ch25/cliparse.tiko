@@ -1,0 +1,32 @@
+#import "std/cli"
+#import "std/containers"
+
+dim p as cli.Parser = _
+    cli.Parser( "tally", "Count the lines and words in files." )
+p.AddFlag( "lines", "l", "Count lines only" )
+p.AddFlag( "words", "w", "Count words only" )
+p.AddFlag( "color", "", _
+    "Colour the totals" ).Negatable( ).Default( "true" )
+p.AddOption( "min", "m", "N", _
+    "Ignore words shorter than N" ).AsInt( 1 ).Range( 1, 100 )
+p.AddOption( "encoding", "e", "NAME", _
+    "Text encoding" ).AsChoice( "utf8|latin1" ).Default( "utf8" )
+p.AddPositional( "files", "Files to read" ).Many( ).Required( )
+p.SetVersion( "2.0" )
+p.SetWidth( 80 )
+
+dim a as cli.Args = p.ParseOrExit( )
+
+print "lines only: "; a.GetBool( "lines" )
+print "words only: "; a.GetBool( "words" )
+print "colour:     "; a.GetBool( "color" ); _
+      "  (given: "; a.Has( "color" ); ")"
+print "min length:"; a.GetInt( "min" )
+print "encoding:   "; a.GetString( "encoding" )
+dim as containers.Array( of ustring ) files = a.GetList( "files" )
+print "files:"; files.Count( )
+for each f as ustring in files
+    print "  "; f
+next
+print
+print p.Help( );

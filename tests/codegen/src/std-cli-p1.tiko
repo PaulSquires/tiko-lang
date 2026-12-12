@@ -1,0 +1,235 @@
+'' std/cli phase P1 (C:\dev\docs\tiko-stdlib\RFC-0001 section 10): every syntax form of
+'' section 10.1 through ParseArgs, the value types and modifiers, each parse error with its
+'' message, Has against a default, and the help text at width 80.  Prints "ok".
+#import "std/cli"
+#import "std/containers"
+using containers
+
+dim shared as int32 fails = 0
+sub Check( byval cond as boolean, byref what as const string )
+    if( cond = FALSE ) then
+        print "FAIL "; what
+        fails += 1
+    end if
+end sub
+
+'' "a b c" -> [a, b, c]; a word "_" stands for an empty argument.
+function Words( byref cmdline as const ustring ) as Array( of ustring )
+    dim as Array( of ustring ) w
+    dim as ustring cur
+    for i as int32 = 1 to len( cmdline ) + 1
+        dim as ustring c = mid( cmdline, i, 1 )
+        if( i > len( cmdline ) orelse c = " " ) then
+            if( len( cur ) > 0 ) then
+                if( cur = "_" ) then w.Push( "" ) else w.Push( cur )
+            end if
+            cur = ""
+        else
+            cur &= c
+        end if
+    next
+    return w
+end function
+
+'' The parser most cases use.
+function Pack( ) as cli.Parser
+    dim p as cli.Parser = cli.Parser( "pack", "Pack files into an archive." )
+    p.AddFlag( "verbose", "v", "Print each file" ).AsCount( )
+    p.AddFlag( "all", "a", "Include hidden files" )
+    p.AddFlag( "big", "b", "Allow big files" )
+    p.AddFlag( "color", "c", "Colour the output" ).Negatable( )
+    p.AddOption( "level", "l", "N", "Compression level" ).AsInt( 6 ).Range( 0, 9 )
+    p.AddOption( "offset", "", "N", "Start offset" ).AsInt( )
+    p.AddOption( "ratio", "r", "X", "Target ratio" ).AsFloat( 0.5 )
+    p.AddOption( "mode", "m", "", "How hard to try" ).AsChoice( "fast|best|none" ).Default( "fast" )
+    p.AddOption( "exclude", "x", "GLOB", "Leave out matching files" ).Many( )
+    p.AddOption( "out", "o", "FILE", "Archive to write" )
+    p.AddOption( "secret", "", "", "" ).Hidden( )
+    p.AddPositional( "files", "Files to pack" ).Many( ).Required( )
+    p.SetWidth( 80 )
+    return p
+end function
+
+function Try( byref cmdline as const ustring ) as cli.CliResult
+    dim p as cli.Parser = Pack( )
+    dim as Array( of ustring ) w = Words( cmdline )
+    return p.ParseArgs( w )
+end function
+
+function Okay( byref cmdline as const ustring ) as cli.Args
+    dim r as cli.CliResult = Try( cmdline )
+    if( r.IsOk( ) ) then return r.Value( )
+    print "FAIL parse '"; cmdline; "': "; r.Failure( ).Message( )
+    fails += 1
+    dim as cli.Args none_
+    return none_
+end function
+
+'' The failure's code and message for a cmdline that must fail.
+sub Refused( byref cmdline as const ustring, byval code as cli.CliErrorCode, byref msg as const ustring )
+    dim r as cli.CliResult = Try( cmdline )
+    if( r.IsOk( ) ) then
+        print "FAIL accepted '"; cmdline; "'"
+        fails += 1
+        exit sub
+    end if
+    dim as cli.CliError e = r.Failure( )
+    Check( e.Code( ) = code, "code for '" & cmdline & "': " & e.Code( ) )
+    if( e.Message( ) <> msg ) then
+        print "FAIL message for '"; cmdline; "': "; e.Message( )
+        fails += 1
+    end if
+    Check( e.CommandPath( ) = "pack", "path for '" & cmdline & "'" )
+end sub
+
+'' ---- long forms, and the default when absent
+scope
+    dim a as cli.Args = Okay( "--level 3 f" )
+    Check( a.GetInt( "level" ) = 3, "--level 3" )
+    Check( a.Has( "level" ), "has level" )
+    a = Okay( "--level=4 f" )
+    Check( a.GetInt( "level" ) = 4, "--level=4" )
+    a = Okay( "f" )
+    Check( a.GetInt( "level" ) = 6, "default level" )
+    Check( a.Has( "level" ) = FALSE, "default is not given" )
+    Check( a.GetString( "mode" ) = "fast", "default choice" )
+    Check( a.GetFloat( "ratio" ) = 0.5, "default float" )
+    Check( a.GetInt( "offset" ) = 0, "absent int, no default" )
+    Check( a.GetString( "out" ) = "", "absent string" )
+    Check( a.GetBool( "all" ) = FALSE, "absent flag" )
+    Check( a.GetCount( "verbose" ) = 0, "absent count" )
+    Check( a.GetList( "exclude" ).Count( ) = 0, "absent list" )
+    Check( a.Rest( ).Count( ) = 0, "no rest" )
+    Check( a.CommandName( ) = "", "no command" )
+end scope
+
+'' ---- short forms: -l6, -l 6, -l=6, bundles, a value at a bundle's end
+scope
+    Check( Okay( "-l6 f" ).GetInt( "level" ) = 6, "-l6" )
+    Check( Okay( "-l 7 f" ).GetInt( "level" ) = 7, "-l 7" )
+    Check( Okay( "-l=8 f" ).GetInt( "level" ) = 8, "-l=8" )
+    dim a as cli.Args = Okay( "-vvl4 f" )
+    Check( a.GetCount( "verbose" ) = 2 andalso a.GetInt( "level" ) = 4, "-vvl4" )
+    a = Okay( "-ab f -v --verbose" )
+    Check( a.GetBool( "all" ) andalso a.GetBool( "big" ) andalso a.GetCount( "verbose" ) = 2, "-ab, interleaved" )
+    Check( a.GetList( "files" ).Count( ) = 1, "one file among options" )
+end scope
+
+'' ---- negation, values that look like options, '--', '-'
+scope
+    Check( Okay( "--color f" ).GetBool( "color" ), "--color" )
+    Check( Okay( "--color --no-color f" ).GetBool( "color" ) = FALSE, "--no-color, last wins" )
+    Check( Okay( "--no-color f" ).Has( "color" ), "--no-color is given" )
+    Check( Okay( "--offset -5 f" ).GetInt( "offset" ) = -5, "option value -5" )
+    Check( Okay( "-o -v f" ).GetString( "out" ) = "-v", "option value -v" )
+    Check( Okay( "--out= f" ).GetString( "out" ) = "", "empty value" )
+    dim a as cli.Args = Okay( "f -- -v --level" )
+    dim as Array( of ustring ) fl = a.GetList( "files" )
+    Check( fl.Count( ) = 3 andalso fl[ 1 ] = "-v" andalso fl[ 2 ] = "--level", "after --" )
+    Check( a.GetCount( "verbose" ) = 0, "-v after -- is not a flag" )
+    fl = Okay( "- f" ).GetList( "files" )
+    Check( fl.Count( ) = 2 andalso fl[ 0 ] = "-", "- is positional" )
+    fl = Okay( "-5 -1.5" ).GetList( "files" )
+    Check( fl.Count( ) = 2 andalso fl[ 0 ] = "-5" andalso fl[ 1 ] = "-1.5", "negative numbers positional" )
+end scope
+
+'' ---- Many, Float, Choice
+scope
+    dim a as cli.Args = Okay( "-x *.o --exclude=*.tmp -x a b f" )
+    dim as Array( of ustring ) ex = a.GetList( "exclude" )
+    Check( ex.Count( ) = 3 andalso ex[ 0 ] = "*.o" andalso ex[ 2 ] = "a", "Many option" )
+    Check( a.GetList( "files" ).Count( ) = 2, "files after a Many option" )
+    Check( Okay( "-r 2.25 f" ).GetFloat( "ratio" ) = 2.25, "float" )
+    Check( Okay( "--mode best f" ).GetString( "mode" ) = "best", "choice" )
+end scope
+
+'' ---- '--' with no positional to fill: Rest
+scope
+    dim p as cli.Parser = cli.Parser( "run" )
+    p.AddFlag( "quiet", "q", "" )
+    dim as Array( of ustring ) w = Words( "-q -- child -q x" )
+    dim r as cli.CliResult = p.ParseArgs( w )
+    Check( r.IsOk( ), "rest parses" )
+    if( r.IsOk( ) ) then
+        dim as Array( of ustring ) rest = r.Value( ).Rest( )
+        Check( rest.Count( ) = 3 andalso rest[ 0 ] = "child" andalso rest[ 1 ] = "-q", "rest" )
+        Check( r.Value( ).GetBool( "quiet" ), "flag before --" )
+    end if
+    w = Words( "stray" )
+    r = p.ParseArgs( w )
+    Check( r.IsOk( ) = FALSE, "stray positional refused" )
+    if( r.IsOk( ) = FALSE ) then
+        Check( r.Failure( ).Code( ) = cli.CLI_UNEXPECTED_POSITIONAL, "stray code" )
+        Check( r.Failure( ).Message( ) = "unexpected argument 'stray'", "stray message" )
+    end if
+end scope
+
+'' ---- each error, with its message
+Refused( "--levl 3 f", cli.CLI_UNKNOWN_OPTION, "unknown option '--levl' (did you mean '--level'?)" )
+Refused( "--no-colr f", cli.CLI_UNKNOWN_OPTION, "unknown option '--no-colr' (did you mean '--no-color'?)" )
+Refused( "--zzz f", cli.CLI_UNKNOWN_OPTION, "unknown option '--zzz'" )
+Refused( "--no-verbose f", cli.CLI_UNKNOWN_OPTION, "unknown option '--no-verbose'" )
+Refused( "-verbose f", cli.CLI_UNKNOWN_OPTION, "unknown option '-verbose' (did you mean '--verbose'?)" )
+Refused( "-q f", cli.CLI_UNKNOWN_OPTION, "unknown option '-q'" )
+Refused( "--secrt=1 f", cli.CLI_UNKNOWN_OPTION, "unknown option '--secrt'" )
+Refused( "f --level", cli.CLI_MISSING_VALUE, "option '--level' needs a value" )
+Refused( "f -vl", cli.CLI_MISSING_VALUE, "option '--level' needs a value" )
+Refused( "--level x f", cli.CLI_INVALID_VALUE, "invalid value 'x' for '--level': expected an integer" )
+Refused( "--ratio 1,5 f", cli.CLI_INVALID_VALUE, "invalid value '1,5' for '--ratio': expected a number" )
+Refused( "--mode slow f", cli.CLI_INVALID_VALUE, "invalid value 'slow' for '--mode': expected one of: fast, best, none" )
+Refused( "--level 12 f", cli.CLI_OUT_OF_RANGE, "value '12' for '--level' is out of range: expected 0 to 9" )
+Refused( "-v", cli.CLI_MISSING_REQUIRED, "missing required argument '<files>'" )
+Refused( "--out a -o b f", cli.CLI_DUPLICATE, "option '--out' given more than once" )
+Refused( "--verbose=1 f", cli.CLI_UNEXPECTED_VALUE, "option '--verbose' takes no value" )
+Refused( "--no-color=1 f", cli.CLI_UNEXPECTED_VALUE, "option '--no-color' takes no value" )
+
+'' ---- --help stops before the required check
+scope
+    dim a as cli.Args = Okay( "--help" )
+    Check( a.GetBool( "help" ), "--help" )
+    Check( Okay( "-vh" ).GetBool( "help" ), "-h in a bundle" )
+end scope
+
+'' ---- the error type's own text
+Check( cli.CliErrorMessage( cli.CLI_UNKNOWN_OPTION ) = "unknown option", "CliErrorMessage" )
+Check( cli.CliErrorMessage( cli.CLI_UNEXPECTED_VALUE ) = "unexpected value", "CliErrorMessage last" )
+
+'' ---- help, width 80
+scope
+    dim p as cli.Parser = Pack( )
+    p.SetEpilog( "Archives are written atomically: a failed run leaves no partial file behind, " & _
+                 "and an existing archive is replaced only when the new one is complete." )
+    dim as ustring want = _
+        !"Usage: pack [OPTIONS] <files>...\n" & _
+        !"\n" & _
+        !"Pack files into an archive.\n" & _
+        !"\n" & _
+        !"Arguments:\n" & _
+        !"  <files>...  Files to pack\n" & _
+        !"\n" & _
+        !"Options:\n" & _
+        !"  -v, --verbose            Print each file\n" & _
+        !"  -a, --all                Include hidden files\n" & _
+        !"  -b, --big                Allow big files\n" & _
+        !"  -c, --color              Colour the output\n" & _
+        !"  -l, --level <N>          Compression level [range: 0..9] [default: 6]\n" & _
+        !"      --offset <N>         Start offset\n" & _
+        !"  -r, --ratio <X>          Target ratio [default: 0.5]\n" & _
+        !"  -m, --mode <MODE>        How hard to try [possible values: fast, best, none]\n" & _
+        !"                           [default: fast]\n" & _
+        !"  -x, --exclude <GLOB>...  Leave out matching files\n" & _
+        !"  -o, --out <FILE>         Archive to write\n" & _
+        !"  -h, --help               Print help\n" & _
+        !"\n" & _
+        !"Archives are written atomically: a failed run leaves no partial file behind, and\n" & _
+        !"an existing archive is replaced only when the new one is complete.\n"
+    dim as ustring got = p.Help( )
+    if( got <> want ) then
+        print "FAIL help; got:"
+        print got;
+        fails += 1
+    end if
+    Check( p.Usage( ) = "pack [OPTIONS] <files>...", "usage" )
+end scope
+
+if( fails = 0 ) then print "ok"

@@ -199,6 +199,7 @@ Every module below is imported as `#import "std/<name>"` and used as `<name>.Som
 | `std/uuids` | UUIDs: random and time-ordered | [UUID](Category-UUID) |
 | `std/hash` | Checksums, SHA-2, HMAC | [Hash](Category-Hash) |
 | `std/os` | Arguments, environment, host facts, Ctrl-C | [OS](Category-OS) |
+| `std/cli` | Command-line parsing: flags, options, commands, generated `--help` | [CLI](Category-CLI) |
 | `std/process` | Running other programs, pipes, exit codes | [Process](Category-Process) |
 | `std/config` | INI and TOML files: read, query, write | [Config](Category-Config) |
 | `std/net` | IP addresses, host lookup, TCP and UDP sockets, URLs and query strings | [Net](Category-Net) |

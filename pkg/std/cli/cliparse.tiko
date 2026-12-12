@@ -1,0 +1,404 @@
+#module "cli"
+#import "std/containers"
+#import "std/outcome"
+#import "std/os"
+#import "std/numeric"
+using containers
+using outcome
+'' std/cli: parsing -- the command line matched against the declaration (the forms are in
+'' cli.tiko's header), values checked by type, the Env and Default fallbacks, the required
+'' check, and ParseOrExit's exits.
+
+'' "1/true/yes/on" -> 1, "0/false/no/off" -> 0, anything else -1.  Case ignored.
+function boolText( byref v as const ustring ) as int32
+    select case lcase( v )
+    case "1", "true", "yes", "on"  : return 1
+    case "0", "false", "no", "off" : return 0
+    end select
+    return -1
+end function
+
+'' Is the text the value its spec's type takes?  e explains when not.
+function checkValue( byref s as const Spec, byref v as const ustring, byref path as const ustring, _
+                     byref e as CliError, byref origin as const ustring = "" ) as boolean
+    dim as ustring detail
+    dim as CliErrorCode code = CLI_INVALID_VALUE
+    dim as string t = v
+    select case s.hType
+    case CLI_T_STRING
+        return TRUE
+    case CLI_T_BOOL
+        if( boolText( v ) >= 0 ) then return TRUE
+        detail = "expected true or false"
+    case CLI_T_COUNT
+        dim as Optional( of int64 ) r = numeric.TryParseLongInt( t )
+        if( r.HasValue( ) andalso r.Value( ) >= 0 andalso r.Value( ) <= 2147483647 ) then return TRUE
+        detail = "expected a count"
+    case CLI_T_CHOICE
+        for i as int32 = 0 to s.hChoices.Count( ) - 1
+            if( s.hChoices.Item( i ) = v ) then return TRUE
+        next
+        detail = "expected one of: "
+        for i as int32 = 0 to s.hChoices.Count( ) - 1
+            if( i > 0 ) then detail &= ", "
+            detail &= s.hChoices.Item( i )
+        next
+    case CLI_T_INT
+        dim as Optional( of int64 ) r = numeric.TryParseLongInt( t )
+        if( r.HasValue( ) = FALSE ) then
+            detail = "expected an integer"
+        elseif( s.hHasRange andalso ( r.Value( ) < s.hLo orelse r.Value( ) > s.hHi ) ) then
+            code = CLI_OUT_OF_RANGE
+            detail = "expected " & s.hLo & " to " & s.hHi
+        else
+            return TRUE
+        end if
+    case CLI_T_FLOAT
+        dim as Optional( of float64 ) r = numeric.TryParseDouble( t )
+        if( r.HasValue( ) = FALSE ) then
+            detail = "expected a number"
+        elseif( s.hHasRange andalso ( r.Value( ) < cdbl( s.hLo ) orelse r.Value( ) > cdbl( s.hHi ) ) ) then
+            code = CLI_OUT_OF_RANGE
+            detail = "expected " & s.hLo & " to " & s.hHi
+        else
+            return TRUE
+        end if
+    end select
+    e = CliError( code, specDisplay( s ), v, detail & origin, "", path )
+    return FALSE
+end function
+
+'' Levenshtein distance, by code point.
+private function editDistance( byref a as const ustring, byref b as const ustring ) as int32
+    dim as int32 la = len( a ), lb = len( b )
+    if( la = 0 ) then return lb
+    if( lb = 0 ) then return la
+    dim as Array( of int32 ) prev, cur
+    for j as int32 = 0 to lb
+        prev.Push( j )
+        cur.Push( 0 )
+    next
+    for i as int32 = 1 to la
+        cur[ 0 ] = i
+        dim as ustring ca = mid( a, i, 1 )
+        for j as int32 = 1 to lb
+            dim as int32 cost = iif( ca = mid( b, j, 1 ), 0, 1 )
+            dim as int32 best = prev[ j ] + 1
+            if( cur[ j - 1 ] + 1 < best ) then best = cur[ j - 1 ] + 1
+            if( prev[ j - 1 ] + cost < best ) then best = prev[ j - 1 ] + cost
+            cur[ j ] = best
+        next
+        for j as int32 = 0 to lb
+            prev[ j ] = cur[ j ]
+        next
+    next
+    return prev[ lb ]
+end function
+
+'' The nearest candidate within 2 edits (and fewer edits than the word has letters), or "".
+private function nearest( byref typed as const ustring, byref cands as Array( of ustring ) ) as ustring
+    dim as ustring best
+    dim as int32 bestD = 3
+    for i as int32 = 0 to cands.Count( ) - 1
+        dim as int32 d = editDistance( typed, cands[ i ] )
+        if( d < bestD andalso d < len( typed ) ) then
+            bestD = d
+            best = cands[ i ]
+        end if
+    next
+    return best
+end function
+
+'' "-5", "-1.5", "-.5": a negative number, taken as a positional when no short name is a digit.
+private function isNegativeNumber( byref t as const ustring ) as boolean
+    if( len( t ) < 2 orelse left( t, 1 ) <> "-" ) then return FALSE
+    dim as string s = mid( t, 2 )
+    return numeric.TryParseDouble( s ).HasValue( )
+end function
+
+private sub argsPush( byref a as Args, byval row as int32, byref v as const ustring, byval src as int32 )
+    a.hValOwner.Push( row )
+    a.hVals.Push( v )
+    a.hSources[ row ] = src
+end sub
+
+function Parser.hRun( byref argv as Array( of ustring ), byval first as int32, byref a as Args, _
+                      byref e as CliError ) as boolean
+    this.hCheckDecl( )
+    dim as Array( of int32 ) positionals
+    dim as boolean digitShort = FALSE
+    for j as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ j ]
+        a.hNames.Push( specKey( s ) )
+        a.hTypes.Push( s.hType )
+        a.hSources.Push( CLI_SRC_NONE )
+        a.hCounts.Push( 0 )
+        a.hManys.Push( s.hMany )
+        if( s.hKind = CLI_KIND_POSITIONAL ) then positionals.Push( j )
+        if( len( s.hShort ) = 1 andalso s.hShort >= "0" andalso s.hShort <= "9" ) then digitShort = TRUE
+    next
+
+    dim as int32 nextPos = 0
+    dim as boolean afterDD = FALSE
+    dim as int32 n = argv.Count( )
+    dim as int32 i = first
+    while( i < n )
+        dim as ustring t = argv[ i ]
+        dim as boolean positional = FALSE
+
+        if( afterDD ) then
+            positional = TRUE
+        elseif( t = "--" ) then
+            afterDD = TRUE
+        elseif( left( t, 2 ) = "--" ) then
+            '' ---- long: --name, --name=value, --name value, --no-name
+            dim as ustring body = mid( t, 3 ), nm = body, v
+            dim as int32 eq = instr( body, "=" )
+            if( eq > 0 ) then
+                nm = left( body, eq - 1 )
+                v = mid( body, eq + 1 )
+            end if
+            dim as int32 j = this.hFindLong( nm )
+            dim as boolean negated = FALSE
+            if( j < 0 andalso left( nm, 3 ) = "no-" ) then
+                dim as int32 k = this.hFindLong( mid( nm, 4 ) )
+                if( k >= 0 ) then
+                    if( this.hSpecs[ k ].hNegatable ) then
+                        j = k
+                        negated = TRUE
+                    end if
+                end if
+            end if
+            if( j < 0 ) then
+                dim as Array( of ustring ) cands
+                for k as int32 = 0 to this.hSpecs.Count( ) - 1
+                    dim byref as Spec c = this.hSpecs[ k ]
+                    if( c.hKind <> CLI_KIND_POSITIONAL andalso c.hHidden = FALSE andalso len( c.hLong ) > 0 ) then
+                        cands.Push( c.hLong )
+                        if( c.hNegatable ) then cands.Push( "no-" & c.hLong )
+                    end if
+                next
+                dim as ustring near = nearest( nm, cands )
+                if( len( near ) > 0 ) then near = "--" & near
+                e = CliError( CLI_UNKNOWN_OPTION, "--" & nm, t, "", near, this.hPath )
+                return FALSE
+            end if
+            dim byref as Spec s = this.hSpecs[ j ]
+            if( s.hKind = CLI_KIND_FLAG ) then
+                if( eq > 0 ) then
+                    e = CliError( CLI_UNEXPECTED_VALUE, "--" & nm, v, "", "", this.hPath )
+                    return FALSE
+                end if
+                if( s.hType = CLI_T_COUNT ) then
+                    a.hCounts[ j ] += 1
+                    a.hSources[ j ] = CLI_SRC_LINE
+                else
+                    argsPush( a, j, iif( negated, "false", "true" ), CLI_SRC_LINE )
+                end if
+                if( s.hBuiltin <> 0 ) then
+                    a.hStop = TRUE                      '' --help / --version: nothing more is checked
+                    return TRUE
+                end if
+            else
+                if( eq = 0 ) then
+                    if( i + 1 >= n ) then
+                        e = CliError( CLI_MISSING_VALUE, specDisplay( s ), "", "", "", this.hPath )
+                        return FALSE
+                    end if
+                    i += 1
+                    v = argv[ i ]
+                end if
+                if( s.hMany = FALSE andalso a.hSources[ j ] = CLI_SRC_LINE ) then
+                    e = CliError( CLI_DUPLICATE, specDisplay( s ), v, "", "", this.hPath )
+                    return FALSE
+                end if
+                if( checkValue( s, v, this.hPath, e ) = FALSE ) then return FALSE
+                argsPush( a, j, v, CLI_SRC_LINE )
+            end if
+        elseif( len( t ) > 1 andalso left( t, 1 ) = "-" andalso _
+                ( digitShort orelse isNegativeNumber( t ) = FALSE ) ) then
+            '' ---- short: -v, -vvv, -abc, -l6, -l=6, -l 6, -vl6
+            dim as int32 k = 2
+            while( k <= len( t ) )
+                dim as ustring c = mid( t, k, 1 )
+                dim as int32 j = this.hFindShort( c )
+                if( j < 0 ) then
+                    '' "-verbose" for "--verbose" is worth saying
+                    if( len( t ) > 2 andalso this.hFindLong( mid( t, 2 ) ) >= 0 ) then
+                        e = CliError( CLI_UNKNOWN_OPTION, t, t, "", "-" & t, this.hPath )
+                    else
+                        e = CliError( CLI_UNKNOWN_OPTION, "-" & c, t, "", "", this.hPath )
+                    end if
+                    return FALSE
+                end if
+                dim byref as Spec s = this.hSpecs[ j ]
+                if( s.hKind = CLI_KIND_FLAG ) then
+                    if( s.hType = CLI_T_COUNT ) then
+                        a.hCounts[ j ] += 1
+                        a.hSources[ j ] = CLI_SRC_LINE
+                    else
+                        argsPush( a, j, "true", CLI_SRC_LINE )
+                    end if
+                    if( s.hBuiltin <> 0 ) then
+                        a.hStop = TRUE
+                        return TRUE
+                    end if
+                    k += 1
+                else
+                    dim as ustring v = mid( t, k + 1 )
+                    if( len( v ) > 0 ) then
+                        if( left( v, 1 ) = "=" ) then v = mid( v, 2 )
+                    elseif( i + 1 < n ) then
+                        i += 1
+                        v = argv[ i ]
+                    else
+                        e = CliError( CLI_MISSING_VALUE, specDisplay( s ), "", "", "", this.hPath )
+                        return FALSE
+                    end if
+                    if( s.hMany = FALSE andalso a.hSources[ j ] = CLI_SRC_LINE ) then
+                        e = CliError( CLI_DUPLICATE, specDisplay( s ), v, "", "", this.hPath )
+                        return FALSE
+                    end if
+                    if( checkValue( s, v, this.hPath, e ) = FALSE ) then return FALSE
+                    argsPush( a, j, v, CLI_SRC_LINE )
+                    exit while
+                end if
+            wend
+        elseif( this.hCmds.Count( ) > 0 ) then
+            '' ---- the command; the rest of the line is its own
+            dim as Parser ptr c = this.hFindCommand( t )
+            if( c = nullptr ) then
+                dim as Array( of ustring ) cands
+                for k as int32 = 0 to this.hCmds.Count( ) - 1
+                    cands.Push( cast( Parser ptr, this.hCmds[ k ] )->hName )
+                next
+                e = CliError( CLI_UNKNOWN_COMMAND, "", t, "", nearest( t, cands ), this.hPath )
+                return FALSE
+            end if
+            a.hCmd = t
+            a.hSub = new Args( )
+            if( c->hRun( argv, i + 1, *a.hSub, e ) = FALSE ) then return FALSE
+            if( a.hSub->hStop ) then
+                a.hStop = TRUE
+                return TRUE
+            end if
+            exit while
+        else
+            positional = TRUE
+        end if
+
+        if( positional ) then
+            if( nextPos < positionals.Count( ) ) then
+                dim as int32 j = positionals[ nextPos ]
+                dim byref as Spec s = this.hSpecs[ j ]
+                if( checkValue( s, t, this.hPath, e ) = FALSE ) then return FALSE
+                argsPush( a, j, t, CLI_SRC_LINE )
+                if( s.hMany = FALSE ) then nextPos += 1
+            elseif( afterDD ) then
+                a.hRest.Push( t )
+            else
+                e = CliError( CLI_UNEXPECTED_POSITIONAL, "", t, "", "", this.hPath )
+                return FALSE
+            end if
+        end if
+        i += 1
+    wend
+
+    '' ---- not on the line: the variable, else required, else the default
+    for j as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ j ]
+        if( a.hSources[ j ] <> CLI_SRC_NONE ) then continue for
+        if( len( s.hEnv ) > 0 ) then
+            dim as Optional( of ustring ) ov = os.GetEnv( s.hEnv )
+            if( ov.HasValue( ) ) then
+                dim as ustring v = ov.Value( )
+                if( checkValue( s, v, this.hPath, e, " (from environment variable " & s.hEnv & ")" ) = FALSE ) then
+                    return FALSE
+                end if
+                if( s.hType = CLI_T_COUNT ) then
+                    a.hCounts[ j ] = valint( v )
+                    a.hSources[ j ] = CLI_SRC_ENV
+                elseif( s.hType = CLI_T_BOOL ) then
+                    argsPush( a, j, iif( boolText( v ) = 1, "true", "false" ), CLI_SRC_ENV )
+                else
+                    argsPush( a, j, v, CLI_SRC_ENV )
+                end if
+                continue for
+            end if
+        end if
+        if( s.hRequired ) then
+            e = CliError( CLI_MISSING_REQUIRED, specDisplay( s ), "", "", "", this.hPath )
+            return FALSE
+        end if
+        if( s.hHasDefault ) then
+            if( s.hType = CLI_T_COUNT ) then
+                a.hCounts[ j ] = valint( s.hDefault )
+            elseif( s.hType = CLI_T_BOOL ) then
+                argsPush( a, j, iif( boolText( s.hDefault ) = 1, "true", "false" ), CLI_SRC_NONE )
+            else
+                argsPush( a, j, s.hDefault, CLI_SRC_NONE )
+            end if
+        end if
+    next
+    return TRUE
+end function
+
+function Parser.ParseArgs( byref argv as Array( of ustring ) ) as CliResult
+    dim as Args a
+    dim as CliError e
+    if( this.hRun( argv, 0, a, e ) = FALSE ) then return Fail( of Args, CliError )( e )
+    return Ok( of Args, CliError )( a )
+end function
+
+function Parser.Parse( ) as CliResult
+    dim as Array( of ustring ) argv = os.Args( )
+    if( argv.Count( ) > 0 ) then argv.Remove( 0 )
+    return this.ParseArgs( argv )
+end function
+
+private function findByPath( byval p as Parser ptr, byref path as const ustring ) as Parser ptr
+    if( p->hPath = path ) then return p
+    for i as int32 = 0 to p->hCmds.Count( ) - 1
+        dim as Parser ptr r = findByPath( cast( Parser ptr, p->hCmds[ i ] ), path )
+        if( r <> nullptr ) then return r
+    next
+    return nullptr
+end function
+
+private sub writeStderr( byref text as const ustring )
+    dim as int32 f = freefile( )
+    open err for output as #f
+    print #f, text;
+    close #f
+end sub
+
+function Parser.ParseOrExit( ) as Args
+    dim as CliResult r = this.Parse( )
+    dim as Args a
+    if( r.IsOk( ) ) then
+        a = r.Value( )
+    else
+        dim as CliError e = r.Failure( )
+        dim as Parser ptr p = findByPath( @this, e.CommandPath( ) )
+        if( p = nullptr ) then p = @this
+        writeStderr( "error: " & e.Message( ) & !"\n\nUsage: " & p->Usage( ) & !"\n\n" & _
+                     "For more information, try '" & p->hPath & " --help'." & !"\n" )
+        os.ExitWith( 2 )
+    end if
+    if( a.hStop ) then
+        dim as Parser ptr p = @this
+        dim as Args ptr ap = @a
+        while( len( ap->hCmd ) > 0 )
+            p = p->hFindCommand( ap->hCmd )
+            ap = ap->hSub
+        wend
+        dim as int32 v = ap->hFind( "version" )
+        if( len( p->hVersion ) > 0 andalso v >= 0 andalso ap->Has( "version" ) ) then
+            print p->hName & " " & p->hVersion
+        else
+            print p->Help( );
+        end if
+        os.ExitWith( 0 )
+    end if
+    return a
+end function

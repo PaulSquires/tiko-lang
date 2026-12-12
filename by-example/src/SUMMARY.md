@@ -193,6 +193,7 @@
   - [Statistics](numbers/stats.md)
 - [Program and Environment](process/index.md)
   - [Command-line arguments](process/args.md)
+  - [Parsing arguments](process/cli.md)
   - [Environment variables](process/environment.md)
   - [Exit codes](process/exit.md)
   - [The os module](process/os.md)

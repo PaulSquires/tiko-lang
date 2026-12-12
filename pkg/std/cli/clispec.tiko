@@ -1,0 +1,351 @@
+#module "cli"
+#import "std/containers"
+#import "std/outcome"
+#import "std/os"
+using containers
+using outcome
+'' std/cli: declaring -- Spec's modifiers and Parser's Add* / Set*, and the checks that make a
+'' declaration that cannot be right runtime error 1 (cli.tiko says which).
+
+'' ---------------------------------------------------------------- Spec
+
+constructor Spec( )
+    this.hKind = CLI_KIND_OPTION
+    this.hType = CLI_T_STRING
+end constructor
+
+'' One type, of the kinds that fit: a flag takes no value, so it is Bool or Count.
+private sub specSetType( byref s as Spec, byval t as int32 )
+    if( s.hTypeSet ) then error 1                       '' a type set twice
+    dim as boolean isFlagType = ( t = CLI_T_BOOL ) orelse ( t = CLI_T_COUNT )
+    if( ( s.hKind = CLI_KIND_FLAG ) <> isFlagType ) then error 1
+    s.hType = t
+    s.hTypeSet = TRUE
+end sub
+
+function Spec.AsBool( ) byref as Spec
+    specSetType( this, CLI_T_BOOL )
+    return this
+end function
+
+function Spec.AsCount( ) byref as Spec
+    specSetType( this, CLI_T_COUNT )
+    return this
+end function
+
+function Spec.AsString( ) byref as Spec
+    specSetType( this, CLI_T_STRING )
+    return this
+end function
+
+function Spec.AsInt( ) byref as Spec
+    specSetType( this, CLI_T_INT )
+    return this
+end function
+
+function Spec.AsInt( byval default_ as int64 ) byref as Spec
+    specSetType( this, CLI_T_INT )
+    return this.Default( str( default_ ) )
+end function
+
+function Spec.AsFloat( ) byref as Spec
+    specSetType( this, CLI_T_FLOAT )
+    return this
+end function
+
+function Spec.AsFloat( byval default_ as float64 ) byref as Spec
+    specSetType( this, CLI_T_FLOAT )
+    return this.Default( str( default_ ) )
+end function
+
+function Spec.AsChoice( byref choices as const ustring ) byref as Spec
+    specSetType( this, CLI_T_CHOICE )
+    dim as ustring rest = choices
+    do
+        dim as int32 bar = instr( rest, "|" )
+        dim as ustring one
+        if( bar = 0 ) then
+            one = rest
+        else
+            one = left( rest, bar - 1 )
+            rest = mid( rest, bar + 1 )
+        end if
+        if( len( one ) = 0 ) then error 1               '' "a||b", "", "a|"
+        this.hChoices.Push( one )
+        if( bar = 0 ) then exit do
+    loop
+    return this
+end function
+
+function Spec.Required( ) byref as Spec
+    if( this.hKind = CLI_KIND_FLAG ) then error 1       '' a flag is FALSE or 0 when absent
+    if( this.hHasDefault ) then error 1
+    this.hRequired = TRUE
+    return this
+end function
+
+function Spec.Many( ) byref as Spec
+    if( this.hKind = CLI_KIND_FLAG ) then error 1       '' AsCount is the repeatable flag
+    this.hMany = TRUE
+    return this
+end function
+
+function Spec.Default( byref text as const ustring ) byref as Spec
+    if( this.hRequired ) then error 1
+    if( this.hHasDefault ) then error 1
+    this.hHasDefault = TRUE
+    this.hDefault = text
+    return this
+end function
+
+function Spec.Range( byval lo as int64, byval hi as int64 ) byref as Spec
+    if( lo > hi ) then error 1
+    this.hHasRange = TRUE
+    this.hLo = lo
+    this.hHi = hi
+    return this
+end function
+
+function Spec.Negatable( ) byref as Spec
+    if( this.hKind <> CLI_KIND_FLAG ) then error 1
+    this.hNegatable = TRUE
+    return this
+end function
+
+function Spec.Hidden( ) byref as Spec
+    this.hHidden = TRUE
+    return this
+end function
+
+function Spec.Env( byref var_ as const ustring ) byref as Spec
+    if( len( var_ ) = 0 ) then error 1
+    this.hEnv = var_
+    return this
+end function
+
+'' The key Args knows it by: the long name, else the short letter, else the positional's name.
+function specKey( byref s as const Spec ) as ustring
+    if( len( s.hLong ) > 0 ) then return s.hLong
+    return s.hShort
+end function
+
+'' How messages and help name it: "--level", "-x", "<files>".
+function specDisplay( byref s as const Spec ) as ustring
+    if( s.hKind = CLI_KIND_POSITIONAL ) then return "<" & s.hLong & ">"
+    if( len( s.hLong ) > 0 ) then return "--" & s.hLong
+    return "-" & s.hShort
+end function
+
+'' ---------------------------------------------------------------- Parser
+
+private function exeBaseName( ) as ustring
+    dim as Array( of ustring ) av = os.Args( )
+    if( av.Count( ) = 0 ) then return "program"
+    dim as ustring p = av[ 0 ]
+    dim as int32 i = len( p )
+    while( i > 0 )
+        dim as ustring c = mid( p, i, 1 )
+        if( c = "/" orelse c = "\" ) then exit while
+        i -= 1
+    wend
+    p = mid( p, i + 1 )
+    dim as int32 dot = instrrev( p, "." )
+    if( dot > 1 ) then p = left( p, dot - 1 )
+    if( len( p ) = 0 ) then return "program"
+    return p
+end function
+
+constructor Parser( byref name_ as const ustring = "", byref about as const ustring = "" )
+    this.hName = name_
+    if( len( this.hName ) = 0 ) then this.hName = exeBaseName( )
+    this.hAbout = about
+    this.hPath = this.hName
+    dim byref as Spec h = this.hNewSpec( CLI_KIND_FLAG, "help", "h", "Print help" )
+    h.hBuiltin = CLI_BUILTIN_HELP
+end constructor
+
+private sub parserCopy( byref dst as Parser, byref src as const Parser )
+    dst.hName = src.hName
+    dst.hAbout = src.hAbout
+    dst.hVersion = src.hVersion
+    dst.hEpilog = src.hEpilog
+    dst.hPath = src.hPath
+    dst.hWidth = src.hWidth
+    dst.hSpecs = src.hSpecs
+    dst.hCmds.Clear( )
+    for i as int32 = 0 to src.hCmds.Count( ) - 1
+        dim as Parser ptr c = new Parser( *cast( Parser ptr, src.hCmds.Item( i ) ) )
+        dst.hCmds.Push( c )
+    next
+end sub
+
+private sub parserFreeCommands( byref p as Parser )
+    for i as int32 = 0 to p.hCmds.Count( ) - 1
+        delete cast( Parser ptr, p.hCmds[ i ] )
+    next
+    p.hCmds.Clear( )
+end sub
+
+constructor Parser( byref other as const Parser )
+    parserCopy( this, other )
+end constructor
+
+operator Parser.let( byref other as const Parser )
+    if( @this = @other ) then exit operator
+    parserFreeCommands( this )
+    parserCopy( this, other )
+end operator
+
+destructor Parser( )
+    parserFreeCommands( this )
+end destructor
+
+function Parser.hFindSpec( byref key as const ustring ) as int32
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        if( specKey( this.hSpecs[ i ] ) = key ) then return i
+    next
+    return -1
+end function
+
+function Parser.hFindLong( byref long_ as const ustring ) as int32
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ i ]
+        if( s.hKind <> CLI_KIND_POSITIONAL andalso s.hLong = long_ ) then return i
+    next
+    return -1
+end function
+
+function Parser.hFindShort( byref short_ as const ustring ) as int32
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ i ]
+        if( s.hKind <> CLI_KIND_POSITIONAL andalso s.hShort = short_ ) then return i
+    next
+    return -1
+end function
+
+function Parser.hFindCommand( byref name_ as const ustring ) as Parser ptr
+    for i as int32 = 0 to this.hCmds.Count( ) - 1
+        dim as Parser ptr c = cast( Parser ptr, this.hCmds[ i ] )
+        if( c->hName = name_ ) then return c
+    next
+    return nullptr
+end function
+
+'' A name is letters, digits, '-', '_' and anything past ASCII; it does not start with '-'.
+private function nameIsGood( byref s as const ustring ) as boolean
+    if( len( s ) = 0 ) then return FALSE
+    if( left( s, 1 ) = "-" ) then return FALSE
+    for i as int32 = 1 to len( s )
+        dim as uint32 c = asc( mid( s, i, 1 ) )
+        if( c <= 32 orelse c = asc( "=" ) orelse c = 127 ) then return FALSE
+    next
+    return TRUE
+end function
+
+function Parser.hNewSpec( byval kind as int32, byref long_ as const ustring, byref short_ as const ustring, _
+                          byref helpText as const ustring ) byref as Spec
+    if( kind = CLI_KIND_POSITIONAL ) then
+        if( nameIsGood( long_ ) = FALSE ) then error 1
+        if( this.hCmds.Count( ) > 0 ) then error 1      '' commands or positionals, not both
+        for i as int32 = 0 to this.hSpecs.Count( ) - 1
+            dim byref as Spec s = this.hSpecs[ i ]
+            if( s.hKind = CLI_KIND_POSITIONAL andalso s.hMany ) then error 1   '' only the last is Many
+        next
+    else
+        if( len( long_ ) = 0 andalso len( short_ ) = 0 ) then error 1
+        if( len( long_ ) > 0 andalso nameIsGood( long_ ) = FALSE ) then error 1
+        if( len( short_ ) > 1 ) then error 1
+        if( len( short_ ) = 1 andalso nameIsGood( short_ ) = FALSE ) then error 1
+        if( len( short_ ) = 1 ) then
+            dim as int32 j = this.hFindShort( short_ )
+            if( j >= 0 ) then
+                '' the program's own -h wins over --help's
+                if( this.hSpecs[ j ].hBuiltin = CLI_BUILTIN_HELP ) then
+                    this.hSpecs[ j ].hShort = ""
+                else
+                    error 1
+                end if
+            end if
+        end if
+    end if
+    dim as ustring key = long_
+    if( len( key ) = 0 ) then key = short_
+    if( this.hFindSpec( key ) >= 0 ) then error 1      '' one name, two specs
+
+    dim byref as Spec s = this.hSpecs.Emplace( )
+    s.hKind = kind
+    s.hType = iif( kind = CLI_KIND_FLAG, CLI_T_BOOL, CLI_T_STRING )
+    s.hLong = long_
+    s.hShort = short_
+    s.hHelp = helpText
+    return this.hSpecs[ this.hSpecs.Count( ) - 1 ]
+end function
+
+function Parser.AddFlag( byref long_ as const ustring, byref short_ as const ustring, _
+                         byref helpText as const ustring ) byref as Spec
+    return this.hNewSpec( CLI_KIND_FLAG, long_, short_, helpText )
+end function
+
+function Parser.AddOption( byref long_ as const ustring, byref short_ as const ustring, _
+                           byref valueName as const ustring, byref helpText as const ustring ) byref as Spec
+    dim byref as Spec s = this.hNewSpec( CLI_KIND_OPTION, long_, short_, helpText )
+    s.hValueName = valueName
+    if( len( s.hValueName ) = 0 ) then
+        if( len( long_ ) > 0 ) then s.hValueName = ucase( long_ ) else s.hValueName = "VALUE"
+    end if
+    return this.hSpecs[ this.hSpecs.Count( ) - 1 ]
+end function
+
+function Parser.AddPositional( byref name_ as const ustring, byref helpText as const ustring ) byref as Spec
+    return this.hNewSpec( CLI_KIND_POSITIONAL, name_, "", helpText )
+end function
+
+function Parser.AddCommand( byref name_ as const ustring, byref about as const ustring ) byref as Parser
+    if( nameIsGood( name_ ) = FALSE ) then error 1
+    if( this.hFindCommand( name_ ) <> nullptr ) then error 1
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        if( this.hSpecs[ i ].hKind = CLI_KIND_POSITIONAL ) then error 1
+    next
+    dim as Parser ptr c = new Parser( name_, about )
+    c->hPath = this.hPath & " " & name_
+    c->hWidth = this.hWidth
+    this.hCmds.Push( c )
+    return *c
+end function
+
+sub Parser.SetVersion( byref v as const ustring )
+    if( len( this.hVersion ) = 0 ) then
+        dim byref as Spec s = this.hNewSpec( CLI_KIND_FLAG, "version", "", "Print version" )
+        s.hBuiltin = CLI_BUILTIN_VERSION
+    end if
+    this.hVersion = v
+end sub
+
+sub Parser.SetEpilog( byref text as const ustring )
+    this.hEpilog = text
+end sub
+
+sub Parser.SetWidth( byval columns as int32 )
+    this.hWidth = columns
+    for i as int32 = 0 to this.hCmds.Count( ) - 1
+        cast( Parser ptr, this.hCmds[ i ] )->SetWidth( columns )
+    next
+end sub
+
+'' What only the whole declaration can tell: checked when parsing starts.
+sub Parser.hCheckDecl( )
+    dim as boolean sawOptional = FALSE
+    for i as int32 = 0 to this.hSpecs.Count( ) - 1
+        dim byref as Spec s = this.hSpecs[ i ]
+        if( s.hNegatable andalso s.hType <> CLI_T_BOOL ) then error 1
+        if( s.hHasRange andalso s.hType <> CLI_T_INT andalso s.hType <> CLI_T_FLOAT ) then error 1
+        if( s.hHasDefault ) then
+            dim as CliError e
+            if( checkValue( s, s.hDefault, "", e ) = FALSE ) then error 1   '' its own type rejects it
+        end if
+        if( s.hKind = CLI_KIND_POSITIONAL ) then
+            if( s.hRequired andalso sawOptional ) then error 1   '' a required one after an optional one
+            if( s.hRequired = FALSE ) then sawOptional = TRUE
+        end if
+    next
+end sub

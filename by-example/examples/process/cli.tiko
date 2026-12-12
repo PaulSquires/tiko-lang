@@ -1,0 +1,24 @@
+#import "std/cli"
+#import "std/containers"
+
+'' Declare what the program takes...
+dim p as cli.Parser = cli.Parser( "pack", "Pack files into an archive." )
+p.AddFlag( "verbose", "v", "Print each file" ).AsCount( )
+p.AddOption( "level", "l", "N", "Compression level" ).AsInt( 6 ).Range( 0, 9 )
+p.AddOption( "mode", "m", "", _
+    "How hard to try" ).AsChoice( "fast|best" ).Default( "fast" )
+p.AddOption( "exclude", "x", "GLOB", "Leave out matching files" ).Many( )
+p.AddPositional( "files", "Files to pack" ).Many( ).Required( )
+
+'' ...then parse. A mistake, --help or --version prints and exits here.
+dim a as cli.Args = p.ParseOrExit( )
+
+print "verbose:"; a.GetCount( "verbose" )
+print "level:"; a.GetInt( "level" ); "  given? "; a.Has( "level" )
+print "mode: "; a.GetString( "mode" ); "  given? "; a.Has( "mode" )
+for each x as ustring in a.GetList( "exclude" )
+    print "exclude: "; x
+next
+for each f as ustring in a.GetList( "files" )
+    print "file: "; f
+next
