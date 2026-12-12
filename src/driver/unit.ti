@@ -8,6 +8,11 @@
 #include once "codegen/target.ti"
 #include once "codegen/llvmemit.ti"
 #include once "pp/pp.ti"
+#include once "parser/parser.ti"
+#include once "symbols/resolve.ti"
+#include once "types/udtlayout.ti"
+#include once "types/vtable.ti"
+#include once "types/itable.ti"
 
 namespace Tko.Driver
 
@@ -29,6 +34,16 @@ declare function CompileUnit _
       byval restartDepth as int32, byval wantsOutput as boolean, _
       byref linkObjs as Tko.StrVec, byref tempObjs as Tko.StrVec, _
       byref toolExit as int32, byref restartArgs as Tko.StrVec ) as boolean
+
+'' THE FRONT END FROM RESOLVE TO THE LAST CHECK -- Resolve, Check, Sem, the layout, vtable
+'' and override checks -- run by the build before lowering and by the editor scan
+'' (driver/scan.tiko) before its harvest, so an editor hears every diagnostic a build does.
+'' FALSE when the error cap stopped the run. fu.ifaces is left pointing at ifs.
+declare function RunFrontEnd _
+    ( byref ctx as Tko.CompilerContext, byref fu as Tko.FrontUnit, byref ast as Tko.AstArena, _
+      byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, byref p as Tko.ParserState, _
+      byref pr as Tko.PpResult, byref ifs as Tko.Interfaces, byref udts as Tko.UdtLayouts, _
+      byref vts as Tko.VTables, byref rst as Tko.Resolve.Stats ) as boolean
 
 '' Does unit i's top-level code become 'main'? (unit.tiko; the unit cache keys on it too)
 declare function IsMainUnit_ _

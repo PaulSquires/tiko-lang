@@ -7,6 +7,8 @@
 ''                                    scan_text: both results must be byte-identical
 ''   tkpdump <dll> <file> loop <n>    scan n times: every result identical to the first,
 ''                                    and the heap's busy bytes must not grow
+''   tkpdump <dll> <file> format      TIKOPARSER_FORMAT over the file's bytes: 'rc=<n>
+''                                    line=<n>', then the text (or the reason)
 ''
 '' TKP_INCDIR, if set, is passed as the one include path; TKP_PKGDIR as the package tree. Exit 0 = every check held.
 ''
@@ -119,6 +121,33 @@ end if
 if pVer( ) <> TKP_VERSION then
     print "tkpdump: DLL contract " & pVer( ) & ", this host " & TKP_VERSION
     end 2
+end if
+
+if mode = "format" then
+    dim as TKP_FORMAT_FN pFmt = dylibsymbol( lib_, "TIKOPARSER_FORMAT" )
+    dim as TKP_FREE_TEXT_FN pFreeT = dylibsymbol( lib_, "TIKOPARSER_FREE_TEXT" )
+    if (pFmt = nullptr) orelse (pFreeT = nullptr) then
+        print "tkpdump: an export is missing (format)"
+        end 2
+    end if
+    dim as long fh = freefile( )
+    if open( file for binary access read as #fh ) <> 0 then
+        print "tkpdump: cannot read " & file
+        end 2
+    end if
+    dim as string src = space( lof( fh ) )
+    if len( src ) > 0 then get #fh, , src
+    close #fh
+    dim as TKP_FMT_OPTIONS fo
+    fo.version = TKP_VERSION
+    fo.keywordCase = TKP_FMT_CASE_LOWER
+    dim as zstring ptr z = nullptr
+    dim as long ln = 0
+    dim as long rc = pFmt( strptr( src ), @fo, @z, @ln )
+    print "rc=" & rc & " line=" & ln
+    if z <> nullptr then print *z;
+    pFreeT( z )
+    end 0
 end if
 
 dim as TKP_OPTIONS opts

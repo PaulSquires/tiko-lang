@@ -1,0 +1,274 @@
+'' fmtlex.tiko -- the formatter's scanner. See fmtlex.ti.
+''
+'' It only has to be RIGHT ABOUT WHERE THINGS ARE: where a string or a comment starts and ends,
+'' where a line continues, which bytes make one operator. It does not judge the code -- the
+'' compiler's lexer checks the formatter's output afterwards (fmt.tiko), so a case this scanner
+'' reads differently costs a refused file, never a changed program.
+
+#import "std/containers"
+#include once "fmt/fmtlex.ti"
+#include once "support/text.ti"
+
+namespace Tko.Fmt
+
+private function IsAlpha_( byval c as int32 ) as boolean
+    return ((c >= 65) andalso (c <= 90)) orelse ((c >= 97) andalso (c <= 122)) orelse (c = 95) orelse (c >= 128)
+end function
+
+private function IsDigit_( byval c as int32 ) as boolean
+    return (c >= 48) andalso (c <= 57)
+end function
+
+private function IsHexDigit_( byval c as int32 ) as boolean
+    return IsDigit_( c ) orelse ((c >= 65) andalso (c <= 70)) orelse ((c >= 97) andalso (c <= 102))
+end function
+
+'' The byte at i, or -1 past the end.
+private function At_( byref ln as string, byval i as int32 ) as int32
+    if (i < 0) orelse (i >= len( ln )) then return -1
+    return ln[i]
+end function
+
+private sub Push_( byref toks as FmtTokVec, byref ln as string, byval kind as int32, _
+                   byval s as int32, byval e as int32 )
+    dim as FmtTok t
+    t.kind = kind
+    t.s = s
+    t.e = e
+    t.text = mid( ln, s + 1, e - s )
+    if (kind = FT_WORD) orelse (kind = FT_PP) then t.low = Tko.Text.LowerAscii( t.text )
+    toks.Push( t )
+end sub
+
+'' A /' '/ comment from i, which may be inside one already ('depth' > 0). Nested ones count.
+'' Returns where the scan stopped: the byte after the closing '/ or the line's end.
+private function BlockComment_( byref ln as string, byval i as int32, byref depth as int32 ) as int32
+    dim as int32 n = len( ln )
+    while i < n
+        if (ln[i] = 47) andalso (At_( ln, i + 1 ) = 39) then          '' /'
+            depth += 1
+            i += 2
+        elseif (ln[i] = 39) andalso (At_( ln, i + 1 ) = 47) then      '' '/
+            depth -= 1
+            i += 2
+            if depth = 0 then return i
+        else
+            i += 1
+        end if
+    wend
+    return n
+end function
+
+'' A string literal whose opening quote is at q; 'esc' = backslash escapes (!"..."), 'interp'
+'' = $"...{expr}..." whose holes may hold strings of their own. Returns one past the closing
+'' quote, or the line's end -- a literal cannot span lines.
+private function StringEnd_( byref ln as string, byval q as int32, byval esc as boolean, _
+                             byval interp as boolean ) as int32
+    dim as int32 n = len( ln )
+    dim as int32 i = q + 1
+    dim as int32 brace = 0
+    while i < n
+        dim as int32 c = ln[i]
+        if brace > 0 then
+            if c = 34 then
+                i = StringEnd_( ln, i, false, false )
+                continue while
+            elseif c = 123 then
+                brace += 1
+            elseif c = 125 then
+                brace -= 1
+            end if
+            i += 1
+            continue while
+        end if
+        if esc andalso (c = 92) then
+            i += 2
+            continue while
+        end if
+        if c = 34 then
+            if At_( ln, i + 1 ) = 34 then
+                i += 2
+                continue while
+            end if
+            return i + 1
+        end if
+        if interp andalso (c = 123) then
+            if At_( ln, i + 1 ) = 123 then
+                i += 2               '' '{{' is a literal brace
+                continue while
+            end if
+            brace = 1
+        end if
+        i += 1
+    wend
+    return n
+end function
+
+'' The operators, longest first.
+private function OpLen_( byref ln as string, byval i as int32 ) as int32
+    dim as string two = mid( ln, i + 1, 2 )
+    if mid( ln, i + 1, 3 ) = "..." then return 3
+    select case two
+    case "<>", "<=", ">=", "->", "=>", "+=", "-=", "*=", "/=", "\=", "^=", "&="
+        return 2
+    end select
+    return 1
+end function
+
+sub LexLines _
+    ( byref src as string, byval tabCols as int32, byref lines as FmtLineVec, _
+      byref toks as FmtTokVec, byref eol as string, byref bom as string )
+
+    lines.Clear( )
+    toks.Clear( )
+    bom = ""
+    eol = chr( 10 )
+    dim as int32 n = len( src )
+    dim as int32 p = 0
+    if (n >= 3) andalso (src[0] = &hEF) andalso (src[1] = &hBB) andalso (src[2] = &hBF) then
+        bom = left( src, 3 )
+        p = 3
+    end if
+    dim as int32 firstLf = instr( p + 1, src, chr( 10 ) )
+    if (firstLf > 1) andalso (src[firstLf - 2] = 13) then eol = chr( 13, 10 )
+    if tabCols < 1 then tabCols = 4
+
+    dim as int32 depth = 0               '' /' '/ nesting carried from line to line
+    dim as boolean prevContinues = false
+    while p <= n
+        dim as int32 lf = instr( p + 1, src, chr( 10 ) )
+        dim as int32 stop_ = iif( lf = 0, n, lf - 1 )
+        if (lf = 0) andalso (p >= n) then exit while     '' no last, empty line after a final newline
+        dim as string ln = mid( src, p + 1, stop_ - p )
+        if (len( ln ) > 0) andalso (ln[len( ln ) - 1] = 13) then ln = left( ln, len( ln ) - 1 )
+
+        dim as FmtLine L
+        L.raw = ln
+        L.firstTok = toks.Count
+        L.startsInComment = (depth > 0)
+        L.isContinuation = prevContinues
+        dim as int32 i = 0
+        dim as int32 cols = 0
+        while i < len( ln )
+            if ln[i] = 32 then
+                cols += 1
+            elseif ln[i] = 9 then
+                cols += tabCols
+            else
+                exit while
+            end if
+            i += 1
+        wend
+        L.leadBytes = i
+        L.indentCols = cols
+        L.blank = (i = len( ln )) andalso (depth = 0)
+
+        i = 0
+        dim as boolean stmtStart = true
+        if depth > 0 then
+            i = BlockComment_( ln, 0, depth )
+            Push_( toks, ln, FT_COMMENT, 0, i )
+        end if
+        dim as int32 m = len( ln )
+        while i < m
+            dim as int32 c = ln[i]
+            if (c = 32) orelse (c = 9) then
+                i += 1
+                continue while
+            end if
+            dim as int32 s = i
+            if c = 39 then                                       '' ' comment
+                Push_( toks, ln, FT_COMMENT, s, m )
+                exit while
+            elseif (c = 47) andalso (At_( ln, i + 1 ) = 39) then  '' /' comment
+                i = BlockComment_( ln, i, depth )
+                Push_( toks, ln, FT_COMMENT, s, i )
+                continue while
+            elseif c = 34 then
+                i = StringEnd_( ln, i, false, false )
+                Push_( toks, ln, FT_STR, s, i )
+            elseif ((c = 33) orelse (c = 36)) andalso _
+                   ((At_( ln, i + 1 ) = 34) orelse _
+                    (((At_( ln, i + 1 ) = 33) orelse (At_( ln, i + 1 ) = 36)) andalso (At_( ln, i + 2 ) = 34))) then
+                dim as boolean esc = false, interp = false
+                while ln[i] <> 34
+                    if ln[i] = 33 then esc = true else interp = true
+                    i += 1
+                wend
+                i = StringEnd_( ln, i, esc, interp )
+                Push_( toks, ln, FT_STR, s, i )
+            elseif IsDigit_( c ) orelse ((c = 46) andalso IsDigit_( At_( ln, i + 1 ) )) then
+                while IsDigit_( At_( ln, i ) ) orelse (At_( ln, i ) = 46)
+                    i += 1
+                wend
+                dim as int32 ex = At_( ln, i )
+                if (ex = 101) orelse (ex = 69) orelse (ex = 100) orelse (ex = 68) then
+                    dim as int32 j = i + 1
+                    if (At_( ln, j ) = 43) orelse (At_( ln, j ) = 45) then j += 1
+                    if IsDigit_( At_( ln, j ) ) then
+                        i = j
+                        while IsDigit_( At_( ln, i ) )
+                            i += 1
+                        wend
+                    end if
+                end if
+                while IsAlpha_( At_( ln, i ) ) orelse (At_( ln, i ) = 33) orelse (At_( ln, i ) = 35) orelse (At_( ln, i ) = 37)
+                    i += 1
+                wend
+                Push_( toks, ln, FT_NUM, s, i )
+            elseif (c = 38) andalso (At_( ln, i + 1 ) > 0) andalso _
+                   (instr( "hHoObB", chr( At_( ln, i + 1 ) ) ) > 0) andalso IsHexDigit_( At_( ln, i + 2 ) ) then
+                i += 2
+                while IsHexDigit_( At_( ln, i ) ) orelse IsAlpha_( At_( ln, i ) )
+                    i += 1
+                wend
+                Push_( toks, ln, FT_NUM, s, i )
+            elseif IsAlpha_( c ) then
+                while IsAlpha_( At_( ln, i ) ) orelse IsDigit_( At_( ln, i ) )
+                    i += 1
+                wend
+                if At_( ln, i ) = 36 then i += 1                  '' chr$
+                dim as string w = mid( ln, s + 1, i - s )
+                '' A lone '_' with nothing but a comment after it continues the line.
+                if w = "_" then
+                    Push_( toks, ln, FT_CONT, s, i )
+                    continue while
+                end if
+                if stmtStart andalso (Tko.Text.LowerAscii( w ) = "rem") andalso _
+                   ((i >= m) orelse (ln[i] = 32) orelse (ln[i] = 9)) then
+                    Push_( toks, ln, FT_COMMENT, s, m )
+                    exit while
+                end if
+                Push_( toks, ln, FT_WORD, s, i )
+            elseif (c = 35) andalso stmtStart andalso (L.isContinuation = false) andalso IsAlpha_( At_( ln, i + 1 ) ) then
+                i += 1
+                while IsAlpha_( At_( ln, i ) ) orelse IsDigit_( At_( ln, i ) )
+                    i += 1
+                wend
+                Push_( toks, ln, FT_PP, s, i )
+            elseif instr( "()[]{},;", chr( c ) ) > 0 then
+                i += 1
+                Push_( toks, ln, FT_PUNCT, s, i )
+            else
+                i += OpLen_( ln, i )
+                Push_( toks, ln, FT_OP, s, i )
+            end if
+            stmtStart = (toks[toks.Count - 1].kind = FT_OP) andalso (toks[toks.Count - 1].text = ":")
+        wend
+        L.tokCount = toks.Count - L.firstTok
+
+        '' A line continues when its last token before any comment is the '_'.
+        L.continues = false
+        for k as int32 = L.firstTok + L.tokCount - 1 to L.firstTok step -1
+            if toks[k].kind = FT_COMMENT then continue for
+            L.continues = (toks[k].kind = FT_CONT)
+            exit for
+        next
+        prevContinues = L.continues
+        lines.Push( L )
+        if lf = 0 then exit while
+        p = lf
+    wend
+end sub
+
+end namespace

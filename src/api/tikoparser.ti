@@ -33,13 +33,16 @@
 
 #pragma once
 
-const TKP_VERSION = 5        '' 4: TKP_OPTIONS.pkgDir; 5: unsaved overlays, TKP_FLAG_MODULE_ROOT
+const TKP_VERSION = 6        '' 4: TKP_OPTIONS.pkgDir; 5: unsaved overlays, TKP_FLAG_MODULE_ROOT;
+                             '' 6: the whole front end (Sem's diagnostics too), TKP_DIAG_EX,
+                             ''    TKP_REF (TKP_FLAG_REFS), TIKOPARSER_FORMAT
 const TKP_VERSION_MIN = 4    '' a host built against 4 still passes its shorter TKP_OPTIONS
 
 '' Return codes.
 const TKP_OK          = 0
 const TKP_E_BADARGS   = -1     '' a required pointer was NULL, or the file name was empty
 const TKP_E_VERSION   = -2     '' options.version is not TKP_VERSION
+const TKP_E_REFUSED   = -3     '' TIKOPARSER_FORMAT: the text was not formatted (see there)
 
 enum TKP_KIND
     TKP_KIND_SUB = 1
@@ -102,6 +105,39 @@ type TKP_DIAG
     textOffset  as long        '' the message, into stringPool
 end type
 
+'' VERSION 6: what an editor needs to DRAW a diagnostic. diagEx[i] belongs to diags[i]. Lines
+'' here are PHYSICAL (TKP_DIAG.lineNum is the one presented after a '#line'); columns are
+'' 1-based BYTE columns into the line's UTF-8 text, 0 = unknown. The range ends at the column
+'' where its LAST TOKEN STARTS -- a host extends it to that token's end; for a point range
+'' (the usual one) that is the token the caret points at.
+type TKP_DIAG_EX
+    severity       as long     '' 1 note, 2 warning, 3 error -- after -w / -Werror
+    lineNum        as long
+    colNum         as long
+    endLine        as long
+    endCol         as long
+    noteFileIndex  as long     '' the first note ('declared here'); -1 = none
+    noteLine       as long
+    noteCol        as long
+    noteTextOffset as long     '' into stringPool; -1 = none
+end type
+
+'' VERSION 6, with TKP_FLAG_REFS: EVERY USE of a symbol the scan records, as the front end
+'' RESOLVED it -- so two members called 'Count' of two types are told apart. Only names
+'' written in the source at that place: one a macro produced is not listed. A generic's
+'' instance member is its own record, declared where the generic member is: compare
+'' declarations by file, line and column, not by record index, to join them.
+const TKP_REFFLAG_WRITE = &h0001   '' the target of an assignment
+type TKP_REF
+    symbolIndex as long        '' into symbols[]
+    fileIndex   as long
+    lineNum     as long        '' physical
+    colNum      as long        '' 1-based byte column
+    length      as long        '' bytes
+    flags       as long        '' TKP_REFFLAG_*
+end type
+
+'' APPEND-ONLY: a host built against an older version reads a prefix of this.
 type TKP_RESULT
     version     as long        '' TKP_VERSION
     symbolCount as long
@@ -112,10 +148,15 @@ type TKP_RESULT
     diags       as TKP_DIAG ptr
     poolChars   as long        '' total wchars in stringPool
     stringPool  as wstring ptr
+    '' ---- version 6 ----
+    diagEx      as TKP_DIAG_EX ptr   '' diagCount of them
+    refCount    as long
+    refs        as TKP_REF ptr       '' NULL unless TKP_FLAG_REFS
 end type
 
 '' TKP_OPTIONS.flags
 const TKP_FLAG_MODULE_ROOT = 1   '' a file opening '#module' is scanned as its whole module (v5)
+const TKP_FLAG_REFS        = 2   '' fill TKP_RESULT.refs (v6)
 type TKP_OPTIONS
     version      as long                '' must be TKP_VERSION
     flags        as long
@@ -132,7 +173,8 @@ type TKP_OPTIONS
 end type
 
 '' THE ENTRY POINTS, as a host loads them with DYLIBLOAD / GetProcAddress by these
-'' names: TIKOPARSER_VERSION, TIKOPARSER_SCAN, TIKOPARSER_SCAN_TEXT, TIKOPARSER_FREE.
+'' names: TIKOPARSER_VERSION, TIKOPARSER_SCAN, TIKOPARSER_SCAN_TEXT, TIKOPARSER_FREE (and,
+'' from version 6, TIKOPARSER_FORMAT and TIKOPARSER_FREE_TEXT, below).
 ''
 ''   version    the TKP_VERSION the DLL was built with. Ask first; refuse a mismatch.
 ''   scan       scan the file at wszFile, as the compiler would read it from disk.
@@ -149,3 +191,25 @@ type TKP_SCAN_TEXT_FN as function( byval pszText as zstring ptr, byval wszName a
                                    byval options as TKP_OPTIONS ptr, _
                                    byval ppResult as TKP_RESULT ptr ptr ) as long
 type TKP_FREE_FN      as sub( byval pResult as TKP_RESULT ptr )
+
+'' version 6: THE FORMATTER -- 'tiko fmt' on a buffer (src/fmt/fmt.ti says what it changes).
+''
+''   TIKOPARSER_FORMAT( pszText, options, ppszOut, pLine )
+''     TKP_OK: *ppszOut is the formatted text, UTF-8, NUL-terminated (the same bytes when
+''     nothing changes). TKP_E_REFUSED: the text is not formatted -- its blocks do not match
+''     up, or the result would lex differently -- and *ppszOut is the reason, *pLine its
+''     1-based line or 0. Either way *ppszOut goes back through TIKOPARSER_FREE_TEXT.
+''     options NULL = 4 spaces, lower-case keywords. pLine may be NULL.
+''   TIKOPARSER_FREE_TEXT( psz )
+const TKP_FMT_CASE_KEEP  = 0
+const TKP_FMT_CASE_LOWER = 1
+const TKP_FMT_CASE_UPPER = 2
+type TKP_FMT_OPTIONS
+    version      as long     '' TKP_VERSION
+    indent       as long     '' spaces per level, 1..16; 0 = 4
+    useTabs      as long     '' nonzero: a tab per level
+    keywordCase  as long     '' TKP_FMT_CASE_*
+end type
+type TKP_FORMAT_FN    as function( byval pszText as zstring ptr, byval options as TKP_FMT_OPTIONS ptr, _
+                                   byval ppszOut as zstring ptr ptr, byval pLine as long ptr ) as long
+type TKP_FREE_TEXT_FN as sub( byval psz as zstring ptr )

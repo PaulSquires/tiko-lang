@@ -43,7 +43,7 @@ note( ) {
 #
 # layer 0: support
 # layer 1: source diag        -- plus the intra-layer rule below
-# layer 2: lexer pp parser ast types symbols semantics
+# layer 2: lexer fmt pp parser ast types symbols semantics
 # layer 3: mir lowering
 # layer 4: target abi codegen
 # layer 5: toolchain driver build
@@ -76,7 +76,7 @@ sed 's/:#include once "/ /; s|/$||' | sort -u | awk '
 function layer( d ) {
     if (d == "support") return 0
     if (d == "source" || d == "diag") return 1
-    if (d ~ /^(lexer|pp|parser|ast|types|symbols|semantics)$/) return 2
+    if (d ~ /^(lexer|fmt|pp|parser|ast|types|symbols|semantics)$/) return 2
     if (d == "mir" || d == "lowering") return 3
     if (d ~ /^(target|abi|codegen)$/) return 4
     if (d ~ /^(toolchain|driver|cimport|build|c2t)$/) return 5

@@ -1,0 +1,188 @@
+'' fmtcmd.tiko -- 'tiko fmt': format tiko sources in place (src/fmt; REPORT-0.2.1 C3).
+''
+''     tiko fmt [--check] [--indent N] [--tabs] [--keyword-case lower|upper|keep] [<path>...]
+''
+'' A path is a file, or a folder searched for .tiko .ti .bas .bi files (not hidden folders, not
+'' out/, not a folder holding another project). No path: the current folder.
+''
+'' --check writes nothing: it lists each file that would change and exits 1 if any would. A
+'' file the formatter REFUSES (fmt.ti: its structure does not match up, or the result would lex
+'' differently) is TKO1377 at the line that stopped it, and is never written; the exit is then 1.
+
+#import "std/containers"
+#import "std/fs"
+#include once "fmt/fmt.ti"
+#include once "build/build.ti"
+#include once "driver/driver.ti"
+#include once "driver/diagout.ti"
+#include once "driver/modresolve.ti"
+#include once "driver/manifest.ti"
+#include once "support/text.ti"
+
+namespace Tko.Build
+
+private function IsSourceName_( byref nm as string ) as boolean
+    dim as string l = Tko.Text.LowerAscii( nm )
+    return (right( l, 5 ) = ".tiko") orelse (right( l, 3 ) = ".ti") orelse _
+           (right( l, 4 ) = ".bas") orelse (right( l, 3 ) = ".bi")
+end function
+
+'' The sources under 'd', sorted by name so the order is the same on every file system.
+private sub CollectSources_( byref d as string, byref outv as Tko.StrVec, byval depth as int32 )
+    if depth > 32 then return
+    if (depth > 0) andalso Tko.Modules.HasManifest( d ) then return
+    dim as containers.Array( of fs.DirEntry ) es
+    if fs.ListDir( d, es ).IsOk( ) = false then return
+    dim as Tko.StrVec names
+    for k as int32 = 0 to es.Count - 1
+        dim as string nm = es[k].Name( )
+        if left( nm, 1 ) = "." then continue for
+        if es[k].IsDirectory( ) then
+            if Tko.Text.LowerAscii( nm ) = "out" then continue for
+            nm &= "/"
+        elseif IsSourceName_( nm ) = false then
+            continue for
+        end if
+        dim as int32 at = names.Count
+        names.Push( nm )
+        while at > 0
+            if Tko.Text.LowerAscii( names[at - 1] ) <= Tko.Text.LowerAscii( nm ) then exit while
+            names[at] = names[at - 1]
+            at -= 1
+        wend
+        names[at] = nm
+    next
+    for each nm as string in names
+        if right( nm, 1 ) = "/" then
+            CollectSources_( Tko.Text.UStringToUtf8( fs.PathJoin( d, left( nm, len( nm ) - 1 ) ) ), outv, depth + 1 )
+        else
+            outv.Push( Tko.Text.UStringToUtf8( fs.PathJoin( d, nm ) ) )
+        end if
+    next
+end sub
+
+private function ReadText_( byref path as string, byref text as string ) as boolean
+    dim as containers.Array( of ubyte ) raw
+    if fs.ReadAllBytes( path, raw ).IsOk( ) = false then return false
+    text = space( raw.Count )
+    for i as int32 = 0 to raw.Count - 1
+        text[i] = raw[i]
+    next
+    return true
+end function
+
+private function WriteText_( byref path as string, byref text as string ) as boolean
+    dim as containers.Array( of ubyte ) raw
+    for i as int32 = 0 to len( text ) - 1
+        raw.Push( text[i] )
+    next
+    return fs.WriteAllBytes( path, raw ).IsOk( )
+end function
+
+private function Run_( byref args as Tko.StrVec, byref ctx as Tko.CompilerContext ) as int32
+    dim as Tko.Fmt.FmtOptions o
+    dim as boolean check = false, toStdout = false
+    dim as Tko.StrVec paths
+    dim as int32 i = 1
+    while i < args.Count
+        dim as string a = args[i]
+        select case a
+        case "--check"
+            check = true
+        case "--color=always" : ctx.diags.SetColorMode( Tko.COLOR_ALWAYS )
+        case "--color=never"  : ctx.diags.SetColorMode( Tko.COLOR_NEVER )
+        case "--color=auto"   : ctx.diags.SetColorMode( Tko.COLOR_AUTO )
+        case "--stdout"
+            toStdout = true         '' the formatted text to stdout; no file is written
+        case "--tabs"
+            o.useTabs = true
+        case "--indent"
+            i += 1
+            if i >= args.Count then
+                ctx.diags.ReportGlobal( Tko.TKO0100, a & " (it needs a number)" )
+                return Tko.EXIT_CMDLINE
+            end if
+            o.indent = valint( args[i] )
+            if (o.indent < 1) orelse (o.indent > 16) then
+                ctx.diags.ReportGlobal( Tko.TKO0100, a & " " & args[i] )
+                return Tko.EXIT_CMDLINE
+            end if
+        case "--keyword-case"
+            i += 1
+            dim as string v = iif( i < args.Count, Tko.Text.LowerAscii( args[i] ), "" )
+            select case v
+            case "lower" : o.keywordCase = Tko.Fmt.FMT_CASE_LOWER
+            case "upper" : o.keywordCase = Tko.Fmt.FMT_CASE_UPPER
+            case "keep"  : o.keywordCase = Tko.Fmt.FMT_CASE_KEEP
+            case else
+                ctx.diags.ReportGlobal( Tko.TKO0100, a & " " & v & " (lower, upper or keep)" )
+                return Tko.EXIT_CMDLINE
+            end select
+        case else
+            if left( a, 1 ) = "-" then
+                ctx.diags.ReportGlobal( Tko.TKO0100, a )
+                return Tko.EXIT_CMDLINE
+            end if
+            paths.Push( a )
+        end select
+        i += 1
+    wend
+    if paths.Count = 0 then paths.Push( "." )
+
+    dim as Tko.StrVec files
+    for each p as string in paths
+        if fs.IsDir( p ) then
+            CollectSources_( p, files, 0 )
+        else
+            files.Push( p )
+        end if
+    next
+
+    dim as int32 changed = 0, refused = 0
+    for each f as string in files
+        dim as string src
+        if ReadText_( f, src ) = false then
+            ctx.diags.ReportGlobal( Tko.TKO0001, f, "it could not be read" )
+            refused += 1
+            continue for
+        end if
+        dim as string outp, why
+        dim as int32 whyLine = 0
+        if Tko.Fmt.FormatText( src, o, outp, why, whyLine ) = false then
+            refused += 1
+            dim as ustring errOut
+            dim as Tko.FileId id = Tko.FILE_NONE
+            if whyLine > 0 then id = ctx.sources.LoadFile( f, errOut )
+            if id <> Tko.FILE_NONE then
+                ctx.diags.Report( Tko.TKO1377, Tko.PointRange( ctx.sources.LocFor( id, _
+                                  ctx.sources.LineStart( id, whyLine ) ) ), why )
+            else
+                ctx.diags.ReportGlobal( Tko.TKO1377, f & ": " & why )
+            end if
+            continue for
+        end if
+        if toStdout then
+            print outp;
+            continue for
+        end if
+        if outp = src then continue for
+        changed += 1
+        if check then
+            print f
+        elseif WriteText_( f, outp ) = false then
+            ctx.diags.ReportGlobal( Tko.TKO1377, f & ": could not write it" )
+            refused += 1
+        end if
+    next
+    if refused > 0 then return Tko.EXIT_USER_ERROR
+    if check andalso (changed > 0) then return Tko.EXIT_USER_ERROR
+    return Tko.EXIT_OK
+end function
+
+function FmtMain( byref args as Tko.StrVec ) as int32
+    dim as Tko.CompilerContext ctx
+    if Tko.DiagOut.Start( ctx ) = false then return Tko.DiagOut.Finish( ctx, 1 )
+    return Tko.DiagOut.Finish( ctx, Run_( args, ctx ) )
+end function
+
+end namespace

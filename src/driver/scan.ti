@@ -78,10 +78,35 @@ namespace Tko.Scan
     type ScanDiag
         as int32   code          '' the TKO number
         as int32   file
-        as int32   line
+        as int32   line          '' as presented (after a '#line')
         as string text          '' UTF-8
+        '' ---- contract v6 (TKP_DIAG_EX): what an editor needs to draw it ----
+        as int32   sev           '' Tko.Severity: 1 note, 2 warning, 3 error
+        as int32   physLine      '' the line the bytes are on; 0 = unknown
+        as int32   col           '' 1-based BYTE column of the first token; 0 = unknown
+        as int32   endLine       '' the range's LAST token: its physical line...
+        as int32   endCol        '' ...and the byte column it STARTS at (a host extends to its end)
+        as int32   noteFile      '' the first note's location ('declared here'); -1 = none
+        as int32   noteLine
+        as int32   noteCol
+        as string noteText
     end type
     type ScanDiagVec as containers.Array( of ScanDiag )
+
+    '' ONE USE OF A HARVESTED SYMBOL (contract v6 TKP_REF, asked for with TKP_FLAG_REFS):
+    '' the identifier as written in the source, so an editor finds references and renames
+    '' by what the name RESOLVED to rather than how it is spelled. A name a macro wrote has
+    '' no text of its own at its location and is not listed.
+    const RF_WRITE = &h0001      '' the target of an assignment
+    type ScanRef
+        as int32   sym           '' index into ScanResult.syms
+        as int32   file          '' index into ScanResult.files
+        as int32   line          '' physical, 1-based
+        as int32   col           '' 1-based BYTE column
+        as int32   length        '' bytes
+        as int32   flags         '' RF_*
+    end type
+    type ScanRefVec as containers.Array( of ScanRef )
 
     type ScanResult
         as ScanSymVec  syms
@@ -90,6 +115,8 @@ namespace Tko.Scan
         '' only writer): every record's file was a scan lowercasing every path so far.
         as containers.Map( of string, int32 ) fileKey
         as ScanDiagVec diags
+        as ScanRefVec  refs     '' only when wantRefs
+        as boolean     wantRefs
         '' ---- input: the root's text, when the caller scans an unsaved buffer ----
         as boolean     hasRootText
         as string      rootText

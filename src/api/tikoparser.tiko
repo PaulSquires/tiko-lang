@@ -15,6 +15,7 @@
 #include once "driver/cmdline.ti"
 #include once "driver/scan.ti"
 #include once "support/text.ti"
+#include once "fmt/fmt.ti"
 
 type U16Vec_ as containers.Array( of uint16 )
 
@@ -147,6 +148,33 @@ private function Marshal_( byref r as Tko.Scan.ScanResult ) as TKP_RESULT ptr
             res->diags[i].lineNum = r.diags[i].line
             res->diags[i].textOffset = PoolAdd_( pool, r.diags[i].text )
         next
+        res->diagEx = callocate( res->diagCount * sizeof( TKP_DIAG_EX ) )
+        for i as int32 = 0 to res->diagCount - 1
+            dim as TKP_DIAG_EX ptr x = @res->diagEx[i]
+            x->severity = r.diags[i].sev
+            x->lineNum = r.diags[i].physLine
+            x->colNum = r.diags[i].col
+            x->endLine = r.diags[i].endLine
+            x->endCol = r.diags[i].endCol
+            x->noteFileIndex = r.diags[i].noteFile
+            x->noteLine = r.diags[i].noteLine
+            x->noteCol = r.diags[i].noteCol
+            x->noteTextOffset = -1
+            if len( r.diags[i].noteText ) > 0 then x->noteTextOffset = PoolAdd_( pool, r.diags[i].noteText )
+        next
+    end if
+
+    res->refCount = r.refs.Count
+    if res->refCount > 0 then
+        res->refs = callocate( res->refCount * sizeof( TKP_REF ) )
+        for i as int32 = 0 to res->refCount - 1
+            res->refs[i].symbolIndex = r.refs[i].sym
+            res->refs[i].fileIndex = r.refs[i].file
+            res->refs[i].lineNum = r.refs[i].line
+            res->refs[i].colNum = r.refs[i].col
+            res->refs[i].length = r.refs[i].length
+            res->refs[i].flags = r.refs[i].flags
+        next
     end if
 
     res->poolChars = pool.Count
@@ -201,6 +229,7 @@ private function DoScan_ _
     if options <> nullptr then
         if options->version >= 5 then
             r.moduleRoot = (options->flags and TKP_FLAG_MODULE_ROOT) <> 0
+            r.wantRefs = (options->version >= 6) andalso ((options->flags and TKP_FLAG_REFS) <> 0)
             for i as int32 = 0 to options->overlayCount - 1
                 if (options->overlayPaths = nullptr) orelse (options->overlayTexts = nullptr) then exit for
                 if (options->overlayPaths[i] = nullptr) orelse (options->overlayTexts[i] = nullptr) then continue for
@@ -264,6 +293,54 @@ sub tikoparser_free alias "TIKOPARSER_FREE" ( byval pResult as TKP_RESULT ptr ) 
     if pResult->symbols then deallocate( pResult->symbols )
     if pResult->fileOffsets then deallocate( pResult->fileOffsets )
     if pResult->diags then deallocate( pResult->diags )
+    if pResult->diagEx then deallocate( pResult->diagEx )
+    if pResult->refs then deallocate( pResult->refs )
     if pResult->stringPool then deallocate( pResult->stringPool )
     deallocate( pResult )
+end sub
+
+'' A copy the host frees with TIKOPARSER_FREE_TEXT.
+private function DupZ_( byref t as string ) as zstring ptr
+    dim as zstring ptr z = callocate( len( t ) + 1 )
+    if z = nullptr then return nullptr
+    if len( t ) > 0 then memcpy( z, strptr( t ), len( t ) )
+    return z
+end function
+
+function tikoparser_format alias "TIKOPARSER_FORMAT" _
+    ( byval pszText as zstring ptr, byval options as TKP_FMT_OPTIONS ptr, _
+      byval ppszOut as zstring ptr ptr, byval pLine as int32 ptr ) as int32 export
+
+    if ppszOut = nullptr then return TKP_E_BADARGS
+    *ppszOut = nullptr
+    if pLine <> nullptr then *pLine = 0
+    if pszText = nullptr then return TKP_E_BADARGS
+    dim as Tko.Fmt.FmtOptions o
+    if options <> nullptr then
+        if (options->version < 6) orelse (options->version > TKP_VERSION) then return TKP_E_VERSION
+        if options->indent <> 0 then
+            if (options->indent < 1) orelse (options->indent > 16) then return TKP_E_BADARGS
+            o.indent = options->indent
+        end if
+        o.useTabs = (options->useTabs <> 0)
+        select case options->keywordCase
+        case TKP_FMT_CASE_KEEP  : o.keywordCase = Tko.Fmt.FMT_CASE_KEEP
+        case TKP_FMT_CASE_LOWER : o.keywordCase = Tko.Fmt.FMT_CASE_LOWER
+        case TKP_FMT_CASE_UPPER : o.keywordCase = Tko.Fmt.FMT_CASE_UPPER
+        case else : return TKP_E_BADARGS
+        end select
+    end if
+    dim as string src = *pszText, outp, why
+    dim as int32 whyLine = 0
+    if Tko.Fmt.FormatText( src, o, outp, why, whyLine ) = false then
+        *ppszOut = DupZ_( why )
+        if pLine <> nullptr then *pLine = whyLine
+        return TKP_E_REFUSED
+    end if
+    *ppszOut = DupZ_( outp )
+    return TKP_OK
+end function
+
+sub tikoparser_free_text alias "TIKOPARSER_FREE_TEXT" ( byval psz as zstring ptr ) export
+    if psz <> nullptr then deallocate( psz )
 end sub

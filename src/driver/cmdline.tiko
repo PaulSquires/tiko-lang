@@ -95,6 +95,7 @@ constructor DriverOptions( )
     this.dumpSymbols = false
     this.dumpScan = false
     this.scanModuleRoot = false
+    this.scanRefs = false
     this.resolveOnly = false
     this.dumpIr = false
     this.dumpIrPreAbi = false
@@ -169,7 +170,9 @@ function HelpText( byval category as string = "" ) as string
         outp += "  tiko new      make a package ready to publish: tiko new --lib [--natives] <name>" & chr( 10 )
         outp += "  tiko publish  check and publish a tagged version: --check [--open-pr]; --yank|--unyank <version>" & chr( 10 )
         outp += "  (the package commands', and every build's: --offline, --locked, --index <url>)" & chr( 10 )
-        outp += "  tiko c2t      translate a C header into a tiko header: tiko c2t <in.h> [-o <out.ti>|-]" & chr( 10 ) & chr( 10 )
+        outp += "  tiko c2t      translate a C header into a tiko header: tiko c2t <in.h> [-o <out.ti>|-]" & chr( 10 )
+        outp += "  tiko fmt      format sources in place: tiko fmt [--check|--stdout] [--indent N] [--tabs]" & chr( 10 )
+        outp += "                [--keyword-case lower|upper|keep] [<file or folder>...]" & chr( 10 ) & chr( 10 )
     end if
 
     for c as int32 = Tko.OPTCAT_GENERAL to Tko.OPTCAT_DEVEL
@@ -995,6 +998,7 @@ function Parse _
         case Tko.OPT_DUMPSCAN  : opts.dumpScan = true
         case Tko.OPT_SCANOVERLAY : opts.scanOverlays.Push( value )
         case Tko.OPT_SCANMODROOT : opts.scanModuleRoot = true
+        case Tko.OPT_SCANREFS  : opts.scanRefs = true
         case Tko.OPT_RESOLVE   : opts.resolveOnly = true
         case Tko.OPT_MANGLE    : opts.dumpMangle = true
         case Tko.OPT_PRINTGRAPH : opts.printGraph = true

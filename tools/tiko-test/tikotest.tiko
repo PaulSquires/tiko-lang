@@ -622,8 +622,8 @@ function ColorFirst_( byval args as string ) as string
     dim as int32 sp = instr( r, " " )
     dim as string w = iif( sp > 0, left( r, sp - 1 ), r )
     select case w
-    '' 'c2t' TOO: a verb, so first; it takes no '-target' (WithTarget_ below).
-    case "build", "run", "check", "clean", "metadata", "test", "doc", "c2t", "fetch", "add", "remove", "update", "tree", "search", "publish", "new", "vendor"
+    '' 'c2t' and 'fmt' TOO: verbs, so first; they take no '-target' (WithTarget_ below).
+    case "build", "run", "check", "clean", "metadata", "test", "doc", "c2t", "fmt", "fetch", "add", "remove", "update", "tree", "search", "publish", "new", "vendor"
         return w & " --color=never" & iif( sp > 0, mid( r, sp ), "" )
     end select
     return "--color=never " & args
@@ -798,8 +798,8 @@ function WithTarget_( byval tgt as string, byval rest as string ) as string
     select case w
     case "build", "run", "check", "clean", "metadata", "test", "doc", "fetch", "add", "remove", "update", "tree", "search", "publish", "new", "vendor"
         return w & " -target " & tgt & iif( sp > 0, mid( r, sp ), "" )
-    '' 'tiko c2t' TRANSLATES FOR EVERY TARGET AT ONCE and takes no '-target'.
-    case "c2t"
+    '' 'tiko c2t' TRANSLATES FOR EVERY TARGET AT ONCE and takes no '-target'; 'tiko fmt' has none.
+    case "c2t", "fmt"
         return r
     end select
     return "-target " & tgt & " " & rest

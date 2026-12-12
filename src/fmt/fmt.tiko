@@ -1,0 +1,1001 @@
+'' fmt.tiko -- 'tiko fmt' (fmt.ti): the block structure, the line-level rules, and the check
+'' that the compiler's lexer reads the output as it read the input.
+
+#import "std/containers"
+#include once "fmt/fmt.ti"
+#include once "fmt/fmtlex.ti"
+#include once "lexer/lexer.ti"
+#include once "support/text.ti"
+
+namespace Tko.Fmt
+
+'' ------------------------------------------------------------------- the block stack
+''
+'' One frame per open block. 'closer' is the word that ends it: the word after END ("sub",
+'' "if", "select" ...), or "next" (FOR), "loop" (DO), "while" (WHILE, by WEND or END WHILE).
+type Frame_
+    as string closer
+    as int32   caseIndent     '' SELECT / MATCH: CASE lines one level in (1) or not (0); -1 unseen
+    as int32   origCols       '' the opening line's own indentation, for that decision
+    as int32   inner = 1      '' levels its body is indented: NAMESPACE and EXTERN "C" follow the file
+    as int32   extra          '' a lambda opened on a continuation line: that line's own extra levels,
+                              '' which its body and its END keep
+end type
+type FrameVec_ as containers.Array( of Frame_ )
+
+'' A whole stack as text, for '#if' branches: each branch starts from the stack the '#if' saw.
+private function Encode_( byref st as FrameVec_ ) as string
+    dim as string o = ""
+    for i as int32 = 0 to st.Count - 1
+        o &= st[i].closer & chr( 1 ) & st[i].caseIndent & chr( 1 ) & st[i].origCols & chr( 1 ) & st[i].inner & chr( 1 ) & st[i].extra & chr( 2 )
+    next
+    return o
+end function
+
+private sub Decode_( byref s as string, byref st as FrameVec_ )
+    st.Clear( )
+    dim as int32 p = 1
+    while p <= len( s )
+        dim as int32 q = instr( p, s, chr( 2 ) )
+        if q = 0 then exit while
+        dim as string rec = mid( s, p, q - p )
+        dim as int32 a = instr( rec, chr( 1 ) )
+        dim as int32 b = instr( a + 1, rec, chr( 1 ) )
+        dim as int32 c = instr( b + 1, rec, chr( 1 ) )
+        dim as Frame_ f
+        f.closer = left( rec, a - 1 )
+        f.caseIndent = valint( mid( rec, a + 1, b - a - 1 ) )
+        f.origCols = valint( mid( rec, b + 1, c - b - 1 ) )
+        dim as int32 d = instr( c + 1, rec, chr( 1 ) )
+        f.inner = valint( mid( rec, c + 1, d - c - 1 ) )
+        f.extra = valint( mid( rec, d + 1 ) )
+        st.Push( f )
+        p = q + 1
+    wend
+end sub
+
+'' The indentation, in levels, of code inside the stack.
+private function Level_( byref st as FrameVec_ ) as int32
+    dim as int32 n = 0
+    for i as int32 = 0 to st.Count - 1
+        n += st[i].inner + st[i].extra
+        if st[i].caseIndent > 0 then n += st[i].caseIndent
+    next
+    return n
+end function
+
+'' ...and of the frames below the top one: where the top block's own opener sits.
+private function LevelBelowTop_( byref st as FrameVec_ ) as int32
+    dim as int32 n = 0
+    for i as int32 = 0 to st.Count - 2
+        n += st[i].inner + st[i].extra
+        if st[i].caseIndent > 0 then n += st[i].caseIndent
+    next
+    return n
+end function
+
+'' ------------------------------------------------------------------- statements
+
+'' What one statement does to the stack.
+type StmtFx_
+    as int32   pops          '' frames it closes (checked against 'popWord')
+    as string popWord       '' the closer they must have; "next" may close several
+    as boolean clause        '' ELSE / ELSEIF / CASE: out to the opener and back in
+    as string clauseOf      '' "if", or "select" (which takes MATCH too)
+    as containers.Array( of string ) pushes
+    as containers.Array( of int32 ) lambdaToks   '' the last pushes: the token each lambda starts at
+end type
+
+private function IsBlockEndWord_( byref w as string ) as boolean
+    select case w
+    case "sub", "function", "property", "operator", "constructor", "destructor", "type", "union", _
+         "enum", "class", "interface", "namespace", "scope", "with", "extern", "asm", "if", _
+         "select", "match", "while"
+        return true
+    end select
+    return false
+end function
+
+private function IsProcWord_( byref w as string ) as boolean
+    select case w
+    case "sub", "function", "property", "operator", "constructor", "destructor"
+        return true
+    end select
+    return false
+end function
+
+private function IsModifier_( byref w as string ) as boolean
+    select case w
+    case "private", "public", "protected", "static", "virtual", "abstract", "override", "export", "partial", "const"
+        return true
+    end select
+    return false
+end function
+
+'' The statement's tokens are toks[ix[0..]]: code only, comments and '_' left out.
+private sub Classify_( byref toks as FmtTokVec, byref ix as containers.Array( of int32 ), byref fx as StmtFx_ )
+    fx.pops = 0 : fx.popWord = "" : fx.clause = false : fx.clauseOf = ""
+    fx.pushes.Clear( )
+    fx.lambdaToks.Clear( )
+    dim as int32 n = ix.Count
+    if n = 0 then return
+    #define W_( k ) toks[ix[k]].low
+    #define K_( k ) toks[ix[k]].kind
+    #define T_( k ) toks[ix[k]].text
+    dim as string w0 = iif( K_( 0 ) = FT_WORD, W_( 0 ), "" )
+
+    '' ---- closers and clauses, which are what the statement starts with
+    select case w0
+    case "end"
+        if n >= 2 then
+            if K_( 1 ) = FT_WORD andalso IsBlockEndWord_( W_( 1 ) ) then
+                fx.pops = 1 : fx.popWord = W_( 1 )
+            end if
+        end if
+        return
+    case "endif"
+        fx.pops = 1 : fx.popWord = "if" : return
+    case "wend"
+        fx.pops = 1 : fx.popWord = "while" : return
+    case "loop"
+        fx.pops = 1 : fx.popWord = "loop" : return
+    case "next"
+        fx.pops = 1 : fx.popWord = "next"
+        for k as int32 = 1 to n - 1
+            if (K_( k ) = FT_PUNCT) andalso (T_( k ) = ",") then fx.pops += 1
+        next
+        return
+    case "else", "elseif"
+        fx.clause = true : fx.clauseOf = "if" : return
+    case "case"
+        fx.clause = true : fx.clauseOf = "select" : return
+    case "private", "public", "protected"
+        '' 'private:' in a TYPE: its members go in from it as a CASE's body does
+        if n = 1 then
+            fx.clause = true : fx.clauseOf = "type" : return
+        end if
+    end select
+
+    '' ---- openers
+    dim as int32 i = 0
+    while (i < n) andalso (K_( i ) = FT_WORD) andalso IsModifier_( W_( i ) )
+        i += 1
+    wend
+    dim as string w = iif( (i < n) andalso (K_( i ) = FT_WORD), W_( i ), "" )
+    if IsProcWord_( w ) andalso (i + 1 < n) then
+        '' 'sub Foo', 'function Foo.Bar( )', 'operator Foo.+=( )' -- a NAME follows (or an
+        '' operator for OPERATOR). 'sub(' is a lambda; 'function = x' sets the result.
+        if (w = "operator") andalso (T_( i + 1 ) = "=") then
+            '' 'operator = ( a as T, b as T ) as boolean' defines '='; 'operator = x' sets the result.
+            dim as int32 q = i + 2, d = 0
+            if (q < n) andalso (T_( q ) = "(") then
+                '' '( of T )( ... )': a generic's parameters come first
+                while (q < n) andalso (T_( q ) = "(")
+                    while q < n
+                        if T_( q ) = "(" then d += 1
+                        if T_( q ) = ")" then
+                            d -= 1
+                            if d = 0 then exit while
+                        end if
+                        q += 1
+                    wend
+                    q += 1
+                wend
+                if (q < n) andalso (K_( q ) = FT_WORD) andalso (W_( q ) = "byref") then q += 1
+                if (q < n) andalso (K_( q ) = FT_WORD) andalso (W_( q ) = "as") then fx.pushes.Push( w )
+            end if
+        elseif (w = "operator") andalso (T_( i + 1 ) <> "=>") then    '' 'operator => x' sets the result
+            fx.pushes.Push( w )
+        elseif (T_( i + 1 ) <> "(") andalso (T_( i + 1 ) <> "=") then
+            fx.pushes.Push( w )
+        end if
+    else
+        select case w0
+        case "if"
+            '' A block IF ends its statement at THEN; anything after makes it a one-line IF.
+            dim as int32 th = -1
+            for k as int32 = 1 to n - 1
+                if (K_( k ) = FT_WORD) andalso (W_( k ) = "then") then th = k
+            next
+            if (th >= 0) andalso (th = n - 1) then fx.pushes.Push( "if" )
+            if th < 0 then fx.pushes.Push( "if" )      '' THEN on a later line? fbc wants it here
+        case "select"
+            fx.pushes.Push( "select" )
+        case "match"
+            '' 'match = si' is a variable called match (contextual, like 'defer').
+            dim as boolean stmt_ = (n >= 2)
+            if stmt_ then
+                if K_( 1 ) = FT_OP then stmt_ = (T_( 1 ) = "-") orelse (T_( 1 ) = "@") orelse (T_( 1 ) = "*")
+            end if
+            if stmt_ then fx.pushes.Push( "match" )
+        case "for"
+            fx.pushes.Push( "next" )
+        case "do"
+            fx.pushes.Push( "loop" )
+        case "while"
+            fx.pushes.Push( "while" )
+        case "with", "namespace"
+            fx.pushes.Push( w0 )
+        case "scope"
+            if n = 1 then fx.pushes.Push( "scope" )
+        case "asm"
+            if n = 1 then fx.pushes.Push( "asm" )
+        case "extern"
+            if (n >= 2) andalso (K_( 1 ) = FT_STR) then
+                dim as boolean isDecl = false
+                for k as int32 = 2 to n - 1
+                    if (K_( k ) = FT_WORD) andalso (W_( k ) = "as") then isDecl = true
+                next
+                if isDecl = false then fx.pushes.Push( "extern" )
+            end if
+        end select
+        select case w
+        case "type", "class", "interface", "union", "enum"
+            '' 'type T as Other' is an alias; 'type T as view' (RFC-0002) and everything else
+            '' after the name is a block. 'type<T>( ... )' is an expression.
+            dim as boolean block = true
+            if (i + 1 < n) andalso (T_( i + 1 ) = "<") then block = false
+            if (i + 1 < n) andalso (K_( i + 1 ) = FT_WORD) andalso (W_( i + 1 ) = "as") then block = false  '' 'type as integer a, b'
+            if block andalso (w = "type") then
+                dim as int32 k = i + 2
+                if (k < n) andalso (T_( k ) = "(") then
+                    dim as int32 d = 0
+                    while k < n
+                        if T_( k ) = "(" then d += 1
+                        if T_( k ) = ")" then
+                            d -= 1
+                            if d = 0 then exit while
+                        end if
+                        k += 1
+                    wend
+                    k += 1
+                end if
+                if (k < n) andalso (K_( k ) = FT_WORD) andalso (W_( k ) = "as") then
+                    block = (k + 1 < n) andalso (K_( k + 1 ) = FT_WORD) andalso (W_( k + 1 ) = "view")
+                end if
+            end if
+            if block then fx.pushes.Push( w )
+        end select
+    end if
+
+    '' ---- lambdas anywhere in it: 'function(' or 'sub(' after = ( , or RETURN
+    for k as int32 = 1 to n - 2
+        if K_( k ) <> FT_WORD then continue for
+        if (W_( k ) <> "function") andalso (W_( k ) <> "sub") then continue for
+        dim as int32 p0 = k + 1
+        '' 'function cdecl( ... )': a calling convention between the keyword and its '('
+        while (p0 < n) andalso (K_( p0 ) = FT_WORD)
+            select case W_( p0 )
+            case "cdecl", "stdcall", "pascal", "thiscall", "fastcall"
+                p0 += 1
+            case else
+                exit while
+            end select
+        wend
+        if (p0 < n) andalso (T_( p0 ) = "[") then
+            '' a capture list: 'sub[ byref acc ]( ... )'
+            while (p0 < n) andalso (T_( p0 ) <> "]")
+                p0 += 1
+            wend
+            p0 += 1
+        end if
+        if (p0 >= n) orelse (T_( p0 ) <> "(") then continue for
+        dim as string pv = T_( k - 1 )
+        dim as boolean expr_ = (pv = "=") orelse (pv = "(") orelse (pv = ",") orelse _
+                               ((K_( k - 1 ) = FT_WORD) andalso (W_( k - 1 ) = "return"))
+        '' ...and only when its body follows: after the ')' at most 'as <type>' to the end of
+        '' the statement. 'cptr( sub( ) ptr, p )' and 'as function( ) as integer )' are types.
+        if expr_ then
+            dim as int32 q = p0, d = 0
+            while q < n
+                if T_( q ) = "(" then d += 1
+                if T_( q ) = ")" then
+                    d -= 1
+                    if d = 0 then exit while
+                end if
+                q += 1
+            wend
+            q += 1
+            if (q < n) andalso (K_( q ) = FT_WORD) andalso (W_( q ) = "byref") then q += 1
+            if (q < n) andalso (K_( q ) = FT_WORD) andalso (W_( q ) = "as") then
+                q += 1
+                '' the result type, which may be a procptr with parentheses of its own
+                while (q < n) andalso ((K_( q ) = FT_WORD) orelse (T_( q ) = "."))
+                    if (K_( q ) = FT_WORD) andalso ((W_( q ) = "function") orelse (W_( q ) = "sub")) andalso _
+                       (q + 1 < n) andalso (T_( q + 1 ) = "(") then
+                        q += 1
+                        dim as int32 d2 = 0
+                        while q < n
+                            if T_( q ) = "(" then d2 += 1
+                            if T_( q ) = ")" then
+                                d2 -= 1
+                                if d2 = 0 then exit while
+                            end if
+                            q += 1
+                        wend
+                    end if
+                    q += 1
+                wend
+            end if
+            if q >= n then
+                fx.pushes.Push( W_( k ) )
+                fx.lambdaToks.Push( ix[k] )
+            end if
+        end if
+    next
+    #undef W_
+    #undef K_
+    #undef T_
+end sub
+
+'' ------------------------------------------------------------------- keywords
+
+type KwTable_
+    as Tko.Interner    names
+    as Tko.KeywordMap  map
+end type
+
+'' 0 = not a keyword; else 1 + its Tko.KeywordClass.
+private function KwClass_( byref kt as KwTable_, byref low as string ) as int32
+    dim as string w = low
+    if right( w, 1 ) = "$" then w = left( w, len( w ) - 1 )
+    if len( w ) = 0 then return 0
+    dim as Tko.InternId id = kt.names.Fold( kt.names.GetString( w ) )
+    if kt.map.KindOf( id ) = Tko.TK_IDENT then return 0
+    return 1 + cast( int32, kt.map.ClassOf( id ) )
+end function
+
+'' ------------------------------------------------------------------- the line rules
+
+'' Words that are values, after which '-' is subtraction: 'true - x' is odd, but binary.
+private function IsValueWord_( byref w as string ) as boolean
+    select case w
+    case "true", "false", "this", "nullptr", "null"
+        return true
+    end select
+    return false
+end function
+
+'' Rebuilds a code line's text past its indentation: keyword case, a space after a comma,
+'' spaces around a binary operator. 'prevKind'/'prevText'/'prevKw' carry the last code token
+'' of the statement over a line continuation; 'stmtStart' says the next token starts one.
+'' Spaces are only INSERTED where a gap is empty -- never removed.
+private function RebuildLine_ _
+    ( byref L as FmtLine, byref toks as FmtTokVec, byref o as FmtOptions, byref kt as KwTable_, _
+      byref prevKind as int32, byref prevText as string, byref prevKw as int32, _
+      byref stmtStart as boolean, byref angle as boolean ) as string
+
+    dim as string outp = ""
+    dim as int32 last = L.firstTok + L.tokCount - 1
+    dim as boolean spaceNext = false        '' the token before asked for a space after it
+    for k as int32 = L.firstTok to last
+        dim as FmtTok ptr t = @toks[k]
+        dim as boolean gapEmpty = false
+        if k > L.firstTok then
+            dim as int32 ps = toks[k - 1].e
+            dim as string gap = mid( L.raw, ps + 1, t->s - ps )
+            gapEmpty = (len( gap ) = 0)
+            if gapEmpty andalso (t->kind <> FT_COMMENT) then
+                dim as FmtTok ptr pt = @toks[k - 1]
+                if (pt->kind = FT_PUNCT) andalso (pt->text = ",") then
+                    if (t->kind <> FT_PUNCT) orelse (instr( ")]},", t->text ) = 0) then gap = " "
+                end if
+                if spaceNext then gap = " "
+            end if
+            outp &= gap
+        end if
+        spaceNext = false
+        if (t->kind = FT_COMMENT) orelse (t->kind = FT_CONT) then
+            outp &= t->text
+            continue for
+        end if
+
+        dim as string txt = t->text
+        dim as int32 kwc = 0
+        if t->kind = FT_WORD then kwc = KwClass_( kt, t->low )
+        '' KEYWORD CASE. Never a member ('.Name', '->Type'), never a word right before '.' (a
+        '' namespace or type spelled like a keyword), an intrinsic only to start a statement.
+        if (t->kind = FT_WORD) andalso (kwc > 0) andalso (o.keywordCase <> FMT_CASE_KEEP) then
+            dim as boolean member_ = (prevKind = FT_OP) andalso ((prevText = ".") orelse (prevText = "->"))
+            dim as boolean beforeDot = false
+            if k < last then beforeDot = (toks[k + 1].kind = FT_OP) andalso (toks[k + 1].text = ".")
+            dim as boolean ok = (member_ = false) andalso (beforeDot = false)
+            '' 'Line( e, s )' calls the file's own LINE: an intrinsic glued to its '(' keeps its case,
+            if (kwc - 1) = cast( int32, Tko.KWCLASS_INTRINSIC ) then
+                dim as boolean called = false
+                if k < last then
+                    called = (toks[k + 1].text = "(") andalso (toks[k + 1].s = t->e)
+                    '' ...and so does a field or variable of that name: 'Line as long', 'Len = 3'.
+                    if (toks[k + 1].text = "=") orelse (Tko.Text.LowerAscii( toks[k + 1].text ) = "as") then called = true
+                end if
+                ok = ok andalso stmtStart andalso (called = false)
+            end if
+            if ok then
+                if o.keywordCase = FMT_CASE_LOWER then txt = Tko.Text.LowerAscii( txt ) else txt = ucase( txt )
+            end if
+        end if
+
+        '' BINARY OPERATORS: a space either side where there is none.
+        if (t->kind = FT_OP) andalso (angle = false) then
+            dim as boolean always_ = false, maybe_ = false
+            select case t->text
+            case "=", "<>", "<", ">", "<=", ">=", "/", "\", "^", "&", "+=", "-=", "*=", "/=", "\=", "^=", "&="
+                always_ = true
+            case "+", "-", "*"
+                maybe_ = true
+            end select
+            dim as string pl = Tko.Text.LowerAscii( prevText )
+            dim as boolean prevValue = (prevKind = FT_NUM) orelse (prevKind = FT_STR) orelse _
+                ((prevKind = FT_PUNCT) andalso ((prevText = ")") orelse (prevText = "]") orelse (prevText = "}"))) orelse _
+                ((prevKind = FT_WORD) andalso ((prevKw = 0) orelse IsValueWord_( pl )))
+            dim as boolean prevKwWord = (prevKind = FT_WORD) andalso (prevKw > 0) andalso _
+                (IsValueWord_( pl ) = false) andalso (pl <> "operator")
+            '' 'x or= y', 'n mod= 3': a word operator's compound assignment, one token to fbc.
+            if (t->text = "=") andalso (prevKind = FT_WORD) andalso (prevKw - 1 = cast( int32, Tko.KWCLASS_OPERATOR )) then
+                if (k > L.firstTok) andalso (toks[k - 1].e = t->s) then always_ = false
+            end if
+            '' '32767&', 'n&': glued to a word or number, '&' may be a type suffix -- left alone.
+            if (t->text = "&") andalso (k > L.firstTok) andalso (toks[k - 1].e = t->s) andalso _
+               ((prevKind = FT_WORD) orelse (prevKind = FT_NUM)) then always_ = false
+            dim as boolean binary_ = false
+            if always_ then binary_ = prevValue orelse prevKwWord
+            if maybe_ then binary_ = prevValue
+            '' 'type<T>' is a bracket, not a comparison.
+            if (t->text = "<") andalso (prevKind = FT_WORD) andalso (pl = "type") then
+                angle = true
+                binary_ = false
+            end if
+            if binary_ then
+                if (k > L.firstTok) andalso (toks[k - 1].e = t->s) then outp &= " "
+                spaceNext = true
+            end if
+        elseif (t->kind = FT_OP) andalso angle andalso (t->text = ">") then
+            angle = false
+        end if
+
+        outp &= txt
+        prevKind = t->kind
+        prevText = t->text
+        prevKw = kwc
+        stmtStart = (t->kind = FT_OP) andalso (t->text = ":")
+        if (t->kind = FT_WORD) andalso ((t->low = "then") orelse (t->low = "else")) then stmtStart = true
+    next
+    return outp
+end function
+
+'' ------------------------------------------------------------------- the safety net
+
+'' The compiler lexer's view of 'text': one entry per token -- a keyword by kind, a name
+'' folded, anything else by its bytes; a run of line ends as one.
+private sub LexSig_( byref text as string, byref sig as Tko.StrVec )
+    sig.Clear( )
+    dim as Tko.Interner names
+    dim as Tko.KeywordMap kw
+    Tko.Lex.InitKeywords( names, kw )
+    dim as Tko.SourceManager sm
+    sm.Attach( @names )
+    dim as Tko.DiagnosticEngine de
+    de.Attach( @sm )
+    de.muted = true
+    dim as Tko.FileId f = sm.AddVirtual( "<fmt>", text )
+    dim as Tko.Lex.Result r
+    Tko.Lex.Run( sm, f, names, kw, de, r, false, false )
+    dim as boolean lastEol = true
+    for i as int32 = 0 to r.tokens.Count - 1
+        dim as int32 k = r.tokens[i].kind
+        if k = Tko.TK_EOF then exit for
+        if k = Tko.TK_EOL then
+            if lastEol then continue for
+            sig.Push( "EOL" )
+            lastEol = true
+            continue for
+        end if
+        lastEol = false
+        if k = Tko.TK_IDENT then
+            sig.Push( "I" & names.Spelling( r.tokens[i].ident ) )
+        elseif Tko.IsKeywordKind( cast( Tko.TokenKind, k ) ) then
+            sig.Push( "K" & k )
+        else
+            dim as Tko.FileId fo
+            dim as int32 off = sm.LocOffset( r.tokens[i].loc, fo )
+            sig.Push( "T" & k & ":" & mid( text, off + 1, r.tokens[i].length ) )
+        end if
+    next
+    '' A final newline the input did not have is no token of the program.
+    if (sig.Count > 0) andalso lastEol then sig.Pop( )
+end sub
+
+'' ------------------------------------------------------------------- the formatter
+
+function FormatText _
+    ( byref src as string, byref o as FmtOptions, byref outp as string, _
+      byref why as string, byref whyLine as int32 ) as boolean
+
+    outp = "" : why = "" : whyLine = 0
+    '' UTF-16 and UTF-32 sources (a BOM of FF FE or FE FF) are left as they are: the scanner reads bytes.
+    if len( src ) >= 2 then
+        if ((src[0] = &hFF) andalso (src[1] = &hFE)) orelse ((src[0] = &hFE) andalso (src[1] = &hFF)) then
+            outp = src
+            return true
+        end if
+    end if
+    dim as int32 tabCols = iif( o.indent > 0, o.indent, 4 )
+    dim as FmtLineVec lines
+    dim as FmtTokVec toks
+    dim as string eol, bom
+    LexLines( src, tabCols, lines, toks, eol, bom )
+    dim as int32 nl = lines.Count
+    if nl = 0 then
+        outp = src
+        return true
+    end if
+
+    '' ---- pass 1: what each line wants.
+    ''   mode: 0 code (re-indented, spaced), 1 raw (only trailing whitespace goes), 2 pp line,
+    ''         3 label (indentation kept, no spacing), 4 asm body (re-indented, no spacing)
+    dim as int32 want( any ), mode( any ), headOf( any )
+    dim as boolean isClause( any ), isCode( any ), commentOnly( any )
+    redim want( nl - 1 ) : redim mode( nl - 1 ) : redim headOf( nl - 1 )
+    redim isClause( nl - 1 ) : redim isCode( nl - 1 ) : redim commentOnly( nl - 1 )
+
+    dim as FrameVec_ st
+    dim as Tko.StrVec ppSnap, ppEnd             '' per open '#if': its stack, a first branch's end
+    dim as containers.Array( of boolean ) ppHasEnd
+    dim as int32 disabled = 0                   '' '#if 0' nesting
+    '' CODE INSIDE AN #IF is indented one more level in some files and not in others: each #if
+    '' takes the style of its first code line (ppInner), and ppExtra is their sum.
+    dim as containers.Array( of int32 ) ppInner
+    dim as int32 ppExtra = 0
+    dim as boolean alignPrev( any )
+    redim alignPrev( nl - 1 )
+    dim as boolean inMacro = false
+    dim as int32 head = -1
+    dim as StmtFx_ fx
+    dim as containers.Array( of int32 ) ix
+
+    for li as int32 = 0 to nl - 1
+        dim as FmtLine ptr L = @lines[li]
+        headOf( li ) = li
+        if L->isContinuation then
+            headOf( li ) = head
+            mode( li ) = mode( head )
+            if mode( li ) = 3 then mode( li ) = 1
+            continue for
+        end if
+        head = li
+        if L->startsInComment orelse L->blank then
+            mode( li ) = 1
+            if L->blank then mode( li ) = 0
+            want( li ) = -1
+            continue for
+        end if
+
+        '' The logical line's code tokens.
+        ix.Clear( )
+        dim as int32 lj = li
+        do
+            for k as int32 = lines[lj].firstTok to lines[lj].firstTok + lines[lj].tokCount - 1
+                if (toks[k].kind <> FT_COMMENT) andalso (toks[k].kind <> FT_CONT) then ix.Push( k )
+            next
+            if lines[lj].continues = false then exit do
+            lj += 1
+        loop while lj < nl
+        commentOnly( li ) = (ix.Count = 0)
+        isCode( li ) = (ix.Count > 0)
+
+        '' ---- preprocessor lines
+        dim as string pp = ""
+        if ix.Count > 0 then
+            if toks[ix[0]].kind = FT_PP then pp = toks[ix[0]].low
+        end if
+        if inMacro then
+            mode( li ) = 1
+            if pp = "#endmacro" then inMacro = false
+            continue for
+        end if
+        if disabled > 0 then
+            mode( li ) = 1
+            select case pp
+            case "#if", "#ifdef", "#ifndef"
+                disabled += 1
+                continue for
+            case "#endif"
+                disabled -= 1
+                if disabled > 0 then continue for
+            case "#else", "#elseif"
+                if disabled > 1 then continue for
+                disabled = 0
+            case else
+                continue for
+            end select
+        end if
+        if len( pp ) > 0 then
+            mode( li ) = 2
+            select case pp
+            case "#if", "#ifdef", "#ifndef"
+                ppSnap.Push( Encode_( st ) )
+                ppEnd.Push( "" )
+                ppHasEnd.Push( false )
+                dim as int32 inner = 0, nest = 0
+                dim as boolean skipMac = false
+                for k as int32 = lj + 1 to nl - 1
+                    if lines[k].blank orelse lines[k].startsInComment orelse lines[k].isContinuation then continue for
+                    dim as int32 ft = -1
+                    for t as int32 = lines[k].firstTok to lines[k].firstTok + lines[k].tokCount - 1
+                        if toks[t].kind <> FT_COMMENT then
+                            ft = t
+                            exit for
+                        end if
+                    next
+                    if ft < 0 then continue for
+                    if toks[ft].kind = FT_PP then
+                        select case toks[ft].low
+                        case "#macro" : skipMac = true
+                        case "#endmacro" : skipMac = false
+                        case "#if", "#ifdef", "#ifndef" : nest += 1
+                        case "#endif"
+                            if nest = 0 then exit for
+                            nest -= 1
+                        '' an #else at this level: a first branch of #includes alone decides
+                        '' nothing, so the next branch's first code line does
+                        end select
+                        continue for
+                    end if
+                    if (nest > 0) orelse skipMac then continue for
+                    if lines[k].indentCols > (Level_( st ) + ppExtra) * tabCols then inner = 1
+                    exit for
+                next
+                ppInner.Push( inner )
+                ppExtra += inner
+                if (pp = "#if") andalso (ix.Count = 2) then
+                    if (toks[ix[1]].kind = FT_NUM) andalso (toks[ix[1]].text = "0") then disabled = 1
+                end if
+            case "#else", "#elseif"
+                if ppSnap.Count = 0 then
+                    why = "an " & pp & " with no #if" : whyLine = li + 1 : return false
+                end if
+                dim as int32 t = ppSnap.Count - 1
+                if ppHasEnd[t] = false then
+                    ppEnd[t] = Encode_( st )
+                    ppHasEnd[t] = true
+                end if
+                Decode_( ppSnap[t], st )
+            case "#endif"
+                if ppSnap.Count = 0 then
+                    why = "an #endif with no #if" : whyLine = li + 1 : return false
+                end if
+                dim as int32 t = ppSnap.Count - 1
+                if ppHasEnd[t] then Decode_( ppEnd[t], st )
+                ppSnap.Pop( ) : ppEnd.Pop( ) : ppHasEnd.Pop( )
+                if ppInner.Count > 0 then ppExtra -= ppInner.Pop( )
+            case "#macro"
+                inMacro = true
+            end select
+            continue for
+        end if
+        if ix.Count = 0 then
+            want( li ) = Level_( st ) + ppExtra    '' a comment line: where code here would go
+            '' ...unless it carries on a comment written to the right of the code above: it
+            '' stays lined up with that one, moving as that line moves.
+            if li > 0 then
+                dim as FmtLine ptr P = @lines[li - 1]
+                if (P->blank = false) andalso (P->tokCount > 0) then
+                    dim as int32 ct = P->firstTok + P->tokCount - 1
+                    dim as int32 col = -1
+                    if toks[ct].kind = FT_COMMENT then
+                        if (ct > P->firstTok) orelse alignPrev( li - 1 ) then col = toks[ct].s
+                    end if
+                    if (col >= 0) andalso (abs( col - L->leadBytes ) <= 2) then alignPrev( li ) = true
+                end if
+            end if
+            continue for
+        end if
+
+        '' ---- a label: 'name:' alone keeps its column.
+        if (ix.Count = 2) andalso (toks[ix[0]].kind = FT_WORD) andalso (toks[ix[1]].text = ":") then
+            select case toks[ix[0]].low
+            case "private", "public", "protected"
+                '' a TYPE's access section: a clause, below
+            case else
+                mode( li ) = 3
+                continue for
+            end select
+        end if
+
+        '' ---- inside ASM: re-indented, never re-spaced, until END ASM.
+        dim as boolean inAsm = false
+        if st.Count > 0 then inAsm = (st[st.Count - 1].closer = "asm")
+
+        '' ---- the statements: split at ':', except after a one-line IF's THEN.
+        dim as int32 first_ = 1
+        dim as int32 a = 0
+        while a < ix.Count
+            dim as containers.Array( of int32 ) sx
+            dim as boolean oneLineIf = false
+            dim as int32 b = a
+            while b < ix.Count
+                dim as FmtTok ptr t = @toks[ix[b]]
+                if (t->kind = FT_OP) andalso (t->text = ":") andalso (oneLineIf = false) then exit while
+                if (b = a) andalso (t->kind = FT_WORD) andalso ((t->low = "if") orelse (t->low = "elseif")) then
+                    '' look for THEN with something after it
+                    for q as int32 = b + 1 to ix.Count - 2
+                        if (toks[ix[q]].kind = FT_WORD) andalso (toks[ix[q]].low = "then") then oneLineIf = true
+                    next
+                end if
+                sx.Push( ix[b] )
+                b += 1
+            wend
+            if sx.Count = 0 then
+                a = b + 1
+                continue while
+            end if
+            Classify_( toks, sx, fx )
+
+            '' closers
+            dim as int32 poppedExtra = 0
+            if fx.pops > 0 then
+                for q as int32 = 1 to fx.pops
+                    if st.Count = 0 then
+                        '' A file split at the line cap and #included from its first half closes
+                        '' a NAMESPACE the other half opened (mir/lowerconcat.tiko).
+                        if fx.popWord = "namespace" then exit for
+                        why = "'" & toks[sx[0]].text & "' closes no block" : whyLine = li + 1 : return false
+                    end if
+                    dim as string top = st[st.Count - 1].closer
+                    dim as boolean ok = (top = fx.popWord)
+                    if (fx.popWord = "while") andalso (top = "while") then ok = true
+                    if ok = false then
+                        why = "'" & toks[sx[0]].text & "' closes a '" & top & "' block" : whyLine = li + 1 : return false
+                    end if
+                    poppedExtra = st[st.Count - 1].extra
+                    st.Pop( )
+                next
+            end if
+            dim as int32 lvl = Level_( st ) + ppExtra + poppedExtra
+            if fx.clause then
+                if st.Count = 0 then
+                    why = "'" & toks[sx[0]].text & "' outside its block" : whyLine = li + 1 : return false
+                end if
+                dim as Frame_ ptr tf = @st[st.Count - 1]
+                dim as boolean ok = (tf->closer = fx.clauseOf)
+                if fx.clauseOf = "select" then ok = (tf->closer = "select") orelse (tf->closer = "match")
+                if fx.clauseOf = "type" then ok = (tf->closer = "type") orelse (tf->closer = "class") orelse (tf->closer = "union")
+                if ok = false then
+                    why = "'" & toks[sx[0]].text & "' inside a '" & tf->closer & "' block" : whyLine = li + 1 : return false
+                end if
+                if (fx.clauseOf = "select") orelse (fx.clauseOf = "type") then
+                    if tf->caseIndent < 0 then tf->caseIndent = iif( L->indentCols > tf->origCols, 1, 0 )
+                    lvl = LevelBelowTop_( st ) + ppExtra + tf->caseIndent
+                else
+                    lvl = LevelBelowTop_( st ) + ppExtra
+                end if
+                if first_ then isClause( li ) = true
+            end if
+            if first_ then want( li ) = lvl
+            for q as int32 = 0 to fx.pushes.Count - 1
+                dim as Frame_ nf
+                nf.closer = fx.pushes[q]
+                nf.caseIndent = -1
+                nf.origCols = L->indentCols
+                dim as int32 lq = q - (fx.pushes.Count - fx.lambdaToks.Count)
+                if lq >= 0 then
+                    '' A lambda on a continuation line: its body goes in from that line.
+                    dim as int32 tk = fx.lambdaToks[lq]
+                    if tk >= L->firstTok + L->tokCount then
+                        for k as int32 = li + 1 to nl - 1
+                            if lines[k].isContinuation = false then exit for
+                            if (tk >= lines[k].firstTok) andalso (tk < lines[k].firstTok + lines[k].tokCount) then
+                                if lines[k].indentCols > L->indentCols then nf.extra = (lines[k].indentCols - L->indentCols + tabCols - 1) \ tabCols
+                                exit for
+                            end if
+                        next
+                    end if
+                end if
+                '' NAMESPACE and EXTERN "C" bodies are indented in some files and not in others
+                '' (tiko-lang's own are not): the declaration lines inside, outside #if and #macro,
+                '' vote -- a stray one does not restyle the whole body.
+                if (nf.closer = "namespace") orelse (nf.closer = "extern") then
+                    dim as int32 votesIn = 0, votesFlat = 0, nest = 0, depth = 0
+                    dim as boolean skipMac = false
+                    for k as int32 = lj + 1 to nl - 1
+                        if lines[k].blank orelse lines[k].startsInComment orelse lines[k].isContinuation then continue for
+                        dim as int32 ft = -1
+                        for t as int32 = lines[k].firstTok to lines[k].firstTok + lines[k].tokCount - 1
+                            if toks[t].kind <> FT_COMMENT then
+                                ft = t
+                                exit for
+                            end if
+                        next
+                        if ft < 0 then continue for
+                        if toks[ft].kind = FT_PP then
+                            select case toks[ft].low
+                            case "#macro" : skipMac = true
+                            case "#endmacro" : skipMac = false
+                            case "#if", "#ifdef", "#ifndef" : nest += 1
+                            case "#endif" : if nest > 0 then nest -= 1
+                            end select
+                            continue for
+                        end if
+                        if skipMac orelse (nest > 0) orelse (toks[ft].kind <> FT_WORD) then continue for
+                        dim as int32 lastT = lines[k].firstTok + lines[k].tokCount - 1
+                        dim as string w1 = toks[ft].low, w2 = "", w3 = ""
+                        if ft + 1 <= lastT then w2 = Tko.Text.LowerAscii( toks[ft + 1].text )
+                        if ft + 2 <= lastT then w3 = Tko.Text.LowerAscii( toks[ft + 2].text )
+                        if ((w1 = "private") orelse (w1 = "public")) andalso (len( w2 ) > 0) then
+                            w1 = w2
+                            w2 = w3
+                            w3 = iif( ft + 3 <= lastT, Tko.Text.LowerAscii( toks[ft + 3].text ), "" )
+                        end if
+                        '' Only lines at the namespace's own level vote: not a TYPE's members, not a body.
+                        dim as int32 delta = 0
+                        dim as boolean decl = false
+                        select case w1
+                        case "namespace", "extern"
+                            if (w1 = "extern") andalso (ft + 1 <= lastT) andalso (toks[ft + 1].kind <> FT_STR) then
+                                decl = true
+                            else
+                                decl = true
+                                delta = 1
+                            end if
+                        case "end"
+                            select case w2
+                            case "namespace", "extern", "function", "sub", "type", "enum", "union", "class", _
+                                 "interface", "operator", "constructor", "destructor", "property"
+                                if depth = 0 then exit for
+                                depth -= 1
+                                decl = true
+                            end select
+                        case "function", "sub", "operator", "constructor", "destructor", "property"
+                            '' not 'function = x' (the result) or 'sub( )' (a lambda)
+                            dim as boolean def_ = (w2 <> "=") andalso (w2 <> "(") andalso (w2 <> "[") andalso (w2 <> "=>")
+                            if (w1 = "operator") andalso (w2 = "=") andalso (w3 = "(") then def_ = true
+                            if def_ then
+                                decl = true
+                                delta = 1
+                            end if
+                        case "type", "union", "enum", "class", "interface"
+                            decl = true
+                            if (w3 <> "as") orelse ((lastT >= ft + 3) andalso (toks[lastT].low = "view")) then delta = 1
+                        case "declare", "const", "dim", "var"
+                            decl = true
+                        end select
+                        if decl andalso (depth = 0) then
+                            if lines[k].indentCols > L->indentCols then votesIn += 1 else votesFlat += 1
+                        end if
+                        depth += delta
+                        if votesIn + votesFlat >= 64 then exit for
+                    next
+                    nf.inner = iif( votesIn > votesFlat, 1, iif( votesIn + votesFlat = 0, 1, 0 ) )
+                end if
+                st.Push( nf )
+            next
+            first_ = 0
+            a = b + 1
+        wend
+        mode( li ) = iif( inAsm, 4, 0 )
+    next
+    '' ...and the first half of such a split leaves its NAMESPACE open (mir/lowerproc.tiko).
+    while (st.Count > 0) andalso (st[st.Count - 1].closer = "namespace")
+        st.Pop( )
+    wend
+    if st.Count > 0 then
+        why = "a '" & st[st.Count - 1].closer & "' block is never closed" : return false
+    end if
+    if inMacro then
+        why = "a #macro is never closed" : return false
+    end if
+
+    '' ---- a block of comment lines right above a CASE/ELSE: it goes with the clause when it was
+    '' written at the clause's column (fbc's divider comments, a note on the next one-line CASE),
+    '' and with the body above it otherwise.
+    for li as int32 = 0 to nl - 1
+        if (commentOnly( li ) = false) orelse (mode( li ) <> 0) orelse (want( li ) < 0) orelse alignPrev( li ) then continue for
+        for k as int32 = li + 1 to nl - 1
+            if lines[k].blank then exit for
+            if isCode( k ) andalso (lines[k].isContinuation = false) then
+                if isClause( k ) andalso (mode( k ) = 0) andalso (lines[li].indentCols = lines[k].indentCols) then want( li ) = want( k )
+                exit for
+            end if
+        next
+    next
+
+    '' ---- pass 2: the text.
+    dim as KwTable_ kt
+    Tko.Lex.InitKeywords( kt.names, kt.map )
+    dim as string indentUnit = iif( o.useTabs, chr( 9 ), space( tabCols ) )
+    dim as Tko.StrVec outLines
+    dim as int32 prevKind = 0, prevKw = 0
+    dim as string prevText = ""
+    dim as boolean stmtStart = true, angle = false
+    dim as int32 headDelta = 0
+    dim as int32 lineDelta( any )               '' how far each line's text moved right
+    redim lineDelta( nl - 1 )
+    for li as int32 = 0 to nl - 1
+        dim as FmtLine ptr L = @lines[li]
+        dim as string body = mid( L->raw, L->leadBytes + 1 )
+        dim as string lead = left( L->raw, L->leadBytes )
+        dim as string newLead = lead
+        dim as int32 md = mode( li )
+        if L->blank then
+            outLines.Push( "" )
+            continue for
+        end if
+        if L->isContinuation = false then
+            prevKind = 0 : prevText = "" : prevKw = 0 : stmtStart = true : angle = false
+            headDelta = 0
+        end if
+        if ((md = 0) orelse (md = 4)) andalso alignPrev( li ) then
+            dim as int32 cols = L->indentCols + lineDelta( li - 1 )
+            if cols < 0 then cols = 0
+            newLead = space( cols )
+        elseif (md = 0) orelse (md = 4) then
+            if L->isContinuation then
+                dim as int32 cols = L->indentCols + headDelta
+                if cols < 0 then cols = 0
+                if o.useTabs then
+                    newLead = string( cols \ tabCols, 9 ) & space( cols mod tabCols )
+                else
+                    newLead = space( cols )
+                end if
+            elseif want( li ) >= 0 then
+                newLead = ""
+                for q as int32 = 1 to want( li )
+                    newLead &= indentUnit
+                next
+                headDelta = want( li ) * tabCols - L->indentCols
+            end if
+        end if
+        if md = 0 then
+            body = RebuildLine_( *L, toks, o, kt, prevKind, prevText, prevKw, stmtStart, angle )
+        end if
+        lineDelta( li ) = len( newLead ) - len( lead )
+        if o.useTabs = false then lineDelta( li ) = len( newLead ) - L->indentCols
+        '' trailing whitespace, never inside a string -- a line ends a literal, so any is outside
+        dim as string ln = newLead & body
+        dim as int32 e = len( ln )
+        while (e > 0) andalso ((ln[e - 1] = 32) orelse (ln[e - 1] = 9))
+            e -= 1
+        wend
+        outLines.Push( left( ln, e ) )
+    next
+
+    '' ---- blank runs, the end, the line ends.
+    dim as int32 lastText = outLines.Count - 1
+    while (lastText >= 0) andalso (len( outLines[lastText] ) = 0)
+        lastText -= 1
+    wend
+    dim as string res = bom
+    dim as int32 blanks = 0
+    for li as int32 = 0 to lastText
+        if len( outLines[li] ) = 0 then
+            blanks += 1
+            if blanks > 2 then continue for
+        else
+            blanks = 0
+        end if
+        res &= outLines[li] & eol
+    next
+    outp = res
+
+    '' ---- the check: the compiler reads the same program.
+    dim as Tko.StrVec a, b
+    LexSig_( mid( src, len( bom ) + 1 ), a )
+    LexSig_( mid( outp, len( bom ) + 1 ), b )
+    dim as int32 m = a.Count
+    if b.Count < m then m = b.Count
+    for i as int32 = 0 to m - 1
+        if a[i] <> b[i] then
+            why = "the formatted text would lex differently (" & a[i] & " became " & b[i] & ")"
+            outp = ""
+            return false
+        end if
+    next
+    if a.Count <> b.Count then
+        why = "the formatted text would lex differently (" & a.Count & " tokens became " & b.Count & ")"
+        outp = ""
+        return false
+    end if
+    return true
+end function
+
+end namespace

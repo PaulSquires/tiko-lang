@@ -21,6 +21,7 @@
 #include once "driver/unit.ti"
 #include once "driver/modiface.ti"
 #include once "driver/modbuild.ti"
+#include once "driver/modresolve.ti"
 #include once "symbols/modsym.ti"
 #include once "symbols/check.ti"
 #include once "support/text.ti"
@@ -543,14 +544,61 @@ private sub HarvestSymbol_ _
 end sub
 
 '' HOW OFTEN EACH HARVESTED SYMBOL IS READ AND WRITTEN -- see the header.
+''
+'' ...AND, WITH wantRefs, WHERE (contract v6 TKP_REF): one record per identifier whose text is
+'' at its location -- read back from the line, so a name a macro or a desugaring wrote, which
+'' has no text there, is not listed and an editor never renames what the user did not write.
+private sub AddRef_( byref h as Harvest_, byval n as Tko.NodeId, byval ri as int32, _
+                     byref refAt as containers.Map( of uint32, int32 ), byval search as boolean = false )
+    dim as Tko.SourceLoc at = h.ast->Loc( n )
+    if at = Tko.LOC_NONE then return
+    if h.ctx->sources.IsBuiltin( at ) then return
+    dim as Tko.DecodedLoc d = h.ctx->sources.Decode( at )
+    if d.file = Tko.FILE_NONE then return
+    dim as string folded = Tko.Text.LowerAscii( h.r->syms[ri].name )
+    dim as int32 nlen = len( folded )
+    if nlen = 0 then return
+    dim as string ln = h.ctx->sources.LineText( d.file, d.physLine )
+    dim as int32 col = d.offset - h.ctx->sources.LineStart( d.file, d.physLine ) + 1
+    '' A TYPE NAME's node is at the typeref, which may start at 'const' or a namespace: the
+    '' name is the first whole word at or after it on that line.
+    if search andalso (col >= 1) then col = FindWord_( ln, folded, col )
+    if (col < 1) orelse (col + nlen - 1 > len( ln )) then return
+    if Tko.Text.LowerAscii( mid( ln, col, nlen ) ) <> folded then return
+    if (col > 1) andalso IsWordByte_( ln[col - 2] ) then return
+    if (col + nlen <= len( ln )) andalso IsWordByte_( ln[col + nlen - 1] ) then return
+    dim as ScanRef rf
+    rf.sym = ri
+    rf.file = FileOf_( h, d )
+    if rf.file < 0 then return
+    rf.line = d.physLine
+    rf.col = col
+    rf.length = nlen
+    refAt.Add( cast( uint32, n ), h.r->refs.Count )
+    h.r->refs.Push( rf )
+end sub
+
 private sub CountRefs_( byref h as Harvest_ )
     dim as int32 nNodes = h.ast->Count( )
+    dim as containers.Map( of uint32, int32 ) refAt     '' N_IDENT -> its refs index
     for n as int32 = 1 to nNodes
         if h.ast->Kind( cast( Tko.NodeId, n ) ) <> Tko.N_IDENT then continue for
         dim as int32 sid = cast( int32, h.info->RefOf( cast( Tko.NodeId, n ) ) )
         if (sid <= 0) orelse (sid > ubound( h.symRec )) then continue for
-        if h.symRec( sid ) > 0 then h.r->syms[h.symRec( sid ) - 1].reads += 1
+        if h.symRec( sid ) > 0 then
+            h.r->syms[h.symRec( sid ) - 1].reads += 1
+            if h.r->wantRefs then AddRef_( h, cast( Tko.NodeId, n ), h.symRec( sid ) - 1, refAt )
+        end if
     next
+    '' A NAMED TYPE where it is used -- 'as Widget ptr' -- is a reference too, but not a read.
+    if h.r->wantRefs then
+        for n as int32 = 1 to nNodes
+            if h.ast->Kind( cast( Tko.NodeId, n ) ) <> Tko.N_TYPEREF then continue for
+            dim as int32 sid = cast( int32, h.info->RefOf( cast( Tko.NodeId, n ) ) )
+            if (sid <= 0) orelse (sid > ubound( h.symRec )) then continue for
+            if h.symRec( sid ) > 0 then AddRef_( h, cast( Tko.NodeId, n ), h.symRec( sid ) - 1, refAt, true )
+        next
+    end if
     for n as int32 = 1 to nNodes
         dim as Tko.NodeId id = cast( Tko.NodeId, n )
         if h.ast->Kind( id ) <> Tko.N_AMBIGUOUS then continue for
@@ -568,6 +616,8 @@ private sub CountRefs_( byref h as Harvest_ )
         if h.symRec( sid ) = 0 then continue for
         dim as int32 ri = h.symRec( sid ) - 1
         h.r->syms[ri].writes += 1
+        dim as int32 rix = -1
+        if refAt.TryGet( cast( uint32, tgt ), rix ) then h.r->refs[rix].flags or= RF_WRITE
         '' A PLAIN '=' only writes; 'x += 1' reads x as well, and keeps its read.
         if sp->op = Tko.TK_EQ then
             if h.r->syms[ri].reads > 0 then h.r->syms[ri].reads -= 1
@@ -787,19 +837,20 @@ sub RunUnit _
       byref info as Tko.SemanticInfo, byref p as Tko.ParserState, _
       byref pr as Tko.PpResult, byref macros as Tko.MacroInfoVec )
 
-    '' THE FRONT END, exactly as the build runs it up to types -- and no further.
+    '' THE FRONT END, EXACTLY AS THE BUILD RUNS IT (Driver.RunFrontEnd): Resolve, Check, Sem and
+    '' the checks after it -- everything but lowering. Until 2026-12-11 the scan stopped after
+    '' Check, and an editor never saw TKO0653, must-use, '#strict', '?' or match exhaustiveness
+    '' (REPORT-0.2.1 C3). A run the error cap stopped still harvests what it got through.
     dim as Tko.FrontUnit fu
     fu.ast = @ast : fu.root = root : fu.syms = @syms : fu.types = @ctx.types : fu.names = @ctx.names
     fu.diags = @ctx.diags : fu.src = @ctx.sources : fu.info = @info : fu.errFlags = ctx.options.errFlags : fu.tikoChecks = ctx.options.tikoChecks
+    if (fu.tikoChecks and 1) <> 0 then fu.ovfExemptDir = Tko.Modules.ToolchainPkgDir( ctx )
+    if len( fu.ovfExemptDir ) > 0 andalso right( fu.ovfExemptDir, 1 ) <> "/" then fu.ovfExemptDir &= "/"
     dim as Tko.Resolve.Stats rst
-    Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
-    Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )      '' '$"{x}"' (RFC-0002-interpolation)
-    dim as Tko.Check.Stats cst
-    Tko.Check.Run( fu, cst )
-    if pr.langRefused = false then
-        Tko.Check.ReportUndeclared( ast, ctx.names, ctx.sources, ctx.diags, _
-                                    info, rst, pr.reservedNames, syms, @Tko.Driver.IsRtlName )
-    end if
+    dim as Tko.Interfaces ifs
+    dim as Tko.UdtLayouts udts
+    dim as Tko.VTables vts
+    Tko.Driver.RunFrontEnd( ctx, fu, ast, syms, info, p, pr, ifs, udts, vts, rst )
     '' A MODULE THE ROOT IMPORTS leaves its interface, so the root's '#import' binds. Even
     '' with errors in it: an editor scans half-written code, and an interface with a gap
     '' serves the root better than none.
@@ -853,6 +904,7 @@ sub PrepareInputs( byref ctx as Tko.CompilerContext, byref srcInputs as Tko.StrV
         end if
     next
     if ctx.options.scanModuleRoot then r->moduleRoot = true
+    if ctx.options.scanRefs then r->wantRefs = true
     for i as int32 = 0 to r->overlayPath.Count - 1
         ctx.sources.AddOverlay( r->overlayPath[i], r->overlayText[i] )
     next
@@ -902,6 +954,13 @@ sub ScanImports( byref ctx as Tko.CompilerContext, byval srcCount as int32, byre
     r->importing = false
     if saved.modFileCount > 0 then ctx.unit = saved
 end sub
+
+private function ByteCol_( byref ctx as Tko.CompilerContext, byref d as Tko.DecodedLoc ) as int32
+    if d.file = Tko.FILE_NONE then return 0
+    dim as int32 c = d.offset - ctx.sources.LineStart( d.file, d.physLine ) + 1
+    if c < 1 then c = 1
+    return c
+end function
 
 sub Finish( byref ctx as Tko.CompilerContext )
     dim as ScanResult ptr r = cast( ScanResult ptr, ctx.scan )
@@ -968,22 +1027,61 @@ sub Finish( byref ctx as Tko.CompilerContext )
         dim as int32 pa = kept[i].parent
         if (pa >= 0) andalso (pa < n) then kept[i].parent = newIx( pa ) else kept[i].parent = -1
     next
+    '' ...and the references, keeping only those to a record that stayed.
+    if r->refs.Count > 0 then
+        dim as ScanRefVec keptRefs
+        for i as int32 = 0 to r->refs.Count - 1
+            dim as int32 si = r->refs[i].sym
+            if (si < 0) orelse (si >= n) then continue for
+            if r->syms[si].dropped then continue for
+            dim as ScanRef rf = r->refs[i]
+            rf.sym = newIx( si )
+            keptRefs.Push( rf )
+        next
+        r->refs.Clear( )
+        for i as int32 = 0 to keptRefs.Count - 1
+            r->refs.Push( keptRefs[i] )
+        next
+    end if
     r->syms.Clear( )
     for i as int32 = 0 to kept.Count - 1
         r->syms.Push( kept[i] )
     next
 
-    '' The diagnostics, as the engine holds them before any flush.
+    '' The diagnostics, as the engine holds them before any flush -- with the severity the
+    '' -w/-Werror policy gave them, and their range in BYTE columns (contract v6).
     for i as int32 = 0 to ctx.diags.pending.Count - 1
         dim as ScanDiag dg
         dg.code = valint( mid( Tko.DiagIdName( ctx.diags.pending[i].id ), 4 ) )
+        dg.sev = cast( int32, ctx.diags.pending[i].sev )
         dg.file = -1
+        dg.noteFile = -1
         if ctx.diags.pending[i].hasLocation then
             dim as Tko.DecodedLoc d = ctx.sources.Decode( ctx.diags.pending[i].range.first )
-            if d.file <> Tko.FILE_NONE then dg.file = r->FileIndex( ctx.sources.AbsPathOf( d.file ) )
+            if d.file <> Tko.FILE_NONE then
+                dg.file = r->FileIndex( ctx.sources.AbsPathOf( d.file ) )
+                dg.physLine = d.physLine
+                dg.col = ByteCol_( ctx, d )
+                dg.endLine = dg.physLine
+                dg.endCol = dg.col
+                dim as Tko.DecodedLoc e = ctx.sources.Decode( ctx.diags.pending[i].range.last )
+                if (e.file = d.file) andalso (e.offset >= d.offset) then
+                    dg.endLine = e.physLine
+                    dg.endCol = ByteCol_( ctx, e )
+                end if
+            end if
             dg.line = d.lineNo
         end if
         dg.text = ctx.diags.pending[i].text
+        if ctx.diags.pending[i].notes.Count > 0 then
+            dg.noteText = ctx.diags.pending[i].notes[0].text
+            dim as Tko.DecodedLoc nd = ctx.sources.Decode( ctx.diags.pending[i].notes[0].range.first )
+            if nd.file <> Tko.FILE_NONE then
+                dg.noteFile = r->FileIndex( ctx.sources.AbsPathOf( nd.file ) )
+                dg.noteLine = nd.physLine
+                dg.noteCol = ByteCol_( ctx, nd )
+            end if
+        end if
         r->diags.Push( dg )
     next
 end sub
@@ -1020,6 +1118,26 @@ function Dump( byref r as ScanResult ) as string
         o &= chr( 10 )
     next
     o &= "diags: " & r.diags.Count & chr( 10 )
+    '' Each one as an editor gets it (v6): code, severity, file:line:col..endLine:endCol, a note.
+    dim as string sevs( 3 ) = { "remark", "note", "warning", "error" }
+    for i as int32 = 0 to r.diags.Count - 1
+        dim as ScanDiag ptr d = @r.diags[i]
+        dim as string sv = "?"
+        if (d->sev >= 0) andalso (d->sev <= 3) then sv = sevs( d->sev )
+        o &= "  TKO" & right( "0000" & d->code, 4 ) & " " & sv & "  @" & d->file & ":" & d->physLine & ":" & d->col
+        o &= ".." & d->endLine & ":" & d->endCol
+        if d->noteFile >= 0 then o &= "  note@" & d->noteFile & ":" & d->noteLine & ":" & d->noteCol
+        o &= chr( 10 )
+    next
+    if r.wantRefs then
+        o &= "refs: " & r.refs.Count & chr( 10 )
+        for i as int32 = 0 to r.refs.Count - 1
+            dim as ScanRef ptr f = @r.refs[i]
+            o &= "  -> [" & f->sym & "]  @" & f->file & ":" & f->line & ":" & f->col & "+" & f->length
+            if (f->flags and RF_WRITE) <> 0 then o &= "  write"
+            o &= chr( 10 )
+        next
+    end if
     return o
 end function
 
