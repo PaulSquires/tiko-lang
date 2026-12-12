@@ -1,0 +1,626 @@
+#module "json"
+#import "std/containers"
+#import "std/outcome"
+#import "std/chrono"
+using containers
+using outcome
+'' std/json: jsonvisit -- a type's fields to JSON and back, over visitfields (RFC 0020), as
+'' std/config's EncodeToml / DecodeToml do for TOML.
+''
+''     type Settings
+''         derive fields
+''         as float64 GoalHours = 16
+''         as ustring Theme = "system"
+''     end type
+''     dim as json.JsonResultText t = json.EncodeText( s )     '' {"GoalHours":16.0,"Theme":"system"}
+''     dim as json.JsonResultBool r = json.DecodeText( t.Value( ), s )
+''
+'' THE MAPPING. A field is a member of the object its type walks into; a nested 'derive fields'
+'' type is an object; a containers.Array is an array; integers are JSON integers (a uint64 past
+'' int64 keeps every digit), floats are numbers, booleans are true/false, strings are strings;
+'' chrono's DateTime, LocalDate, LocalTime and TimeSpan are their ISO 8601 text
+'' ("2026-12-12T09:30:00-03:30", "2026-12-12", "09:30:00", "PT1H30M"); a JsonValue field is
+'' copied as it is. An enum, a pointer or a fixed-size array field has no overload here, so
+'' visitfields reports it at the Encode / Decode instantiation. The key is the declared name,
+'' its snake_case form (JSON_NAMES_SNAKE: GoalWeightKg is goal_weight_kg) or its camelCase form
+'' (JSON_NAMES_CAMEL: goalWeightKg, HTTPPort is httpPort).
+''
+'' DECODING. A member that is absent, or null, leaves the field as it is -- for a fresh value,
+'' its initializer. A value of the wrong kind is JSON_WRONG_KIND, a number outside the field's
+'' type JSON_NUMBER_RANGE, both with the member's path ("fasts[1].uid"); decoding stops at the
+'' first. A float member reads an integer too; an integer field reads a float only when it holds
+'' a whole number exactly. An array replaces the field's contents, each element decoded into a
+'' default one. With strict, a member no field names is JSON_UNKNOWN_KEY; without, it is ignored.
+''
+'' ENCODING returns a Result: a float field holding NaN or an infinity is JSON_NOT_REPRESENTABLE.
+
+public enum JsonNaming
+    JSON_NAMES_AS_DECLARED = 0      '' the key is the field's name as declared
+    JSON_NAMES_SNAKE                '' StartTs -> start_ts, HTTPPort -> http_port
+    JSON_NAMES_CAMEL                '' StartTs -> startTs, HTTPPort -> httpPort, ID -> id
+end enum
+
+private function JnUpper_( byval c as int32 ) as boolean
+    return ( c >= 65 ) andalso ( c <= 90 )
+end function
+
+private function JnLower_( byval c as int32 ) as boolean
+    return ( c >= 97 ) andalso ( c <= 122 )
+end function
+
+'' "GoalWeightKg" -> "goal_weight_kg": a '_' before an upper-case letter that follows a lower-case
+'' one or a digit, or that starts a word after an acronym ("HTTPPort" -> "http_port").
+public function SnakeName( byref s as const ustring ) as ustring
+    dim as ustring r
+    dim as int32 n = len( s )
+    for i as int32 = 0 to n - 1
+        dim as int32 c = s[i]
+        if( JnUpper_( c ) andalso ( i > 0 ) ) then
+            dim as int32 pc = s[i - 1]
+            dim as boolean pLow = JnLower_( pc ) orelse ( ( pc >= 48 ) andalso ( pc <= 57 ) )
+            dim as boolean nLow = ( i + 1 < n ) andalso JnLower_( iif( i + 1 < n, s[i + 1], 0 ) )
+            if( pLow orelse ( JnUpper_( pc ) andalso nLow ) ) then r &= "_"
+        end if
+        if( JnUpper_( c ) ) then r &= wchr( c + 32 ) else r &= wchr( c )
+    next
+    return r
+end function
+
+'' "GoalWeightKg" -> "goalWeightKg": the leading run of capitals lower-cased, but for the last
+'' one when a lower-case letter follows it (it starts the next word: "HTTPPort" -> "httpPort").
+public function CamelName( byref s as const ustring ) as ustring
+    dim as int32 n = len( s )
+    dim as int32 run_ = 0
+    while( ( run_ < n ) andalso JnUpper_( s[run_] ) )
+        run_ += 1
+    wend
+    if( ( run_ > 1 ) andalso ( run_ < n ) andalso JnLower_( s[run_] ) ) then run_ -= 1
+    dim as ustring r
+    for i as int32 = 0 to n - 1
+        dim as int32 c = s[i]
+        if( ( i < run_ ) andalso JnUpper_( c ) ) then r &= wchr( c + 32 ) else r &= wchr( c )
+    next
+    return r
+end function
+
+function JsonKeyOf_( byref nm as const ustring, byval naming as JsonNaming ) as ustring
+    select case naming
+    case JSON_NAMES_SNAKE : return SnakeName( nm )
+    case JSON_NAMES_CAMEL : return CamelName( nm )
+    end select
+    return nm
+end function
+
+'' 'a.b[2].c': each level's name, an element's '[i]' joined without a dot.
+private function JsonPathJoin_( byref p as const ustring, byref seg as const ustring ) as ustring
+    if( ( len( p ) = 0 ) orelse ( left( seg, 1 ) = "[" ) ) then return p & seg
+    return p & "." & seg
+end function
+
+'' ------------------------------------------------------------------------------- encoding
+
+public type JsonEncoder
+    as JsonNaming naming
+    as Array( of JsonValue ) stk        '' the objects and arrays being built, innermost last
+    as Array( of ustring ) keys         '' the key each one goes under in its parent
+    as JsonError problem
+    as boolean failed
+
+    declare sub Begin_( )
+    declare sub Put_( byref nm as const ustring, byref v as JsonValue )
+    declare sub Float_( byref nm as const ustring, byval d as float64 )
+
+    declare sub Visit( byval nm as ustring, byref x as const byte )
+    declare sub Visit( byval nm as ustring, byref x as const ubyte )
+    declare sub Visit( byval nm as ustring, byref x as const short )
+    declare sub Visit( byval nm as ustring, byref x as const ushort )
+    declare sub Visit( byval nm as ustring, byref x as const long )
+    declare sub Visit( byval nm as ustring, byref x as const ulong )
+    declare sub Visit( byval nm as ustring, byref x as const integer )
+    declare sub Visit( byval nm as ustring, byref x as const uinteger )
+    declare sub Visit( byval nm as ustring, byref x as const longint )
+    declare sub Visit( byval nm as ustring, byref x as const ulongint )
+    declare sub Visit( byval nm as ustring, byref x as const single )
+    declare sub Visit( byval nm as ustring, byref x as const double )
+    declare sub Visit( byval nm as ustring, byref x as const boolean )
+    declare sub Visit( byval nm as ustring, byref x as const string )
+    declare sub Visit( byval nm as ustring, byref x as const zstring )
+    declare sub Visit( byval nm as ustring, byref x as const wstring )
+    declare sub Visit( byval nm as ustring, byref x as const ustring )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.DateTime )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.LocalDate )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.LocalTime )
+    declare sub Visit( byval nm as ustring, byref x as const chrono.TimeSpan )
+    declare sub Visit( byval nm as ustring, byref x as const JsonValue )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as const Array( of U ) )
+end type
+
+sub JsonEncoder.Begin_( )
+    stk.Clear( ) : keys.Clear( )
+    stk.Push( JsonValue.NewObject( ) ) : keys.Push( "" )
+end sub
+
+'' Into the innermost open value: pushed when it is an array, set under the key when an object.
+sub JsonEncoder.Put_( byref nm as const ustring, byref v as JsonValue )
+    dim as int32 top = stk.Count( ) - 1
+    if stk[ top ].Kind( ) = JSON_ARRAY then
+        stk[ top ].Push( v )
+    else
+        stk[ top ].SetKey( JsonKeyOf_( nm, naming ), v )
+    end if
+end sub
+
+sub JsonEncoder.Float_( byref nm as const ustring, byval d as float64 )
+    if ( d <> d ) orelse ( ( d <> 0 ) andalso ( d * 0 <> 0 ) ) then
+        if failed = false then
+            dim as ustring p
+            for i as int32 = 1 to keys.Count( ) - 1
+                p = JsonPathJoin_( p, JsonKeyOf_( keys[ i ], naming ) )
+            next
+            if len( nm ) then p = JsonPathJoin_( p, JsonKeyOf_( nm, naming ) ) else p = JsonPathJoin_( p, "[" & stk[ stk.Count( ) - 1 ].Count( ) & "]" )
+            problem = JsonError( JSON_NOT_REPRESENTABLE, 0, 0, -1, p )
+            failed = true
+        end if
+        return
+    end if
+    dim as JsonValue v = JsonValue.FromFloat( d ) : Put_( nm, v )
+end sub
+
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const byte )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const ubyte )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const short )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const ushort )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const long )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const ulong )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const integer )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const uinteger )
+    dim as JsonValue v = JsonValue.FromUInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const longint )
+    dim as JsonValue v = JsonValue.FromInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const ulongint )
+    dim as JsonValue v = JsonValue.FromUInt( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const single )
+    Float_( nm, x )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const double )
+    Float_( nm, x )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const boolean )
+    dim as JsonValue v = JsonValue.FromBool( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const string )
+    dim as JsonValue v = JsonValue.FromString( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const zstring )
+    dim as JsonValue v = JsonValue.FromString( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const wstring )
+    dim as JsonValue v = JsonValue.FromString( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const ustring )
+    dim as JsonValue v = JsonValue.FromString( x ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const chrono.DateTime )
+    dim as chrono.DateTime d = x
+    dim as JsonValue v = JsonValue.FromString( d.ToIsoString( ) ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const chrono.LocalDate )
+    dim as chrono.LocalDate d = x
+    dim as JsonValue v = JsonValue.FromString( d.ToIsoString( ) ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const chrono.LocalTime )
+    dim as chrono.LocalTime d = x
+    dim as JsonValue v = JsonValue.FromString( d.ToIsoString( ) ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const chrono.TimeSpan )
+    dim as chrono.TimeSpan d = x
+    dim as JsonValue v = JsonValue.FromString( d.ToIsoString( ) ) : Put_( nm, v )
+end sub
+sub JsonEncoder.Visit( byval nm as ustring, byref x as const JsonValue )
+    dim as JsonValue v = x : Put_( nm, v )
+end sub
+sub JsonEncoder.Enter( byval nm as ustring )
+    stk.Push( JsonValue.NewObject( ) ) : keys.Push( nm )
+end sub
+sub JsonEncoder.Leave( )
+    dim as JsonValue v = stk.Pop( )
+    dim as ustring k = keys.Pop( )
+    Put_( k, v )
+end sub
+sub JsonEncoder.VisitList( of U )( byval nm as ustring, byref a as const Array( of U ) )
+    stk.Push( JsonValue.NewArray( ) ) : keys.Push( nm )
+    for i as int32 = 0 to a.Count( ) - 1
+        visitvalue( "", a.Item( i ), this )
+    next
+    Leave( )
+end sub
+
+'' The fields of x as a JSON object.
+public function Encode( of T )( byref x as const T, _
+                                byval naming as JsonNaming = JSON_NAMES_AS_DECLARED ) as JsonResult
+    dim as JsonEncoder e
+    e.naming = naming
+    e.Begin_( )
+    visitfields( x, e )
+    if e.failed then return Fail( of JsonValue, JsonError )( e.problem )
+    return Ok( of JsonValue, JsonError )( e.stk[ 0 ] )
+end function
+
+'' The fields of x as JSON text: compact, or with 'indent' spaces per level.
+public function EncodeText( of T )( byref x as const T, byval indent as int32 = 0, _
+                                    byval naming as JsonNaming = JSON_NAMES_AS_DECLARED ) as JsonResultText
+    dim as JsonEncoder e
+    e.naming = naming
+    e.Begin_( )
+    visitfields( x, e )
+    if e.failed then return Fail( of ustring, JsonError )( e.problem )
+    dim as WriteOptions o
+    o.Indent = indent
+    return Ok( of ustring, JsonError )( e.stk[ 0 ].ToJson( o ) )
+end function
+
+'' ------------------------------------------------------------------------------- decoding
+
+public type JsonDecoder
+    as JsonNaming naming
+    as boolean strict
+    as Array( of JsonValue ptr ) node   '' per level: the object or array read from, or NULL
+    as Array( of int32 ) at             '' per level: an array's next element
+    as Array( of ustring ) path         '' per level: the key, for messages
+    as Array( of ustring ) seen         '' per level: the keys a field named, '|'-joined
+    as JsonError problem
+    as boolean failed
+
+    declare sub Begin_( byval root as JsonValue ptr )
+    declare function Key_( byref nm as const ustring ) as ustring
+    declare function Find_( byref nm as const ustring ) as JsonValue ptr
+    declare function Path_( byref nm as const ustring ) as ustring
+    declare sub Wrong_( byref nm as const ustring, byref want as const ustring )
+    declare sub Range_( byref nm as const ustring )
+    declare sub Unknown_( )
+    declare function Level_( byref nm as const ustring ) as ustring
+    declare function Int_( byref nm as const ustring, byref n as int64, byval lo as int64, byval hi as int64 ) as boolean
+    declare function UInt_( byref nm as const ustring, byref n as uint64, byval hi as uint64 ) as boolean
+    declare function Text_( byref nm as const ustring, byref s as ustring, byref want as const ustring ) as boolean
+
+    declare sub Visit( byval nm as ustring, byref x as byte )
+    declare sub Visit( byval nm as ustring, byref x as ubyte )
+    declare sub Visit( byval nm as ustring, byref x as short )
+    declare sub Visit( byval nm as ustring, byref x as ushort )
+    declare sub Visit( byval nm as ustring, byref x as long )
+    declare sub Visit( byval nm as ustring, byref x as ulong )
+    declare sub Visit( byval nm as ustring, byref x as integer )
+    declare sub Visit( byval nm as ustring, byref x as uinteger )
+    declare sub Visit( byval nm as ustring, byref x as longint )
+    declare sub Visit( byval nm as ustring, byref x as ulongint )
+    declare sub Visit( byval nm as ustring, byref x as single )
+    declare sub Visit( byval nm as ustring, byref x as double )
+    declare sub Visit( byval nm as ustring, byref x as boolean )
+    declare sub Visit( byval nm as ustring, byref x as string )
+    declare sub Visit( byval nm as ustring, byref x as ustring )
+    declare sub Visit( byval nm as ustring, byref x as chrono.DateTime )
+    declare sub Visit( byval nm as ustring, byref x as chrono.LocalDate )
+    declare sub Visit( byval nm as ustring, byref x as chrono.LocalTime )
+    declare sub Visit( byval nm as ustring, byref x as chrono.TimeSpan )
+    declare sub Visit( byval nm as ustring, byref x as JsonValue )
+    declare sub Enter( byval nm as ustring )
+    declare sub Leave( )
+    declare sub VisitList( of U )( byval nm as ustring, byref a as Array( of U ) )
+end type
+
+sub JsonDecoder.Begin_( byval root as JsonValue ptr )
+    node.Clear( ) : at.Clear( ) : path.Clear( ) : seen.Clear( )
+    node.Push( root ) : at.Push( 0 ) : path.Push( "" ) : seen.Push( "|" )
+end sub
+
+function JsonDecoder.Key_( byref nm as const ustring ) as ustring
+    return JsonKeyOf_( nm, naming )
+end function
+
+'' The value a field reads: the next element inside an array (named ""), else the member in
+'' the innermost object -- NULL when it is absent or null, or decoding has failed.
+function JsonDecoder.Find_( byref nm as const ustring ) as JsonValue ptr
+    if failed then return 0
+    dim as int32 top = node.Count( ) - 1
+    dim as JsonValue ptr n = node[ top ]
+    if n = 0 then return 0
+    dim as JsonValue ptr r
+    if n->Kind( ) = JSON_ARRAY then
+        dim as int32 i = at[ top ]
+        at[ top ] = i + 1
+        if i >= n->Count( ) then return 0
+        r = @( n->Item( i ) )
+    else
+        dim as ustring k = Key_( nm )
+        seen[ top ] &= k & "|"
+        r = n->Find( k )
+    end if
+    if r <> 0 then
+        if r->Kind( ) = JSON_NULL then r = 0
+    end if
+    return r
+end function
+
+function JsonDecoder.Path_( byref nm as const ustring ) as ustring
+    dim as ustring p
+    for i as int32 = 1 to path.Count( ) - 1
+        p = JsonPathJoin_( p, path[ i ] )
+    next
+    if len( nm ) then return JsonPathJoin_( p, Key_( nm ) )
+    return JsonPathJoin_( p, "[" & str( at[ at.Count( ) - 1 ] - 1 ) & "]" )
+end function
+
+'' A new level's name in a path: its key, or '[i]' for an array's element (the parent's cursor).
+function JsonDecoder.Level_( byref nm as const ustring ) as ustring
+    if len( nm ) then return Key_( nm )
+    dim as ustring r = "[" & str( at[ at.Count( ) - 2 ] - 1 ) & "]"
+    return r
+end function
+
+sub JsonDecoder.Wrong_( byref nm as const ustring, byref want as const ustring )
+    if failed then return
+    problem = JsonError( JSON_WRONG_KIND, 0, 0, -1, Path_( nm ) & ": expected " & want )
+    failed = true
+end sub
+
+sub JsonDecoder.Range_( byref nm as const ustring )
+    if failed then return
+    problem = JsonError( JSON_NUMBER_RANGE, 0, 0, -1, Path_( nm ) )
+    failed = true
+end sub
+
+'' With strict: the innermost object's members that no field named.
+sub JsonDecoder.Unknown_( )
+    if ( strict = false ) orelse failed then return
+    dim as int32 top = node.Count( ) - 1
+    dim as JsonValue ptr n = node[ top ]
+    if n = 0 then return
+    if n->Kind( ) <> JSON_OBJECT then return
+    for i as int32 = 0 to n->Count( ) - 1
+        dim as ustring k = n->KeyAt( i )
+        if instr( seen[ top ], "|" & k & "|" ) = 0 then
+            dim as ustring p
+            for j as int32 = 1 to path.Count( ) - 1
+                p = JsonPathJoin_( p, path[ j ] )
+            next
+            problem = JsonError( JSON_UNKNOWN_KEY, 0, 0, -1, JsonPathJoin_( p, k ) )
+            failed = true
+            return
+        end if
+    next
+end sub
+
+'' A number for a signed field: a whole number in lo..hi.
+function JsonDecoder.Int_( byref nm as const ustring, byref n as int64, byval lo as int64, byval hi as int64 ) as boolean
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return false
+    if v->IsNumber( ) = false then Wrong_( nm, "an integer" ) : return false
+    dim as Optional( of int64 ) o = v->AsInt( )
+    if o.HasValue( ) = false then
+        '' A number, but not an int64: whole and out of range, or a fraction.
+        dim as float64 d = v->hFlt
+        if ( len( v->hStr ) > 0 ) orelse ( d = fix( d ) ) then Range_( nm ) else Wrong_( nm, "an integer" )
+        return false
+    end if
+    n = o.Value( )
+    if ( n < lo ) orelse ( n > hi ) then Range_( nm ) : return false
+    return true
+end function
+
+'' A number for an unsigned field: a whole number in 0..hi.
+function JsonDecoder.UInt_( byref nm as const ustring, byref n as uint64, byval hi as uint64 ) as boolean
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return false
+    if v->IsNumber( ) = false then Wrong_( nm, "an integer" ) : return false
+    dim as Optional( of uint64 ) o = v->AsUInt( )
+    if o.HasValue( ) = false then
+        dim as float64 d = v->hFlt
+        dim as boolean whole = ( len( v->hStr ) > 0 ) orelse ( v->Kind( ) = JSON_INT ) orelse ( d = fix( d ) )
+        if whole then Range_( nm ) else Wrong_( nm, "an integer" )
+        return false
+    end if
+    n = o.Value( )
+    if n > hi then Range_( nm ) : return false
+    return true
+end function
+
+function JsonDecoder.Text_( byref nm as const ustring, byref s as ustring, byref want as const ustring ) as boolean
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return false
+    if v->Kind( ) <> JSON_STRING then Wrong_( nm, want ) : return false
+    s = v->hStr
+    return true
+end function
+
+sub JsonDecoder.Visit( byval nm as ustring, byref x as byte )
+    dim as int64 n
+    if Int_( nm, n, -128, 127 ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as ubyte )
+    dim as uint64 n
+    if UInt_( nm, n, 255 ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as short )
+    dim as int64 n
+    if Int_( nm, n, -32768, 32767 ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as ushort )
+    dim as uint64 n
+    if UInt_( nm, n, 65535 ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as long )
+    dim as int64 n
+    if Int_( nm, n, -2147483648ll, 2147483647ll ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as ulong )
+    dim as uint64 n
+    if UInt_( nm, n, 4294967295ull ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as integer )
+    dim as int64 n
+    #ifdef __FB_64BIT__
+    if Int_( nm, n, -9223372036854775807ll - 1, 9223372036854775807ll ) then x = n
+    #else
+    if Int_( nm, n, -2147483648ll, 2147483647ll ) then x = n
+    #endif
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as uinteger )
+    dim as uint64 n
+    #ifdef __FB_64BIT__
+    if UInt_( nm, n, 18446744073709551615ull ) then x = n
+    #else
+    if UInt_( nm, n, 4294967295ull ) then x = n
+    #endif
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as longint )
+    dim as int64 n
+    if Int_( nm, n, -9223372036854775807ll - 1, 9223372036854775807ll ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as ulongint )
+    dim as uint64 n
+    if UInt_( nm, n, 18446744073709551615ull ) then x = n
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as single )
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of float64 ) o = v->AsFloat( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a number" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as double )
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of float64 ) o = v->AsFloat( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a number" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as boolean )
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return
+    dim as Optional( of boolean ) o = v->AsBool( )
+    if o.HasValue( ) then x = o.Value( ) else Wrong_( nm, "a boolean" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as string )
+    dim as ustring s
+    if Text_( nm, s, "a string" ) then x = s
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as ustring )
+    dim as ustring s
+    if Text_( nm, s, "a string" ) then x = s
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as chrono.DateTime )
+    dim as ustring s
+    if Text_( nm, s, "an ISO 8601 date-time" ) = false then return
+    dim as chrono.DateTime d
+    if chrono.DateTime.TryParseIso( s, d ) then x = d else Wrong_( nm, "an ISO 8601 date-time" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as chrono.LocalDate )
+    dim as ustring s
+    if Text_( nm, s, "an ISO 8601 date" ) = false then return
+    dim as chrono.LocalDate d
+    if chrono.LocalDate.TryParseIso( s, d ) then x = d else Wrong_( nm, "an ISO 8601 date" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as chrono.LocalTime )
+    dim as ustring s
+    if Text_( nm, s, "an ISO 8601 time" ) = false then return
+    dim as chrono.LocalTime d
+    if chrono.LocalTime.TryParseIso( s, d ) then x = d else Wrong_( nm, "an ISO 8601 time" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as chrono.TimeSpan )
+    dim as ustring s
+    if Text_( nm, s, "an ISO 8601 duration" ) = false then return
+    dim as chrono.TimeSpan d
+    if chrono.TimeSpan.TryParseIso( s, d ) then x = d else Wrong_( nm, "an ISO 8601 duration" )
+end sub
+sub JsonDecoder.Visit( byval nm as ustring, byref x as JsonValue )
+    '' A JsonValue field takes null too: it is a value of its own, not an absence.
+    if failed then return
+    dim as int32 top = node.Count( ) - 1
+    dim as JsonValue ptr n = node[ top ]
+    if n = 0 then return
+    dim as JsonValue ptr v
+    if n->Kind( ) = JSON_ARRAY then
+        dim as int32 i = at[ top ]
+        at[ top ] = i + 1
+        if i < n->Count( ) then v = @( n->Item( i ) )
+    else
+        dim as ustring k = Key_( nm )
+        seen[ top ] &= k & "|"
+        v = n->Find( k )
+    end if
+    if v <> 0 then x = *v
+end sub
+'' A nested object: absent or null, its fields keep their values (a NULL level); not an object,
+'' JSON_WRONG_KIND.
+sub JsonDecoder.Enter( byval nm as ustring )
+    dim as JsonValue ptr v = Find_( nm )
+    if v <> 0 then
+        if v->Kind( ) <> JSON_OBJECT then Wrong_( nm, "an object" ) : v = 0
+    end if
+    node.Push( v ) : at.Push( 0 ) : seen.Push( "|" )
+    path.Push( Level_( nm ) )
+end sub
+sub JsonDecoder.Leave( )
+    Unknown_( )
+    node.Pop( ) : at.Pop( ) : path.Pop( ) : seen.Pop( )
+end sub
+'' An array replaces the field's contents: one default U per element, then decoded into.
+sub JsonDecoder.VisitList( of U )( byval nm as ustring, byref a as Array( of U ) )
+    dim as JsonValue ptr v = Find_( nm )
+    if v = 0 then return
+    if v->Kind( ) <> JSON_ARRAY then Wrong_( nm, "an array" ) : return
+    node.Push( v ) : at.Push( 0 ) : seen.Push( "|" )
+    path.Push( Level_( nm ) )
+    a.Clear( )
+    for i as int32 = 0 to v->Count( ) - 1
+        dim as U it
+        a.Push( it )
+        visitvalue( "", a[ a.Count( ) - 1 ], this )
+        if failed then exit for
+    next
+    node.Pop( ) : at.Pop( ) : path.Pop( ) : seen.Pop( )
+end sub
+
+'' The object v into x's fields. True on success; the first problem otherwise.
+public function Decode( of T )( byref v as JsonValue, byref x as T, _
+                                byval naming as JsonNaming = JSON_NAMES_AS_DECLARED, _
+                                byval strict as boolean = false ) as JsonResultBool
+    if v.Kind( ) <> JSON_OBJECT then
+        return Fail( of boolean, JsonError )( JsonError( JSON_WRONG_KIND, 0, 0, -1, "the root is not an object" ) )
+    end if
+    dim as JsonDecoder d
+    d.naming = naming
+    d.strict = strict
+    d.Begin_( @v )
+    visitfields( x, d )
+    d.Unknown_( )
+    if d.failed then return Fail( of boolean, JsonError )( d.problem )
+    return Ok( of boolean, JsonError )( true )
+end function
+
+'' JSON text into x's fields: Parse, then Decode. A parse error comes back as Parse gave it.
+public function DecodeText( of T )( byref text as const ustring, byref x as T, _
+                                    byval naming as JsonNaming = JSON_NAMES_AS_DECLARED, _
+                                    byval strict as boolean = false ) as JsonResultBool
+    dim as JsonResult r = Parse( text )
+    if r.IsOk( ) = false then return Fail( of boolean, JsonError )( r.Failure( ) )
+    dim as JsonValue v = r.Value( )
+    return Decode( of T )( v, x, naming, strict )
+end function

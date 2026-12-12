@@ -1,0 +1,40 @@
+#import "std/json"
+#import "std/containers"
+#import "std/chrono"
+
+type Server
+    derive fields
+    as ustring Host = "localhost"
+    as int32 Port = 8080
+    as boolean UseTls
+end type
+
+type AppConfig
+    derive fields
+    as ustring AppName
+    as Server Main
+    as containers.Array( of int32 ) RetryDelays
+    as chrono.LocalDate Since
+end type
+
+dim c as AppConfig
+c.AppName = "inventory"
+c.Main.UseTls = true
+c.RetryDelays.Push( 1 ) : c.RetryDelays.Push( 5 )
+c.Since = chrono.LocalDate( 2026, 12, 12 )
+
+'' Out: the fields as JSON text, two spaces per level, keys in camelCase.
+dim t as json.JsonResultText = json.EncodeText( c, 2, json.JSON_NAMES_CAMEL )
+if t.IsOk( ) then print t.Value( )
+
+'' In: what the text leaves out keeps the field's initializer.
+dim back as AppConfig
+dim d as json.JsonResultBool = json.DecodeText( _
+    "{""appName"": ""live"", ""main"": {""port"": 443}}", back, json.JSON_NAMES_CAMEL )
+if d.IsOk( ) then print back.AppName & " " & back.Main.Host & ":" & back.Main.Port
+
+'' The wrong kind of value, and with strict a key no field names, fail with a path.
+d = json.DecodeText( "{""main"": {""port"": ""443""}}", back, json.JSON_NAMES_CAMEL )
+if d.IsOk( ) = false then print d.Failure( ).Message( )
+d = json.DecodeText( "{""main"": {""prot"": 443}}", back, json.JSON_NAMES_CAMEL, true )
+if d.IsOk( ) = false then print d.Failure( ).Message( )

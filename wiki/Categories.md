@@ -59,6 +59,7 @@ Looking for a function by what it does? The [Function Finder](Function-Finder) g
 - [Net](Category-Net) — 1 pages
 - [HTTP and TLS](Category-Http) — 1 pages
 - [Config](Category-Config) — 1 pages
+- [JSON](Category-JSON) — 1 pages
 - [Result](Category-Result) — 10 pages
 - [Smart Pointers](Category-Smart-Pointers) — 12 pages
 - [Date and Time (Chrono)](Category-Date-and-Time-Chrono) — 191 pages

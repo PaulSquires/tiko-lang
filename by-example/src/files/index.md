@@ -43,6 +43,7 @@ The pages in this section:
   directories, and the program's own path.
 - [Checksums and hashes](checksums.md): CRC-32, SHA-256 and HMAC.
 - [TOML settings](toml.md): reading a configuration file with types.
+- [JSON](json.md): reading, changing and writing JSON, and types to and from it.
 - [INI files](ini.md): sections of `key = value`, read and written.
 
 ### Activities

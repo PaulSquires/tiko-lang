@@ -1,0 +1,290 @@
+#module "json"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+#import "std/strings"
+#import "std/chrono"
+#import "std/codec"
+using containers
+using outcome
+'' std/json -- JSON (RFC 8259): a document tree, a strict reader, a writer, and a type's
+'' fields to JSON and back (stdlib RFC-0001 section 11; REPORT-0.2.1 H2).
+''
+''     #import "std/json"
+''
+''     dim r as json.JsonResult = json.Parse( !"{\"name\": \"tiko\", \"tags\": [1, 2]}" )
+''     if r.IsOk( ) = FALSE then print r.Failure( ).Message( ) : end 1
+''     dim as json.JsonValue doc = r.Value( )
+''     print doc.Member( "name" ).StringOr( "?" ), doc.Member( "tags" ).Count( )
+''     print doc.ToJson( )                                     '' {"name":"tiko","tags":[1,2]}
+''
+''     type Settings
+''         derive fields
+''         as float64 GoalHours = 16
+''         as ustring Theme = "system"
+''     end type
+''     dim as json.JsonResultText t = json.EncodeText( s, 2 )  '' pretty, two spaces
+''     dim as json.JsonResultBool d = json.DecodeText( text, s )
+''
+''   JsonValue     one JSON value: null, a boolean, an integer (int64), a float (float64), a
+''                 string, an array or an object.  A copyable value -- copying an object
+''                 copies the whole tree.  Objects keep their members in insertion order.
+''   Parse         text -> a JsonValue; ParseBytes from UTF-8 bytes (BOM skipped); ParseFile
+''                 from a file.  Strict RFC 8259 unless ParseOptions says otherwise.
+''                 Member( k ) is a byref member, so assigning through it needs parentheses
+''                 -- ( doc.Member( "k" ) ) = v -- or SetKey( "k", v ).
+''   ToJson        a JsonValue -> text, compact or indented (WriteOptions); WriteFile.
+''   Encode        a 'derive fields' type -> a JsonValue; Decode back; EncodeText and
+''                 DecodeText do the text step too (jsonvisit.tiko has the mapping).
+''
+'' STRICT BY DEFAULT.  Leading zeros, '+1', '.5', '1.', hex, single quotes, comments,
+'' trailing commas, raw control characters in strings, NaN and Infinity are all errors; the
+'' top level may be any value; a second member of one name is JSON_DUPLICATE_KEY.  Nesting
+'' deeper than ParseOptions.MaxDepth (512) is JSON_TOO_DEEP -- an error, never a stack
+'' overflow, for a reader of JSON it did not write.
+''
+'' NUMBERS.  An integer literal that fits int64 is JSON_INT; anything with '.', 'e' or 'E',
+'' or an integer outside int64, is JSON_FLOAT.  An integer outside int64 keeps its digits:
+'' AsUInt reads a uint64 from it exactly, and it is written back as it was read.  A float
+'' that overflows float64 (1e400) is JSON_NUMBER_RANGE.  Floats are written as the shortest
+'' text that reads back as the same float64, with '.0' when it would read as an integer.
+'' NaN and the infinities have no JSON spelling: ToJson of one is runtime error 1, and
+'' Encode of a field holding one is JSON_NOT_REPRESENTABLE.
+''
+'' TEXT.  A JsonValue's strings are ustring.  Invalid UTF-8 (ParseBytes, ParseFile) and an
+'' unpaired surrogate, escaped or raw, are errors unless ParseOptions.ReplaceInvalidUtf8,
+'' which makes each U+FFFD.  Positions in errors are 1-based lines and columns counted in
+'' code points; Offset( ) is the 0-based UTF-16 index into the text parsed -- except for
+'' JSON_INVALID_UTF8, where Line and Column are 0 and Offset( ) is the byte.
+''
+'' Not here: a streaming JsonReader / JsonWriter, and conversion to and from config.TomlValue.
+
+#include once "fberror.bi"
+
+'' -------------------------------------------------------------- errors
+
+public enum JsonErrorCode
+    JSON_OK = 0
+    JSON_SYNTAX                 '' the text is not JSON
+    JSON_UNEXPECTED_END         '' the text ends inside a value
+    JSON_INVALID_ESCAPE         '' a bad backslash escape in a string
+    JSON_INVALID_UTF8           '' ParseBytes / ParseFile: bytes that are not UTF-8
+    JSON_LONE_SURROGATE         '' an unpaired UTF-16 surrogate, escaped or raw
+    JSON_DUPLICATE_KEY          '' an object names one member twice (ParseOptions.Duplicates)
+    JSON_TOO_DEEP               '' nested deeper than ParseOptions.MaxDepth
+    JSON_NUMBER_RANGE           '' a float beyond float64; Decode: a number outside its field's type
+    JSON_TRAILING_DATA          '' more than whitespace after the value
+    JSON_IO                     '' reading or writing a file failed; OsCode( ) is the fs.FsErrorCode
+    JSON_WRONG_KIND             '' Decode: a value of another kind than its field
+    JSON_UNKNOWN_KEY            '' Decode, strict: a member no field names
+    JSON_NOT_REPRESENTABLE      '' Encode: NaN or an infinity
+end enum
+
+public function JsonErrorMessage( byval c as JsonErrorCode ) as ustring
+    select case c
+    case JSON_OK                : return "no error"
+    case JSON_SYNTAX            : return "syntax error"
+    case JSON_UNEXPECTED_END    : return "unexpected end of text"
+    case JSON_INVALID_ESCAPE    : return "invalid escape"
+    case JSON_INVALID_UTF8      : return "invalid UTF-8"
+    case JSON_LONE_SURROGATE    : return "unpaired surrogate"
+    case JSON_DUPLICATE_KEY     : return "duplicate key"
+    case JSON_TOO_DEEP          : return "nested too deeply"
+    case JSON_NUMBER_RANGE      : return "number out of range"
+    case JSON_TRAILING_DATA     : return "text after the value"
+    case JSON_IO                : return "input/output error"
+    case JSON_WRONG_KIND        : return "value of the wrong kind"
+    case JSON_UNKNOWN_KEY       : return "unknown key"
+    case JSON_NOT_REPRESENTABLE : return "value not representable"
+    end select
+    return "unknown error"
+end function
+
+public type JsonError
+    '' Default-constructible because Result default-constructs both slots.
+    declare constructor( )
+    declare constructor( byval c as JsonErrorCode, byval ln as int32, byval col as int32, byval ofs as int32, _
+                         byref det as const ustring )
+    declare const function Code( ) as JsonErrorCode
+    declare const function Line( ) as int32          '' 1-based; 0 when there is no position
+    declare const function Column( ) as int32        '' 1-based, in code points; 0 when none
+    declare const function Offset( ) as int32        '' 0-based UTF-16 index (bytes for JSON_INVALID_UTF8); -1 when none
+    declare const function Detail( ) as ustring      '' "expected ':'", the key, the field's path
+    declare const function OsCode( ) as int32        '' JSON_IO: the fs.FsErrorCode; else 0
+    declare const function Message( ) as ustring     '' "line 3, column 7: duplicate key: 'name'"
+
+    '' Internal: set by ParseFile and WriteFile.
+    as int32 hOs
+private:
+    as JsonErrorCode m_code
+    as int32 m_line
+    as int32 m_col
+    as int32 m_ofs
+    as ustring m_det
+end type
+
+constructor JsonError( )
+    this.m_code = JSON_SYNTAX
+    this.m_line = 0
+    this.m_col = 0
+    this.m_ofs = -1
+    this.hOs = 0
+end constructor
+
+constructor JsonError( byval c as JsonErrorCode, byval ln as int32, byval col as int32, byval ofs as int32, _
+                       byref det as const ustring )
+    this.m_code = c
+    this.m_line = ln
+    this.m_col = col
+    this.m_ofs = ofs
+    this.m_det = det
+    this.hOs = 0
+end constructor
+
+const function JsonError.Code( ) as JsonErrorCode
+    return this.m_code
+end function
+
+const function JsonError.Line( ) as int32
+    return this.m_line
+end function
+
+const function JsonError.Column( ) as int32
+    return this.m_col
+end function
+
+const function JsonError.Offset( ) as int32
+    return this.m_ofs
+end function
+
+const function JsonError.Detail( ) as ustring
+    return this.m_det
+end function
+
+const function JsonError.OsCode( ) as int32
+    return this.hOs
+end function
+
+const function JsonError.Message( ) as ustring
+    dim as ustring m
+    if( this.m_line > 0 ) then m = "line " & this.m_line & ", column " & this.m_col & ": "
+    if( ( this.m_code = JSON_INVALID_UTF8 ) andalso ( this.m_ofs >= 0 ) ) then m = "byte " & this.m_ofs & ": "
+    m &= JsonErrorMessage( this.m_code )
+    if( len( this.m_det ) > 0 ) then m &= ": " & this.m_det
+    return m
+end function
+
+function JsonIoError_( byref fe as fs.FsError ) as JsonError
+    dim as JsonError e = JsonError( JSON_IO, 0, 0, -1, fe.Message( ) )
+    e.hOs = fe.Code( )
+    return e
+end function
+
+'' -------------------------------------------------------------- options
+
+public enum JsonDuplicates
+    JSON_DUP_ERROR = 0          '' a second member of one name is JSON_DUPLICATE_KEY
+    JSON_DUP_LAST_WINS          '' it replaces the first (in the first one's place)
+    JSON_DUP_FIRST_WINS         '' it is read and dropped
+end enum
+
+public type ParseOptions
+    as boolean AllowComments = FALSE        '' // to the end of the line, and /* ... */
+    as boolean AllowTrailingCommas = FALSE  '' [1, 2,] and {"a": 1,}
+    as boolean ReplaceInvalidUtf8 = FALSE   '' bad UTF-8 and unpaired surrogates become U+FFFD
+    as JsonDuplicates Duplicates = JSON_DUP_ERROR
+    as int32 MaxDepth = 512                 '' arrays and objects inside one another
+end type
+
+public type WriteOptions
+    as int32 Indent = 0                     '' 0: compact, one line; N: N spaces per level
+    as boolean SortKeys = FALSE             '' FALSE: insertion order
+    as boolean EscapeNonAscii = FALSE       '' TRUE: every character past U+007F as \uXXXX
+    as boolean EscapeHtml = FALSE           '' TRUE: < > & as < > &
+end type
+
+'' -------------------------------------------------------------- the value
+
+public enum JsonKind
+    JSON_NULL = 0
+    JSON_BOOL
+    JSON_INT
+    JSON_FLOAT
+    JSON_STRING
+    JSON_ARRAY
+    JSON_OBJECT
+end enum
+
+public type JsonValue
+    declare constructor( )                       '' null
+    declare constructor( byref rhs as JsonValue )
+    declare destructor( )
+    declare operator let( byref rhs as JsonValue )
+
+    declare static function FromBool( byval b as boolean ) as JsonValue
+    declare static function FromInt( byval n as int64 ) as JsonValue
+    declare static function FromUInt( byval n as uint64 ) as JsonValue    '' past int64: a JSON_FLOAT with exact digits
+    declare static function FromFloat( byval d as float64 ) as JsonValue  '' NaN/Inf: runtime error 1 at ToJson, not here
+    declare static function FromString( byref s as const ustring ) as JsonValue
+    declare static function NewArray( ) as JsonValue
+    declare static function NewObject( ) as JsonValue
+
+    declare function Kind( ) as JsonKind
+    declare function IsNull( ) as boolean
+    declare function IsNumber( ) as boolean                        '' JSON_INT or JSON_FLOAT
+    declare function AsBool( ) as Optional( of boolean )
+    declare function AsInt( ) as Optional( of int64 )              '' JSON_INT, or a JSON_FLOAT holding an int64 exactly
+    declare function AsUInt( ) as Optional( of uint64 )            '' the same for 0 .. 2^64-1, digits past int64 included
+    declare function AsFloat( ) as Optional( of float64 )          '' either number kind
+    declare function AsString( ) as Optional( of ustring )
+    declare function BoolOr( byval d as boolean ) as boolean       '' the value, or d when it is not one
+    declare function IntOr( byval d as int64 ) as int64
+    declare function FloatOr( byval d as float64 ) as float64
+    declare function StringOr( byref d as const ustring ) as ustring
+
+    '' Arrays and objects.  Count is 0 for anything else.  Index i is 0-based; an object's
+    '' members are in insertion order, KeyAt( i ) naming member i.
+    declare function Count( ) as int32
+    declare operator [] ( byval i as int32 ) byref as JsonValue      '' runtime error 6 out of range
+    declare function Item( byval i as int32 ) byref as JsonValue     '' the same
+    declare function Member( byref k as const ustring ) byref as JsonValue   '' an object's member, added as null when absent
+    declare function KeyAt( byval i as int32 ) as ustring
+    declare function Has( byref k as const ustring ) as boolean
+    declare function Get( byref k as const ustring ) as Optional( of JsonValue )
+    declare function Find( byref k as const ustring ) as JsonValue ptr       '' NULL when absent
+    declare function Keys( ) as Array( of ustring )
+    '' RFC 6901: "/a/b/0" -- '/'-separated, a number indexing an array, ~1 for '/', ~0 for '~';
+    '' "" is the value itself.
+    declare function AtPointer( byref p as const ustring ) as Optional( of JsonValue )
+    declare function FindPointer( byref p as const ustring ) as JsonValue ptr '' NULL when absent
+    '' "a.b.0": std/config's TomlValue.Path. A key that itself holds a dot needs AtPointer.
+    declare function Path( byref p as const ustring ) as Optional( of JsonValue )
+    declare function SetKey( byref k as const ustring, byref v as JsonValue ) as boolean   '' FALSE unless an object
+    declare function Push( byref v as JsonValue ) as boolean                              '' FALSE unless an array
+    declare function RemoveKey( byref k as const ustring ) as boolean
+    declare function RemoveAt( byval i as int32 ) as boolean                              '' an array's element or an object's member
+    declare sub Clear( )                                                                  '' empties an array or object
+    '' Structural equality; object members compared by key, in any order; NaN equals NaN;
+    '' an integer and a float are different values (1 is not 1.0).
+    declare function Equals( byref o as JsonValue ) as boolean
+
+    declare function ToJson( byval opts as WriteOptions = WriteOptions( ) ) as ustring
+
+    '' Internal.  Public only because the reader and writer in this module reach it.
+    as JsonKind hKind
+    as ustring hKey                  '' this value's key in its parent object
+    as ustring hStr                  '' JSON_STRING; a JSON_FLOAT's digits when it is an integer past int64
+    as int64 hInt
+    as float64 hFlt
+    as boolean hBool
+    as JsonValue ptr ptr hKids
+    as int32 hCount, hCap
+    as Map( of ustring, int32 ) ptr hIndex   '' key -> member index, built once an object passes 8 members
+    declare sub Adopt_( byref k as const ustring, byval p as JsonValue ptr )   '' p is the tree's now
+    declare function IndexOf_( byref k as const ustring ) as int32
+    declare sub DropIndex_( )
+end type
+
+public type JsonResult as Result( of JsonValue, JsonError )
+public type JsonResultBool as Result( of boolean, JsonError )
+public type JsonResultText as Result( of ustring, JsonError )

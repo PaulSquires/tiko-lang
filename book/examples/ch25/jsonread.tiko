@@ -1,0 +1,51 @@
+#import "std/json"
+
+dim doc as ustring = """
+    {
+      "title": "inventory",
+      "debug": false,
+      "server": { "host": "0.0.0.0", "port": 8080 },
+      "users": [
+        { "login": "ada", "roles": ["admin", "dev"] },
+        { "login": "lin", "roles": ["dev"] }
+      ],
+      "serial": 18446744073709551615
+    }
+    """
+
+dim r as json.JsonResult = json.Parse( doc )
+if r.IsOk( ) = false then
+    print r.Failure( ).Message( )
+    end 1
+end if
+dim cfg as json.JsonValue = r.Value( )
+
+'' The value a JSON Pointer names, or null when there is none,
+'' whose IntOr( ), StringOr( ) and the rest then give the default.
+function Setting( byref v as json.JsonValue, byref p as ustring ) _
+        as json.JsonValue
+    return v.AtPointer( p ).ValueOr( json.JsonValue( ) )
+end function
+
+print "title:  " & Setting( cfg, "/title" ).StringOr( "?" )
+print "port:   " & Setting( cfg, "/server/port" ).IntOr( 80 )
+print "debug:  " & Setting( cfg, "/debug" ).BoolOr( true )
+print "wait:   " & Setting( cfg, "/server/wait" ).IntOr( 30 )
+print "serial: " & Setting( cfg, "/serial" ).AsUInt( ).ValueOr( 0 )
+
+'' An array: index it, or walk it with Count.
+dim users as json.JsonValue = Setting( cfg, "/users" )
+for i as int32 = 0 to users.Count( ) - 1
+    print users[i].Member( "login" ).StringOr( "?" ) _
+        & ": " & users[i].Member( "roles" ).Count( ) & " role(s)"
+next
+
+'' Change it in place, then write it back with two spaces per level.
+dim server as json.JsonValue ptr = cfg.Find( "server" )
+server->SetKey( "port", json.JsonValue.FromInt( 9090 ) )
+server->SetKey( "tls", json.JsonValue.FromBool( true ) )
+cfg.RemoveKey( "users" )
+dim pretty as json.WriteOptions
+pretty.Indent = 2
+print cfg.ToJson( pretty )
+print cfg.ToJson( )

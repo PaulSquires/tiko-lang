@@ -828,7 +828,8 @@ logs|print logs.LevelName( logs.LOG_WARN )|WARN
 tui|print str( tui.TuiStringWidth( "abc" ) )|3
 memory|dim as memory.SharedPtr( of long ) sp = memory.MakeSharedFrom( of long )( 9 ) : print str( *sp )|9
 hardware|print hardware.HwErrorMessage( hardware.HW_NOT_FOUND )|not found
-cli|print cli.CliErrorMessage( cli.CLI_UNKNOWN_OPTION )|unknown option'
+cli|print cli.CliErrorMessage( cli.CLI_UNKNOWN_OPTION )|unknown option
+json|print json.Parse( "[1,2]" ).ValueOr( json.JsonValue( ) ).ToJson( )|[1,2]'
 STD_TASKS='tasks|dim as tasks.WaitGroup wg : wg.Add( 1 ) : wg.Done( ) : print str( wg.Count( ) )|0'
 
 # verify_std_run <target> <tag> <checks> <extra tiko flags>

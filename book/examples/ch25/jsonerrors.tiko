@@ -1,0 +1,22 @@
+#import "std/json"
+
+dim docs( 0 to 5 ) as ustring = { _
+    "{""port"": 80, ""port"": 8080}", _
+    !"[1, 2,\n 3,]", _
+    "{'name': 'tiko'}", _
+    "[01]", _
+    "[1e400]", _
+    "{""a"": [1, 2}" }
+
+print "Rejected documents:"
+for each doc in docs
+    dim r as json.JsonResult = json.Parse( doc )
+    if r.IsOk( ) = false then print r.Failure( ).Message( )
+next
+
+'' What a hand-edited file wants, asked for one relaxation at a time.
+dim loose as json.ParseOptions
+loose.AllowComments = true
+loose.AllowTrailingCommas = true
+dim lr as json.JsonResult = json.Parse( !"[1, 2, // the last one\n 3,]", loose )
+if lr.IsOk( ) then print "with options: " & lr.Value( ).ToJson( )

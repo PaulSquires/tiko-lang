@@ -1,0 +1,475 @@
+#module "json"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+#import "std/codec"
+using containers
+using outcome
+'' std/json: jsonread -- the JSON reader.  RFC 8259, strictly, unless ParseOptions relaxes it.
+''
+'' One pass over the UTF-16 text with a cursor; no tokenizer.  Each array element and object
+'' member is parsed straight into the heap node its container adopts, so nothing is copied
+'' on the way up and the cost is one pass, whatever the depth.
+''
+'' NESTING IS BOUNDED: JrValue_ recurses once per '[' or '{', so without a limit a long run of
+'' '[' overflows the stack and ends the process -- a crash, not an error, for anyone who
+'' parses JSON they did not write (the lesson std/config's TOML reader learned in its Nov
+'' 2026 security review).  ParseOptions.MaxDepth caps it; 512 is far below what the stack
+'' takes, and far above any real document.
+
+extern "c"
+    declare function json_strtod_ alias "strtod" ( byval as const zstring ptr, byval as zstring ptr ptr ) as double
+end extern
+
+type JsonReader_
+    as ustring src
+    as int32 n
+    as int32 i
+    as boolean failed
+    as JsonError err
+    as ParseOptions opts
+    as int32 depth
+end type
+
+'' -------------------------------------------------------------- cursor
+
+function JrCh_( byref p as JsonReader_, byval at as int32 ) as int32
+    if( at >= p.n ) then return -1
+    return p.src[at]
+end function
+
+'' First failure wins; the position is the cursor's unless 'at' is given.  Lines end at LF
+'' and at a CR not followed by one; columns count code points, so a surrogate pair is one.
+function JrFail_( byref p as JsonReader_, byval c as JsonErrorCode, byref det as const ustring, byval at as int32 = -1 ) as boolean
+    if( p.failed ) then return FALSE
+    p.failed = TRUE
+    if( at < 0 ) then at = p.i
+    if( at > p.n ) then at = p.n
+    dim as int32 ln = 1, col = 1
+    for k as int32 = 0 to at - 1
+        dim as int32 ch = p.src[k]
+        if( ch = 10 ) then
+            ln += 1
+            col = 1
+        elseif( ch = 13 ) then
+            if( JrCh_( p, k + 1 ) <> 10 ) then
+                ln += 1
+                col = 1
+            end if
+        elseif( ( ch >= &hDC00 ) andalso ( ch <= &hDFFF ) andalso ( k > 0 ) ) then
+            dim as int32 pc = p.src[k - 1]
+            if( ( pc < &hD800 ) orelse ( pc > &hDBFF ) ) then col += 1
+        else
+            col += 1
+        end if
+    next
+    p.err = JsonError( c, ln, col, at, det )
+    return FALSE
+end function
+
+'' The end of the text where more was needed, else a syntax error -- both saying what was due.
+function JrExpected_( byref p as JsonReader_, byref what as const ustring ) as boolean
+    if( p.i >= p.n ) then return JrFail_( p, JSON_UNEXPECTED_END, "expected " & what )
+    return JrFail_( p, JSON_SYNTAX, "expected " & what )
+end function
+
+'' Whitespace, and with AllowComments // and /* */ comments.  FALSE only for an unterminated
+'' block comment.
+function JrWs_( byref p as JsonReader_ ) as boolean
+    do
+        while( p.i < p.n )
+            dim as int32 c = p.src[p.i]
+            if( ( c <> 32 ) andalso ( c <> 9 ) andalso ( c <> 10 ) andalso ( c <> 13 ) ) then exit while
+            p.i += 1
+        wend
+        if( ( p.opts.AllowComments = FALSE ) orelse ( JrCh_( p, p.i ) <> 47 ) ) then return TRUE
+        dim as int32 nx = JrCh_( p, p.i + 1 )
+        if( nx = 47 ) then
+            p.i += 2
+            while( ( p.i < p.n ) andalso ( p.src[p.i] <> 10 ) andalso ( p.src[p.i] <> 13 ) )
+                p.i += 1
+            wend
+        elseif( nx = 42 ) then
+            dim as int32 at = p.i
+            p.i += 2
+            do
+                if( p.i + 1 >= p.n ) then
+                    p.i = p.n
+                    return JrFail_( p, JSON_UNEXPECTED_END, "unterminated comment", at )
+                end if
+                if( ( p.src[p.i] = 42 ) andalso ( p.src[p.i + 1] = 47 ) ) then exit do
+                p.i += 1
+            loop
+            p.i += 2
+        else
+            return TRUE                     '' a lone '/': the caller's syntax error
+        end if
+    loop
+end function
+
+'' -------------------------------------------------------------- strings
+
+function JrHexVal_( byval c as int32 ) as int32
+    if( ( c >= 48 ) andalso ( c <= 57 ) ) then return c - 48
+    if( ( c >= 65 ) andalso ( c <= 70 ) ) then return c - 55
+    if( ( c >= 97 ) andalso ( c <= 102 ) ) then return c - 87
+    return -1
+end function
+
+'' Four hex digits at 'at' as a number, or -1.
+function JrHex4_( byref p as JsonReader_, byval at as int32 ) as int32
+    dim as int32 u = 0
+    for k as int32 = 0 to 3
+        dim as int32 h = JrHexVal_( JrCh_( p, at + k ) )
+        if( h < 0 ) then return -1
+        u = u * 16 + h
+    next
+    return u
+end function
+
+'' An unpaired surrogate at 'at': U+FFFD with ReplaceInvalidUtf8, else the error.
+function JrLone_( byref p as JsonReader_, byref outs as ustring, byval at as int32 ) as boolean
+    if( p.opts.ReplaceInvalidUtf8 = FALSE ) then return JrFail_( p, JSON_LONE_SURROGATE, "", at )
+    outs &= wchr( &hFFFD )
+    return TRUE
+end function
+
+'' At a backslash inside a string: append the escape's text.
+function JrEscape_( byref p as JsonReader_, byref outs as ustring ) as boolean
+    dim as int32 at = p.i
+    dim as int32 c = JrCh_( p, p.i + 1 )
+    if( c = -1 ) then return JrFail_( p, JSON_UNEXPECTED_END, "unterminated string" )
+    p.i += 2
+    select case c
+    case 34  : outs &= wchr( 34 )
+    case 92  : outs &= wchr( 92 )
+    case 47  : outs &= wchr( 47 )
+    case 98  : outs &= wchr( 8 )
+    case 102 : outs &= wchr( 12 )
+    case 110 : outs &= wchr( 10 )
+    case 114 : outs &= wchr( 13 )
+    case 116 : outs &= wchr( 9 )
+    case 117
+        dim as int32 u = JrHex4_( p, p.i )
+        if( u < 0 ) then
+            '' The end of the text inside the four digits, or a character that is not one.
+            for k as int32 = 0 to 3
+                dim as int32 h = JrCh_( p, p.i + k )
+                if( h = -1 ) then return JrFail_( p, JSON_UNEXPECTED_END, "unterminated string" )
+                if( JrHexVal_( h ) < 0 ) then exit for
+            next
+            return JrFail_( p, JSON_INVALID_ESCAPE, "\u needs four hex digits", at )
+        end if
+        p.i += 4
+        if( ( u >= &hD800 ) andalso ( u <= &hDBFF ) ) then
+            '' A high surrogate pairs only with a \u low surrogate straight after it.
+            dim as int32 lo = -1
+            if( ( JrCh_( p, p.i ) = 92 ) andalso ( JrCh_( p, p.i + 1 ) = 117 ) ) then lo = JrHex4_( p, p.i + 2 )
+            if( ( lo >= &hDC00 ) andalso ( lo <= &hDFFF ) ) then
+                outs &= wchr( u ) & wchr( lo )
+                p.i += 6
+            else
+                return JrLone_( p, outs, at )
+            end if
+        elseif( ( u >= &hDC00 ) andalso ( u <= &hDFFF ) ) then
+            return JrLone_( p, outs, at )
+        else
+            outs &= wchr( u )
+        end if
+    case else
+        return JrFail_( p, JSON_INVALID_ESCAPE, "invalid escape", at )
+    end select
+    return TRUE
+end function
+
+'' At the opening quote.
+function JrString_( byref p as JsonReader_, byref outs as ustring ) as boolean
+    dim as int32 at = p.i
+    outs = ""
+    p.i += 1
+    dim as int32 run_ = p.i
+    do
+        if( p.i >= p.n ) then return JrFail_( p, JSON_UNEXPECTED_END, "unterminated string", at )
+        dim as int32 c = p.src[p.i]
+        if( c = 34 ) then
+            if( p.i > run_ ) then outs &= mid( p.src, run_ + 1, p.i - run_ )
+            p.i += 1
+            return TRUE
+        elseif( c = 92 ) then
+            if( p.i > run_ ) then outs &= mid( p.src, run_ + 1, p.i - run_ )
+            if( JrEscape_( p, outs ) = FALSE ) then return FALSE
+            run_ = p.i
+        elseif( c < 32 ) then
+            return JrFail_( p, JSON_SYNTAX, "control character in string" )
+        elseif( ( c >= &hD800 ) andalso ( c <= &hDFFF ) ) then
+            dim as int32 nx = JrCh_( p, p.i + 1 )
+            if( ( c <= &hDBFF ) andalso ( nx >= &hDC00 ) andalso ( nx <= &hDFFF ) ) then
+                p.i += 2
+            else
+                if( p.i > run_ ) then outs &= mid( p.src, run_ + 1, p.i - run_ )
+                if( JrLone_( p, outs, p.i ) = FALSE ) then return FALSE
+                p.i += 1
+                run_ = p.i
+            end if
+        else
+            p.i += 1
+        end if
+    loop
+end function
+
+'' -------------------------------------------------------------- numbers and words
+
+function JrIsDigit_( byval c as int32 ) as boolean
+    return ( c >= 48 ) andalso ( c <= 57 )
+end function
+
+'' -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?
+function JrNumber_( byref p as JsonReader_, byref v as JsonValue ) as boolean
+    dim as int32 st = p.i
+    dim as boolean neg = ( JrCh_( p, p.i ) = 45 )
+    if( neg ) then p.i += 1
+    if( JrIsDigit_( JrCh_( p, p.i ) ) = FALSE ) then return JrExpected_( p, "a digit after '-'" )
+    if( p.src[p.i] = 48 ) then
+        p.i += 1
+        if( JrIsDigit_( JrCh_( p, p.i ) ) ) then return JrFail_( p, JSON_SYNTAX, "leading zero", st )
+    else
+        while( JrIsDigit_( JrCh_( p, p.i ) ) )
+            p.i += 1
+        wend
+    end if
+    dim as int32 intEnd = p.i
+    dim as boolean isFloat = FALSE
+    if( JrCh_( p, p.i ) = 46 ) then
+        p.i += 1
+        if( JrIsDigit_( JrCh_( p, p.i ) ) = FALSE ) then return JrExpected_( p, "a digit after '.'" )
+        while( JrIsDigit_( JrCh_( p, p.i ) ) )
+            p.i += 1
+        wend
+        isFloat = TRUE
+    end if
+    dim as int32 c = JrCh_( p, p.i )
+    if( ( c = 101 ) orelse ( c = 69 ) ) then
+        p.i += 1
+        c = JrCh_( p, p.i )
+        if( ( c = 43 ) orelse ( c = 45 ) ) then p.i += 1
+        if( JrIsDigit_( JrCh_( p, p.i ) ) = FALSE ) then return JrExpected_( p, "a digit in the exponent" )
+        while( JrIsDigit_( JrCh_( p, p.i ) ) )
+            p.i += 1
+        wend
+        isFloat = TRUE
+    end if
+    dim as string num = mid( p.src, st + 1, p.i - st )
+    if( isFloat = FALSE ) then
+        dim as uint64 acc = 0
+        dim as uint64 lim = iif( neg, &h8000000000000000ull, &h7FFFFFFFFFFFFFFFull )
+        dim as boolean fits = TRUE
+        for k as int32 = iif( neg, st + 1, st ) to intEnd - 1
+            dim as int32 d = p.src[k] - 48
+            if( acc > ( lim - d ) \ 10 ) then
+                fits = FALSE
+                exit for
+            end if
+            acc = acc * 10 + d
+        next
+        if( fits ) then
+            v.hKind = JSON_INT
+            if( neg ) then v.hInt = -clngint( acc - 1 ) - 1 else v.hInt = clngint( acc )
+            return TRUE
+        end if
+        '' Past int64: a float that keeps its digits, for AsUInt and for writing back.
+        v.hKind = JSON_FLOAT
+        v.hFlt = json_strtod_( strptr( num ), 0 )
+        v.hStr = num
+        return TRUE
+    end if
+    dim as float64 d = json_strtod_( strptr( num ), 0 )
+    if( ( d <> 0 ) andalso ( d * 0 <> 0 ) ) then return JrFail_( p, JSON_NUMBER_RANGE, num, st )
+    v.hKind = JSON_FLOAT
+    v.hFlt = d
+    return TRUE
+end function
+
+'' 'true', 'false' or 'null' at the cursor, spelled exactly.
+function JrWord_( byref p as JsonReader_, byref w as const string ) as boolean
+    for k as int32 = 0 to len( w ) - 1
+        dim as int32 c = JrCh_( p, p.i + k )
+        if( c <> w[k] ) then
+            if( c = -1 ) then return JrFail_( p, JSON_UNEXPECTED_END, "expected '" & w & "'" )
+            return JrFail_( p, JSON_SYNTAX, "expected a value" )
+        end if
+    next
+    p.i += len( w )
+    return TRUE
+end function
+
+'' -------------------------------------------------------------- arrays, objects, values
+
+declare function JrValue_( byref p as JsonReader_, byref v as JsonValue ) as boolean
+
+function JrDeeper_( byref p as JsonReader_ ) as boolean
+    if( p.depth >= p.opts.MaxDepth ) then return JrFail_( p, JSON_TOO_DEEP, "more than " & p.opts.MaxDepth & " levels" )
+    p.depth += 1
+    return TRUE
+end function
+
+function JrArray_( byref p as JsonReader_, byref v as JsonValue ) as boolean
+    if( JrDeeper_( p ) = FALSE ) then return FALSE
+    v.hKind = JSON_ARRAY
+    p.i += 1
+    if( JrWs_( p ) = FALSE ) then return FALSE
+    if( JrCh_( p, p.i ) = 93 ) then
+        p.i += 1
+        p.depth -= 1
+        return TRUE
+    end if
+    do
+        dim as JsonValue ptr e = new JsonValue( )
+        if( JrValue_( p, *e ) = FALSE ) then
+            delete e
+            return FALSE
+        end if
+        v.Adopt_( "", e )
+        if( JrWs_( p ) = FALSE ) then return FALSE
+        dim as int32 c = JrCh_( p, p.i )
+        if( c = 44 ) then
+            p.i += 1
+            if( JrWs_( p ) = FALSE ) then return FALSE
+            if( p.opts.AllowTrailingCommas andalso ( JrCh_( p, p.i ) = 93 ) ) then
+                p.i += 1
+                exit do
+            end if
+        elseif( c = 93 ) then
+            p.i += 1
+            exit do
+        else
+            return JrExpected_( p, "',' or ']'" )
+        end if
+    loop
+    p.depth -= 1
+    return TRUE
+end function
+
+function JrObject_( byref p as JsonReader_, byref v as JsonValue ) as boolean
+    if( JrDeeper_( p ) = FALSE ) then return FALSE
+    v.hKind = JSON_OBJECT
+    p.i += 1
+    if( JrWs_( p ) = FALSE ) then return FALSE
+    if( JrCh_( p, p.i ) = 125 ) then
+        p.i += 1
+        p.depth -= 1
+        return TRUE
+    end if
+    do
+        if( JrCh_( p, p.i ) <> 34 ) then return JrExpected_( p, "a string key" )
+        dim as int32 kat = p.i
+        dim as ustring k
+        if( JrString_( p, k ) = FALSE ) then return FALSE
+        if( JrWs_( p ) = FALSE ) then return FALSE
+        if( JrCh_( p, p.i ) <> 58 ) then return JrExpected_( p, "':'" )
+        p.i += 1
+        if( JrWs_( p ) = FALSE ) then return FALSE
+        dim as JsonValue ptr e = new JsonValue( )
+        if( JrValue_( p, *e ) = FALSE ) then
+            delete e
+            return FALSE
+        end if
+        dim as int32 at = v.IndexOf_( k )
+        if( at < 0 ) then
+            v.Adopt_( k, e )
+        else
+            select case p.opts.Duplicates
+            case JSON_DUP_LAST_WINS
+                delete v.hKids[at]
+                e->hKey = k
+                v.hKids[at] = e
+            case JSON_DUP_FIRST_WINS
+                delete e
+            case else
+                delete e
+                return JrFail_( p, JSON_DUPLICATE_KEY, "'" & k & "'", kat )
+            end select
+        end if
+        if( JrWs_( p ) = FALSE ) then return FALSE
+        dim as int32 c = JrCh_( p, p.i )
+        if( c = 44 ) then
+            p.i += 1
+            if( JrWs_( p ) = FALSE ) then return FALSE
+            if( p.opts.AllowTrailingCommas andalso ( JrCh_( p, p.i ) = 125 ) ) then
+                p.i += 1
+                exit do
+            end if
+        elseif( c = 125 ) then
+            p.i += 1
+            exit do
+        else
+            return JrExpected_( p, "',' or '}'" )
+        end if
+    loop
+    p.depth -= 1
+    return TRUE
+end function
+
+function JrValue_( byref p as JsonReader_, byref v as JsonValue ) as boolean
+    dim as int32 c = JrCh_( p, p.i )
+    select case c
+    case 123
+        return JrObject_( p, v )
+    case 91
+        return JrArray_( p, v )
+    case 34
+        v.hKind = JSON_STRING
+        return JrString_( p, v.hStr )
+    case 116
+        if( JrWord_( p, "true" ) = FALSE ) then return FALSE
+        v.hKind = JSON_BOOL
+        v.hBool = TRUE
+        return TRUE
+    case 102
+        if( JrWord_( p, "false" ) = FALSE ) then return FALSE
+        v.hKind = JSON_BOOL
+        v.hBool = FALSE
+        return TRUE
+    case 110
+        return JrWord_( p, "null" )
+    case 45, 48 to 57
+        return JrNumber_( p, v )
+    end select
+    return JrExpected_( p, "a value" )
+end function
+
+'' -------------------------------------------------------------- entry points
+
+'' The text as one JSON value.  A leading U+FEFF is skipped.
+public function Parse( byref text as const ustring, byval opts as ParseOptions = ParseOptions( ) ) as JsonResult
+    dim as JsonReader_ p
+    p.src = text
+    p.n = len( text )
+    p.opts = opts
+    if( ( p.n > 0 ) andalso ( p.src[0] = &hFEFF ) ) then p.i = 1
+    dim as JsonValue v
+    if( JrWs_( p ) andalso JrValue_( p, v ) andalso JrWs_( p ) ) then
+        if( p.i < p.n ) then JrFail_( p, JSON_TRAILING_DATA, "" )
+    end if
+    if( p.failed ) then return Fail( of JsonValue, JsonError )( p.err )
+    return Ok( of JsonValue, JsonError )( v )
+end function
+
+'' UTF-8 bytes, a BOM skipped.  Invalid UTF-8 is JSON_INVALID_UTF8 at its byte, unless
+'' ReplaceInvalidUtf8.
+public function ParseBytes( byref buf as Array( of ubyte ), byval opts as ParseOptions = ParseOptions( ) ) as JsonResult
+    dim as boolean strict = ( opts.ReplaceInvalidUtf8 = FALSE )
+    dim as codec.EncResultText t = codec.DecodeText( buf, codec.Utf8( ), strict )
+    if( t.IsOk( ) = FALSE ) then
+        dim as int32 ofs = t.Failure( ).Position( ) - 1
+        return Fail( of JsonValue, JsonError )( JsonError( JSON_INVALID_UTF8, 0, 0, ofs, "" ) )
+    end if
+    return Parse( t.Value( ), opts )
+end function
+
+'' A UTF-8 file.  A file that cannot be read is JSON_IO, OsCode( ) the fs.FsErrorCode.
+public function ParseFile( byref path as const ustring, byval opts as ParseOptions = ParseOptions( ) ) as JsonResult
+    dim as Array( of ubyte ) b
+    dim as fs.FsResultI64 r = fs.ReadAllBytes( path, b )
+    if( r.IsOk( ) = FALSE ) then return Fail( of JsonValue, JsonError )( JsonIoError_( r.Failure( ) ) )
+    return ParseBytes( b, opts )
+end function

@@ -202,6 +202,7 @@ Every module below is imported as `#import "std/<name>"` and used as `<name>.Som
 | `std/cli` | Command-line parsing: flags, options, commands, generated `--help` | [CLI](Category-CLI) |
 | `std/process` | Running other programs, pipes, exit codes | [Process](Category-Process) |
 | `std/config` | INI and TOML files: read, query, write | [Config](Category-Config) |
+| `std/json` | JSON: read, query, write; types to JSON and back | [JSON](Category-JSON) |
 | `std/net` | IP addresses, host lookup, TCP and UDP sockets, URLs and query strings | [Net](Category-Net) |
 | `std/tls` | TLS client and server streams over any connected stream | [HTTP and TLS](Category-Http) |
 | `std/http` | an HTTP/1.1 client: `http` and `https`, redirects, connection reuse | [HTTP and TLS](Category-Http) |
