@@ -134,7 +134,10 @@ end sub
 '' or implied by a string, destructor-bearing or dynamic-array field, in an array too -- or
 '' one that extends OBJECT (functions/temp-strings.bas). A plain-data UDT, a scalar or a
 '' pointer is still error 272, and so is a UDT with only a copy constructor or 'let'.
-private function PassedByHiddenRef_ ( byref c as Ctx, byval t as TypeId, byval depth as int32 = 0 ) as boolean
+'' With objCounts false the walk asks only "is it destroyed?" -- braceinit.tiko's TKO0657, where
+'' an OBJECT-derived type without a destructor is not (fbc-modern 1.20 takes its brace list).
+function PassedByHiddenRef_ _
+    ( byref c as Ctx, byval t as TypeId, byval depth as int32 = 0, byval objCounts as boolean = true ) as boolean
     if (t = TYPE_NONE) orelse (depth > 16) then return false
     dim as TypeId u = c.types->Unqualify( t )
     if c.types->IsDynArray( u ) then return (depth > 0)
@@ -146,12 +149,12 @@ private function PassedByHiddenRef_ ( byref c as Ctx, byval t as TypeId, byval d
         end select
         return false
     case TK_ARRAY
-        return PassedByHiddenRef_( c, c.types->Inner( u ), depth + 1 )
+        return PassedByHiddenRef_( c, c.types->Inner( u ), depth + 1, objCounts )
     case TK_UDT
     case else
         return false
     end select
-    if ExtendsObject_( c, u ) then return true
+    if objCounts andalso ExtendsObject_( c, u ) then return true
     dim as TypeId b = u
     for g as int32 = 0 to 63
         if b = TYPE_NONE then exit for
@@ -167,7 +170,7 @@ private function PassedByHiddenRef_ ( byref c as Ctx, byval t as TypeId, byval d
                 dim as Symbol ptr f = c.syms->SymbolAt( cur )
                 if f = nullptr then exit while
                 if (f->kind = cast( uint8, SYM_FIELD )) andalso ((f->flags and SYMF_STATIC) = 0) andalso (f->type_ <> u) then
-                    if PassedByHiddenRef_( c, f->type_, depth + 1 ) then return true
+                    if PassedByHiddenRef_( c, f->type_, depth + 1, objCounts ) then return true
                 end if
                 cur = f->nextInScope
             wend

@@ -1,0 +1,10 @@
+'' RUN: a brace list over a type built by a 'zstring ptr' constructor, from 'string * 5' and
+'' 'zstring * 6' elements. Output identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/brace-ctor-strptr-run.bas -o tests/mir/bracectorstrptr.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/bracectorstrptr.exe
+'' RUN: tests/mir/bracectorstrptr.exe
+'' EXPECT-RUN-OUT: z(pq   )z(qq   ) rq   
+'' EXPECT-RUN-OUT: z(ab)z(bb) cb
