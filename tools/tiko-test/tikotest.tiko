@@ -36,6 +36,8 @@
 ''                              (repeatable), IN ORDER: each must appear after the
 ''                              previous one's match, so an initialisation order can be
 ''                              asserted and not only a set of lines
+''     '' EXPECT-RUN-NOT: text      forbidden substring of the program's output, anywhere
+''                              (repeatable) -- a line that must NOT be printed
 ''
 '' STEPS, for what one build cannot show -- a cache that must hit on the second build, and
 '' miss after an edit. They run in the order written, BEFORE the ARGS build, which is the
@@ -144,6 +146,7 @@ type TestCase
     as string runExe
     as int32   runExit       '' EXPECT-RUN-EXIT; 0 when not given
     as Array( of string ) expectRunOut
+    as Array( of string ) expectRunNot   '' EXPECT-RUN-NOT: anywhere in the output fails
     '' 'RUN-LANE: no' -- left out of the --run-args lane, for a program whose output
     '' legitimately depends on the flags (__FB_OPTIMIZE__, undefined behaviour).
     as boolean noLane
@@ -433,6 +436,8 @@ function ParseTest( byval path as string, byref tc as TestCase ) as boolean
             tc.runExit = valint( Trim_( mid( ln, 17 ) ) )
         elseif StartsWith( ln, "EXPECT-RUN-OUT:" ) then
             tc.expectRunOut.Push( Trim_( mid( ln, 16 ) ) )
+        elseif StartsWith( ln, "EXPECT-RUN-NOT:" ) then
+            tc.expectRunNot.Push( Trim_( mid( ln, 16 ) ) )
         elseif StartsWith( ln, "CLEAN:" ) then
             tc.steps.Push( "CLEAN" & chr( 9 ) & Trim_( mid( ln, 7 ) ) )
         elseif StartsWith( ln, "COPY:" ) then
@@ -857,6 +862,12 @@ function CheckRun_ _
             return false
         end if
         from_ = at + len( want )
+    next
+    for each bad as string in tc.expectRunNot
+        if instr( outp, bad ) <> 0 then
+            why = "RUN: output contains: " & bad
+            return false
+        end if
     next
     return true
 end function

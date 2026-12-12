@@ -100,19 +100,24 @@ function tkort_ErrorSetFuncName alias "fb_ErrorSetFuncName" _
 	return old
 end function
 
-'' TIKO'S OWN: THE ADDRESS OF THE TWO NAME SLOTS, mod_name and then fun_name one pointer on
-'' (FB_ERRORCTX, inc/descriptors.ti). -elocation (the compiler's mir/lowerframe.tiko) calls
-'' this once per procedure and saves, sets and restores the names with plain loads and
-'' stores, where it made four calls to the two setters above: the four survived inlining,
-'' and cost 34x on a small call and up to 8x on a Benchmarks Game program (claude-docs
+'' TIKO'S OWN: THE ADDRESS OF THREE SLOTS, one pointer apart (FB_ERRORCTX,
+'' inc/descriptors.ti): mod_name, fun_name, and -etrace's chain head frame_top. The
+'' compiler (mir/lowerframe.tiko) calls this once per procedure and does with plain loads
+'' and stores what was six calls: -elocation's save, set and restore of the names through
+'' the two setters above, and -etrace's tko_FramePush / tko_FramePop (err/trace.tiko).
+'' Those survived inlining, and cost 34x and 16x on a small call (claude-docs
 '' C1PERF-0.2.1). The compiler declares it memory(none), so LLVM merges and hoists it, and
-'' a set-then-restore with nothing reading between them is a dead store. The address is
-'' the same for the life of the thread, which is what makes that true.
+'' a set-then-restore with nothing reading between is a dead store. The address is the
+'' same for the life of the thread, which is what makes that true.
 ''
-'' A context that cannot be made gets a scratch pair rather than null, so the compiler's
+'' ONE ADDRESS FOR ALL THREE, at constant offsets, so LLVM can prove they are distinct:
+'' from two calls it could not, and under -exx -etrace each check's loads kept the other's
+'' stores alive.
+''
+'' A context that cannot be made gets a scratch triple rather than null, so the compiler's
 '' loads and stores need no test; the setters above drop the names in that case anyway.
 function tkort_ErrorNameSlots alias "tko_ErrorNameSlots" ( ) as zstring ptr ptr
-	static as zstring ptr scratch( 0 to 1 )
+	static as zstring ptr scratch( 0 to 2 )
 	dim as FB_ERRORCTX ptr c = hCtx( )
 	if( c = nullptr ) then return @scratch( 0 )
 	return @c->mod_name

@@ -12,17 +12,19 @@ namespace Tko.Mir
 
     '' What a procedure's entry emitted, for its exits to undo.
     type ProcFrame
-        '' -elocation: the module and procedure names were set, through the address of the
-        '' error context's two name slots (tko_ErrorNameSlots), and these hold the values
-        '' they replaced.
+        '' -elocation: the module and procedure names were set, through 'slots' -- the
+        '' address tko_ErrorNameSlots returns, which -etrace's 'top' is two pointers past --
+        '' and these hold the values they replaced.
         as boolean  names
         as MirValue slots
         as MirValue savedMod
         as MirValue savedFun
         '' -etrace: the procedure's frame record (a 40-byte slot, linked into the thread's
-        '' chain), and the Ctx.frameSlot/frameFn it displaced, put back at the end.
+        '' chain through 'top', the address of its head, 'slots' plus two pointers), and the
+        '' Ctx.frameSlot/frameFn it displaced, put back at the end.
         as boolean  traced
         as int32    slot
+        as MirValue top
         as int32    savedSlot
         as MirFunction ptr savedFn
         '' Ctx.tikoChecks as the procedure found it: -eoverflow is off for the toolchain's

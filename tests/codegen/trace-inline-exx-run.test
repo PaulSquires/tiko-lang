@@ -1,0 +1,19 @@
+'' RUN, -exx -etrace -O2: -etrace's push and pop are loads and stores through the
+'' chain head's address, tko_ErrorNameSlots plus two pointers (mir/lowerframe.tiko FrameLink_), so every procedure here is inlined and LLVM deletes the
+'' inlined push/pop pairs. The chain a failure prints must not change: INNER, MIDDLE, OUTER
+'' and module level at the lines they had reached, and NOT TWICE, which returned 1000 times
+'' -- a pop lost to inlining would leave it linked. See the source.
+'' TEST: cli
+'' ARGS: -exx -etrace -O2 -target windows-x86_64 tests/codegen/src/trace-inline.tiko -o tests/codegen/traceinlineexx.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/traceinlineexx.exe
+'' RUN: tests/codegen/traceinlineexx.exe
+'' EXPECT-RUN-EXIT: 5
+'' EXPECT-RUN-OUT: sum 1001000
+'' EXPECT-RUN-OUT: Stack trace (most recent call first):
+'' EXPECT-RUN-OUT: INNER() at line 18 of
+'' EXPECT-RUN-OUT: MIDDLE() at line 22 of
+'' EXPECT-RUN-OUT: OUTER() at line 26 of
+'' EXPECT-RUN-OUT: (module level) at line 34 of
+'' EXPECT-RUN-NOT: TWICE

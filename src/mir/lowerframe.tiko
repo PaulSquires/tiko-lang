@@ -36,8 +36,11 @@
 ''
 '' -etrace (tiko's own; fbc has nothing like it) KEEPS A RECORD ON THE PROCEDURE'S STACK --
 '' lib/rt/src/err/trace.tiko's TKORT_FRAME, 40 bytes: the previous record, the procedure's
-'' name, its file, the line it is at, and the error context tko_FramePush found -- linked into the thread's chain by tko_FramePush at
-'' entry and out by tko_FramePop before every 'ret'. Every statement stores its line and file
+'' name, its file, the line it is at -- linked into the thread's chain at entry and out
+'' before every 'ret' with loads and stores through the head's address, tko_ErrorNameSlots
+'' plus two pointers
+'' (FrameLink_), where it was two calls, tko_FramePush and tko_FramePop, that survived
+'' inlining: 16x on a small call (claude-docs C1PERF-0.2.1). Every statement stores its line and file
 '' into it (FrameLine_), so when the program dies the runtime prints each frame with the line
 '' it had reached: the call's line in a caller, the failing statement's in the last one.
 '' The file is stored with the line, so a statement from an #include names its own file.
@@ -110,10 +113,33 @@ private sub StoreField_( byref c as Ctx, byval slot as int32, byval off as int32
     Emit( c, st )
 end sub
 
-private sub FrameCall_( byref c as Ctx, byval r as RtlId, byval slot as int32 )
-    dim as containers.Array( of uint32 ) a
-    a.Push( cast( uint32, MV_LOCAL ) ) : a.Push( cast( uint32, slot ) )
-    EmitRtl( c, r, a )
+'' -etrace's LINK: at entry ('push') the record's prev takes the head and the record becomes
+'' the head; before a 'ret' the record's prev is the head again. Reloaded from the record,
+'' not carried in a register, so it is right after an ON ERROR setjmp too; LLVM forwards
+'' the load. tko_ErrorNameSlots is declared memory(none) (codegen RtlDeclAttrs), so in an
+'' inlined callee with no call inside, the push's store is overwritten by the pop's with
+'' nothing reading it, the record no longer escapes, and every store to it goes.
+private sub FrameLink_( byref c as Ctx, byref top as MirValue, byval slot as int32, byval push as boolean )
+    dim as MirValue rec
+    rec.kind = cast( uint8, MV_LOCAL )
+    rec.ty = cast( uint8, MT_PTR )
+    rec.id = slot
+    dim as MirInst ld
+    ld.op = cast( uint16, M_LOAD )
+    ld.ty = cast( uint8, MT_PTR )
+    if push then ld.a = top else ld.a = rec   '' the head, or the record's prev (offset 0)
+    dim as MirValue v = Emit( c, ld )
+    dim as MirInst st
+    st.op = cast( uint16, M_STORE )
+    st.ty = cast( uint8, MT_VOID )
+    if push then
+        st.a = rec : st.b = v
+        Emit( c, st )
+        st.a = top : st.b = rec
+    else
+        st.a = top : st.b = v
+    end if
+    Emit( c, st )
 end sub
 
 '' -elocation's NAME SLOT k (0 the module, 1 the procedure) of the error context: its old
@@ -184,6 +210,17 @@ sub BeginProcFrame_ _
     end if
 
     fr.traced = ((c.tikoChecks and 2) <> 0)   '' -etrace
+    fr.names = ((c.errFlags and 256) <> 0)    '' -elocation, in -exx
+    '' ONE tko_ErrorNameSlots FOR BOTH: the names at 0 and 1 pointer, the trace chain's head at
+    '' 2. Constant offsets from one address are what let LLVM prove the three distinct; from
+    '' two calls it could not, and each check's loads kept the other's stores alive.
+    if fr.traced orelse fr.names then
+        dim as containers.Array( of uint32 ) none_
+        fr.slots = EmitRtl( c, RTL_ERROR_NAME_SLOTS, none_ )
+        if fr.slots.kind = cast( uint8, MV_NONE ) then
+            fr.traced = false : fr.names = false
+        end if
+    end if
     if fr.traced then
         fr.savedSlot = c.frameSlot : fr.savedFn = c.frameFn
         fr.slot = NewTempLocal( c, MT_AGG, 40 )
@@ -192,21 +229,20 @@ sub BeginProcFrame_ _
         StoreField_( c, fr.slot, 8, LowerTextAddr( c, funName ) )
         StoreField_( c, fr.slot, 16, LowerTextAddr( c, fname ) )
         StoreField_( c, fr.slot, 24, ConstInt( c, ln, MT_I32 ) )
-        FrameCall_( c, RTL_FRAME_PUSH, fr.slot )
+        dim as MirInst fa
+        fa.op = cast( uint16, M_FIELD_ADDR )
+        fa.ty = cast( uint8, MT_PTR )
+        fa.a = fr.slots
+        fa.imm = 2 * (c.types->target.pointerBits \ 8)
+        fr.top = Emit( c, fa )
+        FrameLink_( c, fr.top, fr.slot, true )
         c.frameSlot = fr.slot : c.frameFn = c.f
     end if
 
-    fr.names = ((c.errFlags and 256) <> 0)   '' -elocation, in -exx
     if fr.names then
-        dim as containers.Array( of uint32 ) none_
-        fr.slots = EmitRtl( c, RTL_ERROR_NAME_SLOTS, none_ )
-        if fr.slots.kind = cast( uint8, MV_NONE ) then
-            fr.names = false
-        else
-            dim as Tko.DecodedLoc pfd = c.srcMgr->Decode( c.ast->Loc( loc ) )
-            fr.savedMod = NameSlot_( c, fr.slots, 0, LowerTextAddr( c, c.srcMgr->PathOf( pfd.file ) ) )
-            fr.savedFun = NameSlot_( c, fr.slots, 1, LowerTextAddr( c, funName ) )
-        end if
+        dim as Tko.DecodedLoc pfd = c.srcMgr->Decode( c.ast->Loc( loc ) )
+        fr.savedMod = NameSlot_( c, fr.slots, 0, LowerTextAddr( c, c.srcMgr->PathOf( pfd.file ) ) )
+        fr.savedFun = NameSlot_( c, fr.slots, 1, LowerTextAddr( c, funName ) )
     end if
     BeginCleanFrame_( c, fr )   '' -fcleanup-on-error: lowercleanerr.tiko
 end sub
@@ -233,7 +269,7 @@ sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
             dim as uint8 tm = c.f->blocks[bi].term
             if (tm = cast( uint8, MTERM_RET )) orelse ((bi = nb - 1) andalso (tm = cast( uint8, MTERM_NONE ))) then
                 c.curBlock = bi
-                FrameCall_( c, RTL_FRAME_POP, fr.slot )
+                FrameLink_( c, fr.top, fr.slot, false )
             end if
         next
         c.curBlock = savedBlk
