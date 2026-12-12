@@ -215,9 +215,14 @@ function ReadTextFile( byval path as string ) as string
     return r.Value( )
 end function
 
-sub WriteTextFile( byval path as string, byval content as string )
-    WriteAllText( path, content )
-end sub
+'' False, with why, when the file could not be written -- a WRITE step's input or an --accept
+'' golden is then a failure, not a test that runs against what was there before.
+function WriteTextFile( byval path as string, byval content as string, byref why as string ) as boolean
+    dim as FsResultBool r = WriteAllText( path, content )
+    if r.IsOk( ) then return true
+    why = "could not write " & path & ": " & r.Failure( ).Message( )
+    return false
+end function
 
 '' Normalise line endings so a golden written on one platform matches on the other.
 ''
@@ -859,78 +864,7 @@ declare function CheckOne_ _
     ( byref tc as TestCase, byref opts as Options, byval tgt as string, _
       byval rc as int32, byref outText as string, byref why as string ) as boolean
 
-'' THE STEPS, in order (see the header). False, with why, at the first that fails.
-function RunSteps_ _
-    ( byref tc as TestCase, byref opts as Options, byval tgt as string, _
-      byref why as string, byval slotId as int32 ) as boolean
-
-    dim as string outText = ""
-    dim as int32 n = 0
-    '' A STEP's required exit status, 0 unless a STEP-EXIT just before it said otherwise:
-    '' 'tiko c2t' exits 2 for a translation with TODOs, and a test compiles that output next.
-    dim as int32 stepWant = 0
-    for each st as string in tc.steps
-        dim as int32 tb = instr( st, chr( 9 ) )
-        dim as string kind = left( st, tb - 1 )
-        dim as string rest = mid( st, tb + 1 )
-        select case kind
-        case "CLEAN"
-            '' EMPTY, not absent: tiko writes into an -o directory, it does not make one.
-            if fs.IsDir( rest ) then fs.RemoveDirAll( rest )
-            if fs.IsDir( rest ) then
-                why = "CLEAN: could not remove " & rest
-                return false
-            end if
-            fs.CreateDirAll( rest )
-        case "COPY"
-            dim as int32 ar = instr( rest, "=>" )
-            if ar = 0 then
-                why = "COPY: no '=>' in " & rest
-                return false
-            end if
-            dim as string src = Trim_( left( rest, ar - 1 ) )
-            dim as string dst = Trim_( mid( rest, ar + 2 ) )
-            if fs.IsDir( src ) then
-                fs.CreateDirAll( dst )
-                fs.CopyDir( src, dst )
-            else
-                fs.CopyFile( src, dst, true )
-            end if
-            if FileExists_( dst ) = false andalso fs.IsDir( dst ) = false then
-                why = "COPY: nothing at " & dst
-                return false
-            end if
-        case "WRITE"
-            dim as int32 sp = instr( rest, "::" )
-            if sp = 0 then
-                why = "WRITE: no '::' in " & rest
-                return false
-            end if
-            WriteTextFile( Trim_( left( rest, sp - 1 ) ), Unescape_( Trim_( mid( rest, sp + 2 ) ) ) )
-        case "STEP-EXIT"
-            stepWant = valint( rest )
-        case "STEP"
-            n += 1
-            dim as int32 rc = RunTko( opts.tikoPath, WithTarget_( tgt, rest ), outText, slotId )
-            if rc <> stepWant then
-                why = "STEP " & n & " exited " & rc & ", expected " & stepWant & ":" & chr( 10 ) & outText
-                return false
-            end if
-            stepWant = 0
-        case "STEP-OUT"
-            if instr( outText, rest ) = 0 then
-                why = "STEP " & n & " output does not contain: " & rest & chr( 10 ) & outText
-                return false
-            end if
-        case "STEP-NOT"
-            if instr( outText, rest ) > 0 then
-                why = "STEP " & n & " output contains: " & rest & chr( 10 ) & outText
-                return false
-            end if
-        end select
-    next
-    return true
-end function
+#include once "steps.tiko"
 
 '' SET AN ENVIRONMENT VARIABLE FROM A STRING THAT OUTLIVES THE PROCESS. fbc's setenviron
 '' is putenv on Linux, and putenv KEEPS THE POINTER: handed a loop copy or a 'left( e, eq )'
@@ -1212,7 +1146,10 @@ function CheckOne_ _
                 tc.acceptedShared = outText
                 tc.acceptedSet = true
             end if
-            WriteTextFile( gpath, outText )
+            if WriteTextFile( gpath, outText, why ) = false then
+                why = "--accept: " & why
+                return false
+            end if
         else
             dim as string want = NormalizeEol( ReadTextFile( gpath ) )
             if NormalizeSkipSites( want ) <> NormalizeSkipSites( outText ) then
