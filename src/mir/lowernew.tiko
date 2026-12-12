@@ -606,6 +606,7 @@ function LowerNew_ _
         placeZero = noCtor
     end if
     dim as containers.Array( of uint32 ) cargs
+    dim as int32 sbMark = c.strTemps.Count   '' a 'string * N' argument's copy-back (LowerConvCtorInit_)
     if (ctor <> Tko.SYMBOL_NONE) andalso (isPlace = false) then
         '' THE ARGUMENTS BEFORE THE BRANCH. fbc evaluates them where the 'new' is
         '' written, not inside the null-guarded arm -- which matters the moment one has
@@ -649,6 +650,7 @@ function LowerNew_ _
         end if
         if ctor <> Tko.SYMBOL_NONE then
             EmitStructorCall( c, ctor, -1, @pv, @cargs )
+            FlushStrCopyBacks( c, sbMark )
         elseif implCopy then
             CallImplicitCopy_( c, el, pv, copySrc )
         elseif upCopy then

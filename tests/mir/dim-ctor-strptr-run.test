@@ -1,0 +1,16 @@
+'' RUN: a 'string * N' / 'wstring * N' for a 'zstring ptr' constructor through 'dim', 'new',
+'' 'T( x )' and a UDT argument (mir/lowerctor.tiko CtorArgValue_ -> PropPtrStrArg_; the copy-back
+'' right after the call). Output identical to fbc-modern 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/dim-ctor-strptr-run.bas -o tests/mir/dimctorstrptr.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/dimctorstrptr.exe
+'' RUN: tests/mir/dimctorstrptr.exe
+'' EXPECT-RUN-OUT: z(pq   )5 z(kl)2 Mq   |kl|
+'' EXPECT-RUN-OUT: z(rst  )5 z(Mst  )5
+'' EXPECT-RUN-OUT: z(uv   )5 z(mno)3 Mv   |mno|
+'' EXPECT-RUN-OUT: z(wx   )5 Mx   |z(ef)2
+'' EXPECT-RUN-OUT: z(Mq   )5 z(gh)2 z(Mst  )5 z(gh)2 Mq   |Mst  |
+'' EXPECT-RUN-OUT: w(Mv   )5 Mv   |
+'' EXPECT-RUN-OUT: z(ab  )4 z(cd)2 Mb  |cd|
