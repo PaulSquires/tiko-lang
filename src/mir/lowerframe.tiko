@@ -6,15 +6,21 @@
 ''
 '' -exx NAMES THE PROCEDURE IN A RUNTIME ABORT, and without this the slot was empty:
 '' fbc says 'at line 4 of oob.bas::TOUCHIT()' where this said 'of oob.bas()'.
-'' lowerboundchk.tiko records why it was left alone -- setting the name at module
-'' level only is the cheap half and makes every check inside a SUB report
-'' {MODLEVEL}, a name that is wrong rather than missing -- and says the save/restore
-'' pair belongs with the procedure lowering. This is that pair.
+'' Setting the name at module level only is the cheap half and makes every check
+'' inside a SUB report {MODLEVEL}, a name that is wrong rather than missing; the
+'' save/restore pair belongs with the procedure lowering, and this is that pair.
 ''
 '' SAVE AND RESTORE, because the name is GLOBAL STATE. fbc keeps the previous value
 '' in a local and puts it back on the way out; setting without restoring would leave
 '' a returned-from procedure's name in place for everything after it, which is the
 '' same 'wrong rather than missing' failure from the other direction.
+''
+'' LOADS AND STORES, NOT fbc's CALLS (NameSlot_). fbc calls fb_ErrorSetModName and
+'' fb_ErrorSetFuncName at entry and again at exit; four opaque calls a procedure that
+'' survived inlining cost 34x on a small call and up to 8x on a Benchmarks Game program
+'' (claude-docs C1PERF-0.2.1). tiko asks tko_ErrorNameSlots once for the address of the
+'' same two slots and saves, sets and restores them itself. What a program sees -- the
+'' abort's names, erfn( ), ermn( ) -- is the same state, kept the same way.
 ''
 '' -exx ONLY. Measured across the whole family: '-e', '-ex' and no flag at all emit
 '' none of this, and only '-exx' does.
@@ -110,6 +116,41 @@ private sub FrameCall_( byref c as Ctx, byval r as RtlId, byval slot as int32 )
     EmitRtl( c, r, a )
 end sub
 
+'' -elocation's NAME SLOT k (0 the module, 1 the procedure) of the error context: its old
+'' value loaded when 'keep' says so, then v stored over it. Plain memory, where it was
+'' fb_ErrorSetModName / fb_ErrorSetFuncName -- four opaque calls a procedure that survived
+'' inlining and cost 34x on a small call (claude-docs C1PERF-0.2.1). tko_ErrorNameSlots is
+'' declared memory(none) (codegen RtlDeclAttrs), so LLVM merges and hoists it, and an
+'' inlined callee's set-then-restore with nothing reading between is a dead store.
+private function NameSlot_ _
+    ( byref c as Ctx, byref slots as MirValue, byval k as int32, byref v as MirValue, _
+      byval keep as boolean = true ) as MirValue
+    dim as MirValue addr = slots
+    if k <> 0 then
+        dim as MirInst fa
+        fa.op = cast( uint16, M_FIELD_ADDR )
+        fa.ty = cast( uint8, MT_PTR )
+        fa.a = slots
+        fa.imm = k * (c.types->target.pointerBits \ 8)
+        addr = Emit( c, fa )
+    end if
+    dim as MirValue old
+    if keep then
+        dim as MirInst ld
+        ld.op = cast( uint16, M_LOAD )
+        ld.ty = cast( uint8, MT_PTR )
+        ld.a = addr
+        old = Emit( c, ld )
+    end if
+    dim as MirInst st
+    st.op = cast( uint16, M_STORE )
+    st.ty = cast( uint8, MT_VOID )
+    st.a = addr
+    st.b = v
+    Emit( c, st )
+    return old
+end function
+
 sub FrameLine_( byref c as Ctx, byval id as Tko.NodeId )
     if (c.frameFn = nullptr) orelse (c.frameFn <> c.f) then return
     if c.curBlock < 0 then return
@@ -157,15 +198,15 @@ sub BeginProcFrame_ _
 
     fr.names = ((c.errFlags and 256) <> 0)   '' -elocation, in -exx
     if fr.names then
-        dim as Tko.DecodedLoc pfd = c.srcMgr->Decode( c.ast->Loc( loc ) )
-        dim as containers.Array( of uint32 ) ma
-        dim as MirValue mv = LowerTextAddr( c, c.srcMgr->PathOf( pfd.file ) )
-        ma.Push( cast( uint32, mv.kind ) ) : ma.Push( cast( uint32, mv.id ) )
-        fr.savedMod = EmitRtl( c, RTL_ERROR_SET_MOD_NAME, ma )
-        dim as containers.Array( of uint32 ) fa
-        dim as MirValue fv = LowerTextAddr( c, funName )
-        fa.Push( cast( uint32, fv.kind ) ) : fa.Push( cast( uint32, fv.id ) )
-        fr.savedFun = EmitRtl( c, RTL_ERROR_SET_FUNC_NAME, fa )
+        dim as containers.Array( of uint32 ) none_
+        fr.slots = EmitRtl( c, RTL_ERROR_NAME_SLOTS, none_ )
+        if fr.slots.kind = cast( uint8, MV_NONE ) then
+            fr.names = false
+        else
+            dim as Tko.DecodedLoc pfd = c.srcMgr->Decode( c.ast->Loc( loc ) )
+            fr.savedMod = NameSlot_( c, fr.slots, 0, LowerTextAddr( c, c.srcMgr->PathOf( pfd.file ) ) )
+            fr.savedFun = NameSlot_( c, fr.slots, 1, LowerTextAddr( c, funName ) )
+        end if
     end if
     BeginCleanFrame_( c, fr )   '' -fcleanup-on-error: lowercleanerr.tiko
 end sub
@@ -203,14 +244,8 @@ sub EndProcFrame_( byref c as Ctx, byref fr as ProcFrame )
     for bi as int32 = 0 to c.f->blocks.Count - 1
         if c.f->blocks[bi].term <> cast( uint8, MTERM_RET ) then continue for
         c.curBlock = bi
-        dim as containers.Array( of uint32 ) ra
-        ra.Push( cast( uint32, fr.savedFun.kind ) )
-        ra.Push( cast( uint32, fr.savedFun.id ) )
-        EmitRtl( c, RTL_ERROR_SET_FUNC_NAME, ra )
-        dim as containers.Array( of uint32 ) rb
-        rb.Push( cast( uint32, fr.savedMod.kind ) )
-        rb.Push( cast( uint32, fr.savedMod.id ) )
-        EmitRtl( c, RTL_ERROR_SET_MOD_NAME, rb )
+        NameSlot_( c, fr.slots, 1, fr.savedFun, false )
+        NameSlot_( c, fr.slots, 0, fr.savedMod, false )
     next
     c.curBlock = savedCurBlk
 end sub

@@ -1,4 +1,4 @@
-'' getset.tiko -- the error-context accessors (error_getset.o, 7 entry points).
+'' getset.tiko -- the error-context accessors (error_getset.o, 7 entry points, and tiko's tko_ErrorNameSlots).
 ''
 '' A different subsystem from the string work, and it brings in a mechanism none
 '' of the earlier modules touched: the per-thread context. FB_TLSGETCTX(ERROR)
@@ -98,6 +98,24 @@ function tkort_ErrorSetFuncName alias "fb_ErrorSetFuncName" _
 	dim as zstring ptr old = c->fun_name
 	c->fun_name = funcname
 	return old
+end function
+
+'' TIKO'S OWN: THE ADDRESS OF THE TWO NAME SLOTS, mod_name and then fun_name one pointer on
+'' (FB_ERRORCTX, inc/descriptors.ti). -elocation (the compiler's mir/lowerframe.tiko) calls
+'' this once per procedure and saves, sets and restores the names with plain loads and
+'' stores, where it made four calls to the two setters above: the four survived inlining,
+'' and cost 34x on a small call and up to 8x on a Benchmarks Game program (claude-docs
+'' C1PERF-0.2.1). The compiler declares it memory(none), so LLVM merges and hoists it, and
+'' a set-then-restore with nothing reading between them is a dead store. The address is
+'' the same for the life of the thread, which is what makes that true.
+''
+'' A context that cannot be made gets a scratch pair rather than null, so the compiler's
+'' loads and stores need no test; the setters above drop the names in that case anyway.
+function tkort_ErrorNameSlots alias "tko_ErrorNameSlots" ( ) as zstring ptr ptr
+	static as zstring ptr scratch( 0 to 1 )
+	dim as FB_ERRORCTX ptr c = hCtx( )
+	if( c = nullptr ) then return @scratch( 0 )
+	return @c->mod_name
 end function
 
 end extern

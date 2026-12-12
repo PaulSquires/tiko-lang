@@ -125,4 +125,19 @@ function DeclareUnknownVtableSlots _
     return decls
 end function
 
+'' 'returns_twice' ON setjmp: it stops LLVM treating the second return as unreachable and
+'' sinking work across the call. Read off clang's own _setjmp declaration; see LowerOnError_
+'' for why tiko calls setjmp at all.
+''
+'' 'memory(none)' ON tko_ErrorNameSlots, -elocation's one call per procedure (mir/lowerframe.tiko):
+'' the address it returns is the same for the life of the thread, and making the context on
+'' first use is not memory the program can see. It lets LLVM merge the calls in a function and
+'' hoist one out of a loop an inlined callee left it in, and then the callee's set-then-restore
+'' of the names is a dead store. Without it the call stayed in every inlined body.
+function RtlDeclAttrs( byref dn as string ) as string
+    if (dn = "_setjmp") orelse (dn = "__intrinsic_setjmp") then return " returns_twice"
+    if dn = "tko_ErrorNameSlots" then return " nounwind willreturn memory(none)"
+    return ""
+end function
+
 end namespace

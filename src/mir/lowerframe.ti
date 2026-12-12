@@ -12,9 +12,11 @@ namespace Tko.Mir
 
     '' What a procedure's entry emitted, for its exits to undo.
     type ProcFrame
-        '' -elocation: the module and procedure names were set, and these hold the
-        '' values they replaced.
+        '' -elocation: the module and procedure names were set, through the address of the
+        '' error context's two name slots (tko_ErrorNameSlots), and these hold the values
+        '' they replaced.
         as boolean  names
+        as MirValue slots
         as MirValue savedMod
         as MirValue savedFun
         '' -etrace: the procedure's frame record (a 40-byte slot, linked into the thread's

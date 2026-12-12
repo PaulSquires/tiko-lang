@@ -1162,12 +1162,8 @@ private sub EmitFunction( byref e as EmitCtx, byval f as MirFunction ptr )
     end if
 
     if f->isDefinition = false then
-        '' 'returns_twice' ON setjmp AND NOWHERE ELSE: it stops LLVM treating the second
-        '' return as unreachable and sinking work across the call. Read off clang's own
-        '' _setjmp declaration; see LowerOnError_ for why tiko calls setjmp at all.
-        dim as string extra = ""
-        dim as string dn = e.names->Spelling( f->name )
-        if (dn = "_setjmp") orelse (dn = "__intrinsic_setjmp") then extra = " returns_twice"
+        '' returns_twice on setjmp, memory(none) on tko_ErrorNameSlots: llvmrefs.tiko.
+        dim as string extra = RtlDeclAttrs( e.names->Spelling( f->name ) )
         e.outp += "declare " & RetExtAttr( *e.tgt, f ) & ret & " " & GlobalName( e, f->name ) & _
                   "(" & ParamList( e, f, false ) & ")" & extra & chr( 10 )
         return

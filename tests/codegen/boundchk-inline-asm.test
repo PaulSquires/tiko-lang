@@ -1,0 +1,13 @@
+'' -exx's bounds checks are an INLINE COMPARE with the runtime call on the failure path only
+'' (mir/lowerboundchk.tiko), so at -O2 a check LLVM can prove is deleted: neither form of
+'' the call is left in a program whose every subscript is provably in range. When the call
+'' was made on every access (C1PERF-0.2.1, claude-docs), it stayed in every loop, and
+'' -earray cost 6-11x in an -O2 array loop. boundchk-on.test keeps the call where the index
+'' is not known.
+'' TEST: cli
+'' CLEAN: build/.bci
+'' ARGS: -exx -target windows-x86_64 -O2 --emit-asm tests/codegen/src/boundchk-proven.bas -o build/.bci/proven.s
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.bci/proven.s :: fb_PrintLongint
+'' EXPECT-FILE-NOT-HAS: build/.bci/proven.s :: fb_ArraySngBoundChkEx
+'' EXPECT-FILE-NOT-HAS: build/.bci/proven.s :: fb_ArrayBoundChkEx
