@@ -10,6 +10,7 @@
 #include once "mir/lowerexpr.ti"
 #include once "mir/lowerstore.ti"
 #include once "mir/rtl.ti"
+#include once "mir/lowerstruct.ti"
 
 namespace Tko.Mir
 
@@ -39,6 +40,73 @@ private function ArrayNameOf_( byref c as Ctx, byval target as Tko.NodeId ) as s
     return ucase( c.names->Spelling( ip->name ) )
 end function
 
+'' THE CHECK IS A COMPARE; THE RUNTIME IS ITS FAILURE PATH (C1PERF-0.2.1, claude-docs).
+''
+'' Every check below used to CALL the runtime on every access, as fbc's C does. The call
+'' is opaque to LLVM -- it may read or write anything -- so a check it could prove (a loop
+'' over 0 to 4095 on 'a( 0 to 4095 )') stayed, nothing hoisted past it, and no loop with a
+'' subscript vectorised: -earray measured 6-11x in an -O2 array loop, -exx up to 20x.
+''
+'' THE RUNTIME'S CHECKS ARE PURE (lib/rt/src/array/boundchk.tiko): on success they return
+'' null and touch nothing. So the same predicate, tested inline, decides whether to call
+'' at all, and the call -- made exactly as before, with the same arguments -- runs only
+'' when the index is out. The message, the exit code and an ON ERROR handler's jump are
+'' the runtime's, unchanged; lowerslice.tiko's RangeFail_ is the same shape.
+
+'' a <op> b, as the integer flag MTERM_CONDBR branches on.
+private function Cmp_ _
+    ( byref c as Ctx, byval op as MirOp, byref a as MirValue, byref b as MirValue ) as MirValue
+    dim as MirInst ci
+    ci.op = cast( uint16, op )
+    ci.ty = cast( uint8, MT_I8 )
+    ci.a = a
+    ci.b = b
+    return Emit( c, ci )
+end function
+
+'' THE FAILURE PATH, in the block that is current (the caller's failB): the runtime's
+'' call, then a jump straight through what it hands back. No null test, as RangeFail_
+'' (lowerslice.tiko) has none: called only once the index is known to be out, the check
+'' returns only the ON ERROR handler's address (lib/rt/src/err/throw.tiko) -- with no
+'' handler it aborts, and toward an armed one it longjmps. ResolveErrorJumps_ wires the
+'' branch to this procedure's handlers or makes it 'unreachable', and the 'unreachable'
+'' is what lets LLVM see the failure path never comes back: the loads a loop's check
+'' reads are then hoisted out of it. Continues in contB, created after failB.
+private sub FailPath_ _
+    ( byref c as Ctx, byval contB as int32, byval rid as RtlId, _
+      byref args as containers.Array( of uint32 ) )
+    dim as MirValue r = EmitRtl( c, rid, args )
+    if r.kind = cast( uint8, MV_NONE ) then
+        Terminate( c, MTERM_UNREACHABLE, -1, -1, NoVal( ) )
+    else
+        c.errIndirectBlocks.Push( cast( uint32, c.curBlock ) )
+        Terminate( c, MTERM_INDIRECTBR, -1, -1, r )
+    end if
+    c.curBlock = contB
+end sub
+
+'' THE ARGUMENTS EVERY BOUNDS CALL ENDS WITH: line, file, the array's name. Lowered in the
+'' failure block, so the hot path carries none of them.
+private sub PushWhere_ _
+    ( byref c as Ctx, byref a as containers.Array( of uint32 ), byval id as Tko.NodeId, _
+      byval target as Tko.NodeId )
+    dim as Tko.DecodedLoc fd = c.srcMgr->Decode( c.ast->Loc( id ) )
+    PushArg_( a, ConstInt( c, fd.lineNo, MT_I32 ) )
+    PushArg_( a, LowerTextAddr( c, c.srcMgr->PathOf( fd.file ) ) )
+    PushArg_( a, LowerTextAddr( c, ArrayNameOf_( c, target ) ) )
+end sub
+
+'' lo <= iv <= hi, signed, as two branches into failB: block 'mid' tests the upper bound.
+'' NOT '(iv - lo) >u (hi - lo)', the one-compare form: an erased or empty array has
+'' hi < lo, and that form would let every index through it.
+private sub RangeTest_ _
+    ( byref c as Ctx, byref iv as MirValue, byref lov as MirValue, byref hiv as MirValue, _
+      byval midB as int32, byval failB as int32, byval contB as int32 )
+    Terminate( c, MTERM_CONDBR, failB, midB, Cmp_( c, M_ICMP_SLT, iv, lov ) )
+    c.curBlock = midB
+    Terminate( c, MTERM_CONDBR, failB, contB, Cmp_( c, M_ICMP_SGT, iv, hiv ) )
+end sub
+
 '' ONE DIMENSION OF ONE SUBSCRIPT, checked before it becomes an address.
 ''
 '' fbc emits one call per DIMENSION rather than one per access, and the shape was
@@ -46,24 +114,17 @@ end function
 ''
 ''     fb_ArraySngBoundChkEx( idx, ubound, line, filename, varname )
 ''
+'' tiko makes that same call, but only on the FAILURE PATH of an inline compare (Cmp_):
+'' fbc calls it on every access, which C1PERF measured at 6-11x in an -O2 loop.
+''
 '' THE SINGLE-BOUND FORM IS FOR AN LBOUND OF 0. The runtime declares those first two
 '' parameters unsigned on purpose: a negative index reinterpreted as unsigned becomes
 '' enormous and fails the one 'idx > ubound' test, which is one comparison instead of
-'' two. An lbound of anything else takes fb_ArrayBoundChkEx and its signed triple.
+'' two -- and the inline test is that comparison. An lbound of anything else takes
+'' fb_ArrayBoundChkEx and its signed triple, inline as two compares.
 ''
-'' THE RESULT IS IGNORED, and that is correct HERE and nowhere else. The runtime
-'' returns null when the index is in range and a resume address when it is not -- but
-'' tiko-lang does not implement ON ERROR (lowerintr.tiko), so no handler can be
-'' installed and the out-of-range path never returns: it reaches fb_Die. fbc branches
-'' on the result because '-ex' gives it somewhere to branch TO. When RESUME arrives,
-'' this is the site that changes with it.
-''
-'' NO fb_ErrorSetFuncName, DELIBERATELY. fbc calls it at entry and again on the way
-'' out, so its abort reads 'oob.bas::()' where this one reads 'oob.bas()' -- the file
-'' is named and the function slot is empty. Setting it at module level only, which is
-'' the cheap half, would leave every check inside a SUB reporting {MODLEVEL}: a name
-'' that is wrong rather than missing. The save/restore pair that makes it right
-'' belongs with the procedure lowering.
+'' THE RESULT IS JUMPED THROUGH (FailPath_): a failed check returns only to hand back an
+'' ON ERROR handler's address; with no handler the runtime aborts.
 ''
 '' NOTHING IS EMITTED WHEN THE BOUNDS ARE NOT CONSTANT. A dynamic array carries its
 '' bounds in a descriptor and takes a different path entirely; a fixed one whose
@@ -82,30 +143,39 @@ sub EmitBoundsCheck_ _
     '' A CONSTANT SUBSCRIPT OUTSIDE CONSTANT BOUNDS is TKO0960, Check's to report since
     '' 2026-10-24 (symbols/constsubscript.tiko): the run-time check is still emitted.
 
-    '' THE SOURCE FILE, not the module stem. Measured against fbc: its abort says
-    '' 'at line 4 of oob.bas::()', and the string it hands the check is the path as
+    '' INLINE, the call only when the index is out (see Cmp_). An lbound of 0 is the
+    '' runtime's own single test: idx >u ubound, a negative index being enormous unsigned.
+    '' Any other lbound is the signed pair, through a middle block.
+    dim as MirValue hiv = ConstInt( c, hi, offTy )
+    dim as MirValue lov
+    dim as int32 midB = -1
+    if lo <> 0 then
+        lov = ConstInt( c, lo, offTy )
+        midB = NewBlock( c, "bndhi" )
+    end if
+    dim as int32 failB = NewBlock( c, "bndfail" )
+    dim as int32 contB = NewBlock( c, "errok" )
+    if lo = 0 then
+        Terminate( c, MTERM_CONDBR, failB, contB, Cmp_( c, M_ICMP_UGT, iv, hiv ) )
+    else
+        RangeTest_( c, iv, lov, hiv, midB, failB, contB )
+    end if
+    c.curBlock = failB
+
+    '' THE SOURCE FILE, not the module stem (PushWhere_). Measured against fbc: its abort
+    '' says 'at line 4 of oob.bas::()', and the string it hands the check is the path as
     '' written on the command line. Passing the stem produced 'of oob()' -- the same
     '' failure, naming the wrong thing.
-    dim as Tko.DecodedLoc fd = c.srcMgr->Decode( c.ast->Loc( id ) )
-    dim as MirValue fileV = LowerTextAddr( c, c.srcMgr->PathOf( fd.file ) )
-    dim as MirValue nameV = LowerTextAddr( c, ArrayNameOf_( c, target ) )
-    dim as MirValue lineV = ConstInt( c, fd.lineNo, MT_I32 )
-
     dim as containers.Array( of uint32 ) ba
     PushArg_( ba, iv )
-    if lo <> 0 then PushArg_( ba, ConstInt( c, lo, offTy ) )
-    PushArg_( ba, ConstInt( c, hi, offTy ) )
-    PushArg_( ba, lineV )
-    PushArg_( ba, fileV )
-    PushArg_( ba, nameV )
-
-    dim as MirValue r
+    if lo <> 0 then PushArg_( ba, lov )
+    PushArg_( ba, hiv )
+    PushWhere_( c, ba, id, target )
     if lo = 0 then
-        r = EmitRtl( c, RTL_ARRAY_SNG_BOUND_CHK_EX, ba )
+        FailPath_( c, contB, RTL_ARRAY_SNG_BOUND_CHK_EX, ba )
     else
-        r = EmitRtl( c, RTL_ARRAY_BOUND_CHK_EX, ba )
+        FailPath_( c, contB, RTL_ARRAY_BOUND_CHK_EX, ba )
     end if
-    EmitErrorJump_( c, r )
 end sub
 
 '' THE SAME CHECK WITH BOUNDS KNOWN ONLY AT RUN TIME -- a DYNAMIC array (T21).
@@ -119,7 +189,8 @@ end sub
 ''     fb_ArrayBoundChkEx( idx, lbound, ubound, line, filename, varname )
 ''
 '' -- the signed form always, since the lbound is not known to be 0. The caller loads
-'' the bounds (lowerdesc.tiko owns the descriptor layout); this makes the call, and the
+'' the bounds (lowerdesc.tiko owns the descriptor layout); this tests them inline and
+'' makes the call only when the index is outside them, and the
 '' runtime's message is the fixed-array one: "'A' accessed with invalid index = 9,
 '' must be between 1 and 3". An array never REDIM-ed is NOT caught here -- its bounds
 '' are zero-filled, so index 0 passes 0..0 and the null data pointer is what fails; that
@@ -128,18 +199,19 @@ sub EmitBoundsCheckRange_ _
     ( byref c as Ctx, byval id as Tko.NodeId, byval target as Tko.NodeId, _
       byref iv as MirValue, byref lov as MirValue, byref hiv as MirValue )
 
-    dim as Tko.DecodedLoc fd = c.srcMgr->Decode( c.ast->Loc( id ) )
-    dim as MirValue fileV = LowerTextAddr( c, c.srcMgr->PathOf( fd.file ) )
-    dim as MirValue nameV = LowerTextAddr( c, ArrayNameOf_( c, target ) )
+    '' Inline, as the constant check is: the signed pair, the call only when it fails.
+    dim as int32 midB = NewBlock( c, "bndhi" )
+    dim as int32 failB = NewBlock( c, "bndfail" )
+    dim as int32 contB = NewBlock( c, "errok" )
+    RangeTest_( c, iv, lov, hiv, midB, failB, contB )
+    c.curBlock = failB
 
     dim as containers.Array( of uint32 ) ba
     PushArg_( ba, iv )
     PushArg_( ba, lov )
     PushArg_( ba, hiv )
-    PushArg_( ba, ConstInt( c, fd.lineNo, MT_I32 ) )
-    PushArg_( ba, fileV )
-    PushArg_( ba, nameV )
-    EmitErrorJump_( c, EmitRtl( c, RTL_ARRAY_BOUND_CHK_EX, ba ) )
+    PushWhere_( c, ba, id, target )
+    FailPath_( c, contB, RTL_ARRAY_BOUND_CHK_EX, ba )
 end sub
 
 '' -exx: IS THE ARRAY DIMENSIONED, AND WITH THIS MANY SUBSCRIPTS? Once per access to a
@@ -161,17 +233,37 @@ sub EmitDimensionCheck_ _
     if desc.kind = cast( uint8, MV_NONE ) then return
     dim as MirType zt = MT_I64
     if c.types->target.pointerBits = 32 then zt = MT_I32
-    dim as Tko.DecodedLoc fd = c.srcMgr->Decode( c.ast->Loc( id ) )
-    dim as MirValue fileV = LowerTextAddr( c, c.srcMgr->PathOf( fd.file ) )
-    dim as MirValue nameV = LowerTextAddr( c, ArrayNameOf_( c, target ) )
+
+    '' INLINE, in the runtime's own order: no descriptor, no data (index_ptr, offset 0),
+    '' then a rank (FBARRAY.dimensions, the fifth word) other than the subscript count.
+    '' Any of them takes the failure path, where the runtime tells NOTDIMENSIONED from
+    '' WRONGDIMENSIONS and words the message itself.
+    dim as int32 dataB = NewBlock( c, "dimdata" )
+    dim as int32 rankB = NewBlock( c, "dimrank" )
+    dim as int32 failB = NewBlock( c, "dimfail" )
+    dim as int32 contB = NewBlock( c, "errok" )
+    dim as MirValue nul = ConstInt( c, 0, MT_PTR )
+    Terminate( c, MTERM_CONDBR, failB, dataB, Cmp_( c, M_ICMP_EQ, desc, nul ) )
+    c.curBlock = dataB
+    Terminate( c, MTERM_CONDBR, failB, rankB, Cmp_( c, M_ICMP_EQ, DynArrayDataPtr( c, desc ), nul ) )
+    c.curBlock = rankB
+    dim as MirInst fa
+    fa.op = cast( uint16, M_FIELD_ADDR )
+    fa.ty = cast( uint8, MT_PTR )
+    fa.a = desc
+    fa.imm = 4 * (c.types->target.pointerBits \ 8)
+    dim as MirInst ld
+    ld.op = cast( uint16, M_LOAD )
+    ld.ty = cast( uint8, zt )
+    ld.a = Emit( c, fa )
+    Terminate( c, MTERM_CONDBR, failB, contB, Cmp_( c, M_ICMP_NE, Emit( c, ld ), ConstInt( c, count, zt ) ) )
+    c.curBlock = failB
 
     dim as containers.Array( of uint32 ) da
     PushArg_( da, ConstInt( c, count, zt ) )
     PushArg_( da, desc )
-    PushArg_( da, ConstInt( c, fd.lineNo, MT_I32 ) )
-    PushArg_( da, fileV )
-    PushArg_( da, nameV )
-    EmitErrorJump_( c, EmitRtl( c, RTL_ARRAY_DIMENSION_CHK, da ) )
+    PushWhere_( c, da, id, target )
+    FailPath_( c, contB, RTL_ARRAY_DIMENSION_CHK, da )
 end sub
 
 '' THE JUMP A FAILED CHECK HANDS BACK. Every -e check returns an address: null when

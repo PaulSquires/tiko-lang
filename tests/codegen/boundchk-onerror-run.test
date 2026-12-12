@@ -1,0 +1,17 @@
+'' RUN, -O2: the inline bounds and dimension checks (mir/lowerboundchk.tiko) still reach
+'' an ON LOCAL ERROR handler with ERR set, for every shape the check takes, and an
+'' uncaught one still aborts with fbc's message and exit 6. Before the checks were inline
+'' only the IR shape of this was tested (onerror.test). See the source.
+'' TEST: cli
+'' ARGS: -exx -O2 -target windows-x86_64 tests/codegen/src/boundchk-onerror.bas -o tests/codegen/boundchkonerror.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/boundchkonerror.exe
+'' RUN: tests/codegen/boundchkonerror.exe
+'' EXPECT-RUN-EXIT: 6
+'' EXPECT-RUN-OUT: fixed0 caught 6
+'' EXPECT-RUN-OUT: fixedlb caught 6
+'' EXPECT-RUN-OUT: dyn caught 6
+'' EXPECT-RUN-OUT: undim caught 18
+'' EXPECT-RUN-OUT: runtime error 6 (out of bounds array access) at line
+'' EXPECT-RUN-OUT: 'B' accessed with invalid index = -1, must be between 0 and 2
