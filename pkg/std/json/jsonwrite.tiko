@@ -1,0 +1,247 @@
+#module "json"
+#import "std/containers"
+#import "std/outcome"
+#import "std/fs"
+#import "std/strings"
+using containers
+using outcome
+'' std/json: jsonwrite -- the JSON writer.
+''
+'' Compact output has no whitespace at all: {"a":1,"b":[true,null]}.  With Indent N, each
+'' element and member goes on its own line, N spaces deeper per level, with ": " after a key;
+'' an empty array or object stays [] or {}.  Line breaks are LF.  Members are written in
+'' insertion order, or with SortKeys by key (UTF-16 code-unit order).
+''
+'' Strings escape '"', '\' and the control characters (\b \f \n \r \t, else a six-character
+'' backslash-u escape, lower-case hex); '/' is not escaped.  EscapeNonAscii escapes everything
+'' past U+007F the same way (a supplementary character as its surrogate pair); EscapeHtml
+'' escapes < > & too, for text embedded in HTML.
+''
+'' THE TEXT IS BUILT IN A BUFFER, not by appending to a ustring: every '&=' on a ustring copies
+'' the whole string, so an 8.8 MB document written that way took 99 s (measured, 2026-12-12);
+'' through JwBuf_ it is one pass.
+
+'' A growable run of UTF-16 code units; JwText_ makes it a ustring once, at the end.
+type JwBuf_
+    as ushort ptr p
+    as int32 n
+    as int32 cap
+end type
+
+sub JwRoom_( byref b as JwBuf_, byval more as int32 )
+    if( b.n + more <= b.cap ) then exit sub
+    dim as int32 c = iif( b.cap = 0, 256, b.cap )
+    while( c < b.n + more )
+        c *= 2
+    wend
+    b.p = reallocate( b.p, c * sizeof( ushort ) )
+    b.cap = c
+end sub
+
+sub JwUnit_( byref b as JwBuf_, byval c as int32 )
+    if( b.n = b.cap ) then JwRoom_( b, 1 )
+    b.p[b.n] = c
+    b.n += 1
+end sub
+
+'' ASCII text (a literal, str( n ), a number's digits).
+sub JwAscii_( byref b as JwBuf_, byref s as const string )
+    dim as int32 m = len( s )
+    JwRoom_( b, m )
+    for i as int32 = 0 to m - 1
+        b.p[b.n + i] = s[i]
+    next
+    b.n += m
+end sub
+
+sub JwText2_( byref b as JwBuf_, byref s as const ustring )
+    dim as int32 m = len( s )
+    JwRoom_( b, m )
+    for i as int32 = 0 to m - 1
+        b.p[b.n + i] = s[i]
+    next
+    b.n += m
+end sub
+
+function JwText_( byref b as JwBuf_ ) as ustring
+    if( b.n = 0 ) then return ""
+    dim as ustring u = wspace( b.n )
+    for i as int32 = 0 to b.n - 1
+        u[i] = b.p[i]
+    next
+    return u
+end function
+
+sub JwFree_( byref b as JwBuf_ )
+    if( b.p <> 0 ) then deallocate( b.p )
+    b.p = 0
+    b.n = 0
+    b.cap = 0
+end sub
+
+sub JwHex4_( byref b as JwBuf_, byval c as int32 )
+    JwAscii_( b, "\u" & lcase( hex( c, 4 ) ) )
+end sub
+
+'' The JSON string literal of s.
+sub JwQuote_( byref b as JwBuf_, byref s as const ustring, byref o as WriteOptions )
+    dim as int32 n = len( s )
+    JwRoom_( b, n + 2 )
+    JwUnit_( b, 34 )
+    for i as int32 = 0 to n - 1
+        dim as int32 c = s[i]
+        select case c
+        case 34  : JwUnit_( b, 92 ) : JwUnit_( b, 34 )
+        case 92  : JwUnit_( b, 92 ) : JwUnit_( b, 92 )
+        case 8   : JwUnit_( b, 92 ) : JwUnit_( b, 98 )
+        case 12  : JwUnit_( b, 92 ) : JwUnit_( b, 102 )
+        case 10  : JwUnit_( b, 92 ) : JwUnit_( b, 110 )
+        case 13  : JwUnit_( b, 92 ) : JwUnit_( b, 114 )
+        case 9   : JwUnit_( b, 92 ) : JwUnit_( b, 116 )
+        case 0 to 31
+            JwHex4_( b, c )
+        case 60, 62, 38
+            if( o.EscapeHtml ) then JwHex4_( b, c ) else JwUnit_( b, c )
+        case else
+            if( o.EscapeNonAscii andalso ( c > 127 ) ) then JwHex4_( b, c ) else JwUnit_( b, c )
+        end select
+    next
+    JwUnit_( b, 34 )
+end sub
+
+'' The shortest text that reads back as d, with ".0" when it would read as an integer.
+function JwFloat_( byval d as float64 ) as ustring
+    if( ( d <> d ) orelse ( ( d <> 0 ) andalso ( d * 0 <> 0 ) ) ) then
+        error( FB.FB_RTERROR_ILLEGALFUNCTIONCALL )        '' NaN and the infinities have no JSON
+        return "null"
+    end if
+    dim as ustring s = strings.Format( "{}", d )
+    if( ( instr( s, "." ) = 0 ) andalso ( instr( s, "e" ) = 0 ) andalso ( instr( s, "E" ) = 0 ) ) then s &= ".0"
+    return s
+end function
+
+sub JwBreak_( byref b as JwBuf_, byref o as WriteOptions, byval level as int32 )
+    if( o.Indent <= 0 ) then exit sub
+    dim as int32 m = o.Indent * level
+    JwRoom_( b, m + 1 )
+    b.p[b.n] = 10
+    for i as int32 = 1 to m
+        b.p[b.n + i] = 32
+    next
+    b.n += m + 1
+end sub
+
+'' ix[0..n-1] ordered by the keys they name: a merge sort, stable, n log n.
+sub JwSortKeys_( byref v as JsonValue, byval ix as int32 ptr, byval n as int32 )
+    if( n < 2 ) then exit sub
+    dim as int32 ptr tmp = allocate( n * sizeof( int32 ) )
+    dim as int32 w = 1
+    while( w < n )
+        dim as int32 lo = 0
+        while( lo < n )
+            dim as int32 mi = lo + w
+            if( mi > n ) then mi = n
+            dim as int32 hi = lo + 2 * w
+            if( hi > n ) then hi = n
+            dim as int32 a = lo, bb = mi, k = lo
+            while( ( a < mi ) andalso ( bb < hi ) )
+                if( v.hKids[ix[bb]]->hKey < v.hKids[ix[a]]->hKey ) then
+                    tmp[k] = ix[bb] : bb += 1
+                else
+                    tmp[k] = ix[a] : a += 1
+                end if
+                k += 1
+            wend
+            while( a < mi )
+                tmp[k] = ix[a] : a += 1 : k += 1
+            wend
+            while( bb < hi )
+                tmp[k] = ix[bb] : bb += 1 : k += 1
+            wend
+            lo = hi
+        wend
+        for j as int32 = 0 to n - 1
+            ix[j] = tmp[j]
+        next
+        w *= 2
+    wend
+    deallocate( tmp )
+end sub
+
+sub JwValue_( byref b as JwBuf_, byref v as JsonValue, byref o as WriteOptions, byval level as int32 )
+    select case v.hKind
+    case JSON_NULL
+        JwAscii_( b, "null" )
+    case JSON_BOOL
+        if( v.hBool ) then JwAscii_( b, "true" ) else JwAscii_( b, "false" )
+    case JSON_INT
+        JwAscii_( b, str( v.hInt ) )
+    case JSON_FLOAT
+        if( len( v.hStr ) > 0 ) then JwText2_( b, v.hStr ) else JwText2_( b, JwFloat_( v.hFlt ) )
+    case JSON_STRING
+        JwQuote_( b, v.hStr, o )
+    case JSON_ARRAY
+        if( v.hCount = 0 ) then
+            JwAscii_( b, "[]" )
+            exit sub
+        end if
+        JwUnit_( b, 91 )
+        for i as int32 = 0 to v.hCount - 1
+            if( i > 0 ) then JwUnit_( b, 44 )
+            JwBreak_( b, o, level + 1 )
+            JwValue_( b, *v.hKids[i], o, level + 1 )
+        next
+        JwBreak_( b, o, level )
+        JwUnit_( b, 93 )
+    case JSON_OBJECT
+        if( v.hCount = 0 ) then
+            JwAscii_( b, "{}" )
+            exit sub
+        end if
+        dim as int32 ptr ix = allocate( v.hCount * sizeof( int32 ) )
+        for i as int32 = 0 to v.hCount - 1
+            ix[i] = i
+        next
+        if( o.SortKeys ) then JwSortKeys_( v, ix, v.hCount )
+        JwUnit_( b, 123 )
+        for i as int32 = 0 to v.hCount - 1
+            if( i > 0 ) then JwUnit_( b, 44 )
+            JwBreak_( b, o, level + 1 )
+            dim as JsonValue ptr m = v.hKids[ix[i]]
+            JwQuote_( b, m->hKey, o )
+            JwUnit_( b, 58 )
+            if( o.Indent > 0 ) then JwUnit_( b, 32 )
+            JwValue_( b, *m, o, level + 1 )
+        next
+        deallocate( ix )
+        JwBreak_( b, o, level )
+        JwUnit_( b, 125 )
+    end select
+end sub
+
+function JsonValue.ToJson( byval opts as WriteOptions = WriteOptions( ) ) as ustring
+    dim as JwBuf_ b
+    JwValue_( b, this, opts, 0 )
+    dim as ustring s = JwText_( b )
+    JwFree_( b )
+    return s
+end function
+
+'' The JSON string literal of s: quotes and escapes, as ToJson writes a string.
+public function Quote( byref s as const ustring, byval opts as WriteOptions = WriteOptions( ) ) as ustring
+    dim as JwBuf_ b
+    JwQuote_( b, s, opts )
+    dim as ustring r = JwText_( b )
+    JwFree_( b )
+    return r
+end function
+
+'' v's text, and a line break, written to path as UTF-8 through fs.WriteAtomic: the old file
+'' stays whole until the new one is.  A failure is JSON_IO, OsCode( ) the fs.FsErrorCode.
+public function WriteFile( byref v as JsonValue, byref path as const ustring, _
+                           byval opts as WriteOptions = WriteOptions( ) ) as JsonResultBool
+    dim as ustring text = v.ToJson( opts ) & wchr( 10 )
+    dim as fs.FsResultBool r = fs.WriteAtomic( path, text )
+    if( r.IsOk( ) = FALSE ) then return Fail( of boolean, JsonError )( JsonIoError_( r.Failure( ) ) )
+    return Ok( of boolean, JsonError )( TRUE )
+end function

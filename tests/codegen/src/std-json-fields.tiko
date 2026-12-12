@@ -1,0 +1,168 @@
+'' std/json's Encode / Decode over visitfields (RFC 0020), as std/config's EncodeToml /
+'' DecodeToml: a nested object, an array of objects, an array of integers, chrono values as ISO
+'' 8601 text, a JsonValue field; declared, snake_case and camelCase keys; a round trip by text;
+'' an absent or null member keeping the field's initializer; a uint64 past int64 exactly;
+'' JSON_WRONG_KIND, JSON_UNKNOWN_KEY and JSON_NUMBER_RANGE with their paths; NaN refused by
+'' Encode; EncodeText / DecodeText, a parse error passed through; a const value encoded.
+#import "std/json"
+#import "std/containers"
+#import "std/chrono"
+using containers
+
+type Fast
+    derive equal, fields
+    as int64 Id
+    as ustring Uid
+    as int64 StartTs, EndTs
+    as float64 GoalHours
+end type
+
+type Settings
+    derive equal, fields
+    as float64 GoalHours = 16
+    as ustring InputUnit = "kg"
+    as int32 WeekStart
+    as boolean HTTPProxy
+end type
+
+type AppState
+    derive fields
+    as Array( of Fast ) Fasts
+    as Array( of int32 ) Marks
+    as Settings Cfg
+    as int64 Rev
+    as uint64 Big
+    as chrono.LocalDate Since
+    as chrono.DateTime Stamp
+    as chrono.TimeSpan Window
+    as uint8 Small
+    as json.JsonValue Extra
+end type
+
+type Ratio
+    derive fields
+    as float64 R
+    as float32 S
+end type
+
+dim shared as int32 fails = 0
+sub Check( byref what as const ustring, byval ok as boolean )
+    if ok = false then print "FAIL "; what : fails += 1
+end sub
+
+function Q( byref s as const ustring ) as ustring
+    dim as ustring r = s
+    for i as int32 = 0 to len( r ) - 1
+        if r[i] = 39 then r[i] = 34
+    next
+    return r
+end function
+
+sub EncodeConst( byref s as const AppState )
+    dim as json.JsonResult r = json.Encode( s )
+    Check( "const encode", r.IsOk( ) )
+end sub
+
+function DecodeMsg( byref text as const ustring, byval naming as json.JsonNaming = json.JSON_NAMES_AS_DECLARED, _
+                    byval strict as boolean = false ) as ustring
+    dim as AppState t
+    dim as json.JsonResultBool r = json.DecodeText( text, t, naming, strict )
+    if r.IsOk( ) then return "decoded"
+    return r.Failure( ).Message( )
+end function
+
+dim as AppState s
+dim as Fast f
+f.Id = 1 : f.Uid = "u-1" : f.StartTs = 1000 : f.EndTs = 0 : f.GoalHours = 16.5
+s.Fasts.Push( f )
+f.Id = 2 : f.Uid = "u-2" : f.StartTs = 2000 : f.EndTs = 2500 : f.GoalHours = 18
+s.Fasts.Push( f )
+s.Marks.Push( 3 ) : s.Marks.Push( 4 )
+s.Cfg.WeekStart = 1
+s.Cfg.HTTPProxy = true
+s.Rev = 42
+s.Big = 18446744073709551615ull
+s.Since = chrono.LocalDate( 2026, 11, 28 )
+s.Stamp = chrono.DateTime.ParseIso( "2026-12-12T09:30:00-03:30" )
+s.Window = chrono.TimeSpan.ParseIso( "PT1H30M" )
+s.Small = 7
+s.Extra = json.Parse( Q( "{'any':[1,'thing']}" ) ).Value( )
+EncodeConst( s )
+
+'' ------------------------------------------------------------ the text, each naming
+scope
+    dim as json.JsonResultText t = json.EncodeText( s )
+    if t.IsOk( ) then print t.Value( ) else print t.Failure( ).Message( )
+    t = json.EncodeText( s, 0, json.JSON_NAMES_SNAKE )
+    if t.IsOk( ) then print t.Value( ) else print t.Failure( ).Message( )
+    t = json.EncodeText( s.Cfg, 2, json.JSON_NAMES_CAMEL )
+    if t.IsOk( ) then print t.Value( ) else print t.Failure( ).Message( )
+    Check( "camel", json.CamelName( "HTTPPort" ) = "httpPort" andalso json.CamelName( "ID" ) = "id" _
+           andalso json.CamelName( "Uid" ) = "uid" andalso json.CamelName( "x" ) = "x" andalso json.CamelName( "GoalWeightKg" ) = "goalWeightKg" )
+    Check( "snake", json.SnakeName( "HTTPPort" ) = "http_port" andalso json.SnakeName( "GoalWeightKg" ) = "goal_weight_kg" _
+           andalso json.SnakeName( "Utf8Text" ) = "utf8_text" )
+end scope
+
+'' ------------------------------------------------------------ round trip, every naming
+scope
+    dim as json.JsonNaming nm(0 to 2) = { json.JSON_NAMES_AS_DECLARED, json.JSON_NAMES_SNAKE, json.JSON_NAMES_CAMEL }
+    for k as int32 = 0 to 2
+        dim as ustring t1 = json.EncodeText( s, 0, nm(k) ).Value( )
+        dim as AppState b
+        dim as json.JsonResultBool r = json.DecodeText( t1, b, nm(k), true )
+        if r.IsOk( ) = false then
+            print "FAIL decode "; k; ": "; r.Failure( ).Message( ) : fails += 1
+        else
+            Check( "round trip " & k, json.EncodeText( b, 0, nm(k) ).Value( ) = t1 )
+            Check( "fast equal " & k, b.Fasts.Count( ) = 2 andalso b.Fasts[1] = s.Fasts[1] andalso b.Cfg = s.Cfg )
+            Check( "big exact " & k, b.Big = 18446744073709551615ull )
+            Check( "chrono " & k, b.Since = s.Since andalso b.Stamp.ToIsoString( ) = s.Stamp.ToIsoString( ) _
+                   andalso b.Window.ToIsoString( ) = "PT1H30M" )
+            Check( "extra " & k, b.Extra.Equals( s.Extra ) )
+        end if
+    next
+end scope
+
+'' ------------------------------------------------------------ absent and null keep the field
+scope
+    dim as AppState p
+    p.Rev = 5
+    dim as json.JsonResultBool r = json.DecodeText( Q( "{'Cfg': {'InputUnit': null}, 'Rev': null, 'Marks': [9]}" ), p )
+    Check( "partial ok", r.IsOk( ) )
+    print "partial rev "; p.Rev; "  goal "; p.Cfg.GoalHours; "  unit "; p.Cfg.InputUnit; "  marks "; p.Marks.Count( ); p.Marks[0]
+    dim as AppState n
+    Check( "null object", json.DecodeText( Q( "{'Cfg': null}" ), n ).IsOk( ) andalso n.Cfg.InputUnit = "kg" )
+    Check( "null JsonValue field", json.DecodeText( Q( "{'Extra': null}" ), n ).IsOk( ) andalso n.Extra.IsNull( ) )
+end scope
+
+'' ------------------------------------------------------------ errors, with paths
+print DecodeMsg( Q( "{'cfg': {'goal_hours': 'long'}}" ), json.JSON_NAMES_SNAKE )
+print DecodeMsg( Q( "{'Fasts': [{'Id': 1}, {'Uid': 7}]}" ) )
+print DecodeMsg( Q( "{'Cfg': {'colour': 1}}" ), json.JSON_NAMES_AS_DECLARED, true )
+print DecodeMsg( Q( "{'colour': 1}" ), json.JSON_NAMES_AS_DECLARED, true )
+print DecodeMsg( Q( "{'Small': 256}" ) )
+print DecodeMsg( Q( "{'Small': -1}" ) )
+print DecodeMsg( Q( "{'Rev': 1.5}" ) )
+print DecodeMsg( Q( "{'Rev': 9223372036854775808}" ) )
+print DecodeMsg( Q( "{'Big': 18446744073709551616}" ) )
+print DecodeMsg( Q( "{'Marks': {}}" ) )
+print DecodeMsg( Q( "{'Since': '2026-13-01'}" ) )
+print DecodeMsg( Q( "{'Since': '2026-12-01'" ) )
+print DecodeMsg( "[1]" )
+Check( "ignored when not strict", DecodeMsg( Q( "{'colour': 1}" ) ) = "decoded" )
+Check( "whole float into int", DecodeMsg( Q( "{'Rev': 3.0}" ) ) = "decoded" )
+
+'' ------------------------------------------------------------ Encode refuses NaN
+scope
+    dim as Ratio rt
+    dim as float64 z = 0
+    rt.R = 1.5
+    rt.S = z / z
+    dim as json.JsonResult r = json.Encode( rt )
+    if r.IsOk( ) then Check( "NaN refused", false ) else print r.Failure( ).Message( )
+    rt.S = 0.5
+    r = json.Encode( rt )
+    if r.IsOk( ) then print r.Value( ).ToJson( ) else print r.Failure( ).Message( )
+end scope
+
+if fails = 0 then print "ok" else print fails; " failed"

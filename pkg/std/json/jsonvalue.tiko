@@ -1,0 +1,490 @@
+#module "json"
+#import "std/containers"
+#import "std/outcome"
+using containers
+using outcome
+'' std/json: jsonvalue -- JsonValue, the document tree.
+''
+'' An object's members are its children, each carrying its own key, in insertion order.
+'' Lookup by key is a scan while an object is small; past JSON_INDEX_AT members a key ->
+'' index Map is built on the first lookup, kept up to date by additions, and dropped by a
+'' removal (the next lookup rebuilds it).  A copy never copies the Map.  Every child is a
+'' separate heap node, so a pointer to one (Find, FindPointer) stays valid while its
+'' siblings are added.
+
+const JSON_INDEX_AT = 8
+
+sub JvCopy_( byref d as JsonValue, byref r as JsonValue )
+    d.hKind = r.hKind
+    d.hKey = r.hKey
+    d.hStr = r.hStr
+    d.hInt = r.hInt
+    d.hFlt = r.hFlt
+    d.hBool = r.hBool
+    d.hKids = 0
+    d.hCount = 0
+    d.hCap = 0
+    d.hIndex = 0
+    if( r.hCount > 0 ) then
+        d.hKids = allocate( r.hCount * sizeof( any ptr ) )
+        for i as int32 = 0 to r.hCount - 1
+            d.hKids[i] = new JsonValue( *r.hKids[i] )
+        next
+        d.hCount = r.hCount
+        d.hCap = r.hCount
+    end if
+end sub
+
+sub JvFree_( byref d as JsonValue )
+    for i as int32 = 0 to d.hCount - 1
+        delete d.hKids[i]
+    next
+    if( d.hKids <> 0 ) then deallocate( d.hKids )
+    d.hKids = 0
+    d.hCount = 0
+    d.hCap = 0
+    d.DropIndex_( )
+end sub
+
+constructor JsonValue( )
+    this.hKind = JSON_NULL
+    this.hKids = 0
+    this.hIndex = 0
+end constructor
+
+constructor JsonValue( byref rhs as JsonValue )
+    JvCopy_( this, rhs )
+end constructor
+
+destructor JsonValue( )
+    JvFree_( this )
+end destructor
+
+operator JsonValue.let( byref rhs as JsonValue )
+    if( @this = @rhs ) then exit operator
+    '' rhs may live inside this tree (v = v[0]): copy it out before freeing.  The key is
+    '' this value's place in its parent, so it stays.
+    dim as JsonValue tmp = rhs
+    dim as ustring k = this.hKey
+    JvFree_( this )
+    JvCopy_( this, tmp )
+    this.hKey = k
+end operator
+
+sub JsonValue.DropIndex_( )
+    if( this.hIndex <> 0 ) then delete this.hIndex
+    this.hIndex = 0
+end sub
+
+sub JsonValue.Adopt_( byref k as const ustring, byval p as JsonValue ptr )
+    if( this.hCount = this.hCap ) then
+        this.hCap = iif( this.hCap = 0, 4, this.hCap * 2 )
+        this.hKids = reallocate( this.hKids, this.hCap * sizeof( any ptr ) )
+    end if
+    p->hKey = k
+    this.hKids[this.hCount] = p
+    if( this.hIndex <> 0 ) then
+        dim as ustring kk = k
+        this.hIndex->Put( kk, this.hCount )
+    end if
+    this.hCount += 1
+end sub
+
+'' The member named k, or -1.
+function JsonValue.IndexOf_( byref k as const ustring ) as int32
+    if( this.hKind <> JSON_OBJECT ) then return -1
+    if( ( this.hIndex = 0 ) andalso ( this.hCount > JSON_INDEX_AT ) ) then
+        this.hIndex = new Map( of ustring, int32 )
+        for i as int32 = 0 to this.hCount - 1
+            this.hIndex->Put( this.hKids[i]->hKey, i )
+        next
+    end if
+    if( this.hIndex <> 0 ) then
+        dim as int32 at = -1
+        dim as ustring kk = k
+        if( this.hIndex->TryGet( kk, at ) ) then return at
+        return -1
+    end if
+    for i as int32 = 0 to this.hCount - 1
+        if( this.hKids[i]->hKey = k ) then return i
+    next
+    return -1
+end function
+
+'' -------------------------------------------------------------- construction
+
+static function JsonValue.FromBool( byval b as boolean ) as JsonValue
+    dim as JsonValue v
+    v.hKind = JSON_BOOL
+    v.hBool = b
+    return v
+end function
+
+static function JsonValue.FromInt( byval n as int64 ) as JsonValue
+    dim as JsonValue v
+    v.hKind = JSON_INT
+    v.hInt = n
+    return v
+end function
+
+static function JsonValue.FromUInt( byval n as uint64 ) as JsonValue
+    if( n <= 9223372036854775807ull ) then return JsonValue.FromInt( cast( int64, n ) )
+    dim as JsonValue v
+    v.hKind = JSON_FLOAT
+    v.hFlt = cdbl( n )
+    v.hStr = str( n )
+    return v
+end function
+
+static function JsonValue.FromFloat( byval d as float64 ) as JsonValue
+    dim as JsonValue v
+    v.hKind = JSON_FLOAT
+    v.hFlt = d
+    return v
+end function
+
+static function JsonValue.FromString( byref s as const ustring ) as JsonValue
+    dim as JsonValue v
+    v.hKind = JSON_STRING
+    v.hStr = s
+    return v
+end function
+
+static function JsonValue.NewArray( ) as JsonValue
+    dim as JsonValue v
+    v.hKind = JSON_ARRAY
+    return v
+end function
+
+static function JsonValue.NewObject( ) as JsonValue
+    dim as JsonValue v
+    v.hKind = JSON_OBJECT
+    return v
+end function
+
+'' -------------------------------------------------------------- scalars
+
+function JsonValue.Kind( ) as JsonKind
+    return this.hKind
+end function
+
+function JsonValue.IsNull( ) as boolean
+    return ( this.hKind = JSON_NULL )
+end function
+
+function JsonValue.IsNumber( ) as boolean
+    return ( this.hKind = JSON_INT ) orelse ( this.hKind = JSON_FLOAT )
+end function
+
+function JsonValue.AsBool( ) as Optional( of boolean )
+    if( this.hKind = JSON_BOOL ) then return Some( this.hBool )
+    return None( of boolean )( )
+end function
+
+function JsonValue.AsInt( ) as Optional( of int64 )
+    if( this.hKind = JSON_INT ) then return Some( this.hInt )
+    if( ( this.hKind = JSON_FLOAT ) andalso ( len( this.hStr ) = 0 ) ) then
+        dim as float64 d = this.hFlt
+        '' -2^63 <= d < 2^63, and whole: then the cast is exact.
+        if( ( d = fix( d ) ) andalso ( d >= -9223372036854775808.0 ) andalso ( d < 9223372036854775808.0 ) ) then
+            dim as int64 n = clngint( d )
+            return Some( n )
+        end if
+    end if
+    return None( of int64 )( )
+end function
+
+function JsonValue.AsUInt( ) as Optional( of uint64 )
+    if( this.hKind = JSON_INT ) then
+        if( this.hInt < 0 ) then return None( of uint64 )( )
+        dim as uint64 u = cast( uint64, this.hInt )
+        return Some( u )
+    end if
+    if( this.hKind <> JSON_FLOAT ) then return None( of uint64 )( )
+    if( len( this.hStr ) > 0 ) then
+        '' Exact digits: an integer past int64 -- in range when it fits 64 bits unsigned.
+        if( this.hStr[0] = 45 ) then return None( of uint64 )( )
+        dim as uint64 acc = 0
+        for i as int32 = 0 to len( this.hStr ) - 1
+            dim as uint64 dg = this.hStr[i] - 48
+            if( acc > ( 18446744073709551615ull - dg ) \ 10 ) then return None( of uint64 )( )
+            acc = acc * 10 + dg
+        next
+        return Some( acc )
+    end if
+    dim as float64 d = this.hFlt
+    if( ( d = fix( d ) ) andalso ( d >= 0 ) andalso ( d < 18446744073709551616.0 ) ) then
+        dim as uint64 u
+        if( d < 9223372036854775808.0 ) then
+            u = cast( uint64, clngint( d ) )
+        else
+            u = cast( uint64, clngint( d - 9223372036854775808.0 ) ) + 9223372036854775808ull
+        end if
+        return Some( u )
+    end if
+    return None( of uint64 )( )
+end function
+
+function JsonValue.AsFloat( ) as Optional( of float64 )
+    if( this.hKind = JSON_FLOAT ) then return Some( this.hFlt )
+    if( this.hKind = JSON_INT ) then
+        dim as float64 d = cdbl( this.hInt )
+        return Some( d )
+    end if
+    return None( of float64 )( )
+end function
+
+function JsonValue.AsString( ) as Optional( of ustring )
+    if( this.hKind = JSON_STRING ) then return Some( this.hStr )
+    return None( of ustring )( )
+end function
+
+function JsonValue.BoolOr( byval d as boolean ) as boolean
+    if( this.hKind = JSON_BOOL ) then return this.hBool
+    return d
+end function
+
+function JsonValue.IntOr( byval d as int64 ) as int64
+    dim as Optional( of int64 ) o = this.AsInt( )
+    if( o.HasValue( ) ) then return o.Value( )
+    return d
+end function
+
+function JsonValue.FloatOr( byval d as float64 ) as float64
+    if( this.hKind = JSON_FLOAT ) then return this.hFlt
+    if( this.hKind = JSON_INT ) then return cdbl( this.hInt )
+    return d
+end function
+
+function JsonValue.StringOr( byref d as const ustring ) as ustring
+    if( this.hKind = JSON_STRING ) then return this.hStr
+    return d
+end function
+
+'' -------------------------------------------------------------- containers
+
+function JsonValue.Count( ) as int32
+    return this.hCount
+end function
+
+operator JsonValue.[] ( byval i as int32 ) byref as JsonValue
+    if( ( i < 0 ) orelse ( i >= this.hCount ) ) then
+        error( FB.FB_RTERROR_OUTOFBOUNDS )
+        return this
+    end if
+    return *this.hKids[i]
+end operator
+
+function JsonValue.Item( byval i as int32 ) byref as JsonValue
+    if( ( i < 0 ) orelse ( i >= this.hCount ) ) then
+        error( FB.FB_RTERROR_OUTOFBOUNDS )
+        return this
+    end if
+    return *this.hKids[i]
+end function
+
+function JsonValue.Member( byref k as const ustring ) byref as JsonValue
+    if( this.hKind <> JSON_OBJECT ) then
+        error( FB.FB_RTERROR_ILLEGALFUNCTIONCALL )
+        return this
+    end if
+    dim as int32 at = this.IndexOf_( k )
+    if( at >= 0 ) then return *this.hKids[at]
+    this.Adopt_( k, new JsonValue( ) )
+    return *this.hKids[this.hCount - 1]
+end function
+
+function JsonValue.KeyAt( byval i as int32 ) as ustring
+    if( ( this.hKind <> JSON_OBJECT ) orelse ( i < 0 ) orelse ( i >= this.hCount ) ) then return ""
+    return this.hKids[i]->hKey
+end function
+
+function JsonValue.Find( byref k as const ustring ) as JsonValue ptr
+    dim as int32 at = this.IndexOf_( k )
+    if( at < 0 ) then return 0
+    return this.hKids[at]
+end function
+
+function JsonValue.Has( byref k as const ustring ) as boolean
+    return ( this.IndexOf_( k ) >= 0 )
+end function
+
+function JsonValue.Get( byref k as const ustring ) as Optional( of JsonValue )
+    dim as JsonValue ptr p = this.Find( k )
+    if( p = 0 ) then return None( of JsonValue )( )
+    return Some( *p )
+end function
+
+function JsonValue.Keys( ) as Array( of ustring )
+    dim as Array( of ustring ) a
+    if( this.hKind = JSON_OBJECT ) then
+        for i as int32 = 0 to this.hCount - 1
+            a.Push( this.hKids[i]->hKey )
+        next
+    end if
+    return a
+end function
+
+'' An array index as RFC 6901 writes one: "0", or digits without a leading zero.
+private function JvIndex_( byref seg as const ustring, byval cnt as int32 ) as int32
+    dim as int32 n = len( seg )
+    if( ( n = 0 ) orelse ( n > 10 ) ) then return -1
+    if( ( n > 1 ) andalso ( seg[0] = 48 ) ) then return -1
+    dim as int64 ix = 0
+    for j as int32 = 0 to n - 1
+        if( ( seg[j] < 48 ) orelse ( seg[j] > 57 ) ) then return -1
+        ix = ix * 10 + ( seg[j] - 48 )
+    next
+    if( ix >= cnt ) then return -1
+    return clng( ix )
+end function
+
+'' One step down: an object's member, or an array's element by index.
+private function JvStep_( byval cur as JsonValue ptr, byref seg as const ustring ) as JsonValue ptr
+    if( cur->hKind = JSON_OBJECT ) then return cur->Find( seg )
+    if( cur->hKind = JSON_ARRAY ) then
+        dim as int32 ix = JvIndex_( seg, cur->hCount )
+        if( ix < 0 ) then return 0
+        return cur->hKids[ix]
+    end if
+    return 0
+end function
+
+function JsonValue.FindPointer( byref p as const ustring ) as JsonValue ptr
+    dim as JsonValue ptr cur = @this
+    dim as int32 n = len( p )
+    if( n = 0 ) then return cur
+    if( p[0] <> 47 ) then return 0                  '' a pointer that is not "" starts with '/'
+    dim as int32 st = 1
+    do
+        dim as int32 e = st
+        dim as ustring seg
+        while( ( e < n ) andalso ( p[e] <> 47 ) )
+            if( p[e] = 126 ) then                   '' ~0 is '~', ~1 is '/'; any other '~' is an error
+                dim as int32 nx = iif( e + 1 < n, p[e + 1], -1 )
+                if( nx = 48 ) then
+                    seg &= "~"
+                elseif( nx = 49 ) then
+                    seg &= "/"
+                else
+                    return 0
+                end if
+                e += 2
+            else
+                seg &= wchr( p[e] )
+                e += 1
+            end if
+        wend
+        cur = JvStep_( cur, seg )
+        if( cur = 0 ) then return 0
+        if( e >= n ) then exit do
+        st = e + 1
+        if( st = n ) then                           '' a trailing '/' names the key ""
+            return JvStep_( cur, "" )
+        end if
+    loop
+    return cur
+end function
+
+function JsonValue.AtPointer( byref p as const ustring ) as Optional( of JsonValue )
+    dim as JsonValue ptr q = this.FindPointer( p )
+    if( q = 0 ) then return None( of JsonValue )( )
+    return Some( *q )
+end function
+
+function JsonValue.Path( byref p as const ustring ) as Optional( of JsonValue )
+    dim as JsonValue ptr cur = @this
+    dim as int32 n = len( p )
+    dim as int32 st = 0
+    do
+        dim as int32 e = st
+        while( ( e < n ) andalso ( p[e] <> 46 ) )
+            e += 1
+        wend
+        dim as ustring seg = mid( p, st + 1, e - st )
+        cur = JvStep_( cur, seg )
+        if( cur = 0 ) then return None( of JsonValue )( )
+        if( e >= n ) then exit do
+        st = e + 1
+    loop
+    return Some( *cur )
+end function
+
+function JsonValue.SetKey( byref k as const ustring, byref v as JsonValue ) as boolean
+    if( this.hKind <> JSON_OBJECT ) then return FALSE
+    dim as int32 at = this.IndexOf_( k )
+    if( at >= 0 ) then
+        *this.hKids[at] = v
+    else
+        this.Adopt_( k, new JsonValue( v ) )
+    end if
+    return TRUE
+end function
+
+function JsonValue.Push( byref v as JsonValue ) as boolean
+    if( this.hKind <> JSON_ARRAY ) then return FALSE
+    this.Adopt_( "", new JsonValue( v ) )
+    return TRUE
+end function
+
+function JsonValue.RemoveAt( byval i as int32 ) as boolean
+    dim as boolean holds = ( this.hKind = JSON_ARRAY ) orelse ( this.hKind = JSON_OBJECT )
+    if( ( holds = FALSE ) orelse ( i < 0 ) orelse ( i >= this.hCount ) ) then return FALSE
+    delete this.hKids[i]
+    for j as int32 = i to this.hCount - 2
+        this.hKids[j] = this.hKids[j + 1]
+    next
+    this.hCount -= 1
+    this.DropIndex_( )
+    return TRUE
+end function
+
+function JsonValue.RemoveKey( byref k as const ustring ) as boolean
+    dim as int32 at = this.IndexOf_( k )
+    if( at < 0 ) then return FALSE
+    return this.RemoveAt( at )
+end function
+
+sub JsonValue.Clear( )
+    for i as int32 = 0 to this.hCount - 1
+        delete this.hKids[i]
+    next
+    this.hCount = 0
+    this.DropIndex_( )
+end sub
+
+function JsonValue.Equals( byref o as JsonValue ) as boolean
+    if( this.hKind <> o.hKind ) then return FALSE
+    select case this.hKind
+    case JSON_NULL
+        return TRUE
+    case JSON_BOOL
+        return ( this.hBool = o.hBool )
+    case JSON_INT
+        return ( this.hInt = o.hInt )
+    case JSON_FLOAT
+        '' Exact digits are a different value from any float without them.
+        if( ( len( this.hStr ) > 0 ) orelse ( len( o.hStr ) > 0 ) ) then return ( this.hStr = o.hStr )
+        dim as boolean nanA = ( this.hFlt <> this.hFlt )
+        dim as boolean nanB = ( o.hFlt <> o.hFlt )
+        if( nanA orelse nanB ) then return ( nanA = nanB )
+        return ( this.hFlt = o.hFlt )
+    case JSON_STRING
+        return ( this.hStr = o.hStr )
+    case JSON_ARRAY
+        if( this.hCount <> o.hCount ) then return FALSE
+        for i as int32 = 0 to this.hCount - 1
+            if( this.hKids[i]->Equals( *o.hKids[i] ) = FALSE ) then return FALSE
+        next
+        return TRUE
+    case JSON_OBJECT
+        if( this.hCount <> o.hCount ) then return FALSE
+        for i as int32 = 0 to this.hCount - 1
+            dim as JsonValue ptr q = o.Find( this.hKids[i]->hKey )
+            if( q = 0 ) then return FALSE
+            if( this.hKids[i]->Equals( *q ) = FALSE ) then return FALSE
+        next
+        return TRUE
+    end select
+    return FALSE
+end function

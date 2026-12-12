@@ -37,6 +37,7 @@ libraries in `inc/fb`; that directory is gone, and its code lives here.
 | `std/tls` | `TlsStream` (an `fs.Stream`: `ConnectHost`, `Connect`, `Accept`), `TlsConfig`; SChannel on Windows, OpenSSL 3 loaded at run time on Linux | |
 | `std/http` | `Client` (`Fetch`, `Head`, `Post`, `Send`, `Open`), `Request`, `Response`, `ResponseStream`, `Headers`; `Fetch`, `Post` | |
 | `std/config` | INI and TOML files: `LoadToml`/`ParseToml`, `TomlValue` and `Path`, `LoadIni`/`ParseIni`, `ConfigError`; and writing both back | |
+| `std/json` | JSON (RFC 8259): `Parse`/`ParseBytes`/`ParseFile` into a `JsonValue` (strict by default; `ParseOptions` for comments, trailing commas, duplicates, `MaxDepth`), `ToJson`/`WriteFile` compact, indented or sorted, RFC 6901 `AtPointer`, exact `int64`/`uint64`; `Encode`/`Decode`/`EncodeText`/`DecodeText` of any `derive fields` type; `JsonError` with line, column and offset | |
 
 **How a module's names are used:**
 - **Qualified, or through `using`.** `strings.Replace( s, "a", "b" )`, or `using strings` and

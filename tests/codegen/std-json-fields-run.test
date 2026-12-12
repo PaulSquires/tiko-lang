@@ -1,0 +1,35 @@
+'' RUN: std/json Encode / Decode over visitfields (RFC 0020), as std/config's TOML ones: nested
+'' objects, arrays of objects, chrono values as ISO 8601, a JsonValue field; declared, snake and
+'' camel keys; round trips; absent and null members; uint64 exactly; JSON_WRONG_KIND,
+'' JSON_UNKNOWN_KEY and JSON_NUMBER_RANGE with paths; NaN refused; DecodeText passing a parse error.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-json-fields.tiko -o tests/codegen/stdjsonfields.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/stdjsonfields.exe
+'' RUN: tests/codegen/stdjsonfields.exe
+'' EXPECT-RUN-OUT: {"Fasts":[{"Id":1,"Uid":"u-1","StartTs":1000,"EndTs":0,"GoalHours":16.5},{"Id":2,"Uid":"u-2","StartTs":2000,"EndTs":2500,"GoalHours":18.0}],"Marks":[3,4],"Cfg":{"GoalHours":16.0,"InputUnit":"kg","WeekStart":1,"HTTPProxy":true},"Rev":42,"Big":18446744073709551615,"Since":"2026-11-28","Stamp":"2026-12-12T09:30:00-03:30","Window":"PT1H30M","Small":7,"Extra":{"any":[1,"thing"]}}
+'' EXPECT-RUN-OUT: {"fasts":[{"id":1,"uid":"u-1","start_ts":1000,"end_ts":0,"goal_hours":16.5},{"id":2,"uid":"u-2","start_ts":2000,"end_ts":2500,"goal_hours":18.0}],"marks":[3,4],"cfg":{"goal_hours":16.0,"input_unit":"kg","week_start":1,"http_proxy":true},"rev":42,"big":18446744073709551615,"since":"2026-11-28","stamp":"2026-12-12T09:30:00-03:30","window":"PT1H30M","small":7,"extra":{"any":[1,"thing"]}}
+'' EXPECT-RUN-OUT: {
+'' EXPECT-RUN-OUT: "goalHours": 16.0,
+'' EXPECT-RUN-OUT: "inputUnit": "kg",
+'' EXPECT-RUN-OUT: "weekStart": 1,
+'' EXPECT-RUN-OUT: "httpProxy": true
+'' EXPECT-RUN-OUT: }
+'' EXPECT-RUN-OUT: partial rev  5  goal  16  unit kg  marks  1 9
+'' EXPECT-RUN-OUT: value of the wrong kind: cfg.goal_hours: expected a number
+'' EXPECT-RUN-OUT: value of the wrong kind: Fasts[1].Uid: expected a string
+'' EXPECT-RUN-OUT: unknown key: Cfg.colour
+'' EXPECT-RUN-OUT: unknown key: colour
+'' EXPECT-RUN-OUT: number out of range: Small
+'' EXPECT-RUN-OUT: number out of range: Small
+'' EXPECT-RUN-OUT: value of the wrong kind: Rev: expected an integer
+'' EXPECT-RUN-OUT: number out of range: Rev
+'' EXPECT-RUN-OUT: number out of range: Big
+'' EXPECT-RUN-OUT: value of the wrong kind: Marks: expected an array
+'' EXPECT-RUN-OUT: value of the wrong kind: Since: expected an ISO 8601 date
+'' EXPECT-RUN-OUT: line 1, column 23: unexpected end of text: expected ',' or '}'
+'' EXPECT-RUN-OUT: value of the wrong kind: the root is not an object
+'' EXPECT-RUN-OUT: value not representable: S
+'' EXPECT-RUN-OUT: {"R":1.5,"S":0.5}
+'' EXPECT-RUN-OUT: ok

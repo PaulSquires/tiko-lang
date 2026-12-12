@@ -1,0 +1,344 @@
+'' std/json's document tree, reader and writer (stdlib RFC-0001 section 11; REPORT-0.2.1 H2):
+'' RFC 8259 accepted and rejected texts, each rejection's code and position; numbers (int64 at
+'' both ends, a uint64 past int64 kept exactly, -0.0, shortest floats read back to the same bits,
+'' 1e400 out of range); strings (every escape, surrogate pairs, unpaired ones refused or
+'' replaced); ParseBytes on UTF-8 with a BOM and on bad bytes; the ParseOptions relaxations;
+'' MaxDepth; compact, indented and sorted output byte for byte; EscapeNonAscii / EscapeHtml;
+'' a round trip of every accepted text; the DOM: building, reading, Member, Remove, copies,
+'' an object past the index size; RFC 6901's section 5 pointers; WriteFile / ParseFile.
+#import "std/json"
+#import "std/fs"
+#import "std/containers"
+
+dim shared as int32 fails = 0
+sub Check( byref what as const ustring, byval ok as boolean )
+    if ok = false then print "FAIL "; what : fails += 1
+end sub
+
+'' JSON with ' for " -- most texts below have no apostrophe of their own.
+function Q( byref s as const ustring ) as ustring
+    dim as ustring r = s
+    for i as int32 = 0 to len( r ) - 1
+        if r[i] = 39 then r[i] = 34
+    next
+    return r
+end function
+
+'' Accepted, and the same value after a write and a re-read.
+sub Good( byref text as const ustring )
+    dim as json.JsonResult r = json.Parse( text )
+    if r.IsOk( ) = false then
+        print "FAIL refused: "; text; " -> "; r.Failure( ).Message( ) : fails += 1
+    else
+        dim as json.JsonValue v = r.Value( )
+        dim as ustring once_ = v.ToJson( )
+        dim as json.JsonResult r2 = json.Parse( once_ )
+        if r2.IsOk( ) = false then
+            print "FAIL re-read: "; once_ : fails += 1
+        else
+            dim as json.JsonValue v2 = r2.Value( )
+            Check( "round trip " & text, v2.Equals( v ) andalso ( v2.ToJson( ) = once_ ) )
+        end if
+    end if
+end sub
+
+'' Refused with this code, at this line and column when ln > 0.
+sub Bad( byref text as const ustring, byval code as json.JsonErrorCode, byval ln as int32 = 0, byval col as int32 = 0, _
+         byval opts as json.ParseOptions = json.ParseOptions( ) )
+    dim as json.JsonResult r = json.Parse( text, opts )
+    if r.IsOk( ) then
+        print "FAIL accepted: "; text : fails += 1
+    else
+        dim as json.JsonError e = r.Failure( )
+        dim as boolean ok = ( e.Code( ) = code )
+        if ln > 0 then ok = ok andalso ( e.Line( ) = ln ) andalso ( e.Column( ) = col )
+        if ok = false then print "FAIL "; text; " -> "; e.Message( ); " (code "; e.Code( ); ")" : fails += 1
+    end if
+end sub
+
+function Msg( byref text as const ustring ) as ustring
+    dim as json.JsonResult r = json.Parse( text )
+    if r.IsOk( ) then return "accepted"
+    return r.Failure( ).Message( )
+end function
+
+'' ------------------------------------------------------------ accepted texts
+Good( "[]" ) : Good( "{}" ) : Good( "0" ) : Good( "-0" ) : Good( Q( "''" ) ) : Good( "true" ) : Good( "null" )
+Good( "  [1]  " ) : Good( !"\t\r\n[\r\n1\t,\n2 ]\n" )
+Good( "[1e5, 1E-5, -1.5e+3, 0.0, 123456789012345678, 0.5e0]" )
+Good( Q( "{'a':{'b':[[],{}]},'c':[{'d':null}]}" ) )
+Good( "[-9223372036854775808, 9223372036854775807, 9223372036854775808, -9223372036854775809]" )
+Good( Q( "['\'\\\/\b\f\n\r\t', '\u0041\u00e9\uD834\uDD1E', '\uffff']" ) )
+Good( "[" & wchr( 34 ) & wchr( &hD834 ) & wchr( &hDD1E ) & wchr( &hE9 ) & wchr( 34 ) & "]" )
+Good( Q( "{'':0,' ':1}" ) )
+Good( wchr( &hFEFF ) & "[1]" )
+
+'' ------------------------------------------------------------ refused texts, with codes and positions
+Bad( "", json.JSON_UNEXPECTED_END, 1, 1 )
+Bad( "   ", json.JSON_UNEXPECTED_END, 1, 4 )
+Bad( "[1,]", json.JSON_SYNTAX, 1, 4 )
+Bad( "[01]", json.JSON_SYNTAX, 1, 2 )
+Bad( "[+1]", json.JSON_SYNTAX, 1, 2 )
+Bad( "[.5]", json.JSON_SYNTAX, 1, 2 )
+Bad( "[1.]", json.JSON_SYNTAX, 1, 4 )
+Bad( "[1.e1]", json.JSON_SYNTAX, 1, 4 )
+Bad( "[1e]", json.JSON_SYNTAX, 1, 4 )
+Bad( "[0x10]", json.JSON_SYNTAX, 1, 3 )
+Bad( "['a']", json.JSON_SYNTAX, 1, 2 )
+Bad( "[NaN]", json.JSON_SYNTAX, 1, 2 )
+Bad( "[Infinity]", json.JSON_SYNTAX, 1, 2 )
+Bad( "[-Infinity]", json.JSON_SYNTAX, 1, 3 )
+Bad( Q( "{'a' 1}" ), json.JSON_SYNTAX, 1, 6 )
+Bad( "{a: 1}", json.JSON_SYNTAX, 1, 2 )
+Bad( Q( "{'a':1,}" ), json.JSON_SYNTAX, 1, 8 )
+Bad( "[1] x", json.JSON_TRAILING_DATA, 1, 5 )
+Bad( "[1] [2]", json.JSON_TRAILING_DATA, 1, 5 )
+Bad( "[1 2]", json.JSON_SYNTAX, 1, 4 )
+Bad( Q( "{'a':1 'b':2}" ), json.JSON_SYNTAX, 1, 8 )
+Bad( Q( "'abc" ), json.JSON_UNEXPECTED_END, 1, 1 )
+Bad( Q( "'a" ) & wchr( 9 ) & Q( "b'" ), json.JSON_SYNTAX, 1, 3 )
+Bad( Q( "'\x41'" ), json.JSON_INVALID_ESCAPE, 1, 2 )
+Bad( Q( "'\u12'" ), json.JSON_INVALID_ESCAPE, 1, 2 )
+Bad( Q( "'\u12" ), json.JSON_UNEXPECTED_END )
+Bad( Q( "'\" ), json.JSON_UNEXPECTED_END )
+Bad( Q( "['\uDD1E']" ), json.JSON_LONE_SURROGATE, 1, 3 )
+Bad( Q( "['\uD834x']" ), json.JSON_LONE_SURROGATE, 1, 3 )
+Bad( Q( "['\uD834\u0041']" ), json.JSON_LONE_SURROGATE, 1, 3 )
+Bad( "[" & wchr( 34 ) & wchr( &hD800 ) & wchr( 34 ) & "]", json.JSON_LONE_SURROGATE, 1, 3 )
+Bad( "1e400", json.JSON_NUMBER_RANGE, 1, 1 )
+Bad( "[-1e400]", json.JSON_NUMBER_RANGE, 1, 2 )
+Bad( "tru", json.JSON_UNEXPECTED_END ) : Bad( "trux", json.JSON_SYNTAX, 1, 1 ) : Bad( "nul", json.JSON_UNEXPECTED_END )
+Bad( "True", json.JSON_SYNTAX, 1, 1 )
+Bad( "[", json.JSON_UNEXPECTED_END, 1, 2 ) : Bad( "{", json.JSON_UNEXPECTED_END, 1, 2 )
+Bad( Q( "{'a'" ), json.JSON_UNEXPECTED_END, 1, 5 ) : Bad( "[1", json.JSON_UNEXPECTED_END, 1, 3 )
+Bad( "-", json.JSON_UNEXPECTED_END, 1, 2 )
+Bad( "/* c */ 1", json.JSON_SYNTAX, 1, 1 )
+Bad( Q( "{'a':1,'a':2}" ), json.JSON_DUPLICATE_KEY, 1, 8 )
+Bad( Q( !"{\n  'a': 1,\n  'b': tru e\n}" ), json.JSON_SYNTAX, 3, 8 )
+Bad( "[" & wchr( 34 ) & wchr( &hD834 ) & wchr( &hDD1E ) & wchr( 34 ) & ", x]", json.JSON_SYNTAX, 1, 7 )
+Bad( !"[1,\r\n2,\r3,\n x]", json.JSON_SYNTAX, 4, 2 )
+
+print Msg( Q( "{'name': 'tiko', 'name': 1}" ) )
+print Msg( !"[1,\n 2,\n 03]" )
+print Msg( "[1] true" )
+print Msg( Q( "{'a': [1, 2}" ) )
+
+'' the offset is the UTF-16 index
+scope
+    dim as json.JsonResult r = json.Parse( "[" & wchr( 34 ) & wchr( &hD834 ) & wchr( &hDD1E ) & wchr( 34 ) & ", x]" )
+    if r.IsOk( ) = false then Check( "offset", r.Failure( ).Offset( ) = 7 )
+end scope
+
+'' ------------------------------------------------------------ depth
+scope
+    dim as ustring deep = string( 512, "[" ) & string( 512, "]" )
+    dim as json.JsonResult r = json.Parse( deep )
+    Check( "512 deep", r.IsOk( ) )
+    if r.IsOk( ) then
+        dim as json.JsonValue v = r.Value( )        '' a deep copy and two deep destructors
+        Check( "512 deep written", v.ToJson( ) = deep )
+    end if
+    Bad( string( 513, "[" ) & string( 513, "]" ), json.JSON_TOO_DEEP, 1, 513 )
+    Bad( string( 100000, "[" ), json.JSON_TOO_DEEP )
+    dim as json.ParseOptions o
+    o.MaxDepth = 2
+    Bad( "[[[]]]", json.JSON_TOO_DEEP, 1, 3, o )
+    Check( "MaxDepth 2 takes 2", json.Parse( "[{}]", o ).IsOk( ) )
+end scope
+
+'' ------------------------------------------------------------ options
+scope
+    dim as json.ParseOptions o
+    o.AllowComments = true
+    Check( "comments", json.Parse( !"// lead\n[1, /* in */ 2] // tail", o ).IsOk( ) )
+    Bad( "[1] /* open", json.JSON_UNEXPECTED_END, 1, 5, o )
+    Bad( "[1] / 2", json.JSON_TRAILING_DATA, 1, 5, o )
+    dim as json.ParseOptions t
+    t.AllowTrailingCommas = true
+    Check( "trailing commas", json.Parse( Q( "[1, {'a': 2,},]" ), t ).IsOk( ) )
+    Bad( "[1,,]", json.JSON_SYNTAX, 1, 4, t )
+    Bad( "[,]", json.JSON_SYNTAX, 1, 2, t )
+    dim as json.ParseOptions d
+    d.Duplicates = json.JSON_DUP_LAST_WINS
+    dim as json.JsonResult r = json.Parse( Q( "{'a':1,'b':2,'a':3}" ), d )
+    if r.IsOk( ) then Check( "last wins", r.Value( ).ToJson( ) = Q( "{'a':3,'b':2}" ) ) else Check( "last wins parsed", false )
+    d.Duplicates = json.JSON_DUP_FIRST_WINS
+    r = json.Parse( Q( "{'a':1,'b':2,'a':3}" ), d )
+    if r.IsOk( ) then Check( "first wins", r.Value( ).ToJson( ) = Q( "{'a':1,'b':2}" ) ) else Check( "first wins parsed", false )
+    dim as json.ParseOptions rp
+    rp.ReplaceInvalidUtf8 = true
+    r = json.Parse( Q( "['\uDD1Ex\uD834']" ), rp )
+    if r.IsOk( ) then
+        Check( "replaced", r.Value( )[0].StringOr( "" ) = wchr( &hFFFD ) & "x" & wchr( &hFFFD ) )
+    else
+        Check( "replaced parsed", false )
+    end if
+end scope
+
+'' ------------------------------------------------------------ numbers
+scope
+    dim as json.JsonValue v = json.Parse( "[-9223372036854775808, 9223372036854775807, 18446744073709551615, 18446744073709551616, 3.0, 3.5, -0.0, 1e19, -5]" ).Value( )
+    Check( "int64 min", v[0].Kind( ) = json.JSON_INT andalso v[0].AsInt( ).Value( ) = -9223372036854775807ll - 1 )
+    Check( "int64 max", v[1].AsInt( ).Value( ) = 9223372036854775807ll )
+    Check( "uint64 max kind", v[2].Kind( ) = json.JSON_FLOAT )
+    Check( "uint64 max exact", v[2].AsUInt( ).Value( ) = 18446744073709551615ull )
+    Check( "uint64 max no int", v[2].AsInt( ).HasValue( ) = false )
+    Check( "2^64 no uint", v[3].AsUInt( ).HasValue( ) = false )
+    Check( "3.0 as int", v[4].AsInt( ).Value( ) = 3 )
+    Check( "3.5 no int", v[5].AsInt( ).HasValue( ) = false )
+    Check( "IntOr", v[5].IntOr( 7 ) = 7 andalso v[1].IntOr( 7 ) = 9223372036854775807ll )
+    dim as float64 nz = v[6].AsFloat( ).Value( )
+    Check( "-0.0", ( nz = 0 ) andalso ( 1 / nz < 0 ) )
+    Check( "1e19 as uint", v[7].AsUInt( ).Value( ) = 10000000000000000000ull )
+    Check( "-5 no uint", v[8].AsUInt( ).HasValue( ) = false )
+    Check( "int as float", v[8].AsFloat( ).Value( ) = -5 )
+    print v.ToJson( )
+    '' shortest floats read back to the same float64
+    dim as float64 fl(0 to 7) = { 0.1, 1 / 3, 1e-300, 5e-324, 1.7976931348623157e308, 123456789.125, 2.5e-7, 1e21 }
+    dim as json.JsonValue a = json.JsonValue.NewArray( )
+    for i as int32 = 0 to 7
+        a.Push( json.JsonValue.FromFloat( fl(i) ) )
+    next
+    dim as ustring t = a.ToJson( )
+    print t
+    dim as json.JsonValue b = json.Parse( t ).Value( )
+    for i as int32 = 0 to 7
+        Check( "float bits " & i, b[i].AsFloat( ).Value( ) = fl(i) )
+    next
+    Check( "FromUInt", json.JsonValue.FromUInt( 18446744073709551615ull ).ToJson( ) = "18446744073709551615" )
+    Check( "FromUInt small", json.JsonValue.FromUInt( 5 ).Kind( ) = json.JSON_INT )
+end scope
+
+'' ------------------------------------------------------------ strings out
+scope
+    dim as ustring s = wchr( 34 ) & "\/" & wchr( 10 ) & wchr( 9 ) & wchr( 1 ) & wchr( &hE9 ) _
+                     & wchr( &hD834 ) & wchr( &hDD1E ) & "<>&"
+    dim as json.JsonValue v = json.JsonValue.FromString( s )
+    Check( "escapes default", v.ToJson( ) = "" & wchr( 34 ) & "\" & wchr( 34 ) & "\\/\n\t\u0001" _
+           & wchr( &hE9 ) & wchr( &hD834 ) & wchr( &hDD1E ) & "<>&" & wchr( 34 ) )
+    dim as json.WriteOptions o
+    o.EscapeNonAscii = true
+    o.EscapeHtml = true
+    dim as ustring w = v.ToJson( o )
+    print w
+    Check( "escapes back", json.Parse( w ).Value( ).StringOr( "" ) = s )
+    Check( "Quote", json.Quote( "a" & wchr( 34 ) & "b" ) = Q( "'a\'b'" ) )
+    Check( "DEL stays raw", json.Quote( wchr( 127 ) ) = wchr( 34 ) & wchr( 127 ) & wchr( 34 ) )
+end scope
+
+'' ------------------------------------------------------------ writer goldens
+scope
+    dim as json.JsonValue v = json.Parse( Q( "{'b':[1,true,null,'x'],'a':{'z':{},'y':[]},'c':-1.5}" ) ).Value( )
+    print v.ToJson( )
+    dim as json.WriteOptions o
+    o.Indent = 2
+    print v.ToJson( o )
+    o.Indent = 0
+    o.SortKeys = true
+    print v.ToJson( o )
+end scope
+
+'' ------------------------------------------------------------ ParseBytes
+scope
+    dim as containers.Array( of ubyte ) b
+    dim as ubyte good_(0 to 8) = { &hEF, &hBB, &hBF, 91, 34, &hC3, &hA9, 34, 93 }
+    for i as int32 = 0 to 8 : b.Push( good_(i) ) : next
+    dim as json.JsonResult r = json.ParseBytes( b )
+    if r.IsOk( ) then Check( "utf8 e-acute", r.Value( )[0].StringOr( "" ) = wchr( &hE9 ) ) else Check( "utf8 parsed", false )
+    b.Clear( )
+    dim as ubyte bad_(0 to 5) = { 91, 34, &hC3, &h28, 34, 93 }
+    for i as int32 = 0 to 5 : b.Push( bad_(i) ) : next
+    r = json.ParseBytes( b )
+    if r.IsOk( ) = false then print r.Failure( ).Message( ) else Check( "bad utf8 refused", false )
+    dim as json.ParseOptions rp
+    rp.ReplaceInvalidUtf8 = true
+    Check( "bad utf8 replaced", json.ParseBytes( b, rp ).IsOk( ) )
+end scope
+
+'' ------------------------------------------------------------ the DOM
+scope
+    dim as json.JsonValue o = json.JsonValue.NewObject( )
+    o.SetKey( "name", json.JsonValue.FromString( "tiko" ) )
+    ( o.Member( "version" ) ) = json.JsonValue.FromInt( 2 )
+    ( o.Member( "tags" ) ) = json.JsonValue.NewArray( )
+    o.Member( "tags" ).Push( json.JsonValue.FromString( "fast" ) )
+    o.Member( "tags" ).Push( json.JsonValue.FromBool( true ) )
+    dim as json.JsonValue ptr nul = @( o.Member( "missing" ) )   '' added as null
+    Check( "Member adds null", nul->IsNull( ) andalso o.Count( ) = 4 )
+    Check( "built", o.ToJson( ) = Q( "{'name':'tiko','version':2,'tags':['fast',true],'missing':null}" ) )
+    Check( "Has/Get", o.Has( "name" ) andalso o.Get( "name" ).Value( ).StringOr( "" ) = "tiko" andalso o.Get( "nope" ).HasValue( ) = false )
+    Check( "KeyAt", o.KeyAt( 2 ) = "tags" andalso o.KeyAt( 9 ) = "" )
+    Check( "Keys", o.Keys( ).Count( ) = 4 )
+    Check( "SetKey on array", o.Member( "tags" ).SetKey( "x", json.JsonValue( ) ) = false )
+    Check( "Push on object", o.Push( json.JsonValue( ) ) = false )
+    Check( "Path", o.Path( "tags.1" ).Value( ).BoolOr( false ) = true andalso o.Path( "tags.2" ).HasValue( ) = false )
+    Check( "RemoveKey", o.RemoveKey( "missing" ) andalso o.RemoveKey( "missing" ) = false andalso o.Count( ) = 3 )
+    Check( "RemoveAt", o.Member( "tags" ).RemoveAt( 0 ) andalso o.Member( "tags" ).ToJson( ) = "[true]" )
+    dim as json.JsonValue c = o                                    '' a deep copy
+    c.Member( "tags" ).Clear( )
+    c.SetKey( "name", json.JsonValue.FromString( "copy" ) )
+    Check( "copy independent", o.ToJson( ) = Q( "{'name':'tiko','version':2,'tags':[true]}" ) )
+    Check( "copy changed", c.ToJson( ) = Q( "{'name':'copy','version':2,'tags':[]}" ) )
+    Check( "Equals order-free", json.Parse( Q( "{'a':1,'b':[2]}" ) ).Value( ).Equals( json.Parse( Q( "{'b':[2],'a':1}" ) ).Value( ) ) )
+    Check( "1 is not 1.0", json.Parse( "1" ).Value( ).Equals( json.Parse( "1.0" ).Value( ) ) = false )
+    dim as json.JsonValue s = json.Parse( Q( "{'in':{'deep':[1,2]}}" ) ).Value( )
+    s = s.Member( "in" )                                           '' a value from inside itself
+    Check( "self subtree", s.ToJson( ) = Q( "{'deep':[1,2]}" ) )
+    Check( "kinds", json.JsonValue( ).IsNull( ) andalso json.JsonValue.FromFloat( 1 ).IsNumber( ) _
+           andalso json.JsonValue.FromString( "1" ).AsInt( ).HasValue( ) = false andalso json.JsonValue.FromInt( 1 ).AsString( ).HasValue( ) = false )
+end scope
+
+'' an object past the lookup index's size: lookups, replacement, removal, duplicates
+scope
+    dim as json.JsonValue o = json.JsonValue.NewObject( )
+    dim as ustring t = "{"
+    for i as int32 = 0 to 99
+        o.SetKey( "k" & i, json.JsonValue.FromInt( i ) )
+        if i > 0 then t &= ","
+        t &= Q( "'k" & i & "':" ) & i
+    next
+    Check( "big find", o.Find( "k57" )->AsInt( ).Value( ) = 57 andalso o.Find( "k100" ) = 0 )
+    o.SetKey( "k57", json.JsonValue.FromInt( -1 ) )
+    Check( "big replace", o.Count( ) = 100 andalso o.Member( "k57" ).IntOr( 0 ) = -1 )
+    Check( "big remove", o.RemoveKey( "k10" ) andalso o.Count( ) = 99 andalso o.KeyAt( 10 ) = "k11" )
+    Check( "big find after remove", o.Find( "k99" )->IntOr( 0 ) = 99 andalso o.Has( "k10" ) = false )
+    ( o.Member( "k10" ) ) = json.JsonValue.FromInt( 10 )
+    Check( "big re-add", o.KeyAt( 99 ) = "k10" andalso o.Find( "k10" )->IntOr( 0 ) = 10 )
+    Check( "big parse", json.Parse( t & "}" ).IsOk( ) )
+    Bad( t & Q( ",'k42':0}" ), json.JSON_DUPLICATE_KEY )
+end scope
+
+'' ------------------------------------------------------------ RFC 6901 section 5
+scope
+    dim as json.JsonValue d = json.Parse( "{""foo"": [""bar"", ""baz""], """": 0, ""a/b"": 1, ""c%d"": 2, ""e^f"": 3, " _
+        & """g|h"": 4, ""i\\j"": 5, ""k\""l"": 6, "" "": 7, ""m~n"": 8}" ).Value( )
+    Check( "ptr whole", d.AtPointer( "" ).Value( ).Equals( d ) )
+    Check( "ptr /foo", d.AtPointer( "/foo" ).Value( ).ToJson( ) = Q( "['bar','baz']" ) )
+    Check( "ptr /foo/0", d.AtPointer( "/foo/0" ).Value( ).StringOr( "" ) = "bar" )
+    dim as ustring ptrs(0 to 8) = { "/", "/a~1b", "/c%d", "/e^f", "/g|h", "/i\j", "/k""l", "/ ", "/m~0n" }
+    for i as int32 = 0 to 8
+        dim as json.JsonValue ptr p = d.FindPointer( ptrs(i) )
+        Check( "ptr " & ptrs(i), ( p <> 0 ) andalso ( p->IntOr( -1 ) = i ) )
+    next
+    Check( "ptr /foo/01", d.FindPointer( "/foo/01" ) = 0 )
+    Check( "ptr /foo/2", d.FindPointer( "/foo/2" ) = 0 )
+    Check( "ptr foo", d.FindPointer( "foo" ) = 0 )
+    Check( "ptr ~2", d.FindPointer( "/m~2n" ) = 0 )
+end scope
+
+'' ------------------------------------------------------------ files
+scope
+    const fname = "tests/codegen/stdjsonvalue.json"
+    dim as json.JsonValue v = json.Parse( Q( "{'a':[1,2],'b':'" ) & wchr( &hE9 ) & Q( "'}" ) ).Value( )
+    dim as json.WriteOptions o
+    o.Indent = 4
+    Check( "WriteFile", json.WriteFile( v, fname, o ).IsOk( ) )
+    dim as json.JsonResult r = json.ParseFile( fname )
+    if r.IsOk( ) then Check( "ParseFile", r.Value( ).Equals( v ) ) else Check( "ParseFile parsed", false )
+    dim as fs.FsResultBool rm = fs.RemoveFile( fname )
+    Check( "removed", rm.IsOk( ) )
+    r = json.ParseFile( fname )
+    if r.IsOk( ) = false then Check( "missing file", r.Failure( ).Code( ) = json.JSON_IO andalso r.Failure( ).OsCode( ) <> 0 ) else Check( "missing refused", false )
+end scope
+
+if fails = 0 then print "ok" else print fails; " failed"
