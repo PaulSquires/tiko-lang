@@ -293,6 +293,14 @@ private function OptionLines_( byref ctx as Tko.CompilerContext ) as string
     '' ...prof= because -profile puts an mcount call in every procedure: reused by a plain build
     '' it fails to link (no gcrt1.o, no mcount), and a plain one in a -profile build counts nothing.
     '' Written only when set, so every plain build's key is what it was before -profile.
+    '' ...and the STRICT PACKAGES (source/manager.tiko AddStrictRoot): a strict file's procedures
+    '' get bounds, null, overflow and cleanup checks, so an object built without them is never
+    '' reused by a strict build, or the reverse. Written only when there are any, so a build
+    '' with no strict package keys what it did before.
+    for each r as string in ctx.sources.strictRoots
+        k &= "strict " & r & nl
+    next
+    if len( ctx.sources.strictBare ) > 0 then k &= "strict-bare " & ctx.sources.strictBare & nl
     '' A module's headers are found through these.
     for each p as string in o->includePaths
         k &= "include " & KeyPath_( p ) & nl

@@ -62,12 +62,82 @@ function SourceManager.IsBuiltin( byval loc as SourceLoc ) as boolean
     return (f->displayPath = this.builtinName)
 end function
 
-sub SourceManager.SetStrict( byval id as FileId )
+sub SourceManager.SetStrict( byval id as FileId, byval isOff as boolean = false )
     dim as SourceFile ptr f = this.FileAt( id )
     if f = nullptr then return
-    f->isStrict = true
-    this.anyStrict = true
+    f->strictState = iif( isOff, 4, 3 )
+    if isOff = false then this.anyStrict = true
 end sub
+
+'' A DIRECTORY AS THE PACKAGE RULE COMPARES IT: '/' separators, no trailing one, and on Windows
+'' the case folded, where 'C:\Dev\x' and 'c:/dev/x' are one directory.
+private function StrictKey_( byref p as string ) as string
+    dim as string s = p
+    for k as int32 = 0 to len( s ) - 1
+        if s[k] = asc( "\" ) then s[k] = asc( "/" )
+    next
+    while (len( s ) > 1) andalso (right( s, 1 ) = "/")
+        s = left( s, len( s ) - 1 )
+    wend
+    #ifdef TIKO_OS_WINDOWS
+    s = lcase( s )
+    #endif
+    return s
+end function
+
+sub SourceManager.AddStrictRoot( byref dir_ as string, byval bare as boolean )
+    dim as fs.FsResultUStr abs_ = fs.AbsolutePath( dir_ )
+    dim as string d = dir_
+    if abs_.IsOk( ) then d = Tko.Text.UStringToUtf8( fs.PathNormalize( abs_.Value( ) ) )
+    if bare then this.strictBare = StrictKey_( d ) else this.strictRoots.Push( StrictKey_( d ) )
+    this.anyStrict = true
+    for each f as SourceFile ptr in this.files
+        if f->strictState < 3 then f->strictState = 0
+    next
+end sub
+
+'' THE NEAREST DIRECTORY AT OR ABOVE dir_ THAT HOLDS A MANIFEST -- tiko.toml or project.toml, the
+'' two driver/manifest.tiko reads -- in StrictKey_'s form, "" when none does. Each directory
+'' asked about is remembered with its answer.
+private function PkgDirOf_( byref sm as SourceManager, byref dir_ as string ) as string
+    dim as string hit
+    if sm.pkgDirOf.TryGet( dir_, hit ) then return hit
+    if fs.IsFile( dir_ & "/tiko.toml" ) orelse fs.IsFile( dir_ & "/project.toml" ) then
+        hit = dir_
+    else
+        dim as int32 sl = instrrev( dir_, "/" )
+        if (sl > 0) andalso (sl < len( dir_ )) then
+            dim as string up_ = left( dir_, sl - 1 )
+            if (len( up_ ) = 0) orelse (right( up_, 1 ) = ":") then up_ &= "/"
+            if up_ <> dir_ then hit = PkgDirOf_( sm, up_ )
+        end if
+    end if
+    sm.pkgDirOf.Put( dir_, hit )
+    return hit
+end function
+
+'' BY ITS PACKAGE: strict when the nearest manifest above the file is a strict package's, or when
+'' there is none and the file is under the directory of a program without one.
+private function ByPackage_( byref sm as SourceManager, byval f as SourceFile ptr ) as boolean
+    if f->isVirtual then return false
+    dim as string p = StrictKey_( sm.names->Spelling( f->path ) )
+    dim as int32 sl = instrrev( p, "/" )
+    if sl <= 1 then return false
+    dim as string pkg = PkgDirOf_( sm, left( p, sl - 1 ) )
+    if len( pkg ) > 0 then
+        for each r as string in sm.strictRoots
+            if r = pkg then return true
+        next
+        return false
+    end if
+    if len( sm.strictBare ) = 0 then return false
+    return left( p, len( sm.strictBare ) + 1 ) = sm.strictBare & "/"
+end function
+
+private function StrictOf_( byref sm as SourceManager, byval f as SourceFile ptr ) as boolean
+    if f->strictState = 0 then f->strictState = iif( ByPackage_( sm, f ), 1, 2 )
+    return (f->strictState = 1) orelse (f->strictState = 3)
+end function
 
 function SourceManager.IsStrictLoc( byval loc as SourceLoc ) as boolean
     if (this.anyStrict = false) orelse (loc = LOC_NONE) then return false
@@ -75,9 +145,9 @@ function SourceManager.IsStrictLoc( byval loc as SourceLoc ) as boolean
     this.LocOffset( loc, fid )
     dim as SourceFile ptr f = this.FileAt( fid )
     if f = nullptr then return false
-    if (f->originFile <> FILE_NONE) andalso (f->isStrict = false) then f = this.FileAt( f->originFile )
+    if (f->originFile <> FILE_NONE) andalso (StrictOf_( this, f ) = false) then f = this.FileAt( f->originFile )
     if f = nullptr then return false
-    return f->isStrict
+    return StrictOf_( this, f )
 end function
 
 function SourceManager.PathOf( byval id as FileId ) as string

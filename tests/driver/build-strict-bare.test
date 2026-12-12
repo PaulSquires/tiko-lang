@@ -1,0 +1,12 @@
+'' A BARE COMPILE READS [lang] strict TOO: the compiler finds the root's manifest itself, so
+'' 'tiko main.tiko' in a strict package is as strict as 'tiko build'.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bsb/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bsb
+'' COPY: tests/driver/src/build-strict => build/.bsb/pkg
+'' WRITE: build/.bsb/pkg/proj/util/util.tiko :: #module "util"\npublic function Half( ) as int32\n    return 0\nend function\n
+'' WRITE: build/.bsb/pkg/proj/main.tiko :: #import "sapp/util"\ndim as int32 i = 1.5\nprint i; util.Half( )\n
+'' ARGS: -target windows-x86_64 build/.bsb/pkg/proj/main.tiko -o build/.bsb/app.exe
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: main.tiko(2,14): error TKO1340

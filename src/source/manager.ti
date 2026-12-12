@@ -54,9 +54,11 @@ namespace Tko
         '' originFile is FILE_NONE (0) for every other file.
         as FileId          originFile
         as LongVec         originAt
-        '' '#strict' (pp/directive.tiko): the file opted into strict rules -- strict-only diagnostics,
-        '' warnings made errors, runtime checks on in its procedures. claude-docs STRICT-0.2.0.md.
-        as boolean         isStrict
+        '' STRICT RULES -- strict-only diagnostics, warnings made errors, runtime checks on in its
+        '' procedures (claude-docs STRICT-0.2.0.md). By the file's own directive (pp/directive.tiko):
+        '' 3 '#strict', 4 '#strict off'. Otherwise by its PACKAGE, decided on the first question
+        '' (IsStrictLoc) and kept: 1 strict, 2 not, 0 not asked yet -- what AddStrictRoot resets.
+        as uint8           strictState
     end type
 
     type FileVec as containers.Array( of SourceFile ptr )
@@ -69,7 +71,14 @@ namespace Tko
         '' answer without walking the table, which grows by one virtual file per expansion.
         as containers.Array( of int32 ) pathIndex
         as InternId   builtinName       '' "<builtin>", interned on first use by IsBuiltin
-        as boolean    anyStrict         '' some file said '#strict' (SetStrict): the checks are worth running
+        as boolean    anyStrict         '' some file said '#strict', or a package is strict: the checks are worth running
+        '' PROJECT-WIDE STRICT (-fstrict, a manifest's '[lang] strict = true'; driver/strictroot.tiko):
+        '' the package directories whose files are strict, and the one directory, when the program
+        '' has no manifest, under which every file without a package is. Keys as StrictKey_ makes
+        '' them. pkgDirOf: each directory asked about, to its nearest manifest's directory ("" none).
+        as StrVec     strictRoots
+        as string     strictBare
+        as containers.Map( of string, string ) pkgDirOf
         as StrVec     overlayKey
         as StrVec     overlayText
 
@@ -151,10 +160,13 @@ namespace Tko
         '' declared like everything else, but it is not what the user wrote, and a dump
         '' that listed its thirty declarations under every file would bury the file.
         declare function IsBuiltin( byval loc as SourceLoc ) as boolean
-        '' '#strict': mark a file, and ask about the file a location is in (a virtual file made
-        '' from another's text answers for that one).
-        declare sub SetStrict( byval id as FileId )
+        '' '#strict' and '#strict off' (isOff): mark a file, whatever its package is; and ask about
+        '' the file a location is in (a virtual file made from another's text answers for that one).
+        declare sub SetStrict( byval id as FileId, byval isOff as boolean = false )
         declare function IsStrictLoc( byval loc as SourceLoc ) as boolean
+        '' A STRICT PACKAGE: its directory (bare = false), or the directory a program without a
+        '' manifest is under (bare = true). Every file's answer is asked again after it.
+        declare sub AddStrictRoot( byref dir_ as string, byval bare as boolean )
         declare function TotalBytes( ) as int64
 
         private:

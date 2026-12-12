@@ -1,0 +1,14 @@
+'' THE MODULE CACHE KEEPS STRICT AND NON-STRICT OBJECTS APART: util is built and cached with
+'' [lang] strict = false, then the package turns strict and util's TKO1340 is reported -- the
+'' cached object was not reused.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bsc/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bsc
+'' COPY: tests/driver/src/build-strict => build/.bsc/pkg
+'' WRITE: build/.bsc/pkg/proj/tiko.toml :: [package]\nname = "sapp"\n\n[lang]\nstrict = false\n\n[dependencies]\ndep = { path = "../dep" }\n
+'' STEP: -target windows-x86_64 build/.bsc/pkg/proj/main.tiko -o build/.bsc/app.exe
+'' WRITE: build/.bsc/pkg/proj/tiko.toml :: [package]\nname = "sapp"\n\n[lang]\nstrict = true\n\n[dependencies]\ndep = { path = "../dep" }\n
+'' ARGS: -target windows-x86_64 build/.bsc/pkg/proj/main.tiko -o build/.bsc/app.exe
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: util.tiko(3,18): error TKO1340

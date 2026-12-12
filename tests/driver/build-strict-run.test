@@ -1,0 +1,13 @@
+'' A STRICT PACKAGE IS CHECKED IN RELEASE: [lang] strict = true gives its procedures bounds checks
+'' in a -O2 build, so a read past the array is runtime error 6, not a stray value.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bsr/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bsr
+'' COPY: tests/driver/src/build-strict => build/.bsr/pkg
+'' WRITE: build/.bsr/pkg/proj/main.tiko :: dim as int32 a(0 to 3)\ndim as int32 n = valint( "7" )\nprint a(n)\nprint "not here"\n
+'' ARGS: build -target windows-x86_64 --manifest build/.bsr/pkg/proj --profile release
+'' EXPECT-EXIT: 0
+'' RUN: build/.bsr/pkg/proj/out/release/app.exe
+'' EXPECT-RUN-EXIT: 6
+'' EXPECT-RUN-NOT: not here
