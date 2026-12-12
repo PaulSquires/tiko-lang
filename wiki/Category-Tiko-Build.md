@@ -67,6 +67,9 @@ name = "notepad"
 [dependencies]
 ui = { path = "../ui" }
 
+[lang]
+strict = true                  # every file of the package is strict
+
 [defines]                      # the package's modules see these
 LOG_MIN_LEVEL = "2"
 
@@ -87,6 +90,14 @@ options  = ["-mt"]
 ```
 
 **`[vendor.<module>]`** belongs to the package rather than to a build: `links` names the link modes a C library module ships, and `runtime` the files a module needs beside the program at run time -- fonts, a library it loads itself -- relative to the module's directory, copied beside every program that imports the module and, with it, into each `copy_to` directory. See [Vendor Packages](Vendor-Packages#files-a-module-needs-at-run-time).
+
+### `[lang]`
+
+| Key | Type | Means |
+|---|---|---|
+| `strict` | boolean | every file of the package is a [strict file](Category-Strict#a-strict-project), as if each began with `#strict`; `#strict off` keeps one out |
+
+It belongs to the package, not to a build: the same in every profile, and read by the compiler itself, so a plain `tiko src/main.tiko` in the package is as strict as `tiko build`. A dependency's own `[lang]` decides for that dependency. Any other key is an error.
 
 ### `[target.<name>]`
 

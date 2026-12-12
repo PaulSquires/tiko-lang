@@ -398,6 +398,7 @@ function LoadManifest _
     m.dir_ = NormPath( dir_ )
     m.name = ""
     m.tikoMin = ""
+    m.langStrict = false
     '' THE DEPENDENCIES' KEYS, by name in file order, with the line each began on.
     dim as Tko.StrVec dNames, dAcc, dLine, dDev
     dim as string table_ = ""
@@ -429,7 +430,7 @@ function LoadManifest _
                     c.p = q + 1
                     if Tko.Toml.AtEnd( c ) = false then why = "text after a table header"
                     dim as boolean known = (table_ = "package") orelse (table_ = "dependencies") orelse (table_ = "defines") orelse _
-                                           (table_ = "dev-dependencies") orelse _
+                                           (table_ = "dev-dependencies") orelse (table_ = "lang") orelse _
                                            RunTable_( table_ )
                     if (known = false) andalso (left( table_, 7 ) = "vendor.") then
                         known = true
@@ -508,6 +509,14 @@ function LoadManifest _
                     end if
                 case "defines"
                     if kind <> "s" then why = "a define's value is a string" else m.defines.Push( k & "=" & v )
+                case "lang"
+                    if k <> "strict" then
+                        why = "unknown key '" & k & "' in [lang]"
+                    elseif kind <> "b" then
+                        why = "[lang] strict is true or false"
+                    else
+                        m.langStrict = (v = "true")
+                    end if
                 case else
                     if left( table_, 7 ) = "vendor." then
                         if k = "runtime" then

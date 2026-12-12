@@ -1,0 +1,11 @@
+'' [lang] strict = true (claude-docs tiko-comparison/STRICT-0.2.0.md §2): the package's own module
+'' is strict (TKO1340) and its path dependency, whose manifest does not say it, is not.
+'' TEST: cli
+'' ENV: TIKO_MODCACHE=build/.bst/cache
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' CLEAN: build/.bst
+'' COPY: tests/driver/src/build-strict => build/.bst/pkg
+'' ARGS: build -target windows-x86_64 --manifest build/.bst/pkg/proj
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: util.tiko(3,18): error TKO1340
+'' EXPECT-NOT: core.tiko(

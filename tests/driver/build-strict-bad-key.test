@@ -1,0 +1,8 @@
+'' [lang] holds one key, strict, true or false.
+'' TEST: cli
+'' CLEAN: build/.bsk
+'' COPY: tests/driver/src/build-strict => build/.bsk/pkg
+'' WRITE: build/.bsk/pkg/proj/tiko.toml :: [package]\nname = "sapp"\n\n[lang]\nstrict = "yes"\n
+'' ARGS: -target windows-x86_64 build/.bsk/pkg/proj/main.tiko -o build/.bsk/app.exe
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: [lang] strict is true or false

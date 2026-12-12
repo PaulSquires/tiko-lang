@@ -854,12 +854,12 @@ Failures after code generation -- clang, the archiver, the linker, the resource 
 
 | Id | Severity | Message |
 | --- | --- | --- |
-| `TKO1340` | error | in a #strict file '‹arg1›' does not convert to '‹arg2›' silently: round it with cint( ) or truncate it with fix( ) |
-| `TKO1341` | error | in a #strict file '‹arg1›' does not convert to boolean silently: compare it, as in '&lt;&gt; 0', or write cbool( ) |
-| `TKO1342` | error | in a #strict file '‹arg1›' does not convert to the enum '‹arg2›' silently: write cast( ‹arg2›, ... ) |
-| `TKO1343` | error | in a #strict file '‹arg1›' overrides a virtual method, and must say 'override' |
-| `TKO1344` | error | in a #strict file 'spawn ‹arg1›' cannot pass the pointer parameter '‹arg2›': a goroutine shares memory through a channel or a copied value |
-| `TKO1345` | warning | '#strict' takes nothing after it; the rest of the line is ignored |
+| `TKO1340` | error | in a strict file '‹arg1›' does not convert to '‹arg2›' silently: round it with cint( ) or truncate it with fix( ) |
+| `TKO1341` | error | in a strict file '‹arg1›' does not convert to boolean silently: compare it, as in '&lt;&gt; 0', or write cbool( ) |
+| `TKO1342` | error | in a strict file '‹arg1›' does not convert to the enum '‹arg2›' silently: write cast( ‹arg2›, ... ) |
+| `TKO1343` | error | in a strict file '‹arg1›' overrides a virtual method, and must say 'override' |
+| `TKO1344` | error | in a strict file 'spawn ‹arg1›' cannot pass the pointer parameter '‹arg2›': a goroutine shares memory through a channel or a copied value |
+| `TKO1345` | warning | '#strict' takes nothing after it but 'off'; the rest of the line is ignored |
 
 ## For each element types (TKO1350–TKO1359)
 

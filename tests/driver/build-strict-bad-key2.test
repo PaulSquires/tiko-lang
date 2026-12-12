@@ -1,0 +1,8 @@
+'' A key [lang] does not know is refused, as in every other table.
+'' TEST: cli
+'' CLEAN: build/.bsk2
+'' COPY: tests/driver/src/build-strict => build/.bsk2/pkg
+'' WRITE: build/.bsk2/pkg/proj/tiko.toml :: [package]\nname = "sapp"\n\n[lang]\nchecks = true\n
+'' ARGS: -target windows-x86_64 build/.bsk2/pkg/proj/main.tiko -o build/.bsk2/app.exe
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: unknown key 'checks' in [lang]

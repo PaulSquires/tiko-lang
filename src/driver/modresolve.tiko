@@ -357,6 +357,9 @@ private function Register_ _
     dim as Manifest m
     if LoadManifest( ctx, root, m ) = false then return false
     ctx.pkgSelf[ctx.pkgSelf.Count - 1] = m.name
+    '' A DEPENDENCY'S OWN [lang] strict (the root's is StrictRoots'): a strict package is strict
+    '' whoever builds it, and a strict project does not make its dependencies strict.
+    if (isRoot = false) andalso m.langStrict then ctx.sources.AddStrictRoot( root, false )
     if (isRoot = false) andalso (node < 0) andalso (m.name <> n) then
         ctx.diags.ReportGlobal( Tko.TKO0146, n, "its " & ManifestName( root ) & " names it '" & m.name & "'" )
         return false
@@ -421,6 +424,34 @@ private function Register_ _
     return true
 end function
 
+'' THE ROOTS' PACKAGE DIRECTORY, nothing read: the nearest manifest's at or above the first
+'' root's directory, in the roots' own spelling -- the first root's directory with as many '..'
+'' as it took, since paths compare lexically -- with found set and absDir the same directory
+'' by its absolute path (what a manifest's own diagnostics name); else --package-root ('tiko
+'' test''s main stands in out/test/, and its relative imports reach the project's modules from
+'' there), else the first root's directory, found false.
+private function RootPackageDir_ _
+    ( byref ctx as Tko.CompilerContext, byref found as boolean, byref absDir as string ) as string
+    dim as string rel = DirOfFile( ctx.sources.PathOf( cast( Tko.FileId, 1 ) ) )
+    dim as string first_ = rel
+    dim as string d = DirOfFile( ctx.sources.AbsPathOf( cast( Tko.FileId, 1 ) ) )
+    found = false
+    absDir = ""
+    for guard as int32 = 0 to 64
+        if HasManifest( d ) then
+            found = true
+            absDir = d
+            return NormPath( rel )
+        end if
+        dim as string up_ = DirOfFile( d )
+        if (len( up_ ) = 0) orelse SamePath_( up_, d ) then exit for
+        d = up_
+        rel = JoinPath( rel, ".." )
+    next
+    if len( ctx.options.packageRoot ) > 0 then return NormPath( ctx.options.packageRoot )
+    return first_
+end function
+
 function RootPackage _
     ( byref ctx as Tko.CompilerContext, byref name_ as string, byref root as string ) as boolean
     if ctx.pkgRootKnown then
@@ -429,43 +460,45 @@ function RootPackage _
         return true
     end if
     ctx.pkgRootKnown = true
-    dim as string first_ = DirOfFile( ctx.sources.PathOf( cast( Tko.FileId, 1 ) ) )
     ctx.pkgRootName = ANON_PACKAGE
-    ctx.pkgRootDir = first_
-    '' The nearest tiko.toml at or above the first root's directory.
-    '' Found by the absolute path, and kept in the roots' own spelling -- the first root's
-    '' directory with as many '..' as it took -- since paths compare lexically.
-    dim as string abs_ = DirOfFile( ctx.sources.AbsPathOf( cast( Tko.FileId, 1 ) ) )
-    dim as string d = abs_
-    dim as string rel = first_
-    dim as Manifest m
-    for guard as int32 = 0 to 64
-        if HasManifest( d ) then
-            if LoadManifest( ctx, d, m ) = false then return false
-            ctx.pkgRootName = m.name
-            ctx.pkgRootDir = NormPath( rel )
-            '' THE LOCK STEP (PACKAGES-0.2.1 §6 step 2): url and git dependencies into the store,
-            '' before any import is resolved. The manifest is read again with the root's spelling,
-            '' so its path dependencies are spelled as the resolver will spell them.
-            dim as Manifest mr
-            if LoadManifest( ctx, ctx.pkgRootDir, mr ) = false then return false
-            if Tko.Pkg.LockStep( ctx, ctx.pkgRootDir, mr ) = false then return false
-            exit for
-        end if
-        dim as string up_ = DirOfFile( d )
-        if (len( up_ ) = 0) orelse SamePath_( up_, d ) then exit for
-        d = up_
-        rel = JoinPath( rel, ".." )
-    next
-    '' NO tiko.toml, AND A ROOT GIVEN (--package-root): 'tiko test''s main stands in out/test/, and
-    '' its relative imports reach the project's modules from there.
-    if (ctx.pkgRootName = ANON_PACKAGE) andalso (len( ctx.options.packageRoot ) > 0) then
-        ctx.pkgRootDir = NormPath( ctx.options.packageRoot )
+    dim as boolean found
+    dim as string absDir
+    ctx.pkgRootDir = RootPackageDir_( ctx, found, absDir )
+    if found then
+        dim as Manifest m
+        if LoadManifest( ctx, absDir, m ) = false then return false
+        ctx.pkgRootName = m.name
+        '' THE LOCK STEP (PACKAGES-0.2.1 §6 step 2): url and git dependencies into the store,
+        '' before any import is resolved. The manifest is read again with the root's spelling,
+        '' so its path dependencies are spelled as the resolver will spell them.
+        dim as Manifest mr
+        if LoadManifest( ctx, ctx.pkgRootDir, mr ) = false then return false
+        if Tko.Pkg.LockStep( ctx, ctx.pkgRootDir, mr ) = false then return false
     end if
     name_ = ctx.pkgRootName
     root = ctx.pkgRootDir
     if ctx.pkgRootName = ANON_PACKAGE then return true
     return Register_( ctx, ctx.pkgRootName, ctx.pkgRootDir, true )
+end function
+
+'' PROJECT-WIDE STRICT: -fstrict, or the root manifest's [lang] strict = true, makes every file of
+'' the root package strict -- each file whose nearest manifest is the root's, or with no manifest,
+'' each file under the first root's directory (SourceManager.AddStrictRoot). Before anything is
+'' preprocessed, so no file is asked about first. A dependency's own [lang] is Register_'s.
+'' False when the root manifest is malformed (reported).
+function StrictRoots( byref ctx as Tko.CompilerContext ) as boolean
+    if ctx.sources.Count( ) = 0 then return true
+    dim as boolean found
+    dim as string absDir
+    dim as string dir_ = RootPackageDir_( ctx, found, absDir )
+    dim as boolean on_ = ctx.options.strict
+    if found then
+        dim as Manifest m
+        if LoadManifest( ctx, absDir, m ) = false then return false
+        if m.langStrict then on_ = true
+    end if
+    if on_ then ctx.sources.AddStrictRoot( dir_, found = false )
+    return true
 end function
 
 '' A MODULE'S PATH BELOW ITS PACKAGE, as a [vendor.<module>] table names it: 'vendor.SDL3.image'

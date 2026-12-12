@@ -624,8 +624,8 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
 
     select case word
     case "module", "import", "export" : PpModDirective( e, word, at )
-    case "strict" : e.src->SetStrict( e.src->Decode( at ).file ) : dim as Token t : if PeekOnLine( e, t ) then Report( e, TKO1345, at ) : SkipToEol( e )
-
+    case "strict" : dim as Token t : dim as boolean off_ = PeekOnLine( e, t ) andalso (Text.LowerAscii( SpellOf( e, t ) ) = "off") : if off_ then Advance( e )
+        e.src->SetStrict( e.src->Decode( at ).file, off_ ) : if PeekOnLine( e, t ) then Report( e, TKO1345, at ) : SkipToEol( e )   '' '#strict off'
     case "tki"
         PpModTki( e, at )
 

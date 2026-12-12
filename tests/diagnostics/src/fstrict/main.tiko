@@ -1,0 +1,12 @@
+'' -fstrict (tests/diagnostics/strict-fstrict.test). No manifest above, so the root package is
+'' everything under this directory: this file and inner.bi are strict, ../fstrict-outside.bi is not.
+#import "std/outcome"
+#include once "inner.bi"
+#include once "../fstrict-outside.bi"
+using outcome
+function Save( byref s as ustring ) as Result( of boolean, ustring )
+    return Ok( true )
+end function
+dim as int32 i = 1.5
+Save( "a" )
+print i; ival; oval
