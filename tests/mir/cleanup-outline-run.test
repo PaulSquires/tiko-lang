@@ -1,0 +1,31 @@
+'' -fcleanup-on-error, -O2, the landing OUTLINED into <proc>$cln and called by the runtime's walk
+'' (lowercleanerr.tiko, err/throw.tiko): a failing call of a procedure small enough to inline
+'' runs its destructor and its defer -- with its byval parameter -- and the two calls that
+'' returned do not run theirs again; frames clean up newest first before the handler, and
+'' before the abort with none. Pinned on the setjmp lowering (master 5fa8db6f7). No fbc ground
+'' truth: fbc runs no cleanup on an error (com/comptr-error-path.bas).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -O2 -fcleanup-on-error tests/mir/src/cleanup-outline.tiko -o tests/mir/cleanupoutline.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/mir/cleanupoutline.exe
+'' RUN: tests/mir/cleanupoutline.exe
+'' EXPECT-RUN-EXIT: 7
+'' EXPECT-RUN-OUT: step defer k= 1
+'' EXPECT-RUN-OUT: ~Guard step1
+'' EXPECT-RUN-OUT: step defer k= 2
+'' EXPECT-RUN-OUT: ~Guard step2
+'' EXPECT-RUN-OUT: step defer k= 3
+'' EXPECT-RUN-OUT: ~Guard step3
+'' EXPECT-RUN-OUT: middle defer total= 6
+'' EXPECT-RUN-OUT: ~Guard middle
+'' EXPECT-RUN-OUT: handler err= 7
+'' EXPECT-RUN-OUT: ~Guard top
+'' EXPECT-RUN-OUT: -- abort
+'' EXPECT-RUN-OUT: step defer k= 3
+'' EXPECT-RUN-OUT: ~Guard step3
+'' EXPECT-RUN-OUT: middle defer total= 6
+'' EXPECT-RUN-OUT: ~Guard middle
+'' EXPECT-RUN-OUT: runtime error 7
+'' EXPECT-RUN-NOT: not here
+'' EXPECT-RUN-NOT: middle done

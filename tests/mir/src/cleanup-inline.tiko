@@ -1,0 +1,14 @@
+'' -fcleanup-on-error at -O2 (cleanup-outline-asm.test): Label has a string local, so it registers
+'' a cleanup. With the landing outlined there is no setjmp in it, so LLVM can inline it into
+'' the loop -- setjmp is returns_twice, and a callee calling one is never inlined. PRIVATE, so
+'' no standalone body is left once it is.
+private function Label( byval k as int32 ) as int32
+    dim as ustring s = "n" & k
+    return len( s )
+end function
+
+dim as int32 t = 0
+for i as int32 = 1 to val( command( 1 ) )
+    t += Label( i )
+next
+print t
