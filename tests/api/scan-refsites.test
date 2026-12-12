@@ -1,0 +1,16 @@
+'' REFERENCES BY WHAT A NAME RESOLVED TO (contract v6 TKP_REF, REPORT-0.2.1 C3): two fields named
+'' Count, of A [5] and of B [6], are told apart; assignment targets are writes; a type name in
+'' 'as A' is a reference to the type. Columns are bytes, '+n' the name's length.
+'' TEST: cli
+'' ARGS: --dump-scan --scan-refs tests/api/src/scanrefs.tiko
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: [5] field Count as long  @0:2:5  parent=0
+'' EXPECT-OUT: [6] field Count as long  @0:5:5  parent=1
+'' EXPECT-OUT: refs: 14
+'' EXPECT-OUT: -> [5]  @0:9:3+5  write
+'' EXPECT-OUT: -> [6]  @0:10:3+5  write
+'' EXPECT-OUT: -> [5]  @0:10:13+5
+'' EXPECT-OUT: -> [6]  @0:11:9+5
+'' EXPECT-OUT: -> [5]  @0:15:8+5
+'' EXPECT-OUT: -> [0]  @0:7:10+1
+'' EXPECT-OUT: -> [1]  @0:8:10+1

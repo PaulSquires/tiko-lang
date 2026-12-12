@@ -33,7 +33,9 @@
 
 #pragma once
 
-const TKP_VERSION = 5        '' 4: TKP_OPTIONS.pkgDir; 5: unsaved overlays, TKP_FLAG_MODULE_ROOT
+const TKP_VERSION = 6        '' 4: TKP_OPTIONS.pkgDir; 5: unsaved overlays, TKP_FLAG_MODULE_ROOT;
+                             '' 6: the whole front end (Sem's diagnostics too), TKP_DIAG_EX,
+                             ''    TKP_REF (TKP_FLAG_REFS), TIKOPARSER_FORMAT
 const TKP_VERSION_MIN = 4    '' a host built against 4 still passes its shorter TKP_OPTIONS
 
 '' Return codes.
@@ -102,6 +104,39 @@ type TKP_DIAG
     textOffset  as long        '' the message, into stringPool
 end type
 
+'' VERSION 6: what an editor needs to DRAW a diagnostic. diagEx[i] belongs to diags[i]. Lines
+'' here are PHYSICAL (TKP_DIAG.lineNum is the one presented after a '#line'); columns are
+'' 1-based BYTE columns into the line's UTF-8 text, 0 = unknown. The range ends at the column
+'' where its LAST TOKEN STARTS -- a host extends it to that token's end; for a point range
+'' (the usual one) that is the token the caret points at.
+type TKP_DIAG_EX
+    severity       as long     '' 1 note, 2 warning, 3 error -- after -w / -Werror
+    lineNum        as long
+    colNum         as long
+    endLine        as long
+    endCol         as long
+    noteFileIndex  as long     '' the first note ('declared here'); -1 = none
+    noteLine       as long
+    noteCol        as long
+    noteTextOffset as long     '' into stringPool; -1 = none
+end type
+
+'' VERSION 6, with TKP_FLAG_REFS: EVERY USE of a symbol the scan records, as the front end
+'' RESOLVED it -- so two members called 'Count' of two types are told apart. Only names
+'' written in the source at that place: one a macro produced is not listed. A generic's
+'' instance member is its own record, declared where the generic member is: compare
+'' declarations by file, line and column, not by record index, to join them.
+const TKP_REFFLAG_WRITE = &h0001   '' the target of an assignment
+type TKP_REF
+    symbolIndex as long        '' into symbols[]
+    fileIndex   as long
+    lineNum     as long        '' physical
+    colNum      as long        '' 1-based byte column
+    length      as long        '' bytes
+    flags       as long        '' TKP_REFFLAG_*
+end type
+
+'' APPEND-ONLY: a host built against an older version reads a prefix of this.
 type TKP_RESULT
     version     as long        '' TKP_VERSION
     symbolCount as long
@@ -112,10 +147,15 @@ type TKP_RESULT
     diags       as TKP_DIAG ptr
     poolChars   as long        '' total wchars in stringPool
     stringPool  as wstring ptr
+    '' ---- version 6 ----
+    diagEx      as TKP_DIAG_EX ptr   '' diagCount of them
+    refCount    as long
+    refs        as TKP_REF ptr       '' NULL unless TKP_FLAG_REFS
 end type
 
 '' TKP_OPTIONS.flags
 const TKP_FLAG_MODULE_ROOT = 1   '' a file opening '#module' is scanned as its whole module (v5)
+const TKP_FLAG_REFS        = 2   '' fill TKP_RESULT.refs (v6)
 type TKP_OPTIONS
     version      as long                '' must be TKP_VERSION
     flags        as long

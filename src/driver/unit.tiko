@@ -46,6 +46,54 @@ function IsRtlName( byref nm as string ) as boolean
     return Tko.Mir.RtlByName( nm ) <> Tko.Mir.RTL_NONE
 end function
 
+'' THE FRONT END FROM RESOLVE TO THE LAST CHECK, for the build AND the editor scan (unit.ti).
+'' The scan stopped after Check until 2026-12-11 (REPORT-0.2.1 C3), so every diagnostic Sem
+'' and the checks after it raise -- TKO0653, must-use, '#strict', '?', match exhaustiveness,
+'' abstract instances -- reached 'tiko check' and never an editor. One sequence, two callers.
+function RunFrontEnd _
+    ( byref ctx as Tko.CompilerContext, byref fu as Tko.FrontUnit, byref ast as Tko.AstArena, _
+      byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, byref p as Tko.ParserState, _
+      byref pr as Tko.PpResult, byref ifs as Tko.Interfaces, byref udts as Tko.UdtLayouts, _
+      byref vts as Tko.VTables, byref rst as Tko.Resolve.Stats ) as boolean
+    dim as float64 tPh = timer
+    Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
+    ctx.timing.Add( Tko.PH_RESOLVE, tPh )
+    if ctx.diags.Stopped( ) then return false
+    Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )  '' '$"{x}"' (RFC-0002-interpolation)
+    '' INTERFACES, FLATTENED (docs/tiko-interfaces §7.9): only the resolved 'inherits' and
+    '' 'implements' lists are needed, and Check's conversions ask what they say.
+    fu.ifaces = @ifs                    '' Check.Run fills it (types/itable.tiko)
+    dim as Tko.Check.Stats cst
+    tPh = timer
+    Tko.Check.Run( fu, cst )
+    if ctx.diags.Stopped( ) then return false
+    Tko.Check.CheckFormatStrings( ast, syms, ctx.types, ctx.names, ctx.diags, info, ctx.sources )
+    '' A name nothing declared, once Check has had its say -- fbc's 42. Not
+    '' in a unit whose '#lang' was refused: there it may be an implicit one.
+    if pr.langRefused = false then
+        Tko.Check.ReportUndeclared( ast, ctx.names, ctx.sources, ctx.diags, _
+                                    info, rst, pr.reservedNames, syms, @IsRtlName )
+    end if
+    ctx.timing.Add( Tko.PH_CHECK, tPh )
+    tPh = timer
+    '' AFTER Check: a member access needs its symbol, and only Check binds
+    '' one -- a field means nothing until its base has a type.
+    Tko.Sem.Run( fu )
+    '' A MODULE'S PUBLIC DECLARATIONS NAME ONLY WHAT AN IMPORTER CAN (TKO0868).
+    if ctx.unit.modFileCount > 0 then Tko.ModSym.CheckPublicTypes( syms, ctx.types, ctx.diags )
+    Tko.ComputeUdtLayouts( syms, ctx.types, udts )
+    '' Needs the layouts: an array of a UDT has no size before them.
+    Tko.CheckArraySizes( syms, ctx.types, udts, ctx.names, ctx.diags )
+    Tko.ComputeVTables( ast, syms, ctx.types, info, vts )
+    '' Needs the vtables: a type is ABSTRACT exactly when one of its slots
+    '' has no procedure, and nothing before this point knows that.
+    Tko.CheckAbstractInstances( ast, syms, ctx.types, info, vts, ctx.names, ctx.diags )
+    Tko.CheckOverridePromise( ast, vts, ctx.names, ctx.diags )
+    Tko.CheckOverrideCompatible( ast, vts, ctx.names, ctx.diags )
+    ctx.timing.Add( Tko.PH_SEMA, tPh )
+    return true
+end function
+
 '' WHICH SPELLING OF THE SIZED BUILTINS THIS UNIT'S OWN SOURCE WRITES (T34): 'int32',
 '' 'float64' ... -- tiko's, prelude typedefs -- or fbc's 'long', 'double' ...; diagnostics then
 '' name types the same way. 'dim as float64 ptr f = @n' over an int32 n warned about "a
@@ -435,46 +483,13 @@ function CompileUnit _
         '' MIR needs the full frontend in front of it: resolve binds names,
         '' check gives every expression a type, and lowering reads both.
         dim as Tko.Resolve.Stats rst
+        dim as Tko.Interfaces ifs           '' fu.ifaces points here until lowering is done
+        dim as Tko.UdtLayouts udts
+        dim as Tko.VTables vts
+        if RunFrontEnd( ctx, fu, ast, syms, info, p, pr, ifs, udts, vts, rst ) = false then return false
         tPh = timer
-        Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
-        ctx.timing.Add( Tko.PH_RESOLVE, tPh )
-        if ctx.diags.Stopped( ) then return false
-        Tko.Check.BindInterpCalls( ast, syms, ctx.names, info )  '' '$"{x}"' (RFC-0002-interpolation)
-        '' INTERFACES, FLATTENED (docs/tiko-interfaces §7.9): only the resolved 'inherits' and
-        '' 'implements' lists are needed, and Check's conversions ask what they say.
-        dim as Tko.Interfaces ifs
-        fu.ifaces = @ifs                    '' Check.Run fills it (types/itable.tiko)
-        dim as Tko.Check.Stats cst
-        tPh = timer
-        Tko.Check.Run( fu, cst )
-        if ctx.diags.Stopped( ) then return false
-        Tko.Check.CheckFormatStrings( ast, syms, ctx.types, ctx.names, ctx.diags, info, ctx.sources )
-        '' A name nothing declared, once Check has had its say -- fbc's 42. Not
-        '' in a unit whose '#lang' was refused: there it may be an implicit one.
-        if pr.langRefused = false then
-            Tko.Check.ReportUndeclared( ast, ctx.names, ctx.sources, ctx.diags, _
-                                        info, rst, pr.reservedNames, syms, @IsRtlName )
-        end if
-        ctx.timing.Add( Tko.PH_CHECK, tPh )
-        tPh = timer
-        '' AFTER Check: a member access needs its symbol, and only Check binds
-        '' one -- a field means nothing until its base has a type.
-        Tko.Sem.Run( fu )
-        '' A MODULE'S PUBLIC DECLARATIONS NAME ONLY WHAT AN IMPORTER CAN (TKO0868).
-        if ctx.unit.modFileCount > 0 then Tko.ModSym.CheckPublicTypes( syms, ctx.types, ctx.diags )
         dim as Tko.Mir.MirModule mm
         dim as Tko.Mir.LowerStats lst
-        dim as Tko.UdtLayouts udts
-        Tko.ComputeUdtLayouts( syms, ctx.types, udts )
-        '' Needs the layouts: an array of a UDT has no size before them.
-        Tko.CheckArraySizes( syms, ctx.types, udts, ctx.names, ctx.diags )
-        dim as Tko.VTables vts
-        Tko.ComputeVTables( ast, syms, ctx.types, info, vts )
-        '' Needs the vtables: a type is ABSTRACT exactly when one of its slots
-        '' has no procedure, and nothing before this point knows that.
-        Tko.CheckAbstractInstances( ast, syms, ctx.types, info, vts, ctx.names, ctx.diags )
-        Tko.CheckOverridePromise( ast, vts, ctx.names, ctx.diags )
-        Tko.CheckOverrideCompatible( ast, vts, ctx.names, ctx.diags )
         '' NO LOWERING AFTER A USER ERROR (review SEM-11, LATER-PLAN D step 2; the author's call,
         '' 2026-10-24). Every pass above runs to the end, so an editor and a build hear every
         '' error the front end can find -- but a tree Check rejected is not lowered: lowering it
