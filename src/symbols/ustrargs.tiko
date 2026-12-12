@@ -1,0 +1,88 @@
+'' ustrargs.tiko -- A USTRING NO CONSTRUCTOR TAKES, as a call's argument or in 'new T( u )'.
+''
+'' A Tko.Sem unit, called from WalkExtra_ (latesweeps2.tiko) per N_CALL and N_NEW. latesweeps4.tiko
+'' judges 'dim as T t = u' (TKO0806) and 'T( u )' (TKO0632) by CtorsRefuseUStrZptr_; this asks it
+'' of the two other places a constructor is reached. Measured on fbc-modern 1.20 (2026-12-11), FZ
+'' declaring only 'constructor( byval p as zstring ptr )', u a ustring, ux a 'ustring * 6':
+''
+''     takeFZ( u )     a byval FZ, a 'byref as const FZ', a method's      error 58    TKO0698
+''     new FZ( u )     and 'new FZ( ux )'                                 error 99    TKO0632
+''
+'' tiko built the first through lowering's UdtConvTemp_ (it printed z(hello)5) and stopped at the
+'' second with TKO0994. A ustring still builds a 'wstring ptr' constructor's type: 'takeFW( u )'
+'' prints w(hello)5 under fbc.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' A diagnostic already pending at n's position -- argmismatch.tiko's TKO0698 for 'takeFZ( ux )'.
+private function UStrArgSeen_ ( byref c as Ctx, byval n as NodeId ) as boolean
+    for k as int32 = 0 to c.diags->pending.Count - 1
+        if c.diags->pending[k].range.first = c.ast->Loc( n ) then return true
+    next
+    return false
+end function
+
+'' A CALL'S ARGUMENT for a UDT parameter, by value or reference, that no constructor of the UDT
+'' takes because it is a ustring meeting a 'zstring ptr'.
+sub CheckUStrUdtArgs_ ( byref c as Ctx, byval id as NodeId )
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
+    if lp->target = NODE_NONE then return
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( id ) )
+    if s = nullptr then s = c.syms->SymbolAt( c.info->RefOf( lp->target ) )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) then return
+    dim as NodeId decl = cast( NodeId, s->payload )
+    if (decl = NODE_NONE) orelse (c.ast->Kind( decl ) <> N_PROC) then return
+    dim as StmtPayload ptr dp = c.ast->StmtOf( decl )
+    dim as int32 ai = 0
+    for i as int32 = 0 to dp->count - 1
+        dim as NodeId prm = c.ast->ChildAt( dp->first, i )
+        if c.ast->Kind( prm ) <> N_PARAM then continue for
+        if ai >= lp->count then exit for
+        if c.ast->StmtOf( prm )->op = cast( uint16, TK_ELLIPSIS ) then exit for
+        if (c.ast->Flags( prm ) and NF_VARIADIC) <> 0 then exit for
+        dim as NodeId a = cast( NodeId, c.ast->ChildSlot( lp->first + ai ) )
+        ai += 1
+        if a = NODE_NONE then continue for
+        dim as TypeId pt = c.types->Unqualify( c.info->TypeOf_( c.ast->StmtOf( prm )->a ) )
+        if pt = TYPE_NONE then continue for
+        if c.types->Kind( pt ) = TK_REFERENCE then pt = c.types->Unqualify( c.types->Inner( pt ) )
+        if c.types->Kind( pt ) <> TK_UDT then continue for
+        if UStrArgNode_( c, a ) = false then continue for
+        dim as NodeIdVec one
+        one.Push( cast( uint32, a ) )
+        if CtorsRefuseUStrZptr_( c, pt, one ) = false then continue for
+        if UStrArgSeen_( c, a ) then continue for
+        c.diags->Report( TKO0698, PointRange( c.ast->Loc( a ) ) )
+    next
+end sub
+
+'' 'new T( args )' that no constructor of T takes, one argument a ustring meeting a 'zstring ptr'.
+sub CheckUStrNewArgs_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
+    if k <> N_NEW then return
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
+    if lp->target = NODE_NONE then return
+    dim as TypeId nt = c.types->Unqualify( c.info->TypeOf_( lp->target ) )
+    if (nt = TYPE_NONE) orelse (c.types->Kind( nt ) <> TK_UDT) then return
+    dim as int32 cfirst, ccount
+    NewCtorArgs_( c, id, cfirst, ccount )
+    if ccount <= 0 then return
+    dim as NodeIdVec args
+    for i as int32 = 0 to ccount - 1
+        args.Push( c.ast->ChildSlot( cfirst + i ) )
+    next
+    if CtorsRefuseUStrZptr_( c, nt, args ) = false then return
+    if UStrArgSeen_( c, id ) then return
+    c.diags->Report( TKO0632, PointRange( c.ast->Loc( id ) ), _
+                     c.names->Spelling( c.types->NameOf( nt ) ) & ".constructor" )
+end sub
+
+end namespace
