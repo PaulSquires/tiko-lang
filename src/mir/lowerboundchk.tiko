@@ -444,8 +444,14 @@ end sub
 '' fb_NullPtrChk( p, line, filename ), measured from fbc's own IR, and the abort
 '' it produces is runtime error 7 with exit code 7.
 ''
-'' THE RESULT IS IGNORED for the reason the bounds check gives: without ON ERROR
-'' there is no handler to resume into, so the failing path never returns.
+'' INLINE, AS THE BOUNDS CHECKS ARE (Cmp_): 'p = null' is tested here and the call is
+'' the failure path only. fbc calls it on every dereference; that was up to 10x in an -O2
+'' loop through a pointer and 1.25x on a Benchmarks Game program (claude-docs
+'' C1PERF-0.2.1). fb_NullPtrChk is pure when the pointer is not null
+'' (lib/rt/src/io/devstd.tiko), so the test decides nothing the call would not. A pointer
+'' LLVM knows is not null -- a local's address, a global's -- loses the check outright.
+''
+'' THE RESULT IS JUMPED THROUGH (FailPath_), as the bounds checks' is.
 ''
 '' ONLY A DEREFERENCE, not every pointer that is read. '*p' is the shape fbc checks;
 '' passing a null pointer to a procedure, or storing one, is legal and is not.
@@ -453,14 +459,21 @@ sub EmitNullCheck_ _
     ( byref c as Ctx, byval id as Tko.NodeId, byref pv as MirValue )
 
     if pv.kind = cast( uint8, MV_NONE ) then return
-    dim as Tko.DecodedLoc fd = c.srcMgr->Decode( c.ast->Loc( id ) )
-    dim as MirValue fileV = LowerTextAddr( c, c.srcMgr->PathOf( fd.file ) )
+    '' Null of the value's own type, so the compare is well typed: a pointer, as every
+    '' caller passes today, or an integer holding one.
+    dim as MirType zt = cast( MirType, pv.ty )
+    if (zt = MT_VOID) orelse (zt = MT_AGG) then zt = MT_PTR
+    dim as int32 failB = NewBlock( c, "nulfail" )
+    dim as int32 contB = NewBlock( c, "nulok" )
+    Terminate( c, MTERM_CONDBR, failB, contB, Cmp_( c, M_ICMP_EQ, pv, ConstInt( c, 0, zt ) ) )
+    c.curBlock = failB
 
+    dim as Tko.DecodedLoc fd = c.srcMgr->Decode( c.ast->Loc( id ) )
     dim as containers.Array( of uint32 ) na
     PushArg_( na, pv )
     PushArg_( na, ConstInt( c, fd.lineNo, MT_I32 ) )
-    PushArg_( na, fileV )
-    EmitErrorJump_( c, EmitRtl( c, RTL_NULL_PTR_CHK, na ) )
+    PushArg_( na, LowerTextAddr( c, c.srcMgr->PathOf( fd.file ) ) )
+    FailPath_( c, contB, RTL_NULL_PTR_CHK, na )
 end sub
 
 end namespace

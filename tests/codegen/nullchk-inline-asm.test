@@ -1,0 +1,11 @@
+'' -exx's null check is an INLINE COMPARE with fb_NullPtrChk on the failure path only
+'' (mir/lowerboundchk.tiko), so at -O2 a dereference of a pointer LLVM can prove is not
+'' null loses the check: no call is left. Called on every dereference, it stayed in every
+'' loop -- 10x in an -O2 loop through a pointer (claude-docs C1PERF-0.2.1). nullchk-on.test
+'' keeps the call where the pointer is not known.
+'' TEST: cli
+'' CLEAN: build/.nci
+'' ARGS: -exx -target windows-x86_64 -O2 --emit-asm tests/codegen/src/nullchk-proven.bas -o build/.nci/proven.s
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE-HAS: build/.nci/proven.s :: fb_PrintLongint
+'' EXPECT-FILE-NOT-HAS: build/.nci/proven.s :: fb_NullPtrChk

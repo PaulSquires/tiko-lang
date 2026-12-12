@@ -1,0 +1,17 @@
+'' RUN, -O2: the inline null check (mir/lowerboundchk.tiko) still reaches an ON LOCAL ERROR
+'' handler with ERR 7 for '*p' read and written, 'p->b' and 'p[i]', does not fire on a
+'' valid pointer, and an uncaught one aborts with exit 7. fbc 1.10.1 prints the same, line
+'' for line, measured. See the source.
+'' TEST: cli
+'' ARGS: -exx -O2 -target windows-x86_64 tests/codegen/src/nullchk-onerror.bas -o tests/codegen/nullchkonerror.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/nullchkonerror.exe
+'' RUN: tests/codegen/nullchkonerror.exe
+'' EXPECT-RUN-EXIT: 7
+'' EXPECT-RUN-OUT: readp missed 5
+'' EXPECT-RUN-OUT: readp caught 7
+'' EXPECT-RUN-OUT: writep caught 7
+'' EXPECT-RUN-OUT: arrow caught 7
+'' EXPECT-RUN-OUT: index caught 7
+'' EXPECT-RUN-OUT: runtime error 7 (null pointer access) at line 64 of
