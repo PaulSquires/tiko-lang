@@ -634,6 +634,7 @@ private function UdtConvTemp_ _
     end if
 
     dim as MirValue av
+    dim as int32 sbMark = c.strTemps.Count   '' FlushStrCopyBacks below
     '' A BYVAL UDT CONSTRUCTOR PARAMETER takes the argument the way any byval UDT parameter
     '' does: a caller-built COPY through the copy constructor, destroyed after the call,
     '' or the aggregate itself for a type that needs neither. Measured on fbc, over
@@ -776,6 +777,8 @@ private function UdtConvTemp_ _
             '' the string as a value, declined, and stopped with TKO0994.
             if ByvalStrCopyArg_( c, cv, 0, argNode, av ) = false then return false
             chainCast = cv   '' converted: no second coercion below
+        elseif PropPtrStrArg_( c, argNode, cpu, av ) > 0 then
+            chainCast = cv   '' a string for a 'zstring ptr' / 'wstring ptr', as CtorArgValue_ has it
         else
             av = LowerExpr( c, argNode )
         end if
@@ -802,6 +805,7 @@ private function UdtConvTemp_ _
     cargs.Push( cast( uint32, av.kind ) )
     cargs.Push( cast( uint32, av.id ) )
     EmitStructorCall( c, cv, -1, @dst, @cargs )
+    FlushStrCopyBacks( c, sbMark )   '' a 'string * N' written back now, as LowerConvCtorInit_
     '' THE CONSTRUCTOR'S OWN BYVAL COPY LIVES TO THE END OF THE STATEMENT, not to the end of
     '' the constructor call. Measured: over a bar with a destructor fbc prints 'ref 60'
     '' from the outer call BEFORE 'bar dtor' -- the copy outlives the call it was built
