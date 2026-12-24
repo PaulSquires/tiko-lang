@@ -36,3 +36,23 @@ const Cubed = cint( (-2) ^ 3 )
 print "Cubed "; Cubed
 const as ulongint Below = 2 ^ 53
 print "Below "; Below
+
+' an integer operator, a comparison and a condition take a power as they take any float
+const Wide = 2 ^ 60
+enum Uses
+    Ored = (2 ^ 62 or 1)
+    Quarter = Wide \ 4
+    Compared = (2 ^ 60 > 5)
+    Picked = iif( 2 ^ 60 > 5, 7, 8 )
+    Chosen = iif( 2 ^ 60, 7, 8 )
+    Inverted = not 2 ^ 60
+end enum
+print "uses "; clngint( Ored ); clngint( Quarter ); clngint( Compared ); clngint( Picked ); clngint( Chosen ); clngint( Inverted )
+type Sized
+    b(0 to 2 ^ 54 shr 50) as ubyte
+end type
+dim as string * (2 ^ 54 shr 50) fixed
+print "sized "; sizeof( Sized ); len( fixed )
+dim shared as longint shifted2 = 2 ^ 60 \ 1024
+dim shared as longint nought = (2 ^ -1) \ 1
+print "shared "; shifted2; nought

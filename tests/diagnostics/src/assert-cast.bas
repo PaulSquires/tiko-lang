@@ -12,3 +12,5 @@ const E = cast( Code, &h80004005 )
 
 #assert cast( ubyte, -1 ) = -1
 #assert cast( Small, 300 ) = 300
+#assert 2 ^ 60 < 5
+#assert 2 ^ 60 > 5

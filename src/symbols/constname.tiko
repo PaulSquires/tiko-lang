@@ -164,4 +164,81 @@ function NamedFloat _
     return got.known
 end function
 
+'' The float value of 'id'. An expression of an integer's type is not asked again: ConstOf128 has
+'' just said that it does not fold, and each level asking twice is 2^n folds.
+private function FloatOf_ _
+    ( byref ast as Tko.AstArena, byval id as Tko.NodeId, byref outd as float64, byref src as Tko.SourceManager, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _
+      byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as boolean
+    if (types <> nullptr) andalso (info <> nullptr) then
+        if IntegerClass_( *types, info->TypeOf_( id ) ) then return false
+    end if
+    return ConstFloatTyped( ast, id, outd, src, names, syms, scope_, types, info )
+end function
+
+function FloatOperand _
+    ( byref ast as Tko.AstArena, byval id as Tko.NodeId, byref src as Tko.SourceManager, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _
+      byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as ConstVal
+
+    dim as ConstVal v
+    dim as float64 d
+    if FloatOf_( ast, id, d, src, names, syms, scope_, types, info ) then v = FloatToInt_( d, Tko.TY_LONGINT )
+    return v
+end function
+
+function FloatRelation _
+    ( byref ast as Tko.AstArena, byval op as Tko.TokenKind, byval lhs as Tko.NodeId, byref l as ConstVal, _
+      byval rhs as Tko.NodeId, byref r as ConstVal, byref src as Tko.SourceManager, byref names as Tko.Interner, _
+      byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _
+      byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as ConstVal
+
+    dim as ConstVal v
+    select case op
+    case Tko.TK_EQ, Tko.TK_NE, Tko.TK_LT, Tko.TK_GT, Tko.TK_LE, Tko.TK_GE, Tko.KW_ANDALSO, Tko.KW_ORELSE
+    case else
+        return v
+    end select
+    dim as float64 a, b
+    if l.known then
+        a = ConstAsFloat_( l )
+    elseif FloatOf_( ast, lhs, a, src, names, syms, scope_, types, info ) = false then
+        return v
+    end if
+    if r.known then
+        b = ConstAsFloat_( r )
+    elseif FloatOf_( ast, rhs, b, src, names, syms, scope_, types, info ) = false then
+        return v
+    end if
+    dim as boolean yes
+    select case op
+    case Tko.TK_EQ      : yes = (a = b)
+    case Tko.TK_NE      : yes = (a <> b)
+    case Tko.TK_LT      : yes = (a < b)
+    case Tko.TK_GT      : yes = (a > b)
+    case Tko.TK_LE      : yes = (a <= b)
+    case Tko.TK_GE      : yes = (a >= b)
+    case Tko.KW_ANDALSO : yes = (a <> 0) andalso (b <> 0)
+    case Tko.KW_ORELSE  : yes = (a <> 0) orelse (b <> 0)
+    end select
+    v.known = true
+    v.bits = 64
+    v.value = iif( yes, -1ll, 0ll )
+    return v
+end function
+
+function FloatCondition _
+    ( byref ast as Tko.AstArena, byval id as Tko.NodeId, byref src as Tko.SourceManager, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _
+      byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as ConstVal
+
+    dim as ConstVal v
+    dim as float64 d
+    if FloatOf_( ast, id, d, src, names, syms, scope_, types, info ) = false then return v
+    v.known = true
+    v.bits = 64
+    v.value = iif( d <> 0, -1ll, 0ll )
+    return v
+end function
+
 end namespace
