@@ -899,25 +899,37 @@ end function
 function CodeView.ReplaceAll( byref phrase as const ustring, byref replacement as const ustring, byref o as const FindOptions ) as long
     if (w = 0) orelse (len( phrase ) = 0) then return 0
     dim as string r8 = replacement
-    dim as long count = 0
     dim as integer from, n
     Bounds( w, o, from, n )
+    ' the matches first, on the text as it is: ^ or \b would match again where a match was deleted
+    dim as integer sa( any ), sz( any )
+    dim as long found = 0, count = 0
+    while from < n
+        if SearchRange( w, phrase, o, from, n ) < 0 then exit while
+        if found > ubound( sa ) then
+            redim preserve sa( 0 to found * 2 + 15 )
+            redim preserve sz( 0 to found * 2 + 15 )
+        end if
+        sa( found ) = tkCodeEdit_Send( w, SCI_GETTARGETSTART )
+        sz( found ) = tkCodeEdit_Send( w, SCI_GETTARGETEND )
+        from = AfterMatch( w, sa( found ), sz( found ) )
+        found += 1
+    wend
     tkCodeEdit_Send( w, SCI_BEGINUNDOACTION )
-    do
-        if from >= n then exit do
-        if SearchRange( w, phrase, o, from, n ) < 0 then exit do
-        dim as integer a = tkCodeEdit_Send( w, SCI_GETTARGETSTART ), z = tkCodeEdit_Send( w, SCI_GETTARGETEND )
-        dim as integer len0 = tkCodeEdit_Send( w, SCI_GETLENGTH )
+    ' last to first: the positions before a replacement stay right. Found again for its groups
+    for i as long = found - 1 to 0 step -1
+        dim as boolean hit = (SearchRange( w, phrase, o, sa( i ), sz( i ) ) = sa( i )) andalso _
+                             (tkCodeEdit_Send( w, SCI_GETTARGETEND ) = sz( i ))
+        ' a lookahead needs the text behind the match
+        if hit = false then hit = (SearchRange( w, phrase, o, sa( i ), tkCodeEdit_Send( w, SCI_GETLENGTH ) ) = sa( i ))
+        if hit = false then continue for
         if o.Regex then
             tkCodeEdit_SendText( w, SCI_REPLACETARGETRE, len( r8 ), r8 )
         else
             tkCodeEdit_SendText( w, SCI_REPLACETARGET, len( r8 ), r8 )
         end if
         count += 1
-        n += tkCodeEdit_Send( w, SCI_GETLENGTH ) - len0
-        from = tkCodeEdit_Send( w, SCI_GETTARGETEND )
-        if z = a then from = AfterMatch( w, from, from )
-    loop
+    next
     tkCodeEdit_Send( w, SCI_ENDUNDOACTION )
     return count
 end function
