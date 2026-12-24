@@ -4169,24 +4169,30 @@ end enum
 type STORAGE_OPERATIONAL_STATUS_REASON AS _STORAGE_OPERATIONAL_STATUS_REASON
 type PSTORAGE_OPERATIONAL_STATUS_REASON AS _STORAGE_OPERATIONAL_STATUS_REASON PTR
 
+type _STORAGE_OPERATIONAL_REASON_SCSI_SENSE_KEY
+   AS BYTE SenseKey
+   AS BYTE ASC
+   AS BYTE ASCQ
+   AS BYTE Reserved
+end type
+
+type _STORAGE_OPERATIONAL_REASON_NVDIMM_N
+   AS BYTE CriticalHealth
+   AS BYTE ModuleHealth(0 TO 1)
+   AS BYTE ErrorThresholdStatus
+end type
+
+union _STORAGE_OPERATIONAL_REASON_RAW_BYTES
+   AS _STORAGE_OPERATIONAL_REASON_SCSI_SENSE_KEY ScsiSenseKey
+   AS _STORAGE_OPERATIONAL_REASON_NVDIMM_N NVDIMM_N
+   AS DWORD AsUlong
+end union
+
 type _STORAGE_OPERATIONAL_REASON
    AS DWORD Version
    AS DWORD Size
    AS STORAGE_OPERATIONAL_STATUS_REASON Reason
-   union RawBytes
-      type ScsiSenseKey
-         AS BYTE  SenseKey
-         AS BYTE  ASC
-         AS BYTE  ASCQ
-         AS BYTE  Reserved
-      end type
-      type NVDIMM_N
-         AS BYTE  CriticalHealth
-         AS BYTE  ModuleHealth(0 TO 1)
-         AS BYTE  ErrorThresholdStatus
-      end type
-      AS DWORD AsUlong
-   end union
+   AS _STORAGE_OPERATIONAL_REASON_RAW_BYTES RawBytes
 end type
 type STORAGE_OPERATIONAL_REASON AS _STORAGE_OPERATIONAL_REASON
 type PSTORAGE_OPERATIONAL_REASON AS _STORAGE_OPERATIONAL_REASON PTR
@@ -7250,17 +7256,19 @@ end enum
 type SCM_BUS_FIRMWARE_ACTIVATION_STATE AS _SCM_BUS_FIRMWARE_ACTIVATION_STATE
 type PSCM_BUS_FIRMWARE_ACTIVATION_STATE AS _SCM_BUS_FIRMWARE_ACTIVATION_STATE PTR
 
+type _SCM_BUS_RUNTIME_FW_ACTIVATION_CAPABILITY
+   AS DWORD FwManagedIoQuiesceFwActivationSupported : 1
+   AS DWORD OsManagedIoQuiesceFwActivationSupported : 1
+   AS DWORD WarmResetBasedFwActivationSupported : 1
+   AS DWORD Reserved : 29
+end type
+
 type _SCM_BUS_RUNTIME_FW_ACTIVATION_INFO
    AS DWORD Version
    AS DWORD Size
    AS WINBOOLEAN RuntimeFwActivationSupported
    AS SCM_BUS_FIRMWARE_ACTIVATION_STATE FirmwareActivationState
-   type FirmwareActivationCapability
-      AS DWORD FwManagedIoQuiesceFwActivationSupported : 1
-      AS DWORD OsManagedIoQuiesceFwActivationSupported : 1
-      AS DWORD WarmResetBasedFwActivationSupported : 1
-      AS DWORD Reserved : 29
-   end type
+   AS _SCM_BUS_RUNTIME_FW_ACTIVATION_CAPABILITY FirmwareActivationCapability
    AS DWORDLONG EstimatedFirmwareActivationTimeInUSecs
    AS DWORDLONG EstimatedProcessorAccessQuiesceTimeInUSecs
    AS DWORDLONG EstimatedIOAccessQuiesceTimeInUSecs
