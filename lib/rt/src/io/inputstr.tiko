@@ -103,6 +103,11 @@ end function
 function tkort_FileStrInput alias "fb_FileStrInput" _
 	( byval bytes as integer, byval fnum as int32 ) as FBSTRING ptr
 
+	'' A NEGATIVE COUNT READS NOTHING. The device takes the count unsigned, so -1 read the
+	'' rest of the file into a one-byte block. fbc 1.10.1 crashes here too; a length read
+	'' from a file is ordinary input, so tiko diverges and answers the empty string.
+	if( bytes < 0 ) then return TKORT_NULLSTR()
+
 	tkrt_DevScrnInitRead( )
 
 	IOLOCK()
@@ -173,6 +178,9 @@ end function
 '' real count and shrinks the descriptor.
 function tkort_FileWstrInput alias "fb_FileWstrInput" _
 	( byval chars as integer, byval fnum as int32 ) as wstring ptr
+
+	'' As above. A count too large for the block is FB_WSTR_ALLOCTEMP's to refuse.
+	if( chars < 0 ) then return nullptr
 
 	tkrt_DevScrnInitReadWstr( )
 

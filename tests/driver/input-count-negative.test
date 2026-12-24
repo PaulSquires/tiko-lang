@@ -1,0 +1,18 @@
+'' A NEGATIVE COUNT GIVEN TO INPUT( n, #f ) OR WINPUT READS NOTHING. The count reached the
+'' device unsigned, so -1 wrote the rest of the file over a one-byte block and the program
+'' died after its heap had been overwritten; fbc 1.10.1 crashes too, so this is a deliberate
+'' divergence. The wide allocator also refuses a count whose size in bytes wraps: WSPACE and
+'' WSTRING filled a zero-byte block (lib/rt/src/inc/wstr.ti).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/driver/src/input-count-negative.bas -o tests/driver/inputcountneg.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/driver/inputcountneg.exe
+'' EXPECT-RUN-OUT: narrow-1 0
+'' EXPECT-RUN-OUT: wide 0
+'' EXPECT-RUN-OUT: next AAA 8
+'' EXPECT-RUN-OUT: zero 0
+'' EXPECT-RUN-OUT: wspace 0 0
+'' EXPECT-RUN-OUT: wstring 0 0
+'' EXPECT-RUN-OUT: after 4000
+'' EXPECT-RUN-EXIT: 0
