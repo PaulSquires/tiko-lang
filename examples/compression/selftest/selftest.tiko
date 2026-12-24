@@ -367,6 +367,11 @@ sub CodecsLayer( byref dir_ as const string, byref fixdir as const string )
         if b.IsOk( ) = false then Check( false, "limit   compress" ) : exit scope
         dim as codecs.BytesResult r = codecs.DecompressBytes( b.Value( ), codecs.CODEC_DETECT, 100000 )
         Check( r.IsOk( ) = false andalso r.Failure( ).Code( ) = fs.FS_TOO_LARGE, "limit   262144 bytes against a limit of 100000: FS_TOO_LARGE" )
+        '' the limit itself is allowed, one byte under it is not
+        dim as codecs.BytesResult e = codecs.DecompressBytes( b.Value( ), codecs.CODEC_DETECT, NB )
+        Check( e.IsOk( ) andalso SameAs( e.Value( ), @src(0), NB ), "limit   262144 bytes against a limit of 262144" )
+        dim as codecs.BytesResult u = codecs.DecompressBytes( b.Value( ), codecs.CODEC_DETECT, NB - 1 )
+        Check( u.IsOk( ) = false andalso u.Failure( ).Code( ) = fs.FS_TOO_LARGE, "limit   262144 bytes against a limit of 262143: FS_TOO_LARGE" )
         dim as codecs.BytesResult d = codecs.CompressBytes( corpus, codecs.CODEC_DETECT )
         Check( d.IsOk( ) = false andalso d.Failure( ).Code( ) = fs.FS_INVALID_ARGUMENT, "args    CompressBytes with CODEC_DETECT: FS_INVALID_ARGUMENT" )
         dim as containers.Array( of ubyte ) junk

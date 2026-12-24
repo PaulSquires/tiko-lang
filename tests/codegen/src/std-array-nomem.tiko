@@ -1,0 +1,18 @@
+'' Array.Reserve when there is no memory for it. See tests/codegen/std-array-nomem-run.test.
+#import "std/containers"
+
+type Big
+    b( 0 to 262143 ) as ubyte
+end type
+
+dim as containers.Array( of Big ) a
+a.Reserve( 8 )
+a.Reserve( &h7FFFFFFF )            '' 512 TB: no 64-bit host has the address space
+print "kept"; a.Capacity( )
+a.SetCount( 8 )
+a.Data( )[ 7 ].b( 262143 ) = 7
+print "last "; a.Data( )[ 7 ].b( 262143 )
+
+dim as containers.Array( of Big ) fresh
+fresh.Reserve( &h7FFFFFFF )
+print "fresh"; fresh.Capacity( )

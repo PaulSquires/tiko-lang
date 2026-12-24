@@ -1,0 +1,12 @@
+'' RUN: containers.Array.Capacity( ) IS WHAT THE ARRAY HOLDS. A Reserve that found no memory kept
+'' the old block and recorded the size asked for, so a write through Data( ) up to Capacity ran
+'' past the block. The decompressors (vendor/compression/codecs, std/archive) test Capacity.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-array-nomem.tiko -o tests/codegen/stdarraynomem.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdarraynomem.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: kept 8
+'' EXPECT-RUN-OUT: last 7
+'' EXPECT-RUN-OUT: fresh 0
