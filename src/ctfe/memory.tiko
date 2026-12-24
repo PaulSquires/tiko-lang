@@ -165,7 +165,14 @@ function MemStore _
             *cast( uint64 ptr, p ) = v.lo
             for i as int32 = 0 to 7 : tg[i] = 0 : next
         else
-            *cast( int32 ptr, p ) = cast( int32, cast( int64, v.lo ) )
+            '' The offset has 4 of the 8 bytes: one that does not fit would come back as another
+            '' address, perhaps inside the variable, where the program's own is far outside it.
+            dim as int64 vo = cast( int64, v.lo )
+            if (vo < -2147483648ll) orelse (vo > 2147483647ll) then
+                why = "an address too far outside the variable it points into (offset " & str( vo ) & ")"
+                return false
+            end if
+            *cast( int32 ptr, p ) = cast( int32, vo )
             *cast( uint32 ptr, p + 4 ) = cast( uint32, v.hi )
             tg[0] = 1
             for i as int32 = 1 to 7 : tg[i] = 2 : next
