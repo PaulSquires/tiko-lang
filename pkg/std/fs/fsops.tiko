@@ -157,6 +157,10 @@ public function ReadAllBytes( byref p as const ustring, buf as Array( of ubyte )
     if( r <> FS_OK ) then
         return FsFail( of longint )( cast( FsErrorCode, r ), "ReadAllBytes", p )
     end if
+    if( n > &h7FFFFFFFll ) then             '' more than an Array holds
+        FsFreeBuf( raw )
+        return FsFail( of longint )( FS_TOO_LARGE, "ReadAllBytes", p )
+    end if
 
     if( n > 0 ) then
         buf.Reserve( cast( long, n ) )
