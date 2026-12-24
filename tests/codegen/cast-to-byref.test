@@ -1,0 +1,16 @@
+'' RUN: a type's cast to boolean or long given to a 'byref as long' parameter is converted, -1 and 4. fbc 1.10.1 and 1.20 print this.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/cast-to-byref.bas -o tests/codegen/casttobyref.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/casttobyref.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: call-1-1-1
+'' EXPECT-RUN-OUT: dim-1
+'' EXPECT-RUN-OUT: new 4
+'' EXPECT-RUN-OUT: tlit-1
+'' EXPECT-RUN-OUT: ret-1
+'' EXPECT-RUN-OUT: arg-1
+'' EXPECT-RUN-OUT: arr-1
+'' EXPECT-RUN-OUT: op-2
+'' EXPECT-RUN-OUT: ident 7 7

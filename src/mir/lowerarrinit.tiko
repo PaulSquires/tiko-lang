@@ -523,11 +523,12 @@ function LowerUdtElemInit_ _
     if DerivedInit_( c, dst, et, e ) then return true
 
     dim as Tko.TypeId ivt = c.info->TypeOf_( e )
-    if (ivt <> Tko.TYPE_NONE) andalso (ivt = et) then
+    if (ivt <> Tko.TYPE_NONE) andalso (c.types->Unqualify( ivt ) = c.types->Unqualify( et )) then   '' a const one too
         dim as Tko.SymbolId ucp = CopyCtorOf_( c, et )
         if (ucp <> Tko.SYMBOL_NONE) orelse NeedsLetBody_( c, et ) then
             dim as MirValue src = InitSourceAddr_( c, e )
             if src.kind = cast( uint8, MV_NONE ) then return false
+            if ConstCopyInto_( c, et, dst, src, e, CCOPY_INIT ) then return true
             if ucp <> Tko.SYMBOL_NONE then
                 dim as containers.Array( of uint32 ) cargs
                 cargs.Push( cast( uint32, src.kind ) )

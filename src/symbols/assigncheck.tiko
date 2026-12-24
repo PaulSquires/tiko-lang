@@ -570,6 +570,9 @@ private function UdtArgBad_ ( byref c as Ctx, byval pt as TypeId, byval at as Ty
     dim as TypeId au = c.types->Unqualify( at )
     if c.types->Kind( pu ) = TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
     if c.types->Kind( au ) = TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
+    if (c.types->Kind( pu ) = TK_BUILTIN) andalso ExtendsUdt_( c, au ) then   '' no cast of its own: a base's is not inherited
+        return (StructorOf_( c, au, "cast" ) = nullptr) andalso UdtToNumberBad_( c, au, pu )
+    end if
     if (c.types->Kind( pu ) <> TK_UDT) orelse (c.types->Kind( au ) <> TK_UDT) then return false
     if pu = au then return false
     '' Two TUPLE types never convert (tupleconv.tiko); a tuple and a named type are not measured.
@@ -804,11 +807,15 @@ sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
             case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING : strParam = true
             end select
             dim as TypeId au = c.types->Unqualify( at )
+            if strParam andalso (c.types->Kind( au ) = TK_ENUM) then      '' 'kill( e )', fbc's 58 as well
+                c.diags->Report( TKO0698, PointRange( c.ast->Loc( arg ) ) )
+                return
+            end if
             if strParam andalso (c.types->Kind( au ) = TK_BUILTIN) then
                 select case c.types->BuiltinOf( au )
                 case TY_BYTE, TY_UBYTE, TY_SHORT, TY_USHORT, TY_LONG, TY_ULONG, _
                      TY_INTEGER, TY_UINTEGER, TY_LONGINT, TY_ULONGINT, TY_SINGLE, TY_DOUBLE, _
-                     TY_INT128, TY_UINT128
+                     TY_INT128, TY_UINT128, TY_BOOLEAN
                     c.diags->Report( TKO0698, PointRange( c.ast->Loc( arg ) ) )
                     return
                 end select

@@ -747,9 +747,14 @@ declare function EmitRtl _
     declare function CopyCtorOf_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.SymbolId
     declare sub CallImplicitCopy_ _
         ( byref c as Ctx, byval t as Tko.TypeId, byref dst as MirValue, byref src as MirValue )
-
-
-
+    '' A copy out of a CONST object, where the type's own copy code would not take one (lowerconstcopy.tiko).
+    const as int32 CCOPY_LET = 0, CCOPY_INIT = 1, CCOPY_BYVAL = 2
+    declare function ConstCopyInto_ _
+        ( byref c as Ctx, byval t as Tko.TypeId, byref dst as MirValue, byref src as MirValue, _
+          byval e as Tko.NodeId, byval how as int32 ) as boolean
+    declare sub CopyOverloads_ _
+        ( byref c as Ctx, byval t as Tko.TypeId, byref which as string, byval defaulted as boolean, _
+          byref forConst as Tko.SymbolId, byref forVar as Tko.SymbolId )
 
 
     '' A string literal's text, with the escapes already resolved.

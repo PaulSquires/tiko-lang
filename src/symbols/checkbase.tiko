@@ -75,6 +75,10 @@ end function
 private function AddrOfType_ _
     ( byref c as Ctx, byval operand as Tko.NodeId, byval inner as Tko.TypeId ) as Tko.TypeId
 
+    '' THE ADDRESS OF A CONST OBJECT'S FIELD POINTS AT A CONST -- '@b' in a const method, '@cx.b' --
+    '' and so does '@this' there: '*( @b ) = 5' and 'dim as long ptr q = @b' changed the object
+    '' (fbc's 119 and 181, 1.10.1 and 1.20, 2026-12-24).
+    inner = ConstField_( c, operand, inner )
     if c.types->Unqualify( inner ) = c.types->Builtin( Tko.TY_STRING ) then
         dim as Tko.NodeId lo = operand
         for guard as int32 = 0 to 15

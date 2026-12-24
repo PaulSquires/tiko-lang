@@ -283,4 +283,34 @@ function BareCallObject_( byref c as Ctx, byval e as Tko.NodeId, byref outa as M
     return BareCallSourceAddr_( c, e, outa )
 end function
 
+'' A TEMPORARY HOLDING A VALUE THAT IS ALREADY LOWERED.
+''
+'' ByrefTemp_ lowers the argument itself, which is right when the argument IS the
+'' value. A value that came from somewhere else -- an 'operator cast' called on the
+'' way into a byref parameter -- is in hand already and must not be lowered a second
+'' time: that calls the operator twice, and structs/udt-ops-4.bas counts the calls.
+function ByrefTempOf_ _
+    ( byref c as Ctx, byref rv as MirValue, byval pt as Tko.TypeId ) as MirValue
+
+    dim as MirValue none_
+    if rv.kind = cast( uint8, MV_NONE ) then return none_
+    if pt = Tko.TYPE_NONE then return none_
+    dim as Tko.TypeId rt = c.types->Unqualify( pt )
+    if c.types->Kind( rt ) = Tko.TK_REFERENCE then
+        rt = c.types->Unqualify( c.types->Inner( rt ) )
+    end if
+    dim as MirType pmt = LowerType( rt, *c.types )
+    if (pmt = MT_VOID) orelse (pmt = MT_AGG) then return none_
+    dim as MirValue v2 = CoerceTy( c, rv, pmt, rt, BoolDst_( c, rt ) )
+    if v2.kind = cast( uint8, MV_NONE ) then return none_
+    dim as int32 slot = NewTempLocal( c, pmt, c.types->Layout( rt ).size )
+    if slot < 0 then return none_
+    dim as MirValue tmp
+    tmp.kind = cast( uint8, MV_LOCAL )
+    tmp.ty = cast( uint8, MT_PTR )
+    tmp.id = slot
+    StoreThrough( c, tmp, v2 )
+    return tmp
+end function
+
 end namespace

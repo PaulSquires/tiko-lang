@@ -402,25 +402,6 @@ private sub RankOffer_ _
     end if
 end sub
 
-'' IS THE OPERATOR 'cur' FURTHER OUT THAN 'best', in a scope around the one that declares it? Of two
-'' that fit equally well the nearer is meant, as it was when the search ended in its scope; one
-'' further out is taken for a better fit and is no tie.
-private function FurtherOut_ _
-    ( byref c as Ctx, byval best as Tko.SymbolId, byval cur as Tko.SymbolId ) as boolean
-    dim as Tko.Symbol ptr bs = c.syms->SymbolAt( best )
-    dim as Tko.Symbol ptr cs = c.syms->SymbolAt( cur )
-    if (bs = nullptr) orelse (cs = nullptr) then return false
-    dim as Tko.ScopeId sc = bs->parent
-    for guard as int32 = 0 to 4095
-        dim as Tko.SymScope ptr ss = c.syms->ScopeAt( sc )
-        if ss = nullptr then return false
-        sc = ss->parent
-        if sc = Tko.SCOPE_NONE then return false
-        if sc = cs->parent then return true
-    next
-    return false
-end function
-
 '' 'seen': 0 nothing, 1 an ordinary candidate none of which fits (TKO0820 at the caller), 2 a fit.
 private function UserBinaryOp_ _
     ( byref c as Ctx, byval op as Tko.TokenKind, byval lt as Tko.TypeId, _
@@ -649,8 +630,8 @@ end function
 '' binary one, with the arity the other way round: a GLOBAL unary operator takes ONE
 '' parameter and a member takes NONE, so the two are told apart by the scope they are
 '' declared in rather than by counting.
-function UserUnaryOp_ _
-    ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId ) as Tko.SymbolId
+function UnaryOpOver_ _
+    ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byval exact as boolean ) as Tko.SymbolId
 
     if IsUdtOperand_( c, ot ) = false then return Tko.SYMBOL_NONE
     dim as string nm = Tko.TokenKindText( op )
@@ -699,6 +680,7 @@ function UserUnaryOp_ _
                     elseif (np = 0) andalso member_ then
                         total = CONV_EXACT
                     end if
+                    if exact andalso (total <> CONV_EXACT) then total = CONV_NONE
                     if (total = bestCost) andalso FurtherOut_( c, best, cur ) then total = CONV_NONE
                     if total < CONV_NONE then RankOffer_( c, best, bestCost, ties, cur, total )
                 end if

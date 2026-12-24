@@ -1,4 +1,4 @@
-'' ppsize.tiko -- 'sizeof( x )' AND 'len( x )' IN '#if', over a variable, a field, a record or any
+'' ppsize.tiko -- 'sizeof( x )', 'len( x )' AND 'typeof( x )' IN '#if', over a variable, a field, a record or any
 '' other expression. Its own unit (build/sources.txt), called from the '#if' evaluator
 '' (pp/ppexpr.tiko PxSizeQuery_) through PpConfig.sizeFn.
 ''
@@ -14,6 +14,11 @@
 '' scopes, types or layouts to be wrong: what it cannot size is no constant, and the '#if' is
 '' TKO0308 as it was. Nothing of this pass is kept -- its tree, symbols, types and diagnostics are
 '' its own -- and a unit that asks nothing pays nothing.
+''
+'' 'typeof( x )' is 'const <name> = sizeof( typeof( x ) )', and the answer is the text '#print
+'' typeof( x )' gives (symbols/pptypeof.tiko): fields, elements, calls, a 'with' block's '.c' and
+'' 'this.x' need nothing of their own. 'defined( NS.x )' and 'defined( T.x )' look x up in the
+'' scope NS or T opens; the constant is only a mark, and says from where. Measured, 2026-12-24.
 
 #import "std/containers"
 #include once "driver/ppsize.ti"
@@ -23,6 +28,7 @@
 #include once "symbols/collect.ti"
 #include once "symbols/resolve.ti"
 #include once "symbols/check.ti"
+#include once "symbols/sem.ti"
 #include once "symbols/modsym.ti"
 #include once "codegen/target.ti"
 
@@ -55,10 +61,134 @@ private sub SayMeasuredType_ _
     next
 end sub
 
+'' The TYPEREF in 'sizeof( typeof( x ) )', or NODE_NONE.
+private function OperandRef_( byref ast as Tko.AstArena, byval n as Tko.NodeId ) as Tko.NodeId
+    if ast.Kind( n ) <> Tko.N_CALL then return Tko.NODE_NONE
+    dim as Tko.ListPayload ptr lp = ast.ListOf( n )
+    if lp->count <> 1 then return Tko.NODE_NONE
+    n = ast.ChildAt( lp->first, 0 )
+    return iif( ast.Kind( n ) = Tko.N_TYPEREF, n, Tko.NODE_NONE )
+end function
+
+'' The scope a UDT's members are in, and the type its 'base' field is of, before its layout is known.
+private function ScopeOfUdt_( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byval t as Tko.TypeId ) as Tko.ScopeId
+    dim as Tko.Symbol ptr ts = syms.SymbolAt( syms.LookupLocalTyped( cast( Tko.ScopeId, types.DeclScopeOf( t ) ), types.NameOf( t ), true ) )
+    return iif( ts = nullptr, Tko.SCOPE_NONE, ts->inner )
+end function
+
+private function BaseUdt_( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval t as Tko.TypeId ) as Tko.TypeId
+    dim as Tko.ScopeId sc = ScopeOfUdt_( syms, types, t )
+    if sc = Tko.SCOPE_NONE then return Tko.TYPE_NONE
+    dim as Tko.Symbol ptr bs = syms.SymbolAt( syms.LookupLocal( sc, names.GetString( "base" ) ) )
+    if (bs = nullptr) orelse (bs->type_ = Tko.TYPE_NONE) then return Tko.TYPE_NONE
+    dim as Tko.TypeId b = types.Unqualify( bs->type_ )
+    return iif( types.Kind( b ) = Tko.TK_UDT, b, Tko.TYPE_NONE )
+end function
+
+'' 'defined( T.constructor )', 'destructor', 'let', 'cast', 'for': 1 or 0, -1 for another word. True
+'' of one the type declares, and of what fbc makes for a type that extends another -- a constructor
+'' and a LET, and a destructor where a base has one -- or has a field with a value, a constructor.
+private function StructorDefined_ _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byval t as Tko.TypeId, byval k as Tko.TokenKind ) as int32
+    dim as string which
+    select case k
+    case Tko.KW_CONSTRUCTOR : which = "__ctor"
+    case Tko.KW_DESTRUCTOR  : which = "__dtor"
+    case Tko.KW_LET         : which = "let"
+    case Tko.KW_CAST        : return iif( Tko.Check.StructorNamed( syms, types, names, t, "cast" ) <> Tko.SYMBOL_NONE, 1, 0 )
+    case Tko.KW_FOR, Tko.KW_NEXT, Tko.KW_STEP, Tko.KW_OPERATOR : return 0
+    case else : return -1
+    end select
+    if Tko.Check.StructorNamed( syms, types, names, t, which ) <> Tko.SYMBOL_NONE then return 1
+    dim as Tko.TypeId b = BaseUdt_( syms, types, names, t )
+    if k = Tko.KW_DESTRUCTOR then return iif( (b = Tko.TYPE_NONE) orelse (b = t), 0, StructorDefined_( ast, syms, types, names, b, k ) )
+    if b <> Tko.TYPE_NONE then return 1
+    if k <> Tko.KW_CONSTRUCTOR then return 0
+    dim as Tko.SymScope ptr sc = syms.ScopeAt( ScopeOfUdt_( syms, types, t ) )
+    if sc = nullptr then return 0
+    dim as Tko.Symbol ptr f = syms.SymbolAt( sc->firstSym )
+    while f <> nullptr
+        if (f->kind = cast( uint8, Tko.SYM_FIELD )) andalso (f->payload <> 0) then
+            dim as Tko.NodeId fn = cast( Tko.NodeId, f->payload )
+            if (ast.Kind( fn ) = Tko.N_FIELD) andalso (ast.Loc( fn ) = f->loc) then     '' a bitfield's payload is its width
+                if ast.StmtOf( fn )->c <> Tko.NODE_NONE then return 1
+            end if
+        end if
+        f = syms.SymbolAt( f->nextInScope )
+    wend
+    return 0
+end function
+
+'' Does the namespace, type or enum the name 'first' to 'last' starts with declare the rest? 1 or 0,
+'' and -1 where a name before the last is neither. A type's base members are its own.
+private function QualDeclared_ _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+      byval here as Tko.ScopeId, byref cond as Tko.TokenVec, byval first as int32, byval last as int32 ) as int32
+    dim as Tko.SymbolId sid = Tko.SYMBOL_NONE
+    dim as boolean isGlobal = (cond[first].kind = cast( uint16, Tko.TK_DOT ))
+    if isGlobal then
+        first += 2
+        while (syms.ScopeAt( here )->kind <> cast( uint8, Tko.SCOPEK_MODULE )) andalso (syms.ScopeAt( here )->parent <> Tko.SCOPE_NONE)
+            here = syms.ScopeAt( here )->parent
+        wend
+    end if
+    for i as int32 = first to last step 2
+        dim as Tko.TokenKind k = cast( Tko.TokenKind, cond[i].kind )
+        dim as Tko.InternId nm
+        if k = Tko.TK_IDENT then
+            nm = names.Fold( cast( Tko.InternId, cond[i].literal ) )
+        else
+            nm = names.Fold( names.GetString( lcase( Tko.TokenKindText( k ) ) ) )
+        end if
+        if i = first then
+            sid = syms.LookupTyped( here, nm, true )
+            if sid = Tko.SYMBOL_NONE then sid = syms.Lookup( here, nm )
+            '' '..v' is a SHARED variable: another is the main procedure's own.
+            dim as Tko.Symbol ptr gs = syms.SymbolAt( sid )
+            if isGlobal andalso (gs <> nullptr) then
+                if (gs->kind = cast( uint8, Tko.SYM_VARIABLE )) andalso ((gs->flags and Tko.SYMF_SHARED) = 0) then sid = Tko.SYMBOL_NONE
+            end if
+        else
+            dim as Tko.Symbol ptr s = syms.SymbolAt( sid )
+            dim as Tko.TypeId t = Tko.TYPE_NONE
+            select case s->kind
+            case cast( uint8, Tko.SYM_NAMESPACE )
+                sid = syms.LookupInNamespace( s->inner, nm )
+            case cast( uint8, Tko.SYM_UDT ), cast( uint8, Tko.SYM_ENUM ), cast( uint8, Tko.SYM_TYPEDEF )
+                t = types.Unqualify( s->type_ )
+                sid = Tko.SYMBOL_NONE
+                if (t = Tko.TYPE_NONE) orelse ((types.Kind( t ) <> Tko.TK_UDT) andalso (types.Kind( t ) <> Tko.TK_ENUM)) then return -1
+                if (types.Kind( t ) = Tko.TK_UDT) andalso (k <> Tko.TK_IDENT) then
+                    dim as int32 st = StructorDefined_( ast, syms, types, names, t, k )
+                    if st >= 0 then return iif( i = last, st, -1 )
+                end if
+                if (types.Kind( t ) = Tko.TK_UDT) andalso (names.Spelling( nm ) = "base") then return iif( i = last, 0, -1 )
+                for guard as int32 = 0 to 63
+                    dim as Tko.ScopeId sc = ScopeOfUdt_( syms, types, t )
+                    if sc = Tko.SCOPE_NONE then exit for
+                    sid = syms.LookupLocal( sc, nm )
+                    if sid <> Tko.SYMBOL_NONE then exit for
+                    '' Its layout, which knows the base, is Check's: the 'base' field says it here.
+                    t = BaseUdt_( syms, types, names, t )
+                    if t = Tko.TYPE_NONE then exit for
+                next
+            case else
+                return -1
+            end select
+        end if
+        if sid = Tko.SYMBOL_NONE then return iif( (i = last) andalso ((i > first) orelse isGlobal), 0, -1 )
+    next
+    return 1
+end function
+
 '' The tokens of 'toks', then the constant. Parsed on its own: no stream, so no '#if' inside it.
 private function Fold_ _
     ( byref ctx as Tko.CompilerContext, byref pr as Tko.PpResult, byref toks as Tko.TokenVec, _
-      byval nm as Tko.InternId, byref opnd as Tko.Token, byref inner as Tko.Token, byval isLen as boolean, byref v as int64 ) as boolean
+      byval nm as Tko.InternId, byref cond as Tko.TokenVec, byval first as int32, byval last as int32, _
+      byval ask as int32, byref v as int64, byref txt as string ) as boolean
+
+    dim as Tko.Token opnd = cond[first], inner = cond[iif( last - first >= 2, first + 2, first )]
 
     dim as Tko.DiagnosticEngine diags
     diags.Attach( @ctx.sources )
@@ -101,8 +231,10 @@ private function Fold_ _
     fu.errFlags = ctx.options.errFlags : fu.tikoChecks = ctx.options.tikoChecks
     dim as Tko.Resolve.Stats rst
     Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
-    if opnd.kind = cast( uint16, Tko.TK_IDENT ) then
-        SayMeasuredType_( ctx, diags, opnd.loc, ctx.names.Spelling( cast( Tko.InternId, opnd.literal ) ), iif( isLen, "len", "sizeof" ) )
+    if ask >= Tko.PPQ_TYPEOF then
+        '' TKO1433 is sizeof's.
+    elseif opnd.kind = cast( uint16, Tko.TK_IDENT ) then
+        SayMeasuredType_( ctx, diags, opnd.loc, ctx.names.Spelling( cast( Tko.InternId, opnd.literal ) ), iif( ask = Tko.PPQ_LEN, "len", "sizeof" ) )
     elseif (opnd.kind = cast( uint16, Tko.KW_TYPEOF )) andalso (inner.kind = cast( uint16, Tko.TK_IDENT )) then
         SayMeasuredType_( ctx, diags, opnd.loc, ctx.names.Spelling( cast( Tko.InternId, inner.literal ) ), "typeof" )
     end if
@@ -113,6 +245,19 @@ private function Fold_ _
         if (s->payload = 0) orelse (ast.Kind( cast( Tko.NodeId, s->payload ) ) <> Tko.N_VAR_ITEM) then return false
         dim as Tko.NodeId init = ast.StmtOf( cast( Tko.NodeId, s->payload ) )->b
         if init = Tko.NODE_NONE then return false
+        if ask = Tko.PPQ_DEFINED then
+            dim as int32 q = QualDeclared_( ast, syms, types, ctx.names, s->parent, cond, first, last )
+            v = q
+            return (q >= 0)
+        end if
+        if ask = Tko.PPQ_TYPEOF then
+            dim as Tko.Interfaces tifs
+            fu.ifaces = @tifs
+            dim as Tko.Check.Stats tst
+            Tko.Check.Run( fu, tst )
+            txt = Tko.Sem.TypeofText( fu, OperandRef_( ast, init ) )
+            return (len( txt ) > 0)
+        end if
         dim as Tko.Check.ConstVal cv = Tko.Check.ConstOf( ast, init, ctx.sources, ctx.names, _
             types.target.pointerBits, @syms, s->parent, 0, @types, @info )
         if cv.known = false then
@@ -132,7 +277,7 @@ end function
 
 private function Hook_ cdecl _
     ( byval ctxp as any ptr, byval outp as Tko.PpResult ptr, byref cond as Tko.TokenVec, _
-      byval first as int32, byval last as int32, byval isLen as boolean, byref v as int64 ) as boolean
+      byval first as int32, byval last as int32, byval ask as int32, byref v as int64, byref txt as string ) as boolean
 
     if (outp = nullptr) orelse (last < first) then return false
     dim as Tko.CompilerContext ptr ctx = ctxp
@@ -166,15 +311,21 @@ private function Hook_ cdecl _
     toks.Push( Tok_( Tko.KW_CONST, at ) )
     toks.Push( Tok_( Tko.TK_IDENT, at, cast( uint32, nm ) ) )
     toks.Push( Tok_( Tko.TK_EQ, at ) )
-    toks.Push( Tok_( iif( isLen, Tko.KW_LEN, Tko.KW_SIZEOF ), at ) )
+    toks.Push( Tok_( iif( ask = Tko.PPQ_LEN, Tko.KW_LEN, Tko.KW_SIZEOF ), at ) )
     toks.Push( Tok_( Tko.TK_LPAREN, at ) )
-    for i as int32 = first to last
-        toks.Push( cond[i] )
-    next
+    if ask = Tko.PPQ_DEFINED then
+        toks.Push( Tok_( Tko.KW_BYTE, at ) )
+    else
+        if ask = Tko.PPQ_TYPEOF then toks.Push( Tok_( Tko.KW_TYPEOF, at ) ) : toks.Push( Tok_( Tko.TK_LPAREN, at ) )
+        for i as int32 = first to last
+            toks.Push( cond[i] )
+        next
+        if ask = Tko.PPQ_TYPEOF then toks.Push( Tok_( Tko.TK_RPAREN, at ) )
+    end if
     toks.Push( Tok_( Tko.TK_RPAREN, at ) )
     toks.Push( Tok_( Tko.TK_EOL, at ) )
     toks.Push( Tok_( Tko.TK_EOF, at ) )
-    return Fold_( *ctx, *outp, toks, nm, cond[first], cond[iif( last - first >= 2, first + 2, first )], isLen, v )
+    return Fold_( *ctx, *outp, toks, nm, cond, first, last, ask, v, txt )
 end function
 
 sub ConfigureHook( byref cfg as Tko.PpConfig, byref ctx as Tko.CompilerContext )

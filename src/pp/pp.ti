@@ -268,7 +268,8 @@ namespace Tko
         as boolean    profile          '' -profile: __FB_PROFILE__ = 1
         as int32       optLevel
         as boolean    isMainModule
-        '' 'sizeof( x )' and 'len( x )' of what the program declared, as a PpSizeFn (driver/ppsize.tiko).
+        '' 'sizeof( x )', 'len( x )', 'typeof( x )' and 'defined( N.x )' of what the program declared,
+        '' as a PpSizeFn (driver/ppsize.tiko).
         '' NULL: such a condition is TKO0308.
         as any ptr    sizeCtx
         as any ptr    sizeFn
@@ -434,9 +435,15 @@ namespace Tko
 
     '' 'sizeof( x )' or 'len( x )' in a condition, x being tokens first to last of 'cond', macros
     '' expanded, and 'outp' what the parser has been given so far. False when it is no constant.
+    '' PPQ_TYPEOF answers in 'txt', the type as fbc spells it; PPQ_DEFINED in 'v', whether the name
+    '' 'N.x' is declared in the namespace, type or enum it is written in, and false for any other.
+    const PPQ_SIZEOF = 0
+    const PPQ_LEN = 1
+    const PPQ_TYPEOF = 2
+    const PPQ_DEFINED = 3
     type PpSizeFn as function cdecl _
         ( byval ctx as any ptr, byval outp as PpResult ptr, byref cond as TokenVec, _
-          byval first as int32, byval last as int32, byval isLen as boolean, byref v as int64 ) as boolean
+          byval first as int32, byval last as int32, byval ask as int32, byref v as int64, byref txt as string ) as boolean
 
     type PpStream
         as any ptr engine        '' opaque PpEngine, owned
@@ -483,9 +490,6 @@ namespace Tko
     const PP_TYPE_VAR = 0
     const PP_TYPE_TYPEDEF = 1
     const PP_TYPE_NAMED = 2
-    '' A TYPE MEMBER's procedure text, 'nm' being the interned 'type.member', lower case: the FIRST
-    '' overload declared, which is what 'procptr( T.m )' with no signature names.
-    const PP_TYPE_MEMBER = 3
     declare sub PpNoteType _
         ( byref st as PpStream, byval nm as InternId, byref key as string, _
           byval what as int32, byval at as SourceLoc = LOC_NONE )

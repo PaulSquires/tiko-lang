@@ -116,6 +116,10 @@ declare function TlTextField_ _
 declare function BaseOf_ ( byref c as Ctx, byval t as TypeId ) as TypeId
 declare function DerivesFrom_ _
     ( byref c as Ctx, byval derived as TypeId, byval base_ as TypeId ) as boolean
+declare function StructorForOne_ ( byref c as Ctx, byval t as TypeId, byref which as string, byval v as NodeId ) as SymbolId   '' bfaddr.tiko
+declare function EnumOnlyParam_ ( byref c as Ctx, byval pt as TypeId ) as boolean   '' udtoperand.tiko
+declare function EnumSelfOpBad_ ( byref c as Ctx, byval lt as TypeId, byref selfNm as string, byval e as NodeId ) as boolean
+declare function IsThisValue_ ( byref c as Ctx, byval e as NodeId ) as boolean   '' staticaddrcheck.tiko
 declare function IsThisBase_ ( byref c as Ctx, byval n as NodeId ) as boolean
 declare function ThisValueType_ ( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as TypeId
 declare function ParamCount_ ( byref c as Ctx, byval decl as NodeId ) as int32
@@ -407,6 +411,7 @@ declare sub CheckCastOperand_( byref c as Ctx, byval id as NodeId, byval k as No
 declare function CastsOnlyToEnum_( byref c as Ctx, byval t as TypeId ) as boolean
 declare sub TextSubject_( byref c as Ctx, byval sp as StmtPayload ptr )                             '' boolcheck.tiko
 declare function ConstPlace_( byref c as Ctx, byval e as NodeId ) as boolean                       '' constref.tiko
+declare function PlaceType_( byref c as Ctx, byval e as NodeId ) as TypeId
 declare function ConstToRef_( byref c as Ctx, byval pt as TypeId, byval arg as NodeId ) as boolean
 declare sub RefuseConstRef_( byref c as Ctx, byval loc as SourceLoc )
 declare sub CheckMeasuredProcs_( byref c as Ctx )   '' sizeoperand.tiko
@@ -420,6 +425,14 @@ declare function IsOffsetofField_( byref c as Ctx, byval id as NodeId ) as boole
 declare function CheckNoValueName_( byref c as Ctx, byval id as NodeId ) as boolean
 declare sub CheckRestoreData_( byref c as Ctx, byval id as NodeId )
 declare sub CheckNoArgsCall_( byref c as Ctx, byval id as NodeId )   '' ...and this one
+declare sub CheckRuntimeText_( byref c as Ctx, byref nm as string, byval first as uint32, byval count as int32 )   '' runtimetext.tiko
+declare sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
+declare sub CheckCastUse_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )   '' castuse.tiko, and the next four
+declare function ExtendsUdt_ ( byref c as Ctx, byval t as TypeId ) as boolean
+declare function ExtendsText_ ( byref c as Ctx, byval t as TypeId ) as boolean
+declare function UdtToNumberBad_ ( byref c as Ctx, byval u as TypeId, byval target as TypeId ) as boolean
+declare function IifEnumCond_ ( byref c as Ctx, byval e as NodeId ) as boolean
+declare function UdtTextCast_ ( byref c as Ctx, byval t as TypeId ) as BuiltinType   '' udtstrintr.tiko
 declare function SwapPtrInt_( byref c as Ctx, byval id as NodeId, byval a as NodeId, byval b as NodeId ) as boolean   '' ptrwarn.tiko
 declare sub BindWritePlaces_( byref c as Ctx )   '' writeplace.tiko, and the next three
 declare function ValueOutput_ ( byref c as Ctx, byval n as NodeId, byref verb as string, byval inner as boolean = false ) as boolean

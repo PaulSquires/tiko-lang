@@ -447,7 +447,8 @@ sub LowerVarItem_ _
                     end if
                     if (movedRes = false) andalso _
                        (ssa.kind <> cast( uint8, MV_NONE )) then
-                        if ucp <> Tko.SYMBOL_NONE then
+                        if ConstCopyInto_( c, dvt, dsa, ssa, ip->b, CCOPY_INIT ) then
+                        elseif ucp <> Tko.SYMBOL_NONE then
                             dim as containers.Array( of uint32 ) cargs
                             cargs.Push( cast( uint32, ssa.kind ) )
                             cargs.Push( cast( uint32, ssa.id ) )

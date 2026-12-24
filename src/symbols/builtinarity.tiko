@@ -119,7 +119,7 @@ private sub CheckBuiltinStmt_ ( byref c as Ctx, byval id as NodeId )
     elseif sp->count = 0 then
         bad = NeedsArguments_( nm )
     end if
-    if bad then c.diags->Report( TKO0801, PointRange( c.ast->Loc( sp->a ) ), nm )
+    if bad then c.diags->Report( TKO0801, PointRange( c.ast->Loc( sp->a ) ), nm ) else CheckRuntimeText_( c, nm, sp->first, sp->count )
 end sub
 
 '' WHAT 'offsetof( T, a )' NAMES FIRST IS A TYPE WITH FIELDS, and 'a' is one of them. Measured
@@ -207,16 +207,21 @@ private sub CheckBuiltinArity_ ( byref c as Ctx, byval id as NodeId )
     if BuiltinArity_( nm, lo, hi ) = false then
         if RtlBuiltinArity_( nm, lo, hi ) = false then
             '' Three whose statement takes fewer: 'x = get( 5 )', 'x = screen( 5 )' are fbc's 16.
-            if lp->target = c.stmtHead then return
+            if (lp->target = c.stmtHead) andalso (nm <> "dir") then return
             select case nm
             case "get", "put" : lo = 3
             case "screen" : lo = 2
-            case else : return
+            case else
+                CheckRuntimeText_( c, nm, lp->first, lp->count )
+                return
             end select
             hi = 99
         end if
     end if
-    if (lp->count >= lo) andalso (lp->count <= hi) then return
+    if (lp->count >= lo) andalso (lp->count <= hi) then
+        CheckRuntimeText_( c, nm, lp->first, lp->count )
+        return
+    end if
     c.diags->Report( TKO0801, PointRange( c.ast->Loc( id ) ), nm )
 end sub
 
@@ -281,7 +286,7 @@ end sub
 '' bareruntime.tiko.
 private sub CheckRuntimeAddr_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     dim as NodeId o = NODE_NONE
-    if k = N_INTRINSIC then CheckRestoreData_( c, id ) : return
+    if k = N_INTRINSIC then CheckRestoreData_( c, id ) : CheckIntrinsicText_( c, id ) : return
     if k = N_MEMBER then
         CheckNoValueName_( c, id )
         if (c.ast->Flags( id ) and NF_ARROW) = 0 then c.dotLeft = c.ast->BinaryOf( id )->lhs

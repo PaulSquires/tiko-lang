@@ -25,7 +25,7 @@ private function CondBadType_ ( byref c as Ctx, byval e as NodeId ) as TypeId
     end if
     if c.types->Kind( u ) <> TK_UDT then return TYPE_NONE
     if TupleLike_( c, u ) orelse c.types->IsDelegate( u ) then return TYPE_NONE   '' a delegate: empty or not
-    if c.types->BaseOf( u ) <> TYPE_NONE then return TYPE_NONE
+    if (c.types->BaseOf( u ) <> TYPE_NONE) andalso (ExtendsUdt_( c, u ) = false) then return TYPE_NONE   '' a base's cast is not inherited: castuse.tiko
     if Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, u, TYPE_NONE ) <> SYMBOL_NONE then return TYPE_NONE
     if Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, u, TYPE_NONE ) <> SYMBOL_NONE then return TYPE_NONE
     '' ...and so is a 'byref as zstring|wstring' cast: fbc tests its first character (measured).
@@ -76,6 +76,8 @@ private sub CheckConditions_ ( byref c as Ctx, byval id as NodeId, byval k as No
         if c.ast->Kind( lp->target ) <> N_IDENT then return
         if c.info->RefOf( lp->target ) <> SYMBOL_NONE then return
         if Text.LowerAscii( c.names->Spelling( c.ast->IdentOf( lp->target )->name ) ) <> "iif" then return
-        CheckCond_( c, cast( NodeId, c.ast->ChildSlot( lp->first ) ) )
+        dim as NodeId ic = cast( NodeId, c.ast->ChildSlot( lp->first ) )
+        if IifEnumCond_( c, ic ) then c.diags->Report( TKO0966, PointRange( c.ast->Loc( ic ) ), c.types->Name( ValueType_( c, c.info->TypeOf_( ic ) ) ) ) : return
+        CheckCond_( c, ic )
     end select
 end sub

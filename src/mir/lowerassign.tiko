@@ -58,6 +58,9 @@ private function ResultSelfLet_( byref c as Ctx, byval valueE as Tko.NodeId ) as
     dim as MirValue sa
     if BareCallSourceAddr_( c, valueE, sa ) = false then sa = InitSourceAddr_( c, valueE )
     if sa.kind = cast( uint8, MV_NONE ) then return false
+    dim as MirValue da
+    da.kind = cast( uint8, MV_LOCAL ) : da.ty = cast( uint8, MT_PTR ) : da.id = c.resultSlot
+    if ConstCopyInto_( c, rt, da, sa, valueE, CCOPY_LET ) then return true
     dim as containers.Array( of uint32 ) largs
     largs.Push( cast( uint32, sa.kind ) ) : largs.Push( cast( uint32, sa.id ) )
     EmitStructorCall( c, ulet, c.resultSlot, nullptr, @largs )
@@ -235,8 +238,7 @@ end function
 '' name the parser gives it, '__tko_spawnframe_<tag>', which no source type can spell.
 private function IsSpawnFrameField_ ( byref c as Ctx, byval target as Tko.NodeId ) as boolean
     if c.ast->Kind( target ) <> Tko.N_MEMBER then return false
-    dim as Tko.BinaryPayload ptr bp = _
-        c.ast->BinaryOf( target )
+    dim as Tko.BinaryPayload ptr bp = c.ast->BinaryOf( target )
     dim as Tko.TypeId ft = c.info->TypeOf_( bp->lhs )
     if ft = Tko.TYPE_NONE then return false
     ft = c.types->Unqualify( ft )
@@ -612,8 +614,7 @@ private sub LowerAssign _
     dim as MirValue thisDst
     if c.ast->Kind( target ) = Tko.N_IDENT then
         if c.types->Kind( c.types->Unqualify( atl ) ) = Tko.TK_POINTER then
-            dim as Tko.IdentPayload ptr tip = _
-                c.ast->IdentOf( target )
+            dim as Tko.IdentPayload ptr tip = c.ast->IdentOf( target )
             if tip->name = c.names->Fold( c.names->GetString( "this" ) ) then
                 dim as Tko.TypeId pin2 = c.types->Inner( c.types->Unqualify( atl ) )
                 if pin2 <> Tko.TYPE_NONE then
@@ -628,6 +629,7 @@ private sub LowerAssign _
                                 thisDst = LowerExprLoad( c, tsa, MT_PTR )
                                 if thisDst.kind <> cast( uint8, MV_NONE ) then
                                     dim as Tko.SymbolId tlet = SameTypeLet_( c, ot )
+                                    if ConstCopyInto_( c, ot, thisDst, ssa, value, CCOPY_LET ) then return
                                     if tlet <> Tko.SYMBOL_NONE then
                                         dim as containers.Array( of uint32 ) tla
                                         tla.Push( cast( uint32, ssa.kind ) )
@@ -638,8 +640,7 @@ private sub LowerAssign _
                                     else
                                         '' fbc's answer for a type with no
                                         '' assignment operator is the bitwise copy.
-                                        dim as MirValue sv2 = _
-                                            LowerExprLoad( c, ssa, MT_AGG, SizeOfType( c, ot ) )
+                                        dim as MirValue sv2 = LowerExprLoad( c, ssa, MT_AGG, SizeOfType( c, ot ) )
                                         if sv2.kind = cast( uint8, MV_NONE ) then
                                             SkipHere( c )
                                             return
@@ -669,8 +670,7 @@ private sub LowerAssign _
     end if
     if (atl <> Tko.TYPE_NONE) andalso (c.ast->Kind( value ) = Tko.N_CALL) then
         if c.types->Kind( atl ) = Tko.TK_UDT then
-            dim as Tko.ListPayload ptr vlp = _
-                c.ast->ListOf( value )
+            dim as Tko.ListPayload ptr vlp = c.ast->ListOf( value )
             dim as Tko.TypeId vat = Tko.TYPE_NONE
             if (vlp->count = 0) andalso (vlp->target <> Tko.NODE_NONE) then
                 vat = c.info->TypeOf_( vlp->target )
@@ -679,8 +679,7 @@ private sub LowerAssign _
                 if c.types->Kind( vat ) = Tko.TK_ARRAY then
                     dim as containers.Array( of uint32 ) latT
                     latT.Push( cast( uint32, vat ) )
-                    dim as Tko.SymbolId alet = _
-                        PickCtor( c, StructorOf( c, atl, "let" ), latT )
+                    dim as Tko.SymbolId alet = PickCtor( c, StructorOf( c, atl, "let" ), latT )
                     if alet <> Tko.SYMBOL_NONE then
                         dim as MirValue ada = LowerAddr( c, target )
                         dim as MirValue aadv
@@ -814,6 +813,7 @@ private sub LowerAssign _
                     '' before the old value is gone. ONLY WHEN NO 'let' ANYBODY WROTE WOULD
                     '' RUN -- see TypeHasUserLet_: the synthesised one is skipped, a written one
                     '' never is.
+                    if ConstCopyInto_( c, atl, da, sa, value, CCOPY_LET ) then return
                     if (atlUpcast = false) andalso UdtTempSince_( c, tmark, sa, atl ) andalso _
                        (TypeHasUserLet_( c, atl ) = false) andalso MayRelocate_( c, atl ) then
                         dim as int32 msz = SizeOfType( c, atl )

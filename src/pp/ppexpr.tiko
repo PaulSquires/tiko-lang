@@ -247,126 +247,8 @@ private function NsTypeKey_ _
     return ""
 end function
 
-'' A TOKEN'S TEXT, as the procptr operand below reads its member and signature.
-private function PxText_( byref x as PpExprState, byref t as Token ) as string
-    if Tk( t ) = TK_IDENT then return x.e->names->Spelling( cast( InternId, t.literal ) )
-    return TokenKindText( Tk( t ) )
-end function
-
-'' ONE TYPE IN A WRITTEN SIGNATURE -- '[const] name|builtin [ptr ...]' -- as fbc's text spells it.
-private function PxSigType_( byref x as PpExprState ) as string
-    dim as string cq = ""
-    if PxPeek( x ) = KW_CONST then cq = "CONST " : PxNext( x )
-    dim as TokenKind k = PxPeek( x )
-    if (k <> TK_IDENT) andalso (IsKeywordKind( k ) = false) then return ""
-    dim as string r = cq & ucase( PxText_( x, PxTok( x ) ) )
-    PxNext( x )
-    while (PxPeek( x ) = KW_PTR) orelse (PxPeek( x ) = KW_POINTER)
-        r &= " PTR"
-        PxNext( x )
-    wend
-    return r
-end function
-
-'' 'typeof( procptr( T.member [, sub|function( params ) [as R]] ) )' -- fbc's text for the member's
-'' procedure type, THIS first: 'SUB CDECL(AS T)', 'SUB(AS T, AS CONST T)'. With a signature the text
-'' is built from it; without one it is the FIRST overload declared, which the parser noted
-'' (NoteMembers_, pptypenote.tiko). A constructor and a destructor are CDECL to fbc.
-'' (pointers/procptr-member.bas: each compared with a 'type tfp as sub cdecl( byref as T )'.)
-'' The operand and its ')' are consumed; "" leaves the condition unevaluable.
-private function PxProcPtrOperand_( byref x as PpExprState ) as string
-    dim as boolean isPp = (Text.LowerAscii( PxText_( x, PxTok( x ) ) ) = "procptr")
-    if isPp = false then return ""
-    PxNext( x )
-    if PxPeek( x ) <> TK_LPAREN then return ""
-    PxNext( x )
-    if (PxPeek( x ) <> TK_IDENT) andalso (IsKeywordKind( PxPeek( x ) ) = false) then return ""
-    dim as string owner = PxText_( x, PxTok( x ) )
-    PxNext( x )
-    if PxPeek( x ) <> TK_DOT then return ""
-    PxNext( x )
-    dim as string mem = ""
-    while (x.pos < x.toks->Count) andalso (PxPeek( x ) <> TK_COMMA) andalso (PxPeek( x ) <> TK_RPAREN)
-        mem &= Text.LowerAscii( PxText_( x, PxTok( x ) ) )
-        PxNext( x )
-    wend
-    dim as boolean isStructor = (mem = "constructor") orelse (mem = "destructor"), isWin = (x.e->cfg->targetOs = OS_WINDOWS)
-    dim as string txt = ""
-    dim as InternId mk = x.e->names->GetString( lcase( owner & "." & mem ) )
-    dim as int32 mix = cast( int32, mk )
-    dim as string noted = ""
-    if mix < x.e->memberKey.Count then noted = x.e->memberKey[mix]
-    if PxPeek( x ) = TK_COMMA then
-        PxNext( x )
-        dim as TokenKind sk = PxPeek( x )
-        if (sk <> KW_SUB) andalso (sk <> KW_FUNCTION) then return ""
-        PxNext( x )
-        dim as string cc = ""
-        while IsCallConvKind( PxPeek( x ) )
-            cc = ucase( TokenKindText( PxPeek( x ) ) )
-            PxNext( x )
-        wend
-        '' The member's own convention wins: a constructor is CDECL however it is asked for. The target's
-        if isStructor then     '' default is not written (symbols/pptypeconv.tiko).
-            cc = "CDECL"
-        elseif len( noted ) > 0 then
-            dim as int32 op = instr( noted, "(" )
-            dim as int32 sp1 = instr( noted, " " )
-            if (sp1 > 0) andalso (sp1 < op) then cc = mid( noted, sp1 + 1, op - sp1 - 1 )
-        end if
-        if PxPeek( x ) <> TK_LPAREN then return ""
-        PxNext( x )
-        dim as string ps = "AS " & ucase( owner )
-        while PxPeek( x ) <> TK_RPAREN
-            if x.pos >= x.toks->Count then return ""
-            if (PxPeek( x ) = KW_BYREF) orelse (PxPeek( x ) = KW_BYVAL) then PxNext( x )
-            if PxPeek( x ) = TK_IDENT then
-                '' a parameter NAME, when 'as' follows it
-                if (x.pos + 1 < x.toks->Count) andalso (Tk( (*x.toks)[x.pos + 1] ) = KW_AS) then PxNext( x )
-            end if
-            if PxPeek( x ) <> KW_AS then return ""
-            PxNext( x )
-            dim as string pt = PxSigType_( x )
-            if len( pt ) = 0 then return ""
-            ps &= ", AS " & pt
-            if PxPeek( x ) = TK_COMMA then PxNext( x )
-        wend
-        PxNext( x )
-        txt = iif( sk = KW_FUNCTION, "FUNCTION", "SUB" )
-        if (len( cc ) > 0) andalso (cc <> iif( isWin, "STDCALL", "CDECL" )) then txt &= " " & cc
-        txt &= "(" & ps & ")"
-        if sk = KW_FUNCTION then
-            if PxPeek( x ) <> KW_AS then return ""
-            PxNext( x )
-            dim as string rt = PxSigType_( x )
-            if len( rt ) = 0 then return ""
-            txt &= " AS " & rt
-        end if
-    else
-        if len( noted ) > 0 then
-            txt = mid( noted, 2 )
-        elseif mem = "destructor" then
-            txt = iif( isWin, "SUB CDECL(AS ", "SUB(AS " ) & ucase( owner ) & ")"
-        else
-            return ""
-        end if
-    end if
-    if PxPeek( x ) <> TK_RPAREN then return ""      '' procptr's ')'
-    PxNext( x )
-    if PxPeek( x ) <> TK_RPAREN then return ""      '' typeof's ')'
-    PxNext( x )
-    return "P" & txt
-end function
-
 private function PxTypeOperand_( byref x as PpExprState ) as string
-    '' 'procptr( T.m [, sig] )' -- see PxProcPtrOperand_.
-    scope
-        dim as int32 ppAt = x.pos
-        dim as string ppKey = PxProcPtrOperand_( x )
-        if len( ppKey ) > 0 then return ppKey
-        x.pos = ppAt
-    end scope
-    if PxPeek( x ) = KW_CONST then PxNext( x )
+    if PxPeek( x ) = KW_CONST then return ""    '' 'CONST LONG' is not LONG: PxSizeQuery_
     '' A QUALIFIED NAME -- '..T', 'N1.T', 'a.b.T' -- resolved through the namespaces.
     dim as boolean qGlobal = false
     if (PxPeek( x ) = TK_DOT) andalso (x.pos + 1 < x.toks->Count) then
@@ -435,10 +317,10 @@ end function
 
 '' A KEY'S VALUE: typedefs followed to what they stand for. A plain builtin is its token
 '' kind, as 'typeof( long )' always was; anything else -- a pointer, a named type -- a
-'' string no number can equal.
+'' string no number can equal. No string: a name whose declaration has no key, 'type ZP as const
+'' long', which is not its own type (PxSizeQuery_ answers).
 private function PxTypeValue_( byref e as PpEngine, byval key as string ) as PpValue
     for guard as int32 = 0 to 15
-        if left( key, 1 ) = "P" then exit for     '' a procedure type's text -- PxProcPtrOperand_
         dim as int32 sp = instr( key, " " )
         dim as string base_ = iif( sp > 0, left( key, sp - 1 ), key )
         dim as string rest = iif( sp > 0, mid( key, sp ), "" )
@@ -456,7 +338,11 @@ private function PxTypeValue_( byref e as PpEngine, byval key as string ) as PpV
         '' itself does: 'NS.UDT' (fbc-int/query-symbol.bas, a type declared in a TEST).
         if fw <= 0 then
             dim as string nk = NsTypeKey_( e, ix, "", false )
-            if left( nk, 1 ) = "Q" then key = nk & rest
+            if left( nk, 1 ) = "Q" then
+                key = nk & rest
+            elseif (ix >= e.typeNameMark.Count) orelse (e.typeNameMark[ix] = 0) then
+                return PxNum( 0 )
+            end if
         end if
         exit for
     next
@@ -465,18 +351,18 @@ private function PxTypeValue_( byref e as PpEngine, byval key as string ) as PpV
     '' 'typeof( integer ) = typeof( longint )' is false. A builtin was its token kind here,
     '' so a comparison with a string or a type keyword could never hold (pp/if.bas,
     '' pp/typeof.bas, namespace/ns-using*.bas).
-    if left( key, 1 ) = "P" then
-        dim as PpValue pr
-        pr.isStr = true
-        pr.str_ = mid( key, 2 )
-        return pr
-    end if
     dim as int32 sp2 = instr( key, " " )
     dim as string b2 = iif( sp2 > 0, left( key, sp2 - 1 ), key )
     dim as string tail2 = iif( sp2 > 0, mid( key, sp2 ), "" )
     dim as string txt
     if left( b2, 1 ) = "K" then
-        txt = TokenKindText( cast( TokenKind, valint( mid( b2, 2 ) ) ) )
+        dim as TokenKind bk = cast( TokenKind, valint( mid( b2, 2 ) ) )
+        txt = TokenKindText( bk )
+        '' A POINTER TO A BARE ZSTRING counts the pointer's own size in characters: 'ZSTRING * 8 PTR'
+        '' (symbols/pptypeof.tiko, FbTypeText_), which is what a field of that type says too.
+        const pb = 8
+        if (bk = KW_WSTRING) andalso (len( tail2 ) > 0) then txt &= " * " & (pb \ iif( e.cfg->targetOs = OS_WINDOWS, 2, 4 ))
+        if (bk = KW_ZSTRING) andalso (len( tail2 ) > 0) then txt &= " * " & pb
     elseif left( b2, 1 ) = "Q" then
         dim as int32 qc = instr( b2, ":" )
         txt = e.names->Spelling( cast( InternId, valint( mid( b2, qc + 1 ) ) ) )
@@ -493,7 +379,8 @@ end function
 '' 'sizeof( x )' AND 'len( x )' OF WHAT THE PROGRAM DECLARED: the driver's to answer, over the
 '' tokens the parser has been given (driver/ppsize.tiko). The cursor is on x, and is left past its
 '' ')'. What has no size there -- an undeclared name, a string's 'len' -- marks the condition bad.
-private function PxSizeQuery_( byref x as PpExprState, byval isLen as boolean ) as PpValue
+'' 'typeof( x )' is the same question with a text for its answer.
+private function PxSizeQuery_( byref x as PpExprState, byval ask as int32 ) as PpValue
     dim as int32 first = x.pos, depth = 1
     while x.pos < x.toks->Count
         if PxPeek( x ) = TK_LPAREN then depth += 1
@@ -503,17 +390,39 @@ private function PxSizeQuery_( byref x as PpExprState, byval isLen as boolean ) 
     wend
     dim as int32 last = x.pos - 1
     PxNext( x )
-    if x.decided andalso (depth = 0) then return PxNum( 0 )
+    dim as PpValue r = PxNum( 0 )
+    r.isStr = (ask = PPQ_TYPEOF)
+    if x.decided andalso (depth = 0) then return r
     dim as int64 v = 0
     dim as PpSizeFn fn = x.e->cfg->sizeFn
     '' '( long )' is not a type to fbc's, which measures the word.
     dim as boolean parenType = (last - first >= 2) andalso (Tk( (*x.toks)[first] ) = TK_LPAREN) andalso (TypeIdentityOf( Tk( (*x.toks)[first + 1] ) ) >= 0)
-    if (depth <> 0) orelse (fn = nullptr) orelse parenType then
+    if (depth <> 0) orelse (last < first) orelse (fn = nullptr) orelse parenType then
         x.bad = true
-    elseif fn( x.e->cfg->sizeCtx, x.e->outp, *x.toks, first, last, isLen, v ) = false then
+    elseif fn( x.e->cfg->sizeCtx, x.e->outp, *x.toks, first, last, ask, v, r.str_ ) = false then
         x.bad = true
     end if
-    return PxNum( v )
+    r.num = v
+    return r
+end function
+
+'' 'defined( N.x )', '#ifdef N.x' and '#ifdef ..x': 1 when the namespace, type or enum N declares x, 0 when it does
+'' not, -1 when the tokens at 'first' name nothing of the kind -- 'r.x' over a variable, which fbc
+'' refuses. 'last' is the name's last token. Measured, fbc 1.10.1 and 1.20.
+private function PpQualDefined_( byref e as PpEngine, byref toks as TokenVec, byval first as int32, byref last as int32 ) as int32
+    dim as int32 at = first
+    if (at + 1 < toks.Count) andalso (Tk( toks[at] ) = TK_DOT) andalso (Tk( toks[at + 1] ) = TK_DOT) then at += 2
+    if (at >= toks.Count) orelse (Tk( toks[at] ) <> TK_IDENT) then return -1
+    last = at
+    while (last + 2 < toks.Count) andalso (Tk( toks[last + 1] ) = TK_DOT) andalso ((Tk( toks[last + 2] ) = TK_IDENT) orelse IsKeywordKind( Tk( toks[last + 2] ) ))
+        last += 2
+    wend
+    if (last = at) andalso (at = first) then return -1
+    dim as PpSizeFn fn = e.cfg->sizeFn
+    dim as int64 v = 0
+    dim as string unused
+    if (fn = nullptr) orelse (fn( e.cfg->sizeCtx, e.outp, toks, first, last, PPQ_DEFINED, v, unused ) = false) then return -1
+    return iif( v <> 0, 1, 0 )
 end function
 
 '' 'typeof( p )' OVER A NAME DECLARED TWICE, a type's and perhaps a variable's too: the value is the type's
@@ -523,8 +432,9 @@ private sub PxTwoMeanings_( byref x as PpExprState, byval at as int32 )
     '' A parameter is not counted.
     if (x.e->procMarks.Count = 0) andalso (PpFlagOf_( x.e->ix.declTimes, cast( uint32, x.e->names->Fold( cast( InternId, (*x.toks)[at].literal ) ) ) ) < 2) then return
     dim as int64 v = 0
+    dim as string unused
     dim as PpSizeFn fn = x.e->cfg->sizeFn
-    if fn <> nullptr then fn( x.e->cfg->sizeCtx, x.e->outp, *x.toks, at - 2, at + 1, false, v )
+    if fn <> nullptr then fn( x.e->cfg->sizeCtx, x.e->outp, *x.toks, at - 2, at + 1, PPQ_SIZEOF, v, unused )
 end sub
 
 '' primary := number | string | identifier | defined(id) | '(' expr ')'
@@ -696,13 +606,13 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
         if fparen then PxNext( x )
         dim as int32 lenAt = x.pos
         '' 'len( typeof( v ) )' measures the TYPE, not the text 'typeof' is elsewhere.
-        if (k = KW_LEN) andalso fparen andalso (PxPeek( x ) = KW_TYPEOF) then return PxSizeQuery_( x, true )
+        if (k = KW_LEN) andalso fparen andalso (PxPeek( x ) = KW_TYPEOF) then return PxSizeQuery_( x, PPQ_LEN )
         dim as boolean wasBad = x.bad
         dim as PpValue a0 = PxOrElse( x )
         if (k = KW_LEN) andalso fparen andalso (x.bad orelse (a0.isStr = false) orelse (PxPeek( x ) <> TK_RPAREN)) then
             x.bad = wasBad
             x.pos = lenAt
-            return PxSizeQuery_( x, true )
+            return PxSizeQuery_( x, PPQ_LEN )
         end if
         if fparen then
             if PxPeek( x ) = TK_RPAREN then
@@ -834,16 +744,21 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
             dim as int32 at0 = x.pos
             dim as string key = PxTypeOperand_( x )
             if len( key ) > 0 then
-                PxTwoMeanings_( x, at0 )
-                return PxTypeValue_( *x.e, key )
+                dim as PpValue tv = PxTypeValue_( *x.e, key )
+                if tv.isStr then
+                    PxTwoMeanings_( x, at0 )
+                    return tv
+                end if
             end if
+            '' A field, an element, a call, a CONST, a 'zstring * 9': the program's own passes know.
             x.pos = at0
+            return PxSizeQuery_( x, PPQ_TYPEOF )
         end if
         dim as TokenKind inner = PxPeek( x )
         '' A builtin type alone is the target's to answer; the rest -- a variable, a record,
         '' 'long ptr', 'zstring * 4' -- is the program's.
         if paren andalso (k = KW_SIZEOF) andalso ((BuiltinSizeOf( inner, true ) < 0) orelse (x.pos + 1 >= x.toks->Count) orelse (Tk( (*x.toks)[x.pos + 1] ) <> TK_RPAREN)) then
-            return PxSizeQuery_( x, false )
+            return PxSizeQuery_( x, PPQ_SIZEOF )
         end if
         dim as int32 v = -1
         if k = KW_SIZEOF then
@@ -950,6 +865,7 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
             '' 'defined( ..RANDOMIZE )' -- THE GLOBAL NAMESPACE, spelled with a leading '..':
             '' the same lookup, from the top (fbc-int/math-rnd.bas, measured true for a
             '' builtin and a shared variable, false for an undeclared name).
+            dim as int32 qAt = x.pos, qLast = 0
             if PxPeek( x ) = TK_DOT then
                 PxNext( x )
                 if PxPeek( x ) = TK_DOT then PxNext( x )
@@ -970,7 +886,13 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
             '' after its procedure ends, a TYPE's FIELD is never visible, and a
             '' declaration BELOW the directive is not visible either.
             dim as PpValue r = PxNum( 0 )
-            if PxPeek( x ) = TK_IDENT then
+            if (PxPeek( x ) = TK_IDENT) andalso (x.pos + 1 < x.toks->Count) andalso (Tk( (*x.toks)[x.pos + 1] ) = TK_DOT) then
+                '' 'defined( NS.nv )', 'defined( T.fld )'.
+                dim as int32 q = PpQualDefined_( *x.e, *x.toks, qAt, qLast )
+                if q < 0 then x.bad = true : return r
+                x.pos = qLast + 1
+                r = PxNum( iif( q = 1, -1, 0 ) )
+            elseif PxPeek( x ) = TK_IDENT then
                 dim as InternId want = cast( InternId, PxTok( x ).literal )
                 PxNext( x )
                 if MacroFor( *x.e, want ) <> nullptr then

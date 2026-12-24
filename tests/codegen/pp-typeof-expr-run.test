@@ -1,0 +1,64 @@
+'' '#if typeof( x )' over a field, an element, a call; 'defined( NS.x )' and '#ifdef NS.x'. See the
+'' source. Output identical to fbc 1.10.1's and 1.20's.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/pp-typeof-expr.bas -o tests/codegen/pptypeofexpr.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/pptypeofexpr.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: field yes
+'' EXPECT-RUN-OUT: field double no
+'' EXPECT-RUN-OUT: nested yes
+'' EXPECT-RUN-OUT: array yes
+'' EXPECT-RUN-OUT: element yes
+'' EXPECT-RUN-OUT: pointer yes
+'' EXPECT-RUN-OUT: deref yes
+'' EXPECT-RUN-OUT: index yes
+'' EXPECT-RUN-OUT: through yes
+'' EXPECT-RUN-OUT: ra yes
+'' EXPECT-RUN-OUT: enum yes
+'' EXPECT-RUN-OUT: fixed yes
+'' EXPECT-RUN-OUT: fixed string no
+'' EXPECT-RUN-OUT: const yes
+'' EXPECT-RUN-OUT: const long no
+'' EXPECT-RUN-OUT: zstring ptr yes
+'' EXPECT-RUN-OUT: method yes
+'' EXPECT-RUN-OUT: call yes
+'' EXPECT-RUN-OUT: static yes
+'' EXPECT-RUN-OUT: type field yes
+'' EXPECT-RUN-OUT: namespace yes
+'' EXPECT-RUN-OUT: sum yes
+'' EXPECT-RUN-OUT: address yes
+'' EXPECT-RUN-OUT: typeof yes
+'' EXPECT-RUN-OUT: literal yes
+'' EXPECT-RUN-OUT: two fields yes
+'' EXPECT-RUN-OUT: text yes
+'' EXPECT-RUN-OUT: proc yes
+'' EXPECT-RUN-OUT: elseif yes
+'' EXPECT-RUN-OUT: with yes
+'' EXPECT-RUN-OUT: with nested yes
+'' EXPECT-RUN-OUT: dim const no
+'' EXPECT-RUN-OUT: dim const const yes
+'' EXPECT-RUN-OUT: const yes
+'' EXPECT-RUN-OUT: zstring * 9 no
+'' EXPECT-RUN-OUT: zstring * 9 same yes
+'' EXPECT-RUN-OUT: alias yes
+'' EXPECT-RUN-OUT:  8
+'' EXPECT-RUN-OUT: NS.nv defined
+'' EXPECT-RUN-OUT: NS.p, NS.k defined
+'' EXPECT-RUN-OUT: R.c, R.m, R.sf defined
+'' EXPECT-RUN-OUT: EN.e1 defined
+'' EXPECT-RUN-OUT: DA.bx defined
+'' EXPECT-RUN-OUT: ifdef NS.nv
+'' EXPECT-RUN-OUT: ifndef NS.nope
+'' EXPECT-RUN-OUT: ifdef ..r1
+'' EXPECT-RUN-OUT: procptr yes
+'' EXPECT-RUN-OUT: procptr byref yes
+'' EXPECT-RUN-OUT: procptr signature no
+'' EXPECT-RUN-OUT: PT.constructor defined
+'' EXPECT-RUN-OUT: this yes
+'' EXPECT-RUN-OUT: implicit yes
+'' EXPECT-RUN-OUT: param yes
+'' EXPECT-RUN-OUT: param ptr yes
+'' EXPECT-RUN-OUT: param array yes
+'' EXPECT-RUN-OUT: var yes

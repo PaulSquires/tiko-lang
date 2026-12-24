@@ -657,7 +657,7 @@ private function UdtConvTemp_ _
         av = LowerExprLoad( c, zt, MT_PTR )
     elseif byrefP then
         '' A NARROW ARGUMENT FOR A USTRING PARAMETER IS A CONVERSION -- UStrParamArgTemp_.
-        if UStrParamArgTemp_( c, argNode, cpt, av ) = false then
+        if (UdtRefArg_( c, argNode, cpt, av ) = false) andalso (UStrParamArgTemp_( c, argNode, cpt, av ) = false) then
             '' ...A BYREF WSTRING PARAMETER TAKES THE CHARACTERS and a BYREF STRING a
             '' DESCRIPTOR, as CtorArgValue_ has them. Both got an address, which a literal
             '' has not got: ByrefTemp_ below then stored the literal's POINTER into a
@@ -1007,6 +1007,15 @@ function UserConvOperand_ _
                 if ru = pu then
                     dim as MirValue self_ = InitSourceAddr_( c, e )
                     if self_.kind = cast( uint8, MV_NONE ) then return false
+                    '' A TRIVIAL ONE COMES BACK BY VALUE, not behind a pointer: 'w - u' was TKO0993.
+                    if (UsesSretReturn( c, pu ) = false) andalso (UdtByrefCast_( c, et, pu ) = Tko.SYMBOL_NONE) then
+                        dim as MirValue tv = CastResultValue_( c, cur, false, self_, pu )
+                        outa.kind = cast( uint8, MV_LOCAL ) : outa.ty = cast( uint8, MT_PTR )
+                        outa.id = NewTempLocal( c, MT_AGG, SizeOfType( c, pu ) )
+                        if (tv.kind = cast( uint8, MV_NONE )) orelse (outa.id < 0) then return false
+                        StoreThrough( c, outa, tv )
+                        return true
+                    end if
                     outa = EmitMemberCall( c, cur, self_, MT_PTR )
                     return (outa.kind <> cast( uint8, MV_NONE ))
                 end if
@@ -1292,7 +1301,9 @@ function ByvalUdtCopyArg_ _   '' not private: an operator's operand takes it too
     dst.ty = cast( uint8, MT_PTR )
     dst.id = slot
 
+    if ConstCopyInto_( c, pt, dst, src, argNode, CCOPY_BYVAL ) then how = 3
     select case how
+    case 3
     case 2
         dim as containers.Array( of uint32 ) cargs
         cargs.Push( cast( uint32, src.kind ) )
@@ -1301,13 +1312,11 @@ function ByvalUdtCopyArg_ _   '' not private: an operator's operand takes it too
     case 1
         CallImplicitCopy_( c, pt, dst, src )
     case else
-        '' fbc emits '__builtin_memcpy( &TMP$4$0, &D$0, 4 )' and nothing else for a
-        '' type whose only claim on this path is a destructor.
+        '' fbc emits a memcpy and nothing else for a type with only a destructor.
         '' SIZED TO THE PARAMETER, NOT TO THE ARGUMENT. 's1( c0, 2 )' over
         '' 'byval p as parent' with a CHILD argument loaded all sixteen bytes of the
-        '' child and stored them into the eight-byte temporary -- an upcast, and the
-        '' base subobject is at offset 0, so the parameter's size is the whole copy.
-        '' clang refuses the mismatched store, so the module did not build.
+        '' child and stored them into the eight-byte temporary, which clang refuses: an
+        '' upcast, with the base at offset 0, so the parameter's size is the whole copy.
         dim as MirValue whole = LowerExprLoad( c, src, MT_AGG, sz )
         if whole.kind = cast( uint8, MV_NONE ) then return false
         StoreThrough( c, dst, whole )

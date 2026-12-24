@@ -229,6 +229,7 @@ function CtorByrefArgAddr_ _
 
     if ByrefIfaceArg_( c, argNode, pty, outv ) then return true
     if BoolByteTemp_( c, argNode, pty, outv ) then return (outv.kind <> cast( uint8, MV_NONE ))
+    if UdtRefArg_( c, argNode, pty, outv ) then return true
     if BareCallObject_( c, argNode, outv ) then return true   '' 'C( f, 1 )': what f answers
     outv = LowerAddr( c, argNode )
     if outv.kind <> cast( uint8, MV_NONE ) then return true
@@ -320,37 +321,6 @@ function ByrefTemp_ _
     tmp.ty = cast( uint8, MT_PTR )
     tmp.id = slot
     StoreThrough( c, tmp, rv )
-    return tmp
-end function
-
-
-'' A TEMPORARY HOLDING A VALUE THAT IS ALREADY LOWERED.
-''
-'' ByrefTemp_ lowers the argument itself, which is right when the argument IS the
-'' value. A value that came from somewhere else -- an 'operator cast' called on the
-'' way into a byref parameter -- is in hand already and must not be lowered a second
-'' time: that calls the operator twice, and structs/udt-ops-4.bas counts the calls.
-function ByrefTempOf_ _
-    ( byref c as Ctx, byref rv as MirValue, byval pt as Tko.TypeId ) as MirValue
-
-    dim as MirValue none_
-    if rv.kind = cast( uint8, MV_NONE ) then return none_
-    if pt = Tko.TYPE_NONE then return none_
-    dim as Tko.TypeId rt = c.types->Unqualify( pt )
-    if c.types->Kind( rt ) = Tko.TK_REFERENCE then
-        rt = c.types->Unqualify( c.types->Inner( rt ) )
-    end if
-    dim as MirType pmt = LowerType( rt, *c.types )
-    if (pmt = MT_VOID) orelse (pmt = MT_AGG) then return none_
-    dim as MirValue v2 = CoerceTy( c, rv, pmt, rt, BoolDst_( c, rt ) )
-    if v2.kind = cast( uint8, MV_NONE ) then return none_
-    dim as int32 slot = NewTempLocal( c, pmt, c.types->Layout( rt ).size )
-    if slot < 0 then return none_
-    dim as MirValue tmp
-    tmp.kind = cast( uint8, MV_LOCAL )
-    tmp.ty = cast( uint8, MT_PTR )
-    tmp.id = slot
-    StoreThrough( c, tmp, v2 )
     return tmp
 end function
 
@@ -617,6 +587,7 @@ function ByrefConvArg_ _
     end scope
     if ByrefIfaceArg_( c, argNode, pt, outa ) then return true   '' a UDT for an interface
     if BoolByteTemp_( c, argNode, pt, outa ) then return true    '' a boolean for a byte (lowerbool.tiko)
+    if UdtRefArg_( c, argNode, pt, outa ) then return true       '' a UDT's cast for a number (lowerleaf.tiko)
     if ByrefConvNeeded_( c, argNode, pt ) = false then return false
     dim as Tko.TypeId pu = c.types->Unqualify( pt )
     if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )

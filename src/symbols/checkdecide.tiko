@@ -518,6 +518,11 @@ private sub DecideCtorCall_( byref c as Ctx, byval id as Tko.NodeId, byval cp as
     end if
     if pick = Tko.SYMBOL_NONE then pick = Tko.Check.LoneScalarStructor( *c.ast, *c.syms, *c.types, *c.info, first_, argT )
     if pick = Tko.SYMBOL_NONE then pick = Tko.Check.LoneChainStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, first_, argT )
+    '' ...AND THE LONE ONE ONE UDT REACHES BY ITS CAST, 'T( u )' as 'new T( u )'. Provisional: over an implicit
+    '' copy constructor ctorargs.tiko's CtorUdtArgBad_ refuses it.
+    if (pick = Tko.SYMBOL_NONE) andalso (argT.Count = 1) then
+        pick = Tko.Check.LoneCastStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, first_, cast( Tko.TypeId, argT[0] ) )
+    end if
     if CtorArrayArgBad_( c, id, cp, t, first_, pick ) then return
     c.info->SetDecision( id, pick )
     '' ONE UDT ARGUMENT NO CONSTRUCTOR TAKES -- fbc's 99, measured over 'T( w )' with W unrelated

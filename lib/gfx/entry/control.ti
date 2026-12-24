@@ -114,6 +114,7 @@ private sub ControlAll( byval what as long, _
         if open_ then WindowSetPos( TheScreen.wnd, p1, p2 )
     case SET_PEN_POS
         if open_ then
+            ContextFor( nullptr )       '' the pen, back from an image
             if p1 <> CONTROL_KEEP then ScreenCtx.draw.last_x = p1
             if p2 <> CONTROL_KEEP then ScreenCtx.draw.last_y = p2
         end if
@@ -138,6 +139,7 @@ private sub ControlAll( byval what as long, _
         if open_ andalso (what < SET_FIRST_SETTER) then
             dim as GfxScreenState st
             ControlState( st )
+            ContextFor( nullptr )       '' the pen, back from an image
             ScreenControlGet( st, ScreenCtx.vp, ScreenCtx.draw.fg_color, _
                               ScreenCtx.draw.bg_color, ScreenCtx.draw.last_x, _
                               ScreenCtx.draw.last_y, what, r1, r2, r3, r4 )

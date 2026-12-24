@@ -1,0 +1,28 @@
+'' operscope.tiko -- which of two operators is declared nearer. Its own unit (build/sources.txt):
+'' check.tiko's is at its line cap.
+
+#import "std/containers"
+#include once "symbols/checkctx.ti"
+
+namespace Tko.Check
+
+'' IS THE OPERATOR 'cur' FURTHER OUT THAN 'best', in a scope around the one that declares it? Of two
+'' that fit equally well the nearer is meant, as it was when the search ended in its scope; one
+'' further out is taken for a better fit and is no tie.
+function FurtherOut_ _
+    ( byref c as Ctx, byval best as Tko.SymbolId, byval cur as Tko.SymbolId ) as boolean
+    dim as Tko.Symbol ptr bs = c.syms->SymbolAt( best )
+    dim as Tko.Symbol ptr cs = c.syms->SymbolAt( cur )
+    if (bs = nullptr) orelse (cs = nullptr) then return false
+    dim as Tko.ScopeId sc = bs->parent
+    for guard as int32 = 0 to 4095
+        dim as Tko.SymScope ptr ss = c.syms->ScopeAt( sc )
+        if ss = nullptr then return false
+        sc = ss->parent
+        if sc = Tko.SCOPE_NONE then return false
+        if sc = cs->parent then return true
+    next
+    return false
+end function
+
+end namespace

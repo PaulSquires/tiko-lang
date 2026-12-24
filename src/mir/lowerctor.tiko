@@ -402,7 +402,7 @@ function LowerConvCtorInit_ _
     dim as boolean tookAddr = false
     '' A BYREF WSTRING OR USTRING FIRST. A wide argument is no IsStringType, so the scalar arm
     '' below gave 'dim as WS a = wstr( "Fevrier" )' a pointer temporary, read as an FBUSTRING.
-    if (fromArray = false) andalso ptByref then tookAddr = UStrParamArgTemp_( c, init_, pt, av ) orelse WideRefCtorArg_( c, init_, pt, av )
+    if (fromArray = false) andalso ptByref then tookAddr = UdtRefArg_( c, init_, pt, av ) orelse UStrParamArgTemp_( c, init_, pt, av ) orelse WideRefCtorArg_( c, init_, pt, av )
     '' ...AND AN ARGUMENT A 'byref as string' PARAMETER MUST CONVERT is left to
     '' CtorArgValue_ below, which builds the temporary. The address arm handed
     '' 'dim as DWS2 f = w' the 'wstring * 8' buffer as the FBSTRING* and the constructor
@@ -681,7 +681,7 @@ private function ImplicitCopyCall_ _
         dst.ty = cast( uint8, MT_PTR )
         dst.id = slot
     end if
-    CallImplicitCopy_( c, t, dst, src )
+    if ConstCopyInto_( c, t, dst, src, a, CCOPY_INIT ) = false then CallImplicitCopy_( c, t, dst, src )
     return true
 end function
 

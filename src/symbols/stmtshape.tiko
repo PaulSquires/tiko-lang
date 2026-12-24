@@ -99,21 +99,7 @@ private sub CheckStmtTextArgs_( byref c as Ctx, byval id as NodeId )
     if (c.ast->Kind( callee ) <> N_IDENT) andalso (c.ast->Kind( callee ) <> N_MEMBER) then return
     dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
     if s = nullptr then s = c.syms->SymbolAt( c.info->RefOf( callee ) )
-    if (s = nullptr) andalso (c.ast->Kind( callee ) = N_IDENT) then
-        '' ...AND THE RUNTIME'S OWN whose text lowering does not ask about: 'run( "a", 5 )' ran.
-        dim as int32 texts = 0
-        select case lcase( c.names->Spelling( c.ast->IdentOf( callee )->name ) )
-        case "run" : texts = 2
-        case "chain", "setdate", "settime", "bload", "bsave", "dylibload" : texts = 1
-        end select
-        for i as int32 = 0 to iif( count < texts, count, texts ) - 1
-            dim as NodeId ra = c.ast->ChildAt( first, i )
-            if IsNumberArg_( c, ra ) = false then continue for
-            if StmtErrorAt_( c, TKO0698, ra ) = false then c.diags->Report( TKO0698, PointRange( c.ast->Loc( ra ) ) )
-            return
-        next
-        return
-    end if
+    '' ...and the runtime's own, 'run( "a", 5 )', are runtimetext.tiko's.
     if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) orelse (s->nextOverload <> SYMBOL_NONE) then return
     dim as NodeId decl = cast( NodeId, s->payload )
     if (decl = NODE_NONE) orelse (c.ast->Kind( decl ) <> N_PROC) then return
@@ -300,13 +286,6 @@ sub CheckStmtShape_( byref c as Ctx, byval id as NodeId )
         if (sp->op = cast( uint16, KW_SEEK )) andalso (sp->count = 1) then      '' 'seek 1': where to, fbc's 16
             c.diags->Report( TKO0801, PointRange( c.ast->Loc( id ) ), "seek" )
             return
-        end if
-        '' 'name 5, "b"': fbc passes 5 as the address, under its warning 1.
-        if sp->op <> cast( uint16, KW_NAME ) then return
-        if IsNumberArg_( c, sp->a ) then
-            c.diags->Report( TKO0698, PointRange( c.ast->Loc( sp->a ) ) )
-        elseif IsNumberArg_( c, sp->b ) then
-            c.diags->Report( TKO0698, PointRange( c.ast->Loc( sp->b ) ) )
         end if
         return
     end if

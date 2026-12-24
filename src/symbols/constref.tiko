@@ -31,6 +31,17 @@ function ConstPlace_( byref c as Ctx, byval e as NodeId ) as boolean
     return Tko.MemberConst.PlaceConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, TextArg_( c, e ) )
 end function
 
+'' What a reference to 'e' refers to: its type, const where the place is. In a const method
+'' 'dim byref as long r = b' is fbc's 24, and 'return b' from a 'byref as long' its 318: tiko took
+'' both, and writing the reference changed the const object.
+function PlaceType_( byref c as Ctx, byval e as NodeId ) as TypeId
+    dim as TypeId t = c.info->TypeOf_( e )
+    if t = TYPE_NONE then return t
+    if c.types->Kind( c.types->Unqualify( t ) ) = TK_REFERENCE then t = c.types->Inner( c.types->Unqualify( t ) )
+    if c.types->IsConst( t ) orelse (ConstPlace_( c, e ) = false) then return t
+    return c.types->Qualify( t, TF_CONST )
+end function
+
 '' 'pt' is the type of a parameter already known to be BYREF, wrapped as a reference or not.
 function ConstToRef_( byref c as Ctx, byval pt as TypeId, byval arg as NodeId ) as boolean
     if (pt = TYPE_NONE) orelse (arg = NODE_NONE) then return false

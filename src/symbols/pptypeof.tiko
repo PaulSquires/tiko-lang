@@ -153,21 +153,41 @@ private function PpOperandType_( byref c as Ctx, byval tr as NodeId, byval t as 
     return ot
 end function
 
-sub ReportPpTypeof_ ( byref c as Ctx, byval id as NodeId )
-    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
-    if (sp->a = NODE_NONE) orelse ((sp->extra and 2) <> 0) then exit sub   '' 2: Resolve said why (TKO0743)
-    dim as TypeId t = c.info->TypeOf_( sp->a )
+private function TyperefText_( byref c as Ctx, byval tr as NodeId ) as string
+    dim as TypeId t = c.info->TypeOf_( tr )
     '' A 'var' is typed after Resolve bound the TYPEREF, so its own symbol has the type by now.
-    dim as StmtPayload ptr tp = c.ast->StmtOf( sp->a )
-    if (t = TYPE_NONE) andalso (tp->rawName <> 0) andalso (c.info->RefOf( sp->a ) <> SYMBOL_NONE) then
-        dim as Symbol ptr vs = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+    dim as StmtPayload ptr tp = c.ast->StmtOf( tr )
+    if (t = TYPE_NONE) andalso (tp->rawName <> 0) andalso (c.info->RefOf( tr ) <> SYMBOL_NONE) then
+        dim as Symbol ptr vs = c.syms->SymbolAt( c.info->RefOf( tr ) )
         if vs <> nullptr then t = vs->type_
         if (t <> TYPE_NONE) andalso (c.types->Kind( t ) = TK_REFERENCE) then t = c.types->Inner( t )
     end if
-    if t = TYPE_NONE then exit sub          '' the name's own diagnostic says why (fbc's error 42)
-    t = PpConvType_( c, sp->a, PpOperandType_( c, sp->a, t ) )
+    if t = TYPE_NONE then return ""
+    '' 'const k as long = 5' is a LONG to fbc, and 'dim c as const long' a CONST LONG.
+    if (tp->rawName <> 0) andalso (c.info->RefOf( tr ) <> SYMBOL_NONE) then
+        dim as Symbol ptr ks = c.syms->SymbolAt( c.info->RefOf( tr ) )
+        if (ks <> nullptr) andalso (ks->kind = cast( uint8, SYM_CONSTANT )) then t = c.types->Unqualify( t )
+    end if
+    return FbTypeText_( c, PpConvType_( c, tr, PpOperandType_( c, tr, t ) ), 0 )
+end function
+
+function TypeofText( byref u as FrontUnit, byval tr as NodeId ) as string
+    if tr = NODE_NONE then return ""
+    dim as Ctx c
+    c.srcMgr = u.src : c.errFlags = u.errFlags
+    c.ast = u.ast : c.syms = u.syms : c.types = u.types : c.names = u.names
+    c.diags = u.diags : c.info = u.info : c.root = u.root
+    c.baseName = c.names->GetString( "base" )
+    return TyperefText_( c, tr )
+end function
+
+sub ReportPpTypeof_ ( byref c as Ctx, byval id as NodeId )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    if (sp->a = NODE_NONE) orelse ((sp->extra and 2) <> 0) then exit sub   '' 2: Resolve said why (TKO0743)
+    dim as string txt = TyperefText_( c, sp->a )
+    if len( txt ) = 0 then exit sub          '' the name's own diagnostic says why (fbc's error 42)
     dim as DiagId d = iif( (sp->extra and 1) <> 0, TKO0309, TKO0315 )
-    c.diags->Report( d, PointRange( c.ast->Loc( id ) ), FbTypeText_( c, t, 0 ) )
+    c.diags->Report( d, PointRange( c.ast->Loc( id ) ), txt )
 end sub
 
 end namespace

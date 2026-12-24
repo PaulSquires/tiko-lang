@@ -285,6 +285,8 @@ private sub InferUnusedVarTypes_( byref c as Ctx )
                 end if
             end if
         end if
+        '' 'var byref r = b' in a const method, 'var byref r = cx.b': a reference to a const.
+        if (s->flags and Tko.SYMF_BYREF) <> 0 then vt = ConstField_( c, ip->b, vt )
         if vt <> Tko.TYPE_NONE then s->type_ = RefWrapIfAlias_( c, s, vt )
     next
 end sub

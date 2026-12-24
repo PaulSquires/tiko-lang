@@ -1,0 +1,199 @@
+'' runtimetext.tiko -- WHAT IS NO TEXT, WHERE THE RUNTIME READS SOME: CheckRuntimeText_, asked by
+'' builtinarity.tiko of every call and statement of a built-in, and CheckIntrinsicText_, of OPEN and
+'' PRINT USING. Its own unit (build/sources.txt).
+''
+'' Measured on fbc 1.10.1 and 1.20, 2026-12-24, over numbers, booleans, enums, pointers and records, each
+'' as a literal and as a variable:
+''
+''     x = run( 5 )      x = run( "a", k )      run p            58, and for CHAIN, SETDATE, SETTIME,
+''     bload u1          bsave p, q                              DYLIBLOAD, BLOAD and BSAVE (99)
+''     open pipe k ...   x = open( k for input as #1 )           58, whatever the device
+''     trim( s, any 5 )  print using k; 5                        58
+''     dylibsymbol( q, p )                                       99: a number is an ordinal, a pointer nothing
+''     dir( d )          dir( zp )                               58, 98, 99: a LONG or an INTEGER takes the
+''                                                               attribute, or a pointer to one
+''     open "a" for input encoding k ...    name( k, "a" )       24
+''
+'' Each compiled, and the program read an address out of the number -- or stopped on TKO0994. The
+'' runtime's procedures the prelude declares, KILL, MKDIR, EXEC and the like, are assigncheck.tiko's.
+'' A 'byval' in front passes what follows as the address, in fbc too.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+private enum ArgClass
+    AC_UNKNOWN          '' untyped, or not judged here
+    AC_TEXT
+    AC_NUMBER
+    AC_POINTER
+    AC_RECORD           '' a type with no 'operator cast' to text
+end enum
+
+'' A type's text: a cast to it, or 'extends wstring' somewhere up the chain.
+private function RecordClass_( byref c as Ctx, byval t as TypeId ) as ArgClass
+    if UdtTextCast_( c, t ) <> TY_NONE then return AC_TEXT
+    dim as TypeId b = t
+    for depth as int32 = 0 to 31
+        b = BaseOf_( c, b )
+        if b = TYPE_NONE then exit for
+        b = c.types->Unqualify( b )
+        if c.types->Kind( b ) <> TK_UDT then return AC_TEXT
+    next
+    return AC_RECORD
+end function
+
+private function ArgClassOf_( byref c as Ctx, byval arg as NodeId ) as ArgClass
+    if arg = NODE_NONE then return AC_UNKNOWN
+    if c.ast->Kind( arg ) = N_UNARY then
+        if cast( TokenKind, c.ast->UnaryOf( arg )->op ) = KW_BYVAL then return AC_UNKNOWN
+    end if
+    dim as TypeId t = c.info->TypeOf_( arg )
+    '' The comparison an '=' was folded into: 'run k = 1'.
+    if t = TYPE_NONE then return iif( (c.ast->Kind( arg ) = N_BINARY) andalso ((c.ast->Flags( arg ) and NF_FOLDED_EQ) <> 0), AC_NUMBER, AC_UNKNOWN )
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    select case c.types->Kind( t )
+    case TK_ENUM : return AC_NUMBER
+    case TK_POINTER : return AC_POINTER
+    case TK_UDT : return RecordClass_( c, t )
+    case TK_BUILTIN
+        select case c.types->BuiltinOf( t )
+        case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR : return AC_TEXT
+        case TY_BYTE, TY_UBYTE, TY_SHORT, TY_USHORT, TY_LONG, TY_ULONG, TY_INTEGER, TY_UINTEGER, _
+             TY_LONGINT, TY_ULONGINT, TY_SINGLE, TY_DOUBLE, TY_BOOLEAN, TY_INT128, TY_UINT128
+            return AC_NUMBER
+        end select
+    end select
+    return AC_UNKNOWN
+end function
+
+'' TKO0698 at 'arg', once. True when it is said there.
+private function RefuseText_( byref c as Ctx, byval arg as NodeId ) as boolean
+    dim as SourceLoc at = c.ast->Loc( arg )
+    if Reported_( c, at, TKO0698 ) = false then c.diags->Report( TKO0698, PointRange( at ) )
+    return true
+end function
+
+private function NeedsText_( byref c as Ctx, byval arg as NodeId ) as boolean
+    select case ArgClassOf_( c, arg )
+    case AC_NUMBER, AC_POINTER, AC_RECORD : return RefuseText_( c, arg )
+    end select
+    return false
+end function
+
+'' 'dir( x )', x no pattern: where the attributes go. fbc takes a LONG or an INTEGER, signed or not,
+'' an enum, or a pointer to one of them it may write through.
+private function DirOutBad_( byref c as Ctx, byval arg as NodeId ) as boolean
+    dim as ArgClass ac = ArgClassOf_( c, arg )
+    select case ac
+    case AC_RECORD : return true
+    case AC_POINTER, AC_NUMBER
+        dim as TypeId t = c.types->Unqualify( c.info->TypeOf_( arg ) )
+        if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+        if ac = AC_POINTER then
+            t = c.types->Inner( t )
+            if c.types->IsConst( t ) then return true
+            t = c.types->Unqualify( t )
+            if c.types->Kind( t ) = TK_ENUM then return false
+            if c.types->Kind( t ) <> TK_BUILTIN then return true
+        end if
+        if c.types->Kind( t ) <> TK_BUILTIN then return false
+        select case c.types->BuiltinOf( t )
+        case TY_LONG, TY_ULONG, TY_INTEGER, TY_UINTEGER, TY_LONGINT, TY_ULONGINT : return false
+        end select
+        return true
+    end select
+    return false
+end function
+
+'' NAME takes a pointer to the name too, which goes to the C library as it is.
+private function NameBad_( byref c as Ctx, byval arg as NodeId ) as boolean
+    select case ArgClassOf_( c, arg )
+    case AC_NUMBER, AC_RECORD : return RefuseText_( c, arg )
+    end select
+    return false
+end function
+
+'' The built-in 'nm' over 'count' arguments from 'first': the first that is no text where some is read.
+sub CheckRuntimeText_( byref c as Ctx, byref nm as string, byval first as uint32, byval count as int32 )
+    if count < 1 then return
+    dim as NodeId a0 = c.ast->ChildAt( first, 0 )
+    dim as NodeId a1 = iif( count > 1, c.ast->ChildAt( first, 1 ), NODE_NONE )
+    select case nm
+    case "run"
+        if NeedsText_( c, a0 ) = false then NeedsText_( c, a1 )
+    case "name"
+        if NameBad_( c, a0 ) = false then NameBad_( c, a1 )
+    case "chain", "setdate", "settime", "bload", "bsave", "dylibload"
+        NeedsText_( c, a0 )
+    case "dylibsymbol"
+        select case ArgClassOf_( c, a1 )
+        case AC_POINTER : RefuseText_( c, a1 )
+        end select
+    case "dir"
+        if count = 1 then
+            if DirOutBad_( c, a0 ) then RefuseText_( c, a0 )
+        else
+            NeedsText_( c, a0 )
+        end if
+    case "trim", "ltrim", "rtrim"
+        if (a1 = NODE_NONE) orelse (c.ast->Kind( a1 ) <> N_UNARY) then return
+        if cast( TokenKind, c.ast->UnaryOf( a1 )->op ) = KW_ANY then NeedsText_( c, c.ast->UnaryOf( a1 )->operand )
+    end select
+end sub
+
+'' OPEN's file name, or the device's operand, and ENCODING's; and the format after USING.
+sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    select case sp->op
+    case cast( uint16, KW_NAME )
+        '' 'name 5, "b"': fbc passes 5 as the address, under its warning 1.
+        if NameBad_( c, sp->a ) = false then NameBad_( c, sp->b )
+    case cast( uint16, KW_PRINT )
+        if (sp->extra <> 0) andalso (sp->c <> NODE_NONE) then
+            if NeedsText_( c, sp->c ) then return
+        end if
+        for i as int32 = 0 to sp->count - 1
+            dim as NodeId it = c.ast->ChildAt( sp->first, i )
+            if c.ast->Kind( it ) <> N_PRINT_SEP then continue for
+            dim as StmtPayload ptr up = c.ast->StmtOf( it )
+            if up->op = cast( uint16, KW_USING ) then NeedsText_( c, up->a )
+        next
+    case cast( uint16, KW_OPEN )
+        dim as boolean hasEnc = ((sp->extra and OPEN_HAS_ENCODING) <> 0)
+        dim as NodeId ch = iif( sp->count > 0, c.ast->ChildAt( sp->first, 0 ), NODE_NONE )
+        if hasEnc then
+            '' A pointer is where the name is; a number is not one.
+            NameBad_( c, ch )
+        end if
+        '' A device's name that nothing declares: its operand is the first child.
+        if (sp->a <> NODE_NONE) andalso (c.ast->Kind( sp->a ) = N_IDENT) then
+            dim as string dev = lcase( c.names->Spelling( c.ast->IdentOf( sp->a )->name ) )
+            if (dev = "err") orelse (c.info->RefOf( sp->a ) = SYMBOL_NONE) then
+                select case dev
+                case "pipe", "com", "lpt"
+                    if hasEnc = false then NeedsText_( c, ch )
+                    return
+                case "cons", "scrn", "err"
+                    '' 'x = open cons( "a" for input as #1 )' as 'open cons "a" ...': it takes none, fbc's 5.
+                    if hasEnc orelse (ch = NODE_NONE) orelse Reported_( c, c.ast->Loc( ch ), TKO0915 ) then return
+                    c.diags->Report( TKO0915, PointRange( c.ast->Loc( ch ) ), dev )
+                    return
+                end select
+            end if
+        end if
+        if NeedsText_( c, sp->a ) then return
+        '' 'open( "I", 1, name )', QB's.
+        if (sp->b = NODE_NONE) andalso (sp->count >= 2) then NeedsText_( c, c.ast->ChildAt( sp->first, 1 ) )
+    end select
+end sub
+
+end namespace
