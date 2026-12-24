@@ -56,8 +56,14 @@
 ''
 '' Plain malloc, because the caller frees the result through fb_WstrDelete, which
 '' is still fbc's C and frees with free(). Anything cleverer here is a heap bug.
+''
+'' NULL WHEN THE SIZE CANNOT BE EXPRESSED: a negative count, or one whose byte size wraps.
+'' wspace( &h7FFFFFFFFFFFFFFF ) asked for ZERO bytes and then filled them. One unsigned
+'' compare covers both. `chars` is evaluated twice: pass a value, not a call.
+#define TKORT_WCHAR_MAXCHARS ((cast( uinteger, -1 ) shr 1) \ TKORT_WCHAR_SIZE)
 #define FB_WSTR_ALLOCTEMP( chars ) _
-	cptr( wstring ptr, allocate( ((chars) + 1) * TKORT_WCHAR_SIZE ) )
+	cptr( wstring ptr, iif( cast( uinteger, (chars) ) < TKORT_WCHAR_MAXCHARS, _
+	                        allocate( ((chars) + 1) * TKORT_WCHAR_SIZE ), nullptr ) )
 
 #define FB_WSTR_DEL( s )    deallocate( s )
 #define FB_WSTR_LEN( s )    cast( integer, wcslen( s ) )

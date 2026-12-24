@@ -149,6 +149,15 @@ function tkort_hStrAlloc alias "fb_hStrAlloc" _
 
 	if( s = nullptr ) then return nullptr
 
+	'' A negative length is refused, as fb_hUStrAlloc refuses it: the size laws answer 0
+	'' for one, and the terminator would then go BEFORE a one-byte block.
+	if( length < 0 ) then
+		s->data = nullptr
+		s->len  = 0
+		s->size = 0
+		return nullptr
+	end if
+
 	dim as integer want = hAllocSize( length )
 
 	'' NO ZERO-LENGTH SHORTCUT. A length of 0 still gets a real one-byte block.
@@ -194,6 +203,9 @@ function tkort_hStrRealloc alias "fb_hStrRealloc" _
 	'' FreeBASIC keyword (REDIM PRESERVE) and is error 59 as a parameter name.
 
 	if( s = nullptr ) then return nullptr
+
+	'' Refused, and the descriptor left as it was -- what a failed realloc does.
+	if( length < 0 ) then return nullptr
 
 	dim as integer want = hReallocSize( length )
 
