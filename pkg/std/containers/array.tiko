@@ -156,7 +156,13 @@ sub Array( of T ).Reserve( byval n as long )
     end if
 
     redim preserve this.items( 0 to cap-1 )
-    this.cap_ = cap
+    '' WHAT THE ARRAY HOLDS, not what was asked for: a redim that finds no memory keeps the old
+    '' block and, without '-e', says nothing. A caller that writes through Data( ) tests Capacity.
+    if( @this.items( 0 ) = nullptr ) then
+        this.cap_ = 0
+    else
+        this.cap_ = ubound( this.items ) + 1
+    end if
 end sub
 
 sub Array( of T ).Shrink( )

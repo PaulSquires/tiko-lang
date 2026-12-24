@@ -172,17 +172,23 @@ end function
 function ZipReader.ReadCurrent( out_ as Array( of ubyte ), byval limit as longint ) as FsResultBool
     if unzOpenCurrentFile( m_uf ) <> UNZ_OK then return ZipFail( of boolean )( FS_INVALID_DATA, "read", m_path )
     out_.Clear( )
+    dim as longint top = iif( limit < CD_MAX_BYTES, limit, CD_MAX_BYTES )
     dim as long got
     do
         dim as long have = out_.Count( )
-        if out_.Capacity( ) < have + CD_CHUNK then out_.Reserve( iif( have > CD_CHUNK, have * 2, have + CD_CHUNK ) )
-        got = unzReadCurrentFile( m_uf, out_.Data( ) + have, CD_CHUNK )
-        if got < 0 then exit do
-        if have + got > limit then
+        dim as long ask = CdMakeRoom( out_, top )
+        if ask < 0 then
             unzCloseCurrentFile( m_uf )
-            return ZipFail( of boolean )( FS_TOO_LARGE, "read: more than " & limit & " bytes (the limit)", m_path )
+            return ZipFail( of boolean )( FS_TOO_LARGE, "read: out of memory after " & have & " bytes", m_path )
         end if
-        out_.SetCount( have + got )
+        dim as ubyte extra                                   '' full: is there one byte more?
+        got = unzReadCurrentFile( m_uf, iif( ask > 0, out_.Data( ) + have, @extra ), iif( ask > 0, ask, 1 ) )
+        if got < 0 then exit do
+        if ask = 0 andalso got > 0 then
+            unzCloseCurrentFile( m_uf )
+            return ZipFail( of boolean )( FS_TOO_LARGE, "read: more than " & top & " bytes (the limit)", m_path )
+        end if
+        if got > 0 then out_.SetCount( have + got )
     loop while got > 0
     dim as integer c = unzCloseCurrentFile( m_uf )
     if got < 0 then return ZipFail( of boolean )( FS_INVALID_DATA, "read: damaged entry (" & got & ")", m_path )

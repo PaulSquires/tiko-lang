@@ -27,19 +27,41 @@ public function CompressBytes( bytes as Array( of ubyte ), byval c as Codec, byv
     return Ok( of Array( of ubyte ), FsError )( packed )
 end function
 
+const CD_MAX_BYTES as longint = &h7FFFFFFFll     '' what an Array( of ubyte ) can hold
+
+'' Make room in out_ for the next read and return its size: at most CD_CHUNK, never past top bytes
+'' in all. 0: out_ holds top bytes. -1: no memory. In 64 bits: Reserve takes a long, and a count
+'' doubled at 1 GiB reached it negative, so it did not grow and the read went past the block.
+'' It asks for the double, not for one chunk more: past 1 GiB Reserve gives exactly what it is asked.
+function CdMakeRoom( out_ as Array( of ubyte ), byval top as longint ) as long
+    dim as longint have = out_.Count( )
+    if have >= top then return 0
+    dim as longint ask = iif( top - have < CD_CHUNK, top - have, CD_CHUNK )
+    if out_.Capacity( ) < have + ask then
+        dim as longint want = iif( have > CD_CHUNK, have * 2, have + ask )
+        out_.Reserve( iif( want > top, top, want ) )
+        if out_.Capacity( ) < have + ask then return -1
+    end if
+    return ask
+end function
+
 '' Read everything a DecompressReader gives into out, failing with FS_TOO_LARGE past limit bytes.
 private function ReadAll( byref r as DecompressReader, out_ as Array( of ubyte ), byval limit as longint ) as FsResultBool
+    dim as longint top = iif( limit < CD_MAX_BYTES, limit, CD_MAX_BYTES )
     do
         dim as long have = out_.Count( )
-        if out_.Capacity( ) < have + CD_CHUNK then           '' grow by doubling, not by a chunk
-            out_.Reserve( iif( have > CD_CHUNK, have * 2, have + CD_CHUNK ) )
+        dim as long ask = CdMakeRoom( out_, top )
+        if ask < 0 then
+            return Fail( of boolean, FsError )( FsError( FS_TOO_LARGE, 0, _
+                CodecName( r.Format( ) ) & " decompress: out of memory after " & have & " bytes", "" ) )
         end if
-        dim as FsResultI64 n = r.Read( out_.Data( ) + have, CD_CHUNK )
+        dim as ubyte extra                                   '' full: is there one byte more?
+        dim as FsResultI64 n = r.Read( iif( ask > 0, out_.Data( ) + have, @extra ), iif( ask > 0, ask, 1 ) )
         if n.IsOk( ) = false then return Fail( of boolean, FsError )( n.Failure( ) )
         if n.Value( ) = 0 then exit do
-        if have + n.Value( ) > limit then
+        if ask = 0 then
             return Fail( of boolean, FsError )( FsError( FS_TOO_LARGE, 0, _
-                CodecName( r.Format( ) ) & " decompress: more than " & limit & " bytes (the limit)", "" ) )
+                CodecName( r.Format( ) ) & " decompress: more than " & top & " bytes (the limit)", "" ) )
         end if
         out_.SetCount( have + n.Value( ) )
     loop

@@ -326,30 +326,43 @@ private sub Init_( byref s as ArcInflater, byval p as const ubyte ptr, byval n a
     s.why = ""
 end sub
 
-'' Append s's output to out_ and release it.
-private sub Deliver_( byref s as ArcInflater, out_ as Array( of ubyte ) )
+'' The most one stream may give: maxOut, or what is left in out_ -- an Array holds 2^31 - 1 bytes.
+private function Left_( out_ as Array( of ubyte ), byval maxOut as longint ) as longint
+    dim as longint room = &h7FFFFFFFll - out_.Count( )
+    return iif( maxOut < room, maxOut, room )
+end function
+
+'' Append s's output to out_ and release it. False, with s.code set, when out_ could not grow:
+'' Reserve says so only by its capacity, and the copy must not run past the block.
+private function Deliver_( byref s as ArcInflater, out_ as Array( of ubyte ) ) as boolean
     if s.outCount > 0 then
-        dim as long base_ = out_.Count( )
-        out_.Reserve( base_ + s.outCount )
-        arc_memcpy( out_.Data( ) + base_, s.outp, s.outCount )
-        out_.SetCount( base_ + s.outCount )
+        dim as longint base_ = out_.Count( )
+        dim as longint total = base_ + s.outCount
+        if total <= &h7FFFFFFFll then out_.Reserve( total )
+        if out_.Capacity( ) < total then
+            Fail_( s, ARC_TOO_LARGE, "out of memory at " & total & " bytes" )
+        else
+            arc_memcpy( out_.Data( ) + base_, s.outp, s.outCount )
+            out_.SetCount( total )
+        end if
     end if
     if s.outp <> nullptr then deallocate( s.outp )
     s.outp = nullptr
-end sub
+    return s.code = ARC_OK
+end function
 
 '' INFLATE: the raw DEFLATE stream in src (no zlib or gzip framing), appended to out_.
 '' The result is the number of bytes appended.
 public function Inflate overload ( src as Array( of ubyte ), out_ as Array( of ubyte ), byref lim as const ArchiveLimits ) as ArcResultLong
     dim as ArcInflater s
-    Init_( s, src.Data( ), src.Count( ), lim.MaxBytes )
+    Init_( s, src.Data( ), src.Count( ), Left_( out_, lim.MaxBytes ) )
     Run_( s )
     if s.code <> ARC_OK then
         if s.outp <> nullptr then deallocate( s.outp )
         return ArcFail( s.code, "", s.why )
     end if
     dim as long n = s.outCount
-    Deliver_( s, out_ )
+    if Deliver_( s, out_ ) = false then return ArcFail( s.code, "", s.why )
     return Ok( of long, ArchiveError )( n )
 end function
 
@@ -393,7 +406,7 @@ public function Gunzip overload ( src as Array( of ubyte ), out_ as Array( of ub
         if (flg and 2) <> 0 then h += 2                           '' FHCRC
         if h > n then return ArcFail( ARC_TRUNCATED, "", "the gzip header is cut off" )
         dim as ArcInflater s
-        Init_( s, p + h, n - h, lim.MaxBytes - total )
+        Init_( s, p + h, n - h, Left_( out_, lim.MaxBytes - total ) )
         dim as longint used = Run_( s )
         if s.code <> ARC_OK then
             if s.outp <> nullptr then deallocate( s.outp )
@@ -413,7 +426,7 @@ public function Gunzip overload ( src as Array( of ubyte ), out_ as Array( of ub
             return ArcFail( ARC_CHECKSUM, "", "gzip member " & (member + 1) & ": the CRC-32 or length does not match" )
         end if
         total += s.outCount
-        Deliver_( s, out_ )
+        if Deliver_( s, out_ ) = false then return ArcFail( s.code, "", s.why )
         at = h + 8
         member += 1
         if at >= n then exit do
