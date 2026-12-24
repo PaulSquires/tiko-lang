@@ -1422,9 +1422,11 @@ sub EmitImplicitStructors( byref c as Ctx )
             '' 'let( byval d as double )' has none, and they called the synthesised copy --
             '' which this, counting any 'let' as written, never emitted: 'undefined symbol
             '' COLEDATETIMESPAN::operator=(const&)' in fbx/datetime. fbc copies it (42).
-            dim as containers.Array( of uint32 ) selfT
-            selfT.Push( cast( uint32, t ) )
-            written = (PickCtor( c, StructorOf( c, t, "let" ), selfT ) <> Tko.SYMBOL_NONE)
+            '' ...AND ONE THAT TAKES A CONST: over 'let( byref as T )' alone a const source is copied by
+            '' the synthesised one (lowerconstcopy.tiko).
+            dim as Tko.SymbolId letC, letV
+            CopyOverloads_( c, t, "let", false, letC, letV )
+            written = (letC <> Tko.SYMBOL_NONE)
         case else
             '' THE WHOLE CHAIN -- see CopyCtorOf_. A type whose copy constructor is
             '' not the first one-argument one was given a SYNTHESISED copy as well.

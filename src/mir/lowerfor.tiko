@@ -66,6 +66,7 @@ private function ForUdtInit_ _
     '' A COPY. fbc emits '_ZN1TC1ERS_( &DST, &SRC )' for an lvalue of the type.
     dim as MirValue sv = LowerAddr( c, e )
     if sv.kind = cast( uint8, MV_NONE ) then return false
+    if ConstCopyInto_( c, ct, dst, sv, e, CCOPY_INIT ) then return true
     dim as Tko.SymbolId cc = CopyCtorOf_( c, ct )
     if cc <> Tko.SYMBOL_NONE then
         dim as containers.Array( of uint32 ) ccargs

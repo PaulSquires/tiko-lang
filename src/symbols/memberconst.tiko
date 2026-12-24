@@ -102,6 +102,12 @@ function OfConst _
     return false
 end function
 
+function ThisConst _
+    ( byref ast as AstArena, byref syms as SymbolTable, byref types as TypeContext, _
+      byref info as SemanticInfo, byref names as Interner, byval n as NodeId ) as boolean
+    return IsReceiver_( ast, syms, types, info, names, n ) andalso InConstMethod_( ast, syms, info, n )
+end function
+
 function PlaceConst _
     ( byref ast as AstArena, byref syms as SymbolTable, byref types as TypeContext, _
       byref info as SemanticInfo, byref names as Interner, byval m as NodeId ) as boolean

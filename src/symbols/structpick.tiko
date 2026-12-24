@@ -304,6 +304,11 @@ function StructorCastCost _
         if types.Kind( p ) = Tko.TK_POINTER then return PtrCastCtorCost_( syms, types, names, a, p )
         if NumericCastRank( types, p ) = 0 then return CONV_NONE
         dim as Tko.SymbolId nc = NumericCastPick( syms, types, names, a, p )
+        '' A boolean cast is the pick for a boolean, whatever stands beside it.
+        if (types.Kind( p ) = Tko.TK_BUILTIN) andalso (types.BuiltinOf( p ) = Tko.TY_BOOLEAN) then
+            dim as int32 bt
+            nc = NumCastArgPick( ast, syms, types, names, a, p, bt )
+        end if
         if nc = Tko.SYMBOL_NONE then return CONV_NONE
         dim as int32 sc = ConversionCost( types.Unqualify( syms.SymbolAt( nc )->type_ ), p, types )
         if sc >= CONV_NONE then return CONV_NONE
@@ -775,6 +780,16 @@ private function SpChained_ _
     return false
 end function
 
+'' Does a cast of the UDT 'a' reach the parameter type 'p' of a LONE procedure (LoneCastStructor)?
+private function SpCastFits_ _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval a as Tko.TypeId, byval p as Tko.TypeId ) as boolean
+    if types.Kind( p ) = Tko.TK_POINTER then return (PtrCastFit( ast, syms, types, names, a, p ) = 0)
+    if types.Kind( p ) = Tko.TK_UDT then return SpChained_( ast, syms, types, names, info, a, p )
+    if NumericCastRank( types, p ) = 0 then return false
+    return (NumericCastPick( syms, types, names, a, p ) <> Tko.SYMBOL_NONE)
+end function
+
 '' ...AMONG SEVERAL ARGUMENTS, 'T3( n1, 3 )': the others convert as they are.
 function LoneChainStructor _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
@@ -800,8 +815,8 @@ function LoneChainStructor _
                 dim as Tko.TypeId a = types.Unqualify( at ), p = types.Unqualify( pt )
                 if types.Kind( a ) = Tko.TK_REFERENCE then a = types.Unqualify( types.Inner( a ) )
                 if types.Kind( p ) = Tko.TK_REFERENCE then p = types.Unqualify( types.Inner( p ) )
-                if (types.Kind( a ) <> Tko.TK_UDT) orelse (types.Kind( p ) <> Tko.TK_UDT) then return Tko.SYMBOL_NONE
-                if SpChained_( ast, syms, types, names, info, a, p ) = false then return Tko.SYMBOL_NONE
+                if types.Kind( a ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+                if SpCastFits_( ast, syms, types, names, info, a, p ) = false then return Tko.SYMBOL_NONE
             end if
         end if
         ai += 1
@@ -836,13 +851,7 @@ function LoneCastStructor _
     if types.Kind( a ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
     dim as Tko.TypeId p = types.Unqualify( SpParamType_( ast, syms, info, first_, 0 ) )
     if types.Kind( p ) = Tko.TK_REFERENCE then p = types.Unqualify( types.Inner( p ) )
-    if types.Kind( p ) = Tko.TK_POINTER then
-        return iif( PtrCastFit( ast, syms, types, names, a, p ) = 0, first_, Tko.SYMBOL_NONE )
-    end if
-    if types.Kind( p ) = Tko.TK_UDT then return iif( SpChained_( ast, syms, types, names, info, a, p ), first_, Tko.SYMBOL_NONE )
-    if NumericCastRank( types, p ) = 0 then return Tko.SYMBOL_NONE
-    if NumericCastPick( syms, types, names, a, p ) = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
-    return first_
+    return iif( SpCastFits_( ast, syms, types, names, info, a, p ), first_, Tko.SYMBOL_NONE )
 end function
 
 '' WHICH NUMERIC 'operator cast' A UDT VALUE TAKES (overload re-pick refactor, Phase 4). Measured on

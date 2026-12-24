@@ -1,0 +1,122 @@
+'' lowerconstcopy.tiko -- WHICH COPY A CONST SOURCE GETS.
+''
+'' A type may write its copy constructor or its 'let' as 'byref as T', without CONST, and that code
+'' may write to what it copies. Given a const object fbc never runs it. Measured on fbc 1.10.1 and
+'' 1.20 (2026-12-24) over DIM, VAR, STATIC, '=', a by-value argument, RETURN, 'function =', a field,
+'' an element, IIF, '*pc' and a member in a const method:
+''
+''     both 'byref as T' and 'byref as const T'   the one that takes the const
+''     only 'byref as T'                          the implicit copy, or the bytes when nothing in T
+''                                                needs one
+''     ...of a constructor, with a 'let( byref as const T )', when T needs an implicit copy or the
+''     source is of a type that extends T         that 'let'
+''
+'' tiko ran the 'byref as T' one, which changed the const.
+''
+'' NOT OVER A TYPE THAT WRITES A DESTRUCTOR, where fbc copies the bytes too: it owns something, and
+'' its 'byref as T' copy code is what counts the owners. 'Memory.SharedPtr( of T )', 'JsonValue' and
+'' 'Task( of T )' are written that way, and 'dim as SharedPtr( of N ) y = x' over a const x made two
+'' owners of one count: the object was freed under x, and once more after it.
+
+#import "std/containers"
+#include once "lowerctx.ti"
+#include once "lowerstruct.ti"
+#include once "lowerexpr.ti"
+#include once "lowerstore.ti"
+#include once "symbols/memberconst.ti"
+
+namespace Tko.Mir
+
+'' The constructors ('__ctor') or 'let's that copy a T: the first that takes a const one, and the
+'' first that does not. DEFAULTED counts one whose other parameters have defaults.
+sub CopyOverloads_ _
+    ( byref c as Ctx, byval t as Tko.TypeId, byref which as string, byval defaulted as boolean, _
+      byref forConst as Tko.SymbolId, byref forVar as Tko.SymbolId )
+    forConst = Tko.SYMBOL_NONE : forVar = Tko.SYMBOL_NONE
+    dim as Tko.SymbolId cur = StructorOf( c, t, which )
+    for guard as int32 = 0 to 255
+        dim as Tko.Symbol ptr s = c.syms->SymbolAt( cur )
+        if s = nullptr then return
+        dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+        if (pn <> Tko.NODE_NONE) andalso (c.ast->Kind( pn ) = Tko.N_PROC) then
+            dim as Tko.StmtPayload ptr pp = StmtOf( c, pn )
+            dim as int32 seen = 0, takes = 0
+            for k as int32 = 0 to pp->count - 1
+                dim as Tko.NodeId prm = c.ast->ChildAt( pp->first, k )
+                if c.ast->Kind( prm ) <> Tko.N_PARAM then continue for
+                seen += 1
+                if seen > 1 then
+                    if (defaulted = false) orelse (StmtOf( c, prm )->b = Tko.NODE_NONE) then takes = 0
+                    continue for
+                end if
+                dim as Tko.TypeId pt = c.info->TypeOf_( StmtOf( c, prm )->a )
+                if pt = Tko.TYPE_NONE then exit for
+                dim as boolean isRef = ((c.ast->Flags( prm ) and Tko.NF_BYREF) <> 0)
+                if c.types->Kind( c.types->Unqualify( pt ) ) = Tko.TK_REFERENCE then pt = c.types->Inner( c.types->Unqualify( pt ) ) : isRef = true
+                if c.types->Unqualify( pt ) = t then takes = iif( isRef andalso (c.types->IsConst( pt ) = false), 2, 1 )
+            next
+            if (takes = 1) andalso (forConst = Tko.SYMBOL_NONE) then forConst = cur
+            if (takes = 2) andalso (forVar = Tko.SYMBOL_NONE) then forVar = cur
+        end if
+        cur = s->nextOverload
+    next
+end sub
+
+'' ...and a destructor written, on T or a base: T owns something its copy code shares or counts.
+private function WritesDtor_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    while t <> Tko.TYPE_NONE
+        if StructorOf( c, t, "__dtor" ) <> Tko.SYMBOL_NONE then return true
+        t = c.types->BaseOf( t )
+    wend
+    return false
+end function
+
+private sub RunCopy_( byref c as Ctx, byval op as Tko.SymbolId, byref dst as MirValue, byref src as MirValue )
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, src.kind ) ) : args.Push( cast( uint32, src.id ) )
+    dim as MirValue d = dst
+    EmitStructorCall( c, op, -1, @d, @args )
+end sub
+
+'' The object 'e' at SRC into the T at DST: an initialisation of raw storage (CCOPY_INIT,
+'' CCOPY_BYVAL) or an assignment (CCOPY_LET). FALSE, with nothing emitted, where the copy is what it
+'' is for a source that is not const.
+function ConstCopyInto_ _
+    ( byref c as Ctx, byval t as Tko.TypeId, byref dst as MirValue, byref src as MirValue, _
+      byval e as Tko.NodeId, byval how as int32 ) as boolean
+    if (e = Tko.NODE_NONE) orelse (dst.kind = cast( uint8, MV_NONE )) orelse (src.kind = cast( uint8, MV_NONE )) then return false
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) <> Tko.TK_UDT then return false
+    dim as Tko.SymbolId ctorC, ctorV, letC, letV
+    CopyOverloads_( c, t, "let", false, letC, letV )
+    if how <> CCOPY_LET then CopyOverloads_( c, t, "__ctor", cbool( how = CCOPY_INIT ), ctorC, ctorV )
+    if (ctorV = Tko.SYMBOL_NONE) andalso (letV = Tko.SYMBOL_NONE) then return false
+    if Tko.MemberConst.PlaceConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) = false then return false
+    dim as boolean implicit_ = NeedsLetBody_( c, t )
+    if how = CCOPY_LET then
+        if letV = Tko.SYMBOL_NONE then return false
+        if letC <> Tko.SYMBOL_NONE then RunCopy_( c, letC, dst, src ) : return true
+    elseif ctorV = Tko.SYMBOL_NONE then
+        if (ctorC <> Tko.SYMBOL_NONE) orelse (letC <> Tko.SYMBOL_NONE) orelse (implicit_ = false) then return false
+    elseif ctorC <> Tko.SYMBOL_NONE then
+        RunCopy_( c, ctorC, dst, src )
+        return true
+    end if
+    if WritesDtor_( c, t ) then return false
+    if how <> CCOPY_LET then
+        dim as Tko.TypeId et = InitSourceType_( c, e )
+        if et <> Tko.TYPE_NONE then et = c.types->Unqualify( et )
+        if implicit_ orelse ((letC <> Tko.SYMBOL_NONE) andalso (et <> t)) then EmitCtorPrologue_( c, t, dst )
+        if (letC <> Tko.SYMBOL_NONE) andalso (implicit_ orelse (et <> t)) then RunCopy_( c, letC, dst, src ) : return true
+    end if
+    if implicit_ then
+        CallImplicitLet_( c, t, dst, src )
+        return true
+    end if
+    dim as MirValue whole = LowerExprLoad( c, src, MT_AGG, SizeOfType( c, t ) )
+    if whole.kind = cast( uint8, MV_NONE ) then return false
+    StoreThrough( c, dst, whole )
+    return true
+end function
+
+end namespace

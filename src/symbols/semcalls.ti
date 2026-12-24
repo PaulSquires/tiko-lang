@@ -116,6 +116,10 @@ declare function TlTextField_ _
 declare function BaseOf_ ( byref c as Ctx, byval t as TypeId ) as TypeId
 declare function DerivesFrom_ _
     ( byref c as Ctx, byval derived as TypeId, byval base_ as TypeId ) as boolean
+declare function StructorForOne_ ( byref c as Ctx, byval t as TypeId, byref which as string, byval v as NodeId ) as SymbolId   '' bfaddr.tiko
+declare function EnumOnlyParam_ ( byref c as Ctx, byval pt as TypeId ) as boolean   '' udtoperand.tiko
+declare function EnumSelfOpBad_ ( byref c as Ctx, byval lt as TypeId, byref selfNm as string, byval e as NodeId ) as boolean
+declare function IsThisValue_ ( byref c as Ctx, byval e as NodeId ) as boolean   '' staticaddrcheck.tiko
 declare function IsThisBase_ ( byref c as Ctx, byval n as NodeId ) as boolean
 declare function ThisValueType_ ( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as TypeId
 declare function ParamCount_ ( byref c as Ctx, byval decl as NodeId ) as int32
@@ -399,6 +403,7 @@ declare sub CheckCastOperand_( byref c as Ctx, byval id as NodeId, byval k as No
 declare function CastsOnlyToEnum_( byref c as Ctx, byval t as TypeId ) as boolean
 declare sub TextSubject_( byref c as Ctx, byval sp as StmtPayload ptr )                             '' boolcheck.tiko
 declare function ConstPlace_( byref c as Ctx, byval e as NodeId ) as boolean                       '' constref.tiko
+declare function PlaceType_( byref c as Ctx, byval e as NodeId ) as TypeId
 declare function ConstToRef_( byref c as Ctx, byval pt as TypeId, byval arg as NodeId ) as boolean
 declare sub RefuseConstRef_( byref c as Ctx, byval loc as SourceLoc )
 declare sub CheckMeasuredProcs_( byref c as Ctx )   '' sizeoperand.tiko

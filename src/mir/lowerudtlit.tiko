@@ -13,6 +13,7 @@
 #include once "lowerexpr.ti"
 #include once "lowerstore.ti"
 #include once "lowercall.ti"
+#include once "lowerstr.ti"
 
 namespace Tko.Mir
 
@@ -356,6 +357,7 @@ function LowerUdtParenInit_ _
                     end if
                     dim as MirValue csrc = LowerAddr( c, only_ )
                     if csrc.kind = cast( uint8, MV_NONE ) then return false
+                    if ConstCopyInto_( c, t, cdst, csrc, only_, CCOPY_INIT ) then return true
                     if lcc <> Tko.SYMBOL_NONE then
                         dim as containers.Array( of uint32 ) largs
                         largs.Push( cast( uint32, csrc.kind ) )
@@ -922,6 +924,7 @@ function LowerFieldList_ _
         if cdstv.kind = cast( uint8, MV_NONE ) then return false
         dim as MirValue csrcv = ObjAddr_( c, cast( Tko.NodeId, cNode[i] ) )
         if csrcv.kind = cast( uint8, MV_NONE ) then return false
+        if ConstCopyInto_( c, cast( Tko.TypeId, cTy[i] ), cdstv, csrcv, cast( Tko.NodeId, cNode[i] ), CCOPY_LET ) then continue for
         '' THE USER'S OWN COPY CONSTRUCTOR FIRST. CallImplicitCopy_ always names
         '' '<T>C1ERKS_' and the synthesised body is not emitted for a type that
         '' declares its own -- so a type with a written copy constructor linked

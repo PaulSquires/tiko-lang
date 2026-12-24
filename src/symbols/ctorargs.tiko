@@ -343,6 +343,16 @@ function ResultValueRefused_ _
     return (StructorChainFit_( c, t, v, "let" ) = 1)
 end function
 
+'' ...AND v A UDT, in '( u )' or '{ u }', is what '= u' is: u casting to exactly the parameter's type, or
+'' to nothing the constructors take, is 24 there too (1.10.1 and 1.20, 2026-12-24). tiko stored u's bytes.
+private sub JudgeUdtElem_ ( byref c as Ctx, byval t as TypeId, byval v as NodeId, byval at_ as NodeId )
+    if (JudgedUdtName_( c, t, true ) = 0) orelse (StructorOf_( c, ValueType_( c, t ), "__ctor" ) = nullptr) then exit sub
+    if IsThisBase_( c, v ) then exit sub
+    dim as TypeId vt = ValueType_( c, c.info->TypeOf_( v ) )
+    if (vt = TYPE_NONE) orelse (c.types->Kind( vt ) <> TK_UDT) orelse (JudgedUdtName_( c, vt, true ) = 0) then exit sub
+    JudgeConversion_( c, at_, t, vt, false )
+end sub
+
 '' '( v )' IS v WHERE T HAS A CONSTRUCTOR, never a list of one field: 'dim as T x = ( @d )',
 '' '{ ( @d ) }' and a parameter's '= ( @d )' are fbc's 24 when no constructor takes a pointer,
 '' as '= @d' is (1.10.1 and 1.20, 2026-12-22). tiko stored it in the first field.
@@ -350,7 +360,8 @@ sub CheckCtorParenInit_ ( byref c as Ctx, byval t as TypeId, byval init as NodeI
     if c.ast->Kind( init ) <> N_PAREN then return
     init = Unparen3_( c, init )
     if (init = NODE_NONE) orelse (c.ast->Kind( init ) = N_PAREN) orelse (c.ast->Kind( init ) = N_TUPLE) then return
-    if CtorInitRefused_( c, t, init ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at_ ) ) )
+    if CtorInitRefused_( c, t, init ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at_ ) ) ) : exit sub
+    JudgeUdtElem_( c, t, init, at_ )
 end sub
 
 '' ...AND EACH ELEMENT OF AN ARRAY'S BRACE LIST: 'dim as T a( 0 to 1 ) = { 1, "x" }' is 24 for
@@ -371,7 +382,7 @@ private sub CheckCtorInitList_ _
         case N_PAREN
             CheckCtorParenInit_( c, elemT, el, el )
         case else
-            if CtorInitRefused_( c, elemT, el ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( el ) ) )
+            if CtorInitRefused_( c, elemT, el ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( el ) ) ) else JudgeUdtElem_( c, elemT, el, el )
         end select
     next
 end sub

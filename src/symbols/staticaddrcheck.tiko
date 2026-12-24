@@ -48,6 +48,16 @@ function LenReads_ ( byref c as Ctx, byval e as NodeId ) as int32
     return 0
 end function
 
+'' 'this' or 'base', the receiver, as a value. No STATIC may start as one, whatever its type:
+'' 'static as T s = this' is fbc's 272, and over a T with a constructor and no copy constructor
+'' tiko left s default-constructed.
+function IsThisValue_ ( byref c as Ctx, byval e as NodeId ) as boolean
+    e = Unparen3_( c, e )
+    if (e <> NODE_NONE) andalso (c.ast->Kind( e ) = N_DEREF) then e = c.ast->UnaryOf( e )->operand
+    if (e = NODE_NONE) orelse (c.ast->Kind( e ) <> N_IDENT) then return false
+    return IsThisBase_( c, e ) orelse (lcase( c.names->Spelling( c.ast->IdentOf( e )->name ) ) = "base")
+end function
+
 type SacVar
     as string   name
     as ScopeId  scope_

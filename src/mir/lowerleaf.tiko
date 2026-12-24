@@ -60,6 +60,65 @@ function UdtNumPlace_( byref c as Ctx, byval argNode as Tko.NodeId, byval pt as 
     return none_
 end function
 
+'' What a UDT's cast yields for the number or pointer 'pu', converted FROM THE CAST'S OWN TYPE: a 'ulong'
+'' one into an 'integer' is not sign-extended.
+private function UdtCastNum_( byref c as Ctx, byval argNode as Tko.NodeId, byval pu as Tko.TypeId, byref outv as MirValue ) as boolean
+    dim as Tko.TypeId st = CastSrcType_( c, argNode )
+    if c.types->Kind( pu ) = Tko.TK_POINTER then return UserCastToPtr_( c, argNode, outv, pu )
+    dim as Tko.Symbol ptr ps = c.syms->SymbolAt( UserCastNumOverload_( c, st, pu, true ) )
+    if (ps = nullptr) orelse (UserCastToNum_( c, argNode, outv, pu, true ) = false) then return false
+    outv = CoerceTy( c, outv, LowerType( pu, *c.types ), ps->type_, pu )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' A UDT FOR A 'byref' NUMBER, ENUM OR POINTER: the place its cast names (UdtNumPlace_), or a temporary
+'' holding what the cast yields. 'T( b )', 'new T( b )', 'dim as T t = b' and 't = b' over 'byref as long'
+'' handed the callee the object's own bytes, or a module clang refused; a plain call was right. fbc
+'' 1.10.1 and 1.20, 2026-12-24 (tests/codegen/cast-to-byref.test). False for any other pair.
+function UdtRefArg_( byref c as Ctx, byval argNode as Tko.NodeId, byval pt as Tko.TypeId, byref outa as MirValue ) as boolean
+    if (argNode = Tko.NODE_NONE) orelse (pt = Tko.TYPE_NONE) then return false
+    dim as Tko.TypeId pu = c.types->Unqualify( pt )
+    if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+    select case c.types->Kind( pu )
+    case Tko.TK_ENUM, Tko.TK_POINTER
+    case Tko.TK_BUILTIN
+        if Tko.Check.NumericCastRank( *c.types, pu ) = 0 then return false      '' not text
+    case else
+        return false
+    end select
+    if c.types->Kind( CastSrcType_( c, argNode ) ) <> Tko.TK_UDT then return false
+    outa = UdtNumPlace_( c, argNode, pu )
+    if outa.kind <> cast( uint8, MV_NONE ) then return true
+    dim as MirValue v
+    if UdtCastNum_( c, argNode, pu, v ) = false then return false
+    outa = ByrefTempOf_( c, v, pu )
+    return (outa.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' ...FOR AN OPERATOR'S PARAMETER, a self-operator's or an indexed property's, byref or not, text too:
+'' 'tt += u', 'tt[ u ]', 'tt * u' and 'tt.r( u ) = 1' were TKO0994 or IR clang refused.
+function UdtCastArg_ _
+    ( byref c as Ctx, byval argNode as Tko.NodeId, byval pt as Tko.TypeId, byval byref_ as boolean, byref outa as MirValue ) as boolean
+    if (argNode = Tko.NODE_NONE) orelse (pt = Tko.TYPE_NONE) then return false
+    dim as Tko.TypeId st = CastSrcType_( c, argNode )
+    if c.types->Kind( st ) <> Tko.TK_UDT then return false
+    dim as Tko.TypeId pu = c.types->Unqualify( pt )
+    if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+    if IsStringType( c, pu ) then
+        if Tko.Check.UdtHasStrCast( *c.syms, *c.types, *c.names, st ) = false then return false
+        dim as int32 slot = -1
+        if ByvalStrTemp_( c, argNode, pu, outa, slot ) = false then return false
+        if slot >= 0 then
+            c.f->locals[slot].frontendType = pu
+            c.strTemps.Push( cast( uint32, slot ) )
+        end if
+        return (outa.kind <> cast( uint8, MV_NONE ))
+    end if
+    if byref_ then return UdtRefArg_( c, argNode, pu, outa )
+    if (Tko.Check.NumericCastRank( *c.types, pu ) = 0) andalso (c.types->Kind( pu ) <> Tko.TK_POINTER) then return false
+    return UdtCastNum_( c, argNode, pu, outa )
+end function
+
 '' Is argument 'at_' of this constructor call a plain value its UDT parameter is BUILT from? It waits for
 '' the parameter then: 'T( g( ) )' over 'byval x as U' called g twice.
 function CtorArgBuilt_ _

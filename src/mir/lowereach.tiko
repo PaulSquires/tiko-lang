@@ -797,7 +797,8 @@ private function EachEmit_ _
         '' element, and the corpus asserts the two totals are equal.
         if vaddr.kind <> cast( uint8, MV_LOCAL ) then return false
         dim as Tko.SymbolId cc = CopyCtorOf_( c, sq.elT )
-        if cc <> Tko.SYMBOL_NONE then
+        if ConstCopyInto_( c, sq.elT, vaddr, ea, sq.seqE, CCOPY_INIT ) then
+        elseif cc <> Tko.SYMBOL_NONE then
             dim as containers.Array( of uint32 ) cargs
             cargs.Push( cast( uint32, ea.kind ) )
             cargs.Push( cast( uint32, ea.id ) )

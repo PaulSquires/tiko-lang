@@ -321,6 +321,7 @@ private function SretCopyResult_ _
             return true
         end if
     end if
+    if ConstCopyInto_( c, rt, dst, src, valueE, CCOPY_INIT ) then return true
     if copies = false then
         '' The destroy-only type that was not a movable local: the memcpy fbc does.
         return RelocateUdt_( c, c.types->Unqualify( rt ), dst, src )
@@ -351,6 +352,7 @@ private function UpcastSlotResult_ _
     end if
     if src.kind = cast( uint8, MV_NONE ) then return false
     dst.kind = cast( uint8, MV_LOCAL ) : dst.ty = cast( uint8, MT_PTR ) : dst.id = c.resultSlot
+    if ConstCopyInto_( c, rt, dst, src, valueE, iif( isReturn, CCOPY_INIT, CCOPY_LET ) ) then return true
     dim as Tko.SymbolId op = Tko.SYMBOL_NONE
     if isReturn then
         op = InitCopyCtorOf_( c, rt )
@@ -469,6 +471,7 @@ function SretAssignResult_ _
     dim as MirValue dst = LowerExprLoad( c, sa, MT_PTR )
     if dst.kind = cast( uint8, MV_NONE ) then return false
 
+    if ConstCopyInto_( c, rt, dst, src, valueE, CCOPY_LET ) then return true
     dim as containers.Array( of uint32 ) letT
     letT.Push( cast( uint32, rt ) )
     dim as Tko.SymbolId ulet = PickCtor( c, StructorOf( c, rt, "let" ), letT )

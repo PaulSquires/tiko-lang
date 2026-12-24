@@ -48,6 +48,9 @@ function InitCopyReturn_( byref c as Ctx, byval valueE as Tko.NodeId ) as boolea
     if (cc = Tko.SYMBOL_NONE) orelse (cc = CopyCtorOf_( c, rt )) then return false
     dim as MirValue src = LowerAddr( c, valueE )
     if src.kind = cast( uint8, MV_NONE ) then return false
+    dim as MirValue dst
+    dst.kind = cast( uint8, MV_LOCAL ) : dst.ty = cast( uint8, MT_PTR ) : dst.id = c.resultSlot
+    if ConstCopyInto_( c, rt, dst, src, valueE, CCOPY_INIT ) then return true
     dim as containers.Array( of uint32 ) cargs
     cargs.Push( cast( uint32, src.kind ) )
     cargs.Push( cast( uint32, src.id ) )
@@ -174,8 +177,7 @@ end function
 private function IsAnyInit_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     if id = Tko.NODE_NONE then return false
     if c.ast->Kind( id ) <> Tko.N_IDENT then return false
-    dim as Tko.IdentPayload ptr ip = _
-        c.ast->IdentOf( id )
+    dim as Tko.IdentPayload ptr ip = c.ast->IdentOf( id )
     return (LowerSpelling_( c.ix, *c.names, ip->name ) = "any")
 end function
 
@@ -192,8 +194,7 @@ function TypeLitCopySource_ _
     if (c.ast->Flags( v ) and Tko.NF_TYPE_LITERAL) = 0 then
         return Tko.NODE_NONE
     end if
-    dim as Tko.ListPayload ptr lp = _
-        c.ast->ListOf( v )
+    dim as Tko.ListPayload ptr lp = c.ast->ListOf( v )
     if lp->count <> 1 then return Tko.NODE_NONE
 
     dim as Tko.TypeId tt = c.types->Unqualify( c.info->TypeOf_( target ) )
@@ -256,8 +257,7 @@ function LowerByrefResult_ _
     '' stored, no '&' anywhere.
     dim as Tko.NodeId bvE = Unparen_( c, valueE )
     if c.ast->Kind( bvE ) = Tko.N_UNARY then
-        dim as Tko.UnaryPayload ptr bvp = _
-            c.ast->UnaryOf( bvE )
+        dim as Tko.UnaryPayload ptr bvp = c.ast->UnaryOf( bvE )
         if cast( Tko.TokenKind, bvp->op ) = Tko.KW_BYVAL then
             dim as MirValue bvv = LowerExpr( c, bvp->operand )
             if bvv.kind = cast( uint8, MV_NONE ) then return false
@@ -300,15 +300,12 @@ function LowerByrefResult_ _
         '' 'wstr( "..." )' IS THE SAME LITERAL at a different width -- the conversion
         '' changes how the bytes are stored, not which string it is.
         if c.ast->Kind( lv ) = Tko.N_CALL then
-            dim as Tko.ListPayload ptr wp = _
-                c.ast->ListOf( lv )
+            dim as Tko.ListPayload ptr wp = c.ast->ListOf( lv )
             if (wp->count = 1) andalso (wp->target <> Tko.NODE_NONE) then
                 if c.ast->Kind( wp->target ) = Tko.N_IDENT then
-                    dim as Tko.IdentPayload ptr wip = _
-                        c.ast->IdentOf( wp->target )
+                    dim as Tko.IdentPayload ptr wip = c.ast->IdentOf( wp->target )
                     if LowerSpelling_( c.ix, *c.names, wip->name ) = "wstr" then
-                        dim as Tko.NodeId inner_ = _
-                            Unparen_( c, cast( Tko.NodeId, c.ast->ChildSlot( wp->first ) ) )
+                        dim as Tko.NodeId inner_ = Unparen_( c, cast( Tko.NodeId, c.ast->ChildSlot( wp->first ) ) )
                         '' ...but WIDE: fbc stores L"also good", and the narrow bytes read as a
                         '' wstring were garbage (functions/return-byref.bas f8).
                         dim as int32 wch_ = 0
