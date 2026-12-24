@@ -455,6 +455,8 @@ sub PathRow.Create( byval parent as TK_WIDGET ptr, byval f as TK_FORM ptr, byval
     if len( cue ) then tkTextBox_SetCueBannerText( Box, cue )
     tkTextBox_SetChangeCallback( Box, @OnPathBox )
     BtnBrowse = MakeButton_( Frame, "...", @OnBrowse )
+    ' no side padding: beside the default 12px each side, this narrow button had room for one dot
+    tkButton_SetPadding( BtnBrowse, 0, tkForm_Scale( f, TKBUTTON_DEFAULT_PADTOP ), 0, tkForm_Scale( f, TKBUTTON_DEFAULT_PADBOTTOM ) )
     tkWidget_Enable( BtnBrowse, pick_ <> 0 )
 end sub
 
@@ -681,6 +683,7 @@ function PageSet.AddCombo( byref caption_ as const ustring, byref items as const
     r.Page = Cur
     r.Lbl = Caption( Frame( Cur ), caption_ )
     r.Ctl = tkComboBox_Create( Frame( Cur ), 1 )
+    tkComboBox_SetCornerCurvature( r.Ctl, 0 )      ' square, as the text boxes are
     dim as long n = 0
     for each it as ustring in items
         tkComboBox_AddItem( r.Ctl, it, n )

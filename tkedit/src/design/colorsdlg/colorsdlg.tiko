@@ -64,6 +64,7 @@ const as long ROW_CY = 28
 const as long GAP = 8
 const as long MAX_PARTS = 8
 const as long SWATCH_CX = 20
+const as long SAMPLE_MAX_CY = 220     ' a Calendar's and a Chart's height
 
 public type ColorsDialog
     Win as TK_FORM ptr
@@ -251,6 +252,11 @@ private function MakeSample_( byval m as TKMETA_CONTROL ptr, byval parent as TK_
     return w
 end function
 
+' A sample's height: the control's own, up to SAMPLE_MAX_CY (a ReportViewer is 520, and there are two).
+private function SampleCY_( byval m as TKMETA_CONTROL ptr ) as long
+    return iif( m->Height_ < SAMPLE_MAX_CY, m->Height_, SAMPLE_MAX_CY )
+end function
+
 sub ColorsDialog.Open( byval owner as TK_FORM ptr, byref typeName as const ustring, byref styleName_ as const ustring, _
                        byref colors_ as Array( of Setting ), byref themePath as const ustring, byref title as const ustring )
     Meta = catalog.Find( typeName )
@@ -264,7 +270,10 @@ sub ColorsDialog.Open( byval owner as TK_FORM ptr, byref typeName as const ustri
     dim as ustring t = title
     dim as single sc = 0
     if owner then sc = tkForm_Host( owner )->fScaleForced
-    Win = tkApp_NewForm( t, WIN_CX, WIN_CY, owner, sc )
+    ' tall enough for the preview's two samples (Layout's sums): a Calendar's second ran off its bottom
+    dim as long winCY = 2 * SampleCY_( Meta ) + 10 * GAP + 2 * ROW_CY
+    if winCY < WIN_CY then winCY = WIN_CY
+    Win = tkApp_NewForm( t, WIN_CX, winCY, owner, sc )
     if Win = 0 then exit sub
     Win->Tag = @this
     ' the title bar's close: the owner up first, then the modal loop ends as Cancel
@@ -277,6 +286,7 @@ sub ColorsDialog.Open( byval owner as TK_FORM ptr, byref typeName as const ustri
 
     LblStyle = MakeLabel_( root_, i18n.Tr( "designer.colors_style", "Style" ) )
     CmbStyle = tkComboBox_Create( root_, 1 )
+    tkComboBox_SetCornerCurvature( CmbStyle, 0 )      ' square, as the text boxes are
     tkComboBox_AddItem( CmbStyle, i18n.Tr( "designer.colors_no_style", "(none)" ) )
     dim as long styleRow = 0, n = 1
     for each st as themefile.ThemeStyle in Theme.Styles
@@ -404,7 +414,7 @@ sub ColorsDialog.Layout( )
     tkWidget_SetPos( ChkPair, 4 * g + ew + 2 * kw, y2, pw - (5 * g + ew + 2 * kw), rh )
     tkWidget_SetPos( LblFieldSource, g, ph - g - rh, pw - 2 * g, rh )
 
-    dim as long sh = tkForm_Scale( Win, Meta->Height_ ), sw = pvW - 4 * g
+    dim as long sh = tkForm_Scale( Win, SampleCY_( Meta ) ), sw = pvW - 4 * g
     if PvLive then tkWidget_SetPos( PvLive, 2 * g, 2 * g, sw, sh )
     if PvOff then tkWidget_SetPos( PvOff, 2 * g, 4 * g + sh, sw, sh )
 end sub
