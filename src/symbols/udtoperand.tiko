@@ -10,6 +10,7 @@
 ''     if b = zp    b + zp, b a boolean                              fine; tiko refuses 'b + zp'
 ''     if c1 then    iif( c1, 1, 2 )    do while c1                  99
 ''     k = c1    dim k as long = c1                                  181, 24
+''     x += 1 over '+=( byval as E )', x's type with a 'let' and '+' declared for it       20
 ''
 '' tiko stopped on TKO0994 for most of them, or gave the sum. 'p + t1' over a pointer is fbc's 'p - 1'.
 
@@ -97,6 +98,55 @@ function CastsOnlyToEnum_ ( byref c as Ctx, byval t as TypeId ) as boolean
     return UoOnlyEnum_( UoKinds_( c, t ) )
 end function
 
+'' ...and to 'e', one of the enums it casts to? 'c1 = g1' over another enum is 20.
+private function UoCastsTo_ ( byref c as Ctx, byval t as TypeId, byval e as TypeId ) as boolean
+    dim as Symbol ptr cs = StructorOf_( c, t, "cast" )
+    for guard as int32 = 0 to 255
+        if cs = nullptr then return false
+        dim as TypeId rt = c.types->Unqualify( cs->type_ )
+        if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
+        if rt = e then return true
+        cs = c.syms->SymbolAt( cs->nextOverload )
+    next
+    return false
+end function
+
+private function UoOtherEnum_ ( byref c as Ctx, byval t as TypeId, byval e as TypeId ) as boolean
+    if (t = TYPE_NONE) orelse (e = TYPE_NONE) orelse (c.types->Kind( e ) <> TK_ENUM) then return false
+    return CastsOnlyToEnum_( c, t ) andalso (UoCastsTo_( c, t, e ) = false)
+end function
+
+'' A PLAIN ENUM PARAMETER, 'e as E' or 'byref e as E', IN AN OVERLOADED CALL TAKES AN E ALONE; a
+'' 'const E' takes any number, as a lone procedure does (fbc 1.10.1 and 1.20, 2026-12-24).
+function EnumOnlyParam_ ( byref c as Ctx, byval pt as TypeId ) as boolean
+    if pt = TYPE_NONE then return false
+    if c.types->Kind( c.types->Unqualify( pt ) ) = TK_REFERENCE then pt = c.types->Inner( c.types->Unqualify( pt ) )
+    return (c.types->IsConst( pt ) = false) andalso (c.types->Kind( pt ) = TK_ENUM)
+end function
+
+'' DOES THE SELF-OPERATOR LOWERING WOULD CALL FOR 'x += e' TAKE ONLY AN ENUM THAT 'e' IS NOT? A type
+'' with a 'let' and any 'operator +' in the program ran it with the number. A type with a cast is 20 too.
+function EnumSelfOpBad_ ( byref c as Ctx, byval lt as TypeId, byref selfNm as string, byval e as NodeId ) as boolean
+    dim as SymbolId op = StructorForOne_( c, lt, selfNm, e )
+    if op = SYMBOL_NONE then return false
+    dim as Symbol ptr s = c.syms->SymbolAt( op )
+    if s->payload = 0 then return false
+    dim as NodeId prm = ProcDeclParam_( c.ast, cast( NodeId, s->payload ), 0 )
+    if prm = NODE_NONE then return false
+    dim as TypeId pt = c.info->TypeOf_( c.ast->StmtOf( prm )->a )
+    dim as boolean enumOnly = EnumOnlyParam_( c, pt )
+    pt = c.types->Unqualify( pt )
+    if c.types->Kind( pt ) = TK_REFERENCE then pt = c.types->Unqualify( c.types->Inner( pt ) )
+    dim as TypeId vt = UoType_( c, e )
+    select case c.types->Kind( vt )
+    case TK_BUILTIN, TK_ENUM : return enumOnly andalso (vt <> pt)
+    case TK_UDT     '' an operator's operand goes through no cast to an enum, nor from one
+        if TupleLike_( c, vt ) then return false
+        return enumOnly orelse ((c.types->Kind( pt ) = TK_BUILTIN) andalso CastsOnlyToEnum_( c, vt ))
+    end select
+    return false
+end function
+
 private function UoArith_ ( byval op as TokenKind ) as boolean
     select case op
     case TK_PLUS, TK_MINUS, TK_STAR, TK_SLASH, TK_BACKSLASH, TK_CARET, KW_MOD, KW_SHL, KW_SHR, _
@@ -163,7 +213,8 @@ sub CheckCastOperand_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind 
         if c.info->RefOf( id ) <> SYMBOL_NONE then return
         dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
         dim as TokenKind op = cast( TokenKind, bp->op )
-        if UoBinaryBad_( op, UoKinds_( c, UoType_( c, bp->lhs ) ), UoKinds_( c, UoType_( c, bp->rhs ) ) ) then
+        dim as TypeId lt = UoType_( c, bp->lhs ), rt = UoType_( c, bp->rhs )
+        if UoBinaryBad_( op, UoKinds_( c, lt ), UoKinds_( c, rt ) ) orelse UoOtherEnum_( c, lt, rt ) orelse UoOtherEnum_( c, rt, lt ) then
             Report0820_( c, id, lcase( TokenKindText( op ) ) )
         end if
     case N_UNARY
@@ -183,7 +234,8 @@ sub CheckCastOperand_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind 
         dim as StmtPayload ptr sp = c.ast->StmtOf( id )
         dim as string selfNm = CompoundSelfName_( cast( TokenKind, sp->op ) )
         if (len( selfNm ) = 0) orelse (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
-        if UoCompoundBad_( c, cast( TokenKind, sp->op ), UoType_( c, sp->a ), UoType_( c, sp->b ) ) then
+        dim as TypeId tt = UoType_( c, sp->a ), vt = UoType_( c, sp->b )
+        if UoCompoundBad_( c, cast( TokenKind, sp->op ), tt, vt ) orelse UoOtherEnum_( c, vt, tt ) then
             Report0820_( c, id, left( selfNm, len( selfNm ) - 1 ) )
         end if
     case N_IF_BRANCH, N_WHILE

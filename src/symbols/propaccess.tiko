@@ -92,6 +92,50 @@ private function StoreSetter_ _
     return first_
 end function
 
+'' 't.p = 1' WHERE EVERY SETTER TAKES AN ENUM THAT THE VALUE IS NOT, and the property has another
+'' accessor: fbc's 99, for a number, another enum and a type with a cast alike. A lone setter and one
+'' taking 'const E' accept the number (1.10.1 and 1.20, 2026-12-24). An auto-property is tiko's own.
+private function EnumSetterRefuses_ _
+    ( byref c as Ctx, byval sid as SymbolId, byval nIdx as int32, byval value as NodeId ) as boolean
+    if value = NODE_NONE then return false
+    dim as TypeId vt = c.types->Unqualify( c.info->TypeOf_( value ) )
+    if vt = TYPE_NONE then return false
+    if c.types->Kind( vt ) = TK_REFERENCE then vt = c.types->Unqualify( c.types->Inner( vt ) )
+    dim as Symbol ptr s0 = c.syms->SymbolAt( sid )
+    dim as SymbolId cur = c.syms->LookupLocal( s0->parent, s0->name )
+    if cur = SYMBOL_NONE then return false
+    dim as int32 accessors = 0, setters = 0
+    while cur <> SYMBOL_NONE
+        dim as Symbol ptr s = c.syms->SymbolAt( cur )
+        if s = nullptr then exit while
+        dim as NodeId pn = PropProcNode_( c, cur )
+        if pn <> NODE_NONE then
+            dim as StmtPayload ptr pp = c.ast->StmtOf( pn )
+            if (pp->extra and PF_AUTOPROP) <> 0 then return false
+            accessors += 1
+            if pp->a = NODE_NONE then
+                dim as int32 np = 0
+                dim as TypeId lastT = TYPE_NONE
+                for i as int32 = 0 to pp->count - 1
+                    dim as NodeId prm = c.ast->ChildAt( pp->first, i )
+                    if c.ast->Kind( prm ) <> N_PARAM then continue for
+                    np += 1
+                    lastT = c.info->TypeOf_( c.ast->StmtOf( prm )->a )
+                next
+                if np = nIdx + 1 then
+                    if EnumOnlyParam_( c, lastT ) = false then return false
+                    dim as TypeId pu = c.types->Unqualify( lastT )
+                    if c.types->Kind( pu ) = TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+                    if pu = vt then return false
+                    setters += 1
+                end if
+            end if
+        end if
+        cur = s->nextOverload
+    wend
+    return (accessors > 1) andalso (setters > 0)
+end function
+
 private sub PutAt_( byref v as NodeIdVec, byval at as NodeId, byval sid as SymbolId )
     while v.Count <= cast( int32, at )
         v.Push( 0 )
@@ -139,6 +183,9 @@ sub RecordPropertyStores_( byref c as Ctx )
         dim as SymbolId setter = StoreSetter_( c, bound, nIdx, sp->b )
         if setter = SYMBOL_NONE then continue for
         if sp->op = cast( uint16, TK_EQ ) then
+            if EnumSetterRefuses_( c, bound, nIdx, sp->b ) then
+                c.diags->Report( TKO0632, PointRange( c.ast->Loc( n ) ), c.names->Spelling( c.syms->SymbolAt( bound )->name ) )
+            end if
             PutAt_( c.chosenFor, mem, setter )
         else
             PutAt_( c.propSetFor, mem, setter )

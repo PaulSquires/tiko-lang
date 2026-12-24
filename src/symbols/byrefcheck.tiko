@@ -27,6 +27,7 @@ sub CheckByrefResultAgrees_ ( byref c as Ctx, byval id as NodeId )
 end sub
 
 declare function ByrefResultUdtBad_ ( byref c as Ctx, byval v as NodeId, byval resultType as TypeId ) as boolean
+declare function ByvalCallName_ ( byref c as Ctx, byval n as NodeId ) as string
 declare function ByrefCallValue_ ( byref c as Ctx, byval v as NodeId ) as boolean
 
 '' A BYREF RESULT MUST BE ASSIGNED SOMETHING OF EXACTLY ITS TYPE -- fbc error 318, "Type
@@ -84,7 +85,7 @@ sub CheckByrefResultType_ _
         end if
         return
     end if
-    if ByrefResultUdtBad_( c, rv, resultType ) then
+    if ByrefResultUdtBad_( c, rv, resultType ) orelse ((len( ByvalCallName_( c, Unparen3_( c, rv ) ) ) = 0) andalso ConstToRef_( c, resultType, rv )) then
         c.diags->Report( TKO0667, PointRange( c.ast->Loc( rv ) ) )
         return
     end if
@@ -486,14 +487,9 @@ sub CheckByvalResultTarget_ ( byref c as Ctx, byval id as NodeId )
     if (c.ast->Kind( tg ) <> N_IDENT) andalso (c.ast->Kind( tg ) <> N_MEMBER) then ValueOutput_( c, tg, "" )
 end sub
 
-'' 'n' IS WRITTEN TO: the target of an assignment, an operand of 'swap', what 'read', 'input', 'line
-'' input', 'get #', 'lset', 'rset' and 'mid' fill, what 'erase' empties. True, with TKO0932, when it is
-'' a call that returns by value, named or through a pointer. Measured on fbc 1.10.1 and 1.20,
-'' 2026-12-23: 'swap' is error 24 and 'erase' 63; the others compile there and what is written is lost.
-'' Every one stopped tiko on TKO0994, but 'swap' over a record, which ran.
-function ByvalOutput_ ( byref c as Ctx, byval n as NodeId ) as boolean
-    n = Unparen3_( c, n )
-    if n = NODE_NONE then return false
+'' What a by-value call 'n' is of, by name; empty for a byref one and for anything else.
+private function ByvalCallName_ ( byref c as Ctx, byval n as NodeId ) as string
+    if n = NODE_NONE then return ""
     '' 'v[ i ] = x' over a BY-VALUE 'operator []' is the same: fbc's 3, measured. tiko lowered
     '' an assignment to a place that has no address (TKO0994).
     dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
@@ -503,20 +499,32 @@ function ByvalOutput_ ( byref c as Ctx, byval n as NodeId ) as boolean
         if PtrCallByval_( c, n ) then nm = "procedure pointer"                 '' ptrcallsym.tiko
         if (s = nullptr) andalso (tg <> NODE_NONE) then s = c.syms->SymbolAt( c.info->RefOf( tg ) )
     elseif c.ast->Kind( n ) <> N_INDEX then
-        return false
+        return ""
     end if
     if len( nm ) = 0 then
-        if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) then return false
+        if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) then return ""
         dim as NodeId pn = cast( NodeId, s->payload )
-        if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return false
-        if (c.ast->Flags( pn ) and NF_BYREF) <> 0 then return false
+        if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return ""
+        if (c.ast->Flags( pn ) and NF_BYREF) <> 0 then return ""
         '' A GENERIC 'operator []' is a call by now (genericop.tiko), and the same 3.
         select case cast( TokenKind, c.ast->StmtOf( pn )->op )
         case KW_OPERATOR : nm = "operator []"
         case KW_FUNCTION : nm = c.names->Spelling( s->name )
-        case else : return false
+        case else : return ""
         end select
     end if
+    return nm
+end function
+
+'' 'n' IS WRITTEN TO: the target of an assignment, an operand of 'swap', what 'read', 'input', 'line
+'' input', 'get #', 'lset', 'rset' and 'mid' fill, what 'erase' empties. True, with TKO0932, when it is
+'' a call that returns by value, named or through a pointer. Measured on fbc 1.10.1 and 1.20,
+'' 2026-12-23: 'swap' is error 24 and 'erase' 63; the others compile there and what is written is lost.
+'' Every one stopped tiko on TKO0994, but 'swap' over a record, which ran.
+function ByvalOutput_ ( byref c as Ctx, byval n as NodeId ) as boolean
+    n = Unparen3_( c, n )
+    dim as string nm = ByvalCallName_( c, n )
+    if len( nm ) = 0 then return false
     c.diags->Report( TKO0932, PointRange( c.ast->Loc( n ) ), nm )
     return true
 end function

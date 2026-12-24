@@ -327,7 +327,7 @@ private function CtorArgsOnAddr_ _
         '' IR and for what the copy costs.
         if (c.ast->Flags( prm ) and Tko.NF_BYREF) <> 0 then
             dim as MirValue ba
-            if ByrefAggTempOf_( c, av, pt, ba ) then
+            if UdtRefArg_( c, cast( Tko.NodeId, args[ai] ), pt, ba ) orelse ByrefAggTempOf_( c, av, pt, ba ) then
                 cargs.Push( cast( uint32, ba.kind ) ) : cargs.Push( cast( uint32, ba.id ) )
                 ai += 1
                 continue for
@@ -469,6 +469,7 @@ function DerivedInit_ _
     dim as Tko.TypeId ut = c.types->Unqualify( t )
     dim as MirValue src = InitSourceAddr_( c, InnerInit_( c, ut, init ) )
     if src.kind = cast( uint8, MV_NONE ) then return false
+    if ConstCopyInto_( c, ut, dst, src, InnerInit_( c, ut, init ), CCOPY_INIT ) then return true
     dim as Tko.SymbolId cc = InitCopyCtorOf_( c, ut )
     if cc <> Tko.SYMBOL_NONE then
         dim as containers.Array( of uint32 ) ca
@@ -535,7 +536,8 @@ function CopyCallResultOnAddr_ _
     dim as boolean ok = (ra.kind <> cast( uint8, MV_NONE )) andalso (sz > 0)
     if ok then
         dim as Tko.SymbolId cc = InitCopyCtorOf_( c, t )
-        if cc <> Tko.SYMBOL_NONE then
+        if ConstCopyInto_( c, t, addr, ra, init, CCOPY_INIT ) then
+        elseif cc <> Tko.SYMBOL_NONE then
             dim as containers.Array( of uint32 ) ca
             ca.Push( cast( uint32, ra.kind ) ) : ca.Push( cast( uint32, ra.id ) )
             EmitStructorCall( c, cc, -1, @addr, @ca )

@@ -676,7 +676,9 @@ function LowerNew_ _
             EmitStructorCall( c, ctor, -1, @pv, @cargs )
             FlushStrCopyBacks( c, sbMark )
         elseif implCopy then
-            if PlacedCopy_( c, id, el, pv, argFirst, copySrc ) = false then CallImplicitCopy_( c, el, pv, copySrc )
+            if PlacedCopy_( c, id, el, pv, argFirst, copySrc ) = false then
+                if ConstCopyInto_( c, el, pv, copySrc, cast( Tko.NodeId, c.ast->ChildSlot( argFirst ) ), CCOPY_INIT ) = false then CallImplicitCopy_( c, el, pv, copySrc )
+            end if
         elseif upCopy then
             dim as containers.Array( of uint32 ) ua
             if isPlace then
@@ -787,7 +789,7 @@ function TypeCtorCopy_ _
     dst.kind = cast( uint8, MV_LOCAL )
     dst.ty = cast( uint8, MT_PTR )
     dst.id = slot
-    CallImplicitCopy_( c, t, dst, src )
+    if ConstCopyInto_( c, t, dst, src, a, CCOPY_INIT ) = false then CallImplicitCopy_( c, t, dst, src )
     return true
 end function
 

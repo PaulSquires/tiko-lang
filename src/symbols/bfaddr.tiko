@@ -114,11 +114,15 @@ private function StructorFor_ _
         if at = TYPE_NONE then return SYMBOL_NONE
         argT.Push( cast( uint32, at ) )
     next
-    return Tko.Check.PickStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, head, argT )
+    dim as SymbolId pick = Tko.Check.PickStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, head, argT )
+    if (pick = SYMBOL_NONE) andalso (count = 1) andalso (which = "__ctor") then      '' a UDT's cast to the very type
+        pick = Tko.Check.LoneCastStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, head, cast( TypeId, argT[0] ) )
+    end if
+    return pick
 end function
 
 '' ...and for ONE value, which is not in the child list.
-private function StructorForOne_ _
+function StructorForOne_ _
     ( byref c as Ctx, byval t as TypeId, byref which as string, byval v as NodeId ) as SymbolId
     t = c.types->Unqualify( t )
     if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
@@ -281,6 +285,8 @@ private function JudgeStore_( byref c as Ctx, byval sp as StmtPayload ptr, byval
     dim as TypeId pu = c.types->Unqualify( ParamType_( c, prm ) ), vu = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
     if c.types->Kind( vu ) = TK_REFERENCE then vu = c.types->Unqualify( c.types->Inner( vu ) )
     if (cast( TokenKind, sp->op ) = TK_EQ) andalso (c.types->Kind( pu ) = TK_UDT) andalso (pu = vu) then return true
+    '' ...or from an object of a type that extends it. With a destructor the 'let' would run, and change it.
+    if (cast( TokenKind, sp->op ) = TK_EQ) andalso (c.types->Kind( pu ) = TK_UDT) andalso (c.types->BaseDistance( vu, pu ) > 0) andalso (DeclaresAnywhere_( c, pu, "__dtor" ) = false) then return true
     if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then RefuseByref_( c, sp->b, sp->b, ParamType_( c, prm ) )
     return true
 end function

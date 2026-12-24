@@ -1304,9 +1304,9 @@ private function RunTimeLeaf_ _
     select case c.ast->Kind( n )
     case N_IDENT
         dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
-        if s = nullptr then return NODE_NONE
+        if s = nullptr then return iif( IsThisValue_( c, n ), n, NODE_NONE )
         select case s->kind
-        case cast( uint8, SYM_VARIABLE ), cast( uint8, SYM_PARAMETER )
+        case cast( uint8, SYM_VARIABLE ), cast( uint8, SYM_PARAMETER ), cast( uint8, SYM_FIELD )   '' a field by its bare name
             return n
         case cast( uint8, SYM_PROC )
             '' A paren-less CALL -- unless a procedure pointer is being initialised,
@@ -1443,7 +1443,7 @@ private sub CheckStaticInitConst_( byref c as Ctx )
         if StaticStorage_( c, s ) = false then continue for
         dim as NodeKind ik = c.ast->Kind( ip->b )
         dim as boolean fieldList = (ik = N_TUPLE) orelse (ik = N_PAREN) orelse (ik = N_INITIALIZER)
-        if LoaderFilled_( c, s->type_, 0, fieldList ) = false then continue for
+        if (LoaderFilled_( c, s->type_, 0, fieldList ) = false) andalso (IsThisValue_( c, ip->b ) = false) then continue for
         dim as TypeId vt = c.types->Unqualify( s->type_ )
         if c.types->Kind( vt ) = TK_ARRAY then vt = c.types->Unqualify( c.types->Inner( vt ) )
 

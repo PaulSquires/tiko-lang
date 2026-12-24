@@ -206,6 +206,8 @@ function SelfOpMemberCall_ _
                     '' the converting constructor and passes it.
                     if (cost >= Tko.Check.CONV_NONE) andalso (c.types->Kind( pu ) = Tko.TK_UDT) then
                         cost = Tko.Check.StructorUserConvCost( *c.ast, *c.syms, *c.types, *c.names, *c.info, vt, pu )
+                    elseif cost >= Tko.Check.CONV_NONE then
+                        cost = Tko.Check.StructorCastCost( *c.ast, *c.syms, *c.types, *c.names, vt, pu )   '' ...or its cast to a number or text
                     end if
                 end if
                 if cost < best then
@@ -245,6 +247,7 @@ function SelfOpMemberCall_ _
     '' A BYDESC ARRAY ARGUMENT travels as a DESCRIPTOR POINTER, whichever way the
     '' parameter was spelled -- the same answer an ordinary call's arguments get.
     elseif ArrayDescArg_( c, value, ParamIsArray( c, want, 0 ), av ) then
+    elseif UdtCastArg_( c, value, ParamTypeAt( c, want, 0 ), ParamIsByref( c, want, 0 ), av ) then
     elseif SelfOpNeedsUserConv_( c, want, vt ) then
         '' THE TEMPORARY THE COST ABOVE PROMISED, built as a binary operator's operand is
         '' (UserConvOperand_), and destroyed at the end of the statement.
@@ -482,7 +485,8 @@ function NumByrefArg_ _
     dim as Tko.TypeId pu = c.types->Unqualify( pt ), au = c.types->Unqualify( c.info->TypeOf_( argNode ) )
     if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
     if c.types->Kind( au ) = Tko.TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
-    if (c.types->Kind( au ) = Tko.TK_UDT) orelse (c.types->Kind( au ) = Tko.TK_ARRAY) then return false
+    if c.types->Kind( au ) = Tko.TK_UDT then return UdtRefArg_( c, argNode, pu, outv )
+    if c.types->Kind( au ) = Tko.TK_ARRAY then return false
     dim as MirType pmt = LowerType( pu, *c.types )
     if (pmt = MT_VOID) orelse (pmt = MT_AGG) orelse ((pmt = MT_PTR) andalso (c.types->Kind( pu ) <> Tko.TK_POINTER)) then return false
     if ParenlessProcTemp_( c, argNode, pu, outv ) then return (outv.kind <> cast( uint8, MV_NONE ))

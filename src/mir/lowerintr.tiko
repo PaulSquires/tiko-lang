@@ -579,6 +579,7 @@ private function AggIifArm_ _
             if (acc <> Tko.SYMBOL_NONE) orelse NeedsLetBody_( c, ft ) then
                 dim as MirValue asrc = LowerAddr( c, e )
                 if asrc.kind <> cast( uint8, MV_NONE ) then
+                    if ConstCopyInto_( c, ft, dst, asrc, e, CCOPY_INIT ) then return true
                     if acc <> Tko.SYMBOL_NONE then
                         dim as containers.Array( of uint32 ) aargs
                         aargs.Push( cast( uint32, asrc.kind ) ) : aargs.Push( cast( uint32, asrc.id ) )

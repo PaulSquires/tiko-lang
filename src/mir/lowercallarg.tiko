@@ -657,7 +657,7 @@ private function UdtConvTemp_ _
         av = LowerExprLoad( c, zt, MT_PTR )
     elseif byrefP then
         '' A NARROW ARGUMENT FOR A USTRING PARAMETER IS A CONVERSION -- UStrParamArgTemp_.
-        if UStrParamArgTemp_( c, argNode, cpt, av ) = false then
+        if (UdtRefArg_( c, argNode, cpt, av ) = false) andalso (UStrParamArgTemp_( c, argNode, cpt, av ) = false) then
             '' ...A BYREF WSTRING PARAMETER TAKES THE CHARACTERS and a BYREF STRING a
             '' DESCRIPTOR, as CtorArgValue_ has them. Both got an address, which a literal
             '' has not got: ByrefTemp_ below then stored the literal's POINTER into a
@@ -1292,7 +1292,9 @@ function ByvalUdtCopyArg_ _   '' not private: an operator's operand takes it too
     dst.ty = cast( uint8, MT_PTR )
     dst.id = slot
 
+    if ConstCopyInto_( c, pt, dst, src, argNode, CCOPY_BYVAL ) then how = 3
     select case how
+    case 3
     case 2
         dim as containers.Array( of uint32 ) cargs
         cargs.Push( cast( uint32, src.kind ) )

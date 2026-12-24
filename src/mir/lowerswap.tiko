@@ -433,7 +433,7 @@ function LowerUdtIndexOp_ _
     '' handed the operator a reference to nothing.
     dim as MirValue iv
     dim as Tko.TypeId ipt = ParamTypeAt( c, ixs, 0 )
-    if ArrayDescArg_( c, ie, ParamIsArray( c, ixs, 0 ), iv ) then
+    if ArrayDescArg_( c, ie, ParamIsArray( c, ixs, 0 ), iv ) orelse UdtCastArg_( c, ie, ipt, ParamIsByref( c, ixs, 0 ), iv ) then
     elseif ParamIsByref( c, ixs, 0 ) then
         '' A BYREF STRING PARAMETER TAKES A DESCRIPTOR, and a LITERAL has none. This is
         '' the whole of 'mc[ "nums" ].Count( )' -- a map keyed by string, indexed by a
@@ -628,10 +628,12 @@ private function PushPropIndexArgs_ _
         '' LowerAddr has none to give, so every STRING-indexed property declined
         '' while the integer-indexed one lowered; and handing over the literal's own
         '' bytes instead would be a wild read, not a decline.
-        if byref_ andalso IsStringType( c, pt ) then
+        if UdtCastArg_( c, a, pt, byref_, av ) then
+        elseif byref_ andalso IsStringType( c, pt ) then
             if StrDescriptorOf_( c, a, av ) = false then return false
         elseif byref_ then
             av = LowerAddr( c, a )
+            if av.kind = cast( uint8, MV_NONE ) then av = ByrefTemp_( c, a, pt )   '' 't.r( 6 ) = 1'
         elseif ByvalStrIndirect_( c, pt ) then
             '' A BYVAL STRING INDEX IS THE CALLER'S COPY, by address, as at a call (ByvalStrTemp_); the
             '' descriptor itself went by value -- invalid IR, '[24 x i8]' expected 'ptr' (fbc-examples
@@ -690,6 +692,7 @@ private function PropIndexCost_ _
             pu = c.types->Unqualify( c.types->Inner( pu ) )
         end if
         dim as int32 cst = Tko.Check.ConversionCost( c.types->Unqualify( at ), pu, *c.types )
+        if cst >= Tko.Check.CONV_NONE then cst = Tko.Check.StructorCastCost( *c.ast, *c.syms, *c.types, *c.names, at, pu )
         if cst >= Tko.Check.CONV_NONE then return Tko.Check.CONV_NONE
         total += cst
         seen += 1
@@ -1294,7 +1297,7 @@ private function OperandValue_ _
     '' the cost model refused it, declined outright.
     dim as int32 ucSlot = -1
     dim as Tko.TypeId ucType = Tko.TYPE_NONE
-    if UserConvOperand_( c, e, pt, v, ucSlot, ucType ) then
+    if UdtCastArg_( c, e, pt, byref_, v ) orelse UserConvOperand_( c, e, pt, v, ucSlot, ucType ) then
         '' A statement temporary -- see ByvalUdtCopyArg_.
         if ucSlot >= 0 then
             c.udtTemps.Push( cast( uint32, ucSlot ) )

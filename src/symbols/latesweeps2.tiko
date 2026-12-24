@@ -327,26 +327,26 @@ end function
 
 private sub CheckUdtAssign_ ( byref c as Ctx, byval id as NodeId )
     if c.info->AmbiguousOf( id ) <> AMB_ASSIGN then return
-    dim as StmtPayload ptr sp = _
-        c.ast->StmtOf( id )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
     if cast( TokenKind, sp->op ) <> TK_EQ then return
     if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
     '' A PROPERTY on the left is a call, and its setter's parameter is not measured.
-    dim as Symbol ptr ls = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+    dim as NodeId tg = iif( (c.ast->Flags( sp->a ) and NF_LET_LIST) = 0, Unparen3_( c, sp->a ), sp->a )   '' '( *zp ) = n'
+    dim as Symbol ptr ls = c.syms->SymbolAt( c.info->RefOf( tg ) )
     '' ...except 'm["k"] = 3.0' through a byref 'operator []': its element is assigned (fbc's 181).
-    if (ls <> nullptr) andalso (ls->kind = cast( uint8, SYM_PROC )) andalso (c.ast->Kind( sp->a ) <> N_INDEX) then return
+    if (ls <> nullptr) andalso (ls->kind = cast( uint8, SYM_PROC )) andalso (c.ast->Kind( tg ) <> N_INDEX) then return
     '' ONLY A PLAIN LVALUE ON THE LEFT: 'let( a, b ) = x' unpacks and is its own rule,
     '' and 'this = other' assigns the object, which tiko-lang types as a POINTER.
-    select case c.ast->Kind( sp->a )
+    select case c.ast->Kind( tg )
     case N_IDENT, N_MEMBER, N_INDEX, N_CALL, N_UNARY, N_DEREF
     case else
         return
     end select
-    if EitherIsThis_( c, sp->a, sp->b ) then return
+    if EitherIsThis_( c, tg, sp->b ) then return
     '' A CONSTANT TARGET IS fbc's 119 AND NOTHING ELSE -- '*cptr( const T ptr, p ) = 123', 'pc[0] = 1':
     '' CheckConstWriteTarget_'s (latesweeps3.tiko), whatever is on the right.
-    dim as boolean pointee = (c.ast->Kind( sp->a ) = N_DEREF) orelse (c.ast->Kind( sp->a ) = N_INDEX)
-    if pointee andalso c.types->IsConst( c.info->TypeOf_( sp->a ) ) then return
+    dim as boolean pointee = (c.ast->Kind( tg ) = N_DEREF) orelse (c.ast->Kind( tg ) = N_INDEX)
+    if pointee andalso c.types->IsConst( c.info->TypeOf_( tg ) ) then return
     '' AN INTRINSIC ON THE RIGHT -- 'iif( cond, base, derived )' -- has a type of its own
     '' making, judged by the iif rule; a call that binds no symbol is not this question.
     if c.ast->Kind( sp->b ) = N_CALL then
@@ -354,8 +354,8 @@ private sub CheckUdtAssign_ ( byref c as Ctx, byval id as NodeId )
             c.ast->ListOf( sp->b )
         if c.info->RefOf( rl->target ) = SYMBOL_NONE then return
     end if
-    JudgeConversion_( c, id, c.info->TypeOf_( sp->a ), ThisValueType_( c, sp->b, c.info->TypeOf_( sp->b ) ), _
-                      IsSpawnFrameField_( c, sp->a ) = false )
+    JudgeConversion_( c, id, c.info->TypeOf_( tg ), ThisValueType_( c, sp->b, c.info->TypeOf_( sp->b ) ), _
+                      IsSpawnFrameField_( c, tg ) = false )
 end sub
 
 
@@ -879,7 +879,7 @@ private sub CheckByrefInitShapes_ ( byref c as Ctx )
         '' a( 0 )' over longs bound and read garbage, a UDT, enum or pointer mismatch bound, and
         '' 'byref as ulong' over a long -- fbc takes it -- was refused.
         if ip->a = NODE_NONE then continue for
-        if ByrefTypeFits_( c, s->type_, c.info->TypeOf_( init ) ) then continue for
+        if ByrefTypeFits_( c, s->type_, PlaceType_( c, init ) ) then continue for   '' constref.tiko
         c.diags->Report( TKO0729, PointRange( c.ast->Loc( init ) ), _
                          c.names->Spelling( s->name ) )
     next

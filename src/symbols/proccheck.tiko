@@ -1017,6 +1017,7 @@ sub CheckUdtCompound_ ( byref c as Ctx, byval id as NodeId )
     if lUdt then
         '' A member self-operator that takes the operand -- and only one that does (OperatorTakesArg_, below).
         if StructorOf_( c, lt, selfNm ) <> nullptr then
+            if EnumSelfOpBad_( c, lt, selfNm, sp->b ) then Report0820_( c, id, selfNm ) : return
             if OperatorTakesArg_( c, lt, selfNm, rt ) <> 0 then return
         end if
         if Tko.Check.SkipGenericProcs( *c.ast, *c.syms, Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, lt, "let" ) ) <> SYMBOL_NONE then

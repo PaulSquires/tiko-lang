@@ -124,6 +124,7 @@ function LowerClosureAddr_ _
                     if ccc <> Tko.SYMBOL_NONE then
                         dim as MirValue csrc = LowerAddr( c, cn )
                         if csrc.kind = cast( uint8, MV_NONE ) then return false
+                        if ConstCopyInto_( c, cvu, dst, csrc, cn, CCOPY_INIT ) then continue for
                         dim as containers.Array( of uint32 ) ccargs
                         ccargs.Push( cast( uint32, csrc.kind ) )
                         ccargs.Push( cast( uint32, csrc.id ) )
