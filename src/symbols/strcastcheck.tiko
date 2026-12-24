@@ -39,7 +39,51 @@ end sub
 '' A UDT INTO A STRING DESTINATION -- JudgeConversion_'s question for 'string' and 'ustring'.
 '' True when it reported.
 function JudgeStrCast_ _
-    ( byref c as Ctx, byval at as NodeId, byval udt as TypeId, byval dst as TypeId ) as boolean
+    ( byref c as Ctx, byval at as NodeId, byval udt as TypeId, byval dst as TypeId, _
+      byval byAssign as boolean ) as boolean
+
+    '' A CAST TO AN ENUM, AND NO OTHER NUMBER, REACHES ONLY THAT ENUM: 'k = c1' is 181 and 'dim k as
+    '' long = c1' 24, as for a double, a boolean and another enum (fbc 1.10.1 and 1.20, 2026-12-24).
+    if (c.types->Kind( dst ) = TK_ENUM) orelse ((c.types->Kind( dst ) = TK_BUILTIN) andalso (IsStringyType_( c, dst ) = false) andalso (c.types->BuiltinOf( dst ) <> TY_ANY)) then
+        if CastsOnlyToEnum_( c, udt ) = false then return false
+        dim as Symbol ptr es = StructorOf_( c, udt, "cast" )
+        for guard as int32 = 0 to 255
+            if es = nullptr then exit for
+            dim as TypeId et = c.types->Unqualify( es->type_ )
+            if c.types->Kind( et ) = TK_REFERENCE then et = c.types->Unqualify( c.types->Inner( et ) )
+            if et = dst then return false
+            es = c.syms->SymbolAt( es->nextOverload )
+        next
+        c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
+        return true
+    end if
+    '' A 'zstring * N', A 'wstring * N' OR A '*zp' TAKES TEXT ONLY: 'z = n' over a cast to long is 181
+    '' (TKO0994 here). Initialised, 24 too when that is its one cast; over two numeric casts fbc drops
+    '' the value, and tests/diagnostics/udt-numcast-string.test keeps that.
+    dim as TypeId se = dst
+    if c.types->Kind( dst ) = TK_ARRAY then se = Tko.Check.FixedStringElem( dst, *c.types )
+    if (se <> TYPE_NONE) andalso (c.types->Kind( se ) = TK_BUILTIN) then
+        select case c.types->BuiltinOf( se )
+        case TY_ZSTRING, TY_WSTRING
+            if TupleLike_( c, udt ) orelse (instr( c.names->Spelling( c.types->NameOf( udt ) ), "<" ) > 0) then return false
+            if BaseOf_( c, udt ) <> TYPE_NONE then return false
+            dim as Symbol ptr zs = StructorOf_( c, udt, "cast" )
+            if (byAssign = false) andalso (zs <> nullptr) then
+                if zs->nextOverload <> SYMBOL_NONE then return false
+            end if
+            '' A CHARACTER POINTER IS NOT TEXT to an assignment; an initialiser takes it.
+            for guard as int32 = 0 to 255
+                if zs = nullptr then exit for
+                dim as TypeId zt = c.types->Unqualify( zs->type_ )
+                if c.types->Kind( zt ) = TK_REFERENCE then zt = c.types->Unqualify( c.types->Inner( zt ) )
+                if (c.types->Kind( zt ) = TK_POINTER) andalso (byAssign = false) then return false
+                if (c.types->Kind( zt ) = TK_BUILTIN) andalso IsStringyType_( c, zt ) then return false
+                zs = c.syms->SymbolAt( zs->nextOverload )
+            next
+            c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
+            return true
+        end select
+    end if
 
     dim as int32 target = 0
     if c.types->Kind( dst ) = TK_BUILTIN then

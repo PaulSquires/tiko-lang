@@ -583,6 +583,7 @@ sub CheckSelectCaseKinds_ ( byref c as Ctx, byval id as NodeId )
         c.ast->StmtOf( id )
     if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
     if c.ast->Kind( sp->b ) <> N_BLOCK then return
+    TextSubject_( c, sp )   '' boolcheck.tiko
     dim as TypeId st = c.info->TypeOf_( sp->a )
     if st = TYPE_NONE then return
     dim as TypeId su = c.types->Unqualify( st )
@@ -859,7 +860,7 @@ end function
 '' reaches (UnviableUserOp_, udtcastu.tiko) before these sweeps see the same node. Once per
 '' expression IN ONE INSTANTIATION: another instance's report of it is the engine's to fold in,
 '' naming that instance too (DiagnosticEngine.Repeats_).
-private sub Report0820_( byref c as Ctx, byval id as NodeId, byref opText as string )
+sub Report0820_( byref c as Ctx, byval id as NodeId, byref opText as string )
     for i as int32 = 0 to c.diags->pending.Count - 1
         if (c.diags->pending[i].id = TKO0820) andalso (c.diags->pending[i].range.first = c.ast->Loc( id )) andalso _
            (c.diags->pending[i].instFrame = c.diags->ActiveInst( )) then return
@@ -1483,7 +1484,7 @@ function OperatorTakesArg_ _
         if sp->a = NODE_NONE then return -1
         dim as TypeId pt = c.info->TypeOf_( sp->a )
         if pt = TYPE_NONE then return -1
-        if Tko.Check.ConversionCost( at, pt, *c.types ) < Tko.Check.CONV_NONE then return 1
+        if Tko.Check.SetConvCost( at, pt, *c.types ) < Tko.Check.CONV_NONE then return 1
         dim as TypeId pu = c.types->Unqualify( pt )
         if c.types->Kind( pu ) = TK_REFERENCE then pt = c.types->Inner( pu ) : pu = c.types->Unqualify( pt )
         if (c.types->Kind( pu ) = TK_UDT) andalso (c.types->IsConst( pt ) = false) then return -1

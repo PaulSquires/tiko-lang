@@ -414,6 +414,11 @@ sub CheckProcPtrArgs_ ( byref c as Ctx, byval id as NodeId )
             if Reported_( c, c.ast->Loc( warg ), TKO0698 ) = false then c.diags->Report( TKO0698, PointRange( c.ast->Loc( warg ) ) )
             return
         end if
+        '' ...and does not drop its pointee's const: 'q( @k )' let the callee write the constant k.
+        if PtrConstDropped_( c, ppt, c.info->TypeOf_( warg ) ) then
+            c.diags->Report( TKO0747, PointRange( c.ast->Loc( warg ) ) )
+            return
+        end if
     next
     dim as NodeId decl = NODE_NONE
     dim as boolean declAsked = false

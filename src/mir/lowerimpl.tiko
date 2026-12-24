@@ -1250,6 +1250,16 @@ end sub
 
 sub CallImplicitCopy_ _
     ( byref c as Ctx, byval t as Tko.TypeId, byref dst as MirValue, byref src as MirValue )
+    '' ...unless T declares its own, the one there is then: 'type<T>( d )' over a derived d named a
+    '' 'T::T(T const&)' nobody defines.
+    dim as Tko.SymbolId own = CopyCtorOf_( c, c.types->Unqualify( t ) )
+    if (own <> Tko.SYMBOL_NONE) andalso (dst.kind <> cast( uint8, MV_NONE )) andalso (src.kind <> cast( uint8, MV_NONE )) then
+        dim as containers.Array( of uint32 ) cargs
+        cargs.Push( cast( uint32, src.kind ) ) : cargs.Push( cast( uint32, src.id ) )
+        dim as MirValue cdst = dst
+        EmitStructorCall( c, own, -1, @cdst, @cargs )
+        exit sub
+    end if
     WantImplicit_( c, t, 3 )
     CallImplTwo_( c, ImplicitCopyName_( c, t ), dst, src )
 end sub

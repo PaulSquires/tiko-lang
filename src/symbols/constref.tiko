@@ -1,0 +1,48 @@
+'' constref.tiko -- A CONST PLACE GIVEN TO A 'byref' PARAMETER THAT IS NOT CONST: fbc's 181 (TKO0699).
+''
+'' THE OVERWRITTEN CONSTANT. A plain call was checked and the other calls were not, so with
+'' 'dim k as const long = 1' and a parameter 'byref x as long' that is written, each of these
+'' compiled and changed k. fbc 1.10.1 and 1.20 refuse every one, measured 2026-12-24:
+''
+''     T( k )    type<T>( k )    new T( k )    dim t as T = k    base( k )
+''     p( k ) through a procedure pointer, a field or an element that is one
+''     o.P = k    o.P( k ) = 1    t += k    t = k through 'let'    t[k]    t + k
+''
+'' The walk over all of those is bfaddr.tiko's, which has the same question to ask about a
+'' bitfield; a plain call is assigncheck.tiko's CheckArgConversions_. This is the rule itself.
+'' Whether the types agree does not matter: fbc refuses a const long for 'byref as double' too.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+#include once "symbols/memberconst.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' Is 'e' a place nobody may write? A CONST's or an enum's value is not a place: it is passed
+'' as a temporary, 'f( c1 )', and so are 'f( k + 0 )' and 'f( byval @k )'.
+function ConstPlace_( byref c as Ctx, byval e as NodeId ) as boolean
+    if e = NODE_NONE then return false
+    return Tko.MemberConst.PlaceConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, TextArg_( c, e ) )
+end function
+
+'' 'pt' is the type of a parameter already known to be BYREF, wrapped as a reference or not.
+function ConstToRef_( byref c as Ctx, byval pt as TypeId, byval arg as NodeId ) as boolean
+    if (pt = TYPE_NONE) orelse (arg = NODE_NONE) then return false
+    if c.types->Kind( c.types->Unqualify( pt ) ) = TK_REFERENCE then pt = c.types->Inner( c.types->Unqualify( pt ) )
+    if c.types->IsConst( pt ) then return false
+    return ConstPlace_( c, arg )
+end function
+
+'' ONCE for an argument, and not where the types were refused already.
+sub RefuseConstRef_( byref c as Ctx, byval loc as SourceLoc )
+    if Reported_( c, loc, TKO0698 ) orelse Reported_( c, loc, TKO0699 ) orelse Reported_( c, loc, TKO0632 ) then return
+    c.diags->Report( TKO0699, PointRange( loc ) )
+end sub
+
+end namespace

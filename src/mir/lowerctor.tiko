@@ -632,7 +632,7 @@ function LowerUserLetConv_ _
     end if
     '' A BYVAL STRING PARAMETER TAKES THE CALLER'S COPY -- ByvalStrCopyArg_ (lowercallarg.tiko).
     '' 'n = gs' over 'operator let( byval s as string )' handed the let 'gs' itself.
-    if (ulTook = false) andalso (ulByref = false) then ulTook = ByvalStrCopyArg_( c, pick, 0, value, av )
+    if ulTook = false then ulTook = iif( ulByref, NumByrefArg_( c, value, pt, av ), ByvalStrCopyArg_( c, pick, 0, value, av ) )
     if (ulTook = false) andalso (CtorArgValue_( c, value, pt, av ) = false) then
         '' ...A NARROW STRING RVALUE FOR 'byref as zstring' -- 'v = v & "def"' over a type that
         '' 'extends zstring' (manual udt/extendszstring1/2) -- passes its descriptor's

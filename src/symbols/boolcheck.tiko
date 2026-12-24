@@ -9,7 +9,7 @@
 ''     select case i : case b to 5    case is < b                when a bound is a boolean
 ''     select case *z : case b                                   error 24
 ''     select case b : case is = true    case *z                 fine
-''     select case zp[ 0 ] : case 97                             error 24, but not AS CONST
+''     select case zp[ 0 ] : case 97    case z[ 0 ], z a zstring * 8    error 24, but not AS CONST
 ''     select case x : case u, u a UDT with no cast that suits x  error 24
 ''
 '' 'cptr( byte, i )', and so for short, single, double and boolean, is a 'cast' with fbc's warning 27;
@@ -118,6 +118,30 @@ private function BcUdtBad_ ( byref c as Ctx, byval sText as boolean, byval su as
     if BcIsBool_( c, nt ) then return order orelse (c.types->Kind( su ) = TK_POINTER)
     return (c.types->Kind( su ) = TK_POINTER) andalso (c.types->Kind( nt ) = TK_BUILTIN) andalso ((c.types->BuiltinOf( nt ) = TY_SINGLE) orelse (c.types->BuiltinOf( nt ) = TY_DOUBLE))
 end function
+
+'' A CHARACTER OF A ZSTRING OR WSTRING VARIABLE IS THE TEXT FROM THERE ON as a SELECT's subject, as one
+'' read through a pointer is: over 'zstring * 8' "abc", 'select case z[ 0 ]' matches 'case "abc"' and
+'' not 'case "a"', and 'case 97' is error 24 (fbc 1.10.1 and 1.20, 2026-12-24). A string's s[ 0 ] is a
+'' number, and so are 't.z[ 0 ]', 'za( 0 )[ 0 ]', a 'byref as zstring' parameter's and z[ 0 ] under AS CONST. Retyped here, before anything judges or lowers the CASEs.
+sub TextSubject_ ( byref c as Ctx, byval sp as StmtPayload ptr )
+    if cast( TokenKind, sp->op ) = KW_CONST then return
+    dim as NodeId x = Unparen3_( c, sp->a )
+    if (x = NODE_NONE) orelse (c.ast->Kind( x ) <> N_INDEX) then return
+    dim as NodeId tg = c.ast->ListOf( x )->target
+    if tg = NODE_NONE then return
+    if c.ast->Kind( tg ) <> N_IDENT then return
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( tg ) )
+    if (s = nullptr) orelse (s->kind = cast( uint8, SYM_FIELD )) then return
+    dim as TypeId t = c.types->Unqualify( c.info->TypeOf_( tg ) )
+    if (t = TYPE_NONE) orelse (c.types->Kind( t ) <> TK_ARRAY) then return
+    t = c.types->Unqualify( c.types->Inner( t ) )
+    if (t = TYPE_NONE) orelse (c.types->Kind( t ) <> TK_BUILTIN) then return
+    select case c.types->BuiltinOf( t )
+    case TY_ZSTRING, TY_WSTRING
+        c.info->SetType( x, t )
+        c.info->SetType( sp->a, t )
+    end select
+end sub
 
 '' A NUMBER BESIDE A CHARACTER READ THROUGH A POINTER, 'select case zp[ 0 ] : case 97': text to fbc, so
 '' error 24, where it matched nothing here. 'case zp[ 0 ]' over a number, and AS CONST, are fine.

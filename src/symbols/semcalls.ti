@@ -393,6 +393,14 @@ declare sub RecordChosenOverloads_( byref c as Ctx )
 declare sub RecordPropertyStores_( byref c as Ctx )
 declare sub CheckPropertyUses_( byref c as Ctx )
 declare sub CheckBitfieldAddresses_( byref c as Ctx )   '' bfaddr.tiko
+declare function PtrConstDropped_( byref c as Ctx, byval dst as TypeId, byval src as TypeId ) as boolean   '' assigncheck.tiko
+declare sub Report0820_( byref c as Ctx, byval id as NodeId, byref opText as string )              '' proccheck.tiko
+declare sub CheckCastOperand_( byref c as Ctx, byval id as NodeId, byval k as NodeKind )          '' udtoperand.tiko
+declare function CastsOnlyToEnum_( byref c as Ctx, byval t as TypeId ) as boolean
+declare sub TextSubject_( byref c as Ctx, byval sp as StmtPayload ptr )                             '' boolcheck.tiko
+declare function ConstPlace_( byref c as Ctx, byval e as NodeId ) as boolean                       '' constref.tiko
+declare function ConstToRef_( byref c as Ctx, byval pt as TypeId, byval arg as NodeId ) as boolean
+declare sub RefuseConstRef_( byref c as Ctx, byval loc as SourceLoc )
 declare sub CheckMeasuredProcs_( byref c as Ctx )   '' sizeoperand.tiko
 declare sub BindExprCallees_( byref c as Ctx )   '' ptrcallsym.tiko
 declare function ByvalOutput_ ( byref c as Ctx, byval n as NodeId ) as boolean   '' byrefcheck.tiko

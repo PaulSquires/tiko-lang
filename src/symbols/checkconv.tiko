@@ -4,6 +4,19 @@
 '' place, so nothing about the compile order changes. Nothing in it changed in the
 '' move.
 
+'' A CONSTRUCTOR SET, AND EVERY OPERATOR, IS A SET TO ITS ENUM PARAMETERS even alone: with one
+'' 'operator let( byval x as E )' or '+( T, E )', 't = 1' is 181 and 't + 1' 20 (fbc 1.10.1 and 1.20,
+'' 2026-12-24). 'T( 1 )' over a lone constructor is taken, and refused beside a second (99).
+function SetConvCost _
+    ( byval from_ as Tko.TypeId, byval to_ as Tko.TypeId, byref types as Tko.TypeContext ) as int32
+    dim as Tko.TypeId t = types.Unqualify( to_ )
+    if t <> Tko.TYPE_NONE then
+        if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+        if types.Kind( t ) = Tko.TK_ENUM then return ConversionCost( from_, to_, types, true )
+    end if
+    return ConversionCost( from_, to_, types )
+end function
+
 function ConversionCost _
     ( byval from_ as Tko.TypeId, byval to_ as Tko.TypeId, _
       byref types as Tko.TypeContext, _
@@ -173,6 +186,9 @@ function ConversionCost _
     '' overload/simple.bas is seven of them.
     dim as boolean fromEnum = (types.Kind( from_ ) = Tko.TK_ENUM)
     dim as boolean toEnum   = (types.Kind( to_ ) = Tko.TK_ENUM)
+    '' ...AND NOT AT ALL IN AN OVERLOAD SET: only the enum itself reaches it -- 'f( 1 )', 'f( "a" )' and
+    '' another enum over two 'byval as E' overloads are each 99 (fbc 1.10.1 and 1.20, 2026-12-24).
+    if toEnum andalso overloaded then return CONV_NONE
     if fromEnum then from_ = types.Builtin( Tko.TY_INTEGER )
     if toEnum then to_ = types.Builtin( Tko.TY_INTEGER )
     if from_ = to_ then

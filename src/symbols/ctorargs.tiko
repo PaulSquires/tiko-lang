@@ -470,6 +470,13 @@ private function CtorSetRefused_ _
                 if psp->b = NODE_NONE then fits = false
             else
                 dim as int32 fit = InitArgFit_( c, t, prm, cast( NodeId, c.ast->ChildSlot( first + np ) ) )
+                '' An ENUM parameter takes only that enum in a set: 'T( 1 )' is 99 (checkconv.tiko SetConvCost).
+                dim as TypeId ept = ValueType_( c, c.info->TypeOf_( psp->a ) )
+                if (ept <> TYPE_NONE) andalso (c.types->Kind( ept ) = TK_ENUM) andalso (fit = 0) then
+                    dim as TypeId eat = ValueType_( c, c.info->TypeOf_( cast( NodeId, c.ast->ChildSlot( first + np ) ) ) )
+                    if eat = TYPE_NONE then return false
+                    if (c.types->Kind( eat ) <> TK_UDT) andalso (Tko.Check.SetConvCost( eat, ept, *c.types ) >= Tko.Check.CONV_NONE) then fit = 1
+                end if
                 if fit = -1 then return false
                 if fit = 1 then fits = false
             end if
@@ -608,10 +615,10 @@ private function BuiltType_ ( byref c as Ctx, byval id as NodeId ) as TypeId
     return TYPE_NONE
 end function
 
-'' ...noted for 'base( ... )' while the walk is in its constructor.
+'' ...noted for 'base( ... )' while the walk is in its constructor: bfaddr.tiko judges its arguments.
 private sub NoteBaseCall_ ( byref c as Ctx, byval id as NodeId )
     dim as ListPayload ptr lp = c.ast->ListOf( id )
-    if (c.curProc = NODE_NONE) orelse (c.ast->Kind( lp->target ) <> N_IDENT) orelse (HasElided_( c, lp->first, lp->count ) = false) then return
+    if (c.curProc = NODE_NONE) orelse (c.ast->Kind( lp->target ) <> N_IDENT) orelse (lp->count = 0) then return
     if c.ast->StmtOf( c.curProc )->op <> cast( uint16, KW_CONSTRUCTOR ) then return
     dim as string w = lcase( c.names->Spelling( c.ast->IdentOf( lp->target )->name ) )
     if (w <> "base") andalso (w <> "constructor") then return
@@ -749,17 +756,17 @@ sub TypeLitCtorArgs_ ( byref c as Ctx, byval n as NodeId, byval t as TypeId )
     CtorArgWarns_( c, n, t, first, count )   '' initwarn.tiko
 end sub
 
-'' AN OVERLOADED SET NONE OF WHOSE CONSTRUCTORS TAKES A POINTER GIVEN: 'T( @x )' over a long and a
+'' AN OVERLOADED SET NONE OF WHOSE CONSTRUCTORS TAKES WHAT IS GIVEN: 'T( @x )' over a long and a
 '' string. fbc's 99; 'new T( @x )' stored the address and 'T( @x )' stopped on TKO0994.
 private function CtorCallRefused_ ( byref c as Ctx, byval id as NodeId, byval t as TypeId, byval first as int32, byval count as int32 ) as boolean
     dim as boolean ptrArg = false
     for i as int32 = 0 to count - 1
         dim as TypeId at = ValueType_( c, c.info->TypeOf_( cast( NodeId, c.ast->ChildSlot( first + i ) ) ) )
-        if at <> TYPE_NONE then ptrArg = ptrArg orelse (c.types->Kind( at ) = TK_POINTER)
+        if at <> TYPE_NONE then ptrArg = ptrArg orelse (c.types->Kind( at ) = TK_POINTER) orelse (c.types->Kind( at ) = TK_BUILTIN) orelse (c.types->Kind( at ) = TK_ENUM)
     next
     if (ptrArg = false) orelse Reported_( c, c.ast->Loc( id ), TKO0660 ) orelse Tko.IsSumPlacement( *c.ast, *c.names, id ) then return false
     if CtorSetRefused_( c, ValueType_( c, t ), first, count ) = false then return false
-    if Reported_( c, c.ast->Loc( id ), TKO0632 ) = false then c.diags->Report( TKO0632, PointRange( c.ast->Loc( id ) ), c.types->Name( ValueType_( c, t ) ) & ".constructor" )
+    if Reported_( c, c.ast->Loc( id ), TKO0632 ) = false then GenTextReport_( c, TKO0632, id, c.types->Name( ValueType_( c, t ) ) & ".constructor" )
     return true
 end function
 

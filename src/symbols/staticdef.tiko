@@ -183,10 +183,9 @@ private function MathArgIsNumber_ _
             if cs = nullptr then exit for
             dim as TypeId rt = c.types->Unqualify( cs->type_ )
             if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
-            if c.types->Kind( rt ) = TK_ENUM then return true
-            if c.types->Kind( rt ) = TK_BUILTIN then
+            if c.types->Kind( rt ) = TK_BUILTIN then       '' not an enum, nor a boolean: 24, 2026-12-24
                 select case c.types->BuiltinOf( rt )
-                case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_VOID
+                case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_VOID, TY_BOOLEAN
                 case else
                     return true
                 end select
@@ -407,6 +406,7 @@ sub CheckConvIntrinsic_ ( byref c as Ctx, byval id as NodeId )
             c.diags->Report( TKO0890, PointRange( c.ast->Loc( id ) ), nm, c.types->Name( c.types->Unqualify( bt ) ) )
             return
         end if
+        CheckUdtExactCast_( c, id, barg, TY_BOOLEAN, nm )      '' 'cbool( t )', t with no cast to boolean: 20
     end if
     if want = TY_NONE then
         CheckMathIntrinsic_( c, id, lp, nm )

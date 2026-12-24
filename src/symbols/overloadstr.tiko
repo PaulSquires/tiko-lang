@@ -274,7 +274,6 @@ private function ByrefConstRefused_ _
 
     if (prm = Tko.NODE_NONE) orelse (pt = Tko.TYPE_NONE) then return false
     if (c.ast->Flags( prm ) and Tko.NF_BYREF) = 0 then return false
-    if c.types->IsConst( at2 ) = false then return false
     if c.types->IsConst( pt ) then return false
     '' ...EXCEPT A CONST STRING TO 'byref as zstring': fbc asks CONST only of a SAME-type
     '' match, so it scores this one, chooses it -- over byval string, zstring ptr and wstring
@@ -288,7 +287,9 @@ private function ByrefConstRefused_ _
     end if
     '' A NUMERIC LVALUE OF ANOTHER TYPE stays viable: fbc scores it, chooses it and then
     '' refuses it (58) -- DecideByrefNumArgs_, checkdecide.tiko.
-    return IsLvalueShape_( c, an3 ) andalso (strToZ = false)
+    if strToZ then return false
+    if c.types->IsConst( at2 ) andalso IsLvalueShape_( c, an3 ) then return true
+    return Tko.MemberConst.PlaceConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, an3 )
 end function
 
 '' The cost of argument 'an6' of type 'at2' at parameter 'prm' of type 'pt', or CONV_NONE.

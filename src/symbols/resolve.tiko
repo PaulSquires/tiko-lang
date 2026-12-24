@@ -308,7 +308,7 @@ sub WalkExpr _
             end if
         end if
         if sid <> Tko.SYMBOL_NONE then
-            c.info->SetRef( id, sid )
+            c.info->SetRef( id, sid ) : if c.syms->SymbolAt( sid )->kind = cast( uint8, Tko.SYM_FIELD ) then c.info->SetScope( id, scope_ )   '' memberconst.tiko asks
             c.st->references += 1
             '' __FUNCTION__ types PER USE -- 'zstring * n' where n is the length of the
             '' enclosing procedure's name -- so it is settled here, where the scope is
@@ -345,7 +345,7 @@ sub WalkExpr _
             '' Check's own FieldOf_ has walked that chain since inheritance landed --
             '' which is why 'x.v' worked the whole time and 'v' did not. Every
             '' unqualified read, write and '@' of an inherited field declined.
-            c.info->SetRef( id, sid )
+            c.info->SetRef( id, sid ) : if c.syms->SymbolAt( sid )->kind = cast( uint8, Tko.SYM_FIELD ) then c.info->SetScope( id, scope_ )
             c.st->references += 1
         elseif TypeNamedInExpr_( c, nm ) <> Tko.TYPE_NONE then
             '' A TYPE PARAMETER NAMED IN EXPRESSION POSITION, inside a generic being

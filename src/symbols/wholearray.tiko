@@ -187,6 +187,9 @@ sub CheckWholeArrays_ ( byref c as Ctx )
             next
         case N_IF_BRANCH, N_WHILE, N_SELECT
             WaValue_( c, id, c.ast->StmtOf( id )->a )
+        case N_DO                                   '' 'do until arr( )': before the body, and after it
+            WaValue_( c, id, c.ast->StmtOf( id )->a )
+            WaValue_( c, id, c.ast->StmtOf( id )->c )
         case N_CASE
             for j as int32 = 0 to c.ast->StmtOf( id )->count - 1
                 WaValue_( c, id, c.ast->ChildAt( c.ast->StmtOf( id )->first, j ) )

@@ -1,0 +1,17 @@
+'' RUN: 'this' given to a constructor is the object, in every form. fbc 1.10.1 and 1.20 print this.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/this-value.bas -o tests/codegen/thisvalue.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/thisvalue.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: dim 6
+'' EXPECT-RUN-OUT: call 6
+'' EXPECT-RUN-OUT: type 6
+'' EXPECT-RUN-OUT: new 6
+'' EXPECT-RUN-OUT: H 5
+'' EXPECT-RUN-OUT: H3 15
+'' EXPECT-RUN-OUT: arr 5 10
+'' EXPECT-RUN-OUT: tmp 6 5
+'' EXPECT-RUN-OUT: ret 6
+'' EXPECT-RUN-OUT: newcast 9

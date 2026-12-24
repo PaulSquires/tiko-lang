@@ -9,19 +9,86 @@
 
 namespace Tko.MemberConst
 
+'' Is node 'n' -- 'this', 'base' or a field by its bare name -- inside a method declared CONST? Resolve
+'' notes a field's scope; 'this' is a parameter, so its own scope is the procedure's.
+private function InConstMethod_ _
+    ( byref ast as AstArena, byref syms as SymbolTable, byref info as SemanticInfo, byval n as NodeId ) as boolean
+    dim as ScopeId sc = info.ScopeOf( n )
+    dim as Symbol ptr ns = syms.SymbolAt( info.RefOf( n ) )
+    if (ns <> nullptr) andalso (ns->kind = cast( uint8, SYM_PARAMETER )) then sc = ns->parent
+    for guard as int32 = 0 to 1023
+        dim as SymScope ptr sp = syms.ScopeAt( sc )
+        if (sc = SCOPE_NONE) orelse (sp = nullptr) then return false
+        if sp->kind = cast( uint8, SCOPEK_PROC ) then
+            dim as Symbol ptr ps = syms.SymbolAt( sp->owner )
+            if ps = nullptr then return false
+            dim as NodeId pn = cast( NodeId, ps->payload )
+            if (pn = NODE_NONE) orelse (ast.Kind( pn ) <> N_PROC) then return false
+            return ((ast.StmtOf( pn )->extra and PF_CONST) <> 0)
+        end if
+        sc = sp->parent
+    next
+    return false
+end function
+
+'' 'this' or 'base', the receiver. Not a parameter that only has the name: a method's is a pointer.
+private function IsReceiver_ _
+    ( byref ast as AstArena, byref syms as SymbolTable, byref types as TypeContext, byref info as SemanticInfo, _
+      byref names as Interner, byval n as NodeId ) as boolean
+    if (n = NODE_NONE) orelse (ast.Kind( n ) <> N_IDENT) then return false
+    select case lcase( names.Spelling( ast.IdentOf( n )->name ) )
+    case "base"
+        return true
+    case "this"
+        dim as Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
+        if (s = nullptr) orelse (s->type_ = TYPE_NONE) then return false
+        return (types.Kind( s->type_ ) = TK_POINTER)
+    end select
+    return false
+end function
+
 '' The chain is walked one FIELD at a time: a '.' asks its object, a '->' its pointee.
 function OfConst _
     ( byref ast as AstArena, byref syms as SymbolTable, byref types as TypeContext, _
-      byref info as SemanticInfo, byval m as NodeId ) as boolean
+      byref info as SemanticInfo, byref names as Interner, byval m as NodeId ) as boolean
 
     for guard as int32 = 0 to 31
-        if (m = NODE_NONE) orelse (ast.Kind( m ) <> N_MEMBER) then return false
+        if m = NODE_NONE then return false
+        select case ast.Kind( m )
+        case N_MEMBER
+        case N_PAREN
+            if ast.ListOf( m )->count <> 1 then return false
+            m = ast.ChildAt( ast.ListOf( m )->first, 0 )
+            continue for
+        case N_DEREF                              '' 'this' as a value (thisvalue.tiko)
+            if IsReceiver_( ast, syms, types, info, names, ast.UnaryOf( m )->operand ) = false then return false
+            return InConstMethod_( ast, syms, info, ast.UnaryOf( m )->operand )
+        case N_CALL                               '' an element of a field that is an array
+            dim as NodeId tg = ast.ListOf( m )->target
+            if (tg = NODE_NONE) orelse (ast.ListOf( m )->count = 0) then return false
+            dim as TypeId tt = info.TypeOf_( tg )
+            if tt = TYPE_NONE then return false
+            tt = types.Unqualify( tt )
+            if (types.Kind( tt ) <> TK_ARRAY) andalso (types.IsDynArray( tt ) = false) then return false
+            m = tg
+            continue for
+        case N_IDENT                              '' a field by its bare name
+            dim as Symbol ptr bs = syms.SymbolAt( info.RefOf( m ) )
+            if (bs = nullptr) orelse (bs->kind <> cast( uint8, SYM_FIELD )) then return false
+            if (bs->flags and SYMF_STATIC) <> 0 then return false
+            return types.IsConst( bs->type_ ) orelse InConstMethod_( ast, syms, info, m )
+        case else
+            return false
+        end select
         dim as Symbol ptr fs = syms.SymbolAt( info.RefOf( m ) )
         if (fs = nullptr) orelse (fs->kind <> cast( uint8, SYM_FIELD )) then return false
         if (fs->flags and SYMF_STATIC) <> 0 then return false
         if types.IsConst( fs->type_ ) then return true
         dim as NodeId lhs = ast.BinaryOf( m )->lhs
         if lhs = NODE_NONE then return false
+        if ((ast.Flags( m ) and NF_ARROW) = 0) andalso IsReceiver_( ast, syms, types, info, names, lhs ) then
+            return InConstMethod_( ast, syms, info, lhs )
+        end if
         dim as TypeId lt = info.TypeOf_( lhs )
         if lt = TYPE_NONE then return false
         if types.Kind( types.Unqualify( lt ) ) = TK_REFERENCE then lt = types.Inner( types.Unqualify( lt ) )
@@ -33,6 +100,43 @@ function OfConst _
         m = lhs
     next
     return false
+end function
+
+function PlaceConst _
+    ( byref ast as AstArena, byref syms as SymbolTable, byref types as TypeContext, _
+      byref info as SemanticInfo, byref names as Interner, byval m as NodeId ) as boolean
+
+    for guard as int32 = 0 to 31
+        if m = NODE_NONE then return false
+        if (ast.Kind( m ) <> N_PAREN) orelse (ast.ListOf( m )->count <> 1) then exit for
+        m = ast.ChildAt( ast.ListOf( m )->first, 0 )
+    next
+    select case ast.Kind( m )
+    case N_IDENT, N_MEMBER
+        dim as SymbolId sid = info.RefOf( m )
+        if (sid = SYMBOL_NONE) andalso (ast.Kind( m ) = N_MEMBER) then sid = info.RefOf( ast.BinaryOf( m )->rhs )
+        dim as Symbol ptr s = syms.SymbolAt( sid )
+        if s = nullptr then return false
+        '' A CONSTANT has no place: its value goes to a temporary.
+        if (s->kind = cast( uint8, SYM_CONSTANT )) orelse (s->kind = cast( uint8, SYM_ENUMCONST )) then return false
+    case N_INDEX, N_DEREF
+    case N_CALL
+        '' An element, or a function's result; not a builtin's.
+        dim as NodeId tg = ast.ListOf( m )->target
+        if (tg = NODE_NONE) orelse ((ast.Kind( tg ) = N_IDENT) andalso (info.RefOf( tg ) = SYMBOL_NONE)) then return false
+    case else
+        return false
+    end select
+    dim as TypeId t = info.TypeOf_( m )
+    if t = TYPE_NONE then return false
+    if types.Kind( t ) = TK_REFERENCE then t = types.Inner( t )
+    if types.IsConst( t ) then return true
+    '' 'const string * 8' and an array of const elements.
+    dim as TypeId u = types.Unqualify( t )
+    if types.Kind( u ) = TK_ARRAY then
+        if types.IsConst( types.Inner( u ) ) then return true
+    end if
+    return OfConst( ast, syms, types, info, names, m )
 end function
 
 end namespace

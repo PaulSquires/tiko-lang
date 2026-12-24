@@ -89,11 +89,12 @@ end function
 '' belongs to the value being copied and is not part of the question -- and the first
 '' level where the source is const and the destination is not is the error. A differing
 '' pointee TYPE is somebody else's rule (TKO0686); only constness is judged here.
-private function ConstDropped_ _
+function PtrConstDropped_ _
     ( byref c as Ctx, byval dst as TypeId, byval src as TypeId ) as boolean
 
     if (dst = TYPE_NONE) orelse (src = TYPE_NONE) then return false
     dim as TypeId d = c.types->Unqualify( dst )
+    if c.types->Kind( d ) = TK_REFERENCE then d = c.types->Unqualify( c.types->Inner( d ) )
     dim as TypeId s = c.types->Unqualify( src )
     dim as int32 guard = 0
     while guard < 32
@@ -258,7 +259,7 @@ sub CheckPtrAssign_ _
             end if
         end if
     end if
-    if ConstDropped_( c, lt, rt ) then
+    if PtrConstDropped_( c, lt, rt ) then
         c.diags->Report( TKO0747, PointRange( c.ast->Loc( id ) ) )
         return
     end if
@@ -288,7 +289,7 @@ sub CheckPtrInit_ ( byref c as Ctx, byval id as NodeId )
     if (lt = TYPE_NONE) orelse (rt = TYPE_NONE) then return
     if TypeLitTextBad_( c, lt, ip->b, true ) then return  '' tupleconv.tiko (T30)
     if TupleConvBad_( c, lt, ip->b, 0 ) then return  '' tupleconv.tiko
-    if ConstDropped_( c, lt, rt ) then
+    if PtrConstDropped_( c, lt, rt ) then
         c.diags->Report( TKO0747, PointRange( c.ast->Loc( id ) ) )
         return
     end if
@@ -671,7 +672,7 @@ sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
             ((c.ast->Flags( prm ) and NF_BYVAL_WRITTEN) <> 0)
         '' AN ARGUMENT IS AN ASSIGNMENT: 'c( @pp )' over 'byval x as integer ptr' with a
         '' 'const integer pp' hands over a 'const integer ptr' and is fbc's 181 too.
-        if ConstDropped_( c, pt, at ) then
+        if PtrConstDropped_( c, pt, at ) then
             c.diags->Report( TKO0747, PointRange( c.ast->Loc( arg ) ) )
             return
         end if
@@ -762,21 +763,22 @@ sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
         dim as boolean lvalueArg = false
         dim as NodeId plc = TextArg_( c, arg )            '' 'str( s )' is s
         select case c.ast->Kind( plc )
-        case N_IDENT, N_MEMBER, N_INDEX, N_DEREF : lvalueArg = true
+        case N_IDENT, N_MEMBER, N_INDEX, N_DEREF, N_CALL : lvalueArg = true
         end select
         if (byvalWritten = false) andalso lvalueArg then
             '' ...A MEMBER OF A CONST OBJECT TOO, 'F( t.a )' over 'byref t as const T': fbc's 181
             '' (fbc-modern 1.20, 2026-10-25); tiko compiled it and wrote through (TS-001's gap).
-            dim as boolean constArg = c.types->IsConst( at )
+            '' ...and an element, an enum, a BYREF AS CONST result, a const method's own fields.
+            dim as boolean constArg = c.types->IsConst( at ) andalso (c.ast->Kind( plc ) <> N_CALL)
             if plc <> arg then constArg = ConstOut_( c, plc )
-            if (constArg = false) andalso (c.ast->Kind( plc ) = N_MEMBER) then constArg = Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, plc )
+            if constArg = false then constArg = ConstPlace_( c, plc )
             if (bound <> id) andalso (plc <> arg) andalso (c.ast->Kind( plc ) = N_IDENT) then constArg = false   '' 'f str( s )': constout.tiko's
             if constArg andalso (c.types->IsConst( pt ) = false) then
                 '' A POINTER COUNTS TOO: 'f( r )' over 'byref l as any ptr' with an 'any
                 '' const ptr' argument binds the reference to a const pointer and drops
                 '' its const -- fbc's 181, measured.
                 dim as TypeKind pk = c.types->Kind( pu )
-                if (pk = TK_UDT) orelse (pk = TK_BUILTIN) orelse (pk = TK_POINTER) then
+                if (pk = TK_UDT) orelse (pk = TK_BUILTIN) orelse (pk = TK_POINTER) orelse (pk = TK_ENUM) then
                     c.diags->Report( TKO0699, PointRange( c.ast->Loc( arg ) ) )
                     return
                 end if
