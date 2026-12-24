@@ -33,3 +33,17 @@ type C extends P
     declare function ok4( ) byref as B override
     declare function ok5( ) byref as A ptr override
 end type
+'' An enum and the integer it is stored as are accepted, by reference and by value.
+enum E1
+    x1
+end enum
+type Q extends object
+    declare virtual function ok6( ) byref as integer
+    declare virtual function ok7( ) byref as E1
+    declare virtual function ok8( ) as integer
+end type
+type R extends Q
+    declare function ok6( ) byref as E1 override
+    declare function ok7( ) byref as integer override
+    declare function ok8( ) as E1 override
+end type

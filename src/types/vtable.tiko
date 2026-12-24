@@ -262,6 +262,14 @@ private function ReturnCompatible_ _
     end if
     '' Anything that is not a plain builtin -- a pointer, a UDT, an array -- must be the
     '' SAME type: 'integer ptr' against 'byte ptr' is error 225.
+    '' An ENUM beside a number is the integer it is stored as: fbc takes either over the other.
+    dim as boolean ea = (types.Kind( a ) = TK_ENUM)
+    if ea <> (types.Kind( b ) = TK_ENUM) then
+        dim as TypeId o = iif( ea, b, a )
+        if types.Kind( o ) <> TK_BUILTIN then return false
+        if BuiltinIsFloat_( types.BuiltinOf( o ) ) orelse BuiltinIsStringy_( types.BuiltinOf( o ) ) then return false
+        return types.Layout( a ).size = types.Layout( b ).size
+    end if
     if types.Kind( a ) <> TK_BUILTIN then return false
     if types.Kind( b ) <> TK_BUILTIN then return false
     dim as BuiltinType ba = types.BuiltinOf( a )
