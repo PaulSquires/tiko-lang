@@ -200,6 +200,7 @@ private async function SDrain_( byval c as AConn_ ptr ) as int32
         dim as Array( of ubyte ) b              '' empty: Read makes it 64 KiB
         dim as aio.BufResult r = await c->tcp.Read( move( b ) )
         if r.IsOk( ) = false orelse r.Value( ).Count( ) = 0 then return 0
+        await async.Yield( )                    '' a read with data ready does not suspend: let the time limit run
     loop
 end function
 
