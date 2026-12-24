@@ -565,10 +565,10 @@ private function UserBinaryOp_ _
                     '' UserConvCost_, and still decline.
                     dim as int32 total = CONV_NONE
                     if np = 2 then
-                        dim as int32 c0 = ConversionCost( lt, p0, *c.types )
+                        dim as int32 c0 = SetConvCost( lt, p0, *c.types )
                         dim as boolean u0 = (c0 >= CONV_NONE)
                         if u0 then c0 = UserConvCost_( c, lt, p0 )
-                        dim as int32 c1 = ConversionCost( rt, p1, *c.types )
+                        dim as int32 c1 = SetConvCost( rt, p1, *c.types )
                         dim as boolean u1 = (c1 >= CONV_NONE)
                         if u1 then c1 = UserConvCost_( c, rt, p1 )
                         '' ONE OPERAND HAS TO BE THE OPERATOR'S OWN TYPE ALREADY. A global
@@ -607,7 +607,7 @@ private function UserBinaryOp_ _
                             if osc->kind = cast( uint8, Tko.SCOPEK_TYPE ) then
                                 '' The receiver is the LEFT operand and is not costed:
                                 '' fbc only considers a member operator for its own type.
-                                dim as int32 c1 = ConversionCost( rt, p0, *c.types )
+                                dim as int32 c1 = SetConvCost( rt, p0, *c.types )
                                 if c1 >= CONV_NONE then c1 = UserConvCost_( c, rt, p0 )
                                 if c1 < CONV_NONE then total = c1
                             end if
@@ -906,7 +906,7 @@ private function ResolveCall_ _
                     '' against a parameter that must be written.
                     if ai >= argT.Count then exit for
                     dim as Tko.TypeId at2 = cast( Tko.TypeId, argT[ai] )
-                    if (at2 <> Tko.TYPE_NONE) andalso (ai < argCount) andalso (c.types->IsConst( at2 ) = false) andalso Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, cast( Tko.NodeId, c.ast->ChildSlot( argFirst + ai ) ) ) then at2 = c.types->Qualify( at2, Tko.TF_CONST )   '' A CONST OBJECT'S FIELD costs as const, as in fbc: 'f( ck.name )' binds 'byref as const string' over 'byref as string' and 'const zstring ptr' (memberconst.ti)
+                    if (at2 <> Tko.TYPE_NONE) andalso (ai < argCount) andalso (c.types->IsConst( at2 ) = false) andalso Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, cast( Tko.NodeId, c.ast->ChildSlot( argFirst + ai ) ) ) then at2 = c.types->Qualify( at2, Tko.TF_CONST )   '' A CONST OBJECT'S FIELD costs as const, as in fbc: 'f( ck.name )' binds 'byref as const string' over 'byref as string' and 'const zstring ptr' (memberconst.ti)
                     refA = Tko.TYPE_NONE : refP = Tko.TYPE_NONE
                     if at2 = Tko.TYPE_NONE then
                         if sp2->b = Tko.NODE_NONE then
@@ -1132,7 +1132,7 @@ private function ResolveCall_ _
                 end if
                 dim as Tko.TypeId a2u = c.types->Unqualify( a2t )
                 dim as Tko.TypeKind a2k = c.types->Kind( a2u )
-                if cbool( a2k <> Tko.TK_BUILTIN ) andalso cbool( a2k <> Tko.TK_POINTER ) andalso (UdtArgInert_( c, a2u, callee ) = false) andalso (refusalsTrusted = false) then
+                if cbool( a2k <> Tko.TK_BUILTIN ) andalso cbool( a2k <> Tko.TK_POINTER ) andalso cbool( a2k <> Tko.TK_ENUM ) andalso (FixedStringElem( a2u, *c.types ) = Tko.TYPE_NONE) andalso (UdtArgInert_( c, a2u, callee ) = false) andalso (refusalsTrusted = false) then
                     allTyped = false
                     exit for
                 end if

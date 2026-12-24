@@ -919,6 +919,18 @@ function LowerShortCircuit _
         (cast( Tko.TokenKind, bp->op ) = Tko.KW_ANDALSO), mt )
 end function
 
+'' An operand of ANDALSO / ORELSE. A UDT is its 'operator cast', as in a condition: the whole object
+'' was loaded and compared with 0, which clang refuses.
+private function LowerTruthOperand_ ( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
+    dim as Tko.TypeId t = c.info->TypeOf_( e )
+    if t <> Tko.TYPE_NONE then
+        t = c.types->Unqualify( t )
+        if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+        if c.types->Kind( t ) = Tko.TK_UDT then return LowerCondition( c, e )
+    end if
+    return LowerExpr( c, e )
+end function
+
 '' ...from its PIECES, because 'i andalso= e' is the same construct with no binary
 '' node to hand over: the target is the left operand and the statement stores the
 '' result back into it.
@@ -950,7 +962,7 @@ function LowerShortCircuitParts_ _
     dst.ty = cast( uint8, MT_PTR )
     dst.id = slot
 
-    dim as MirValue l = LowerExpr( c, lhsE )
+    dim as MirValue l = LowerTruthOperand_( c, lhsE )
     if l.kind = cast( uint8, MV_NONE ) then return v
 
     dim as int32 rhsB = NewBlock( c, "sc.rhs" )
@@ -973,7 +985,7 @@ function LowerShortCircuitParts_ _
     dim as int32 rmark = c.udtTemps.Count
     dim as int32 rsmark = c.strTemps.Count
     dim as int32 rwmark = c.wstrTemps.Count
-    dim as MirValue r = LowerExpr( c, rhsE )
+    dim as MirValue r = LowerTruthOperand_( c, rhsE )
     if r.kind <> cast( uint8, MV_NONE ) then
         '' NORMALISED, and it is not optional: measured, fbc writes
         '' 'TMP = -( (int64)vr != 0 )' for the taken side whatever the operand was.

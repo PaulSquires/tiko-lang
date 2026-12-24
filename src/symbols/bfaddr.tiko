@@ -29,6 +29,7 @@
 #include once "diag/diagids.ti"
 #include once "symbols/check.ti"
 #include once "types/udtlayout.ti"
+#include once "symbols/sumshape.ti"
 
 namespace Tko.Sem
 
@@ -61,10 +62,15 @@ function Reported_( byref c as Ctx, byval loc as SourceLoc, byval id as DiagId )
 end function
 
 '' One report per argument. A parameter of another type is TKO0698 already, at the same place.
-private sub RefuseByref_( byref c as Ctx, byval arg as NodeId, byval at as NodeId )
+'' 'pt' is the parameter's type: a CONST place is refused here too, by constref.tiko.
+private sub RefuseByref_( byref c as Ctx, byval arg as NodeId, byval at as NodeId, byval pt as TypeId )
     dim as Symbol ptr f = BitfieldNamed_( c, arg )
-    if f = nullptr then return
     dim as SourceLoc loc = c.ast->Loc( at )
+    if f = nullptr then
+        '' 'f str( ks )' is reported at ks already (constout.tiko).
+        if ConstToRef_( c, pt, arg ) andalso (Reported_( c, c.ast->Loc( TextArg_( c, arg ) ), TKO0699 ) = false) then RefuseConstRef_( c, loc )
+        return
+    end if
     if Reported_( c, loc, TKO0698 ) orelse Reported_( c, loc, TKO0753 ) then return
     c.diags->Report( TKO0753, PointRange( loc ), c.names->Spelling( f->name ) )
 end sub
@@ -74,6 +80,12 @@ private sub RefuseAddress_( byref c as Ctx, byval opnd as NodeId, byref what as 
     if f = nullptr then return
     c.diags->Report( TKO1414, PointRange( c.ast->Loc( opnd ) ), c.names->Spelling( f->name ), what )
 end sub
+
+private function ParamType_( byref c as Ctx, byval prm as NodeId ) as TypeId
+    dim as NodeId te = c.ast->StmtOf( prm )->a
+    if te = NODE_NONE then return TYPE_NONE
+    return c.info->TypeOf_( te )
+end function
 
 '' The declaration of a procedure that has one set of parameters, or NODE_NONE.
 private function CalleeDecl_( byref c as Ctx, byval sid as SymbolId ) as NodeId
@@ -147,13 +159,13 @@ private sub JudgeArgs_ _
         ai += 1
         if (pfl and NF_ARRAY) <> 0 then continue for
         if arg = NODE_NONE then
-            if (prp->b <> NODE_NONE) andalso ((pfl and NF_BYREF) <> 0) then RefuseByref_( c, prp->b, call_ )
+            if (prp->b <> NODE_NONE) andalso ((pfl and NF_BYREF) <> 0) then RefuseByref_( c, prp->b, call_, ParamType_( c, prm ) )
             continue for
         end if
         if (pfl and NF_BYREF) <> 0 then
             '' CONVERTED FIRST, where the parameter is a UDT built from it: the constructor's own
             '' parameter decides then, and the sweep below judges that.
-            if c.info->CoercionKindOf( arg ) <> COER_CTOR then RefuseByref_( c, arg, arg )
+            if c.info->CoercionKindOf( arg ) <> COER_CTOR then RefuseByref_( c, arg, arg, ParamType_( c, prm ) )
         end if
         if prp->a <> NODE_NONE then JudgeValueInto_( c, arg, c.info->TypeOf_( prp->a ) )
     next
@@ -181,7 +193,7 @@ private sub JudgePointerArgs_( byref c as Ctx, byval tgt as NodeId, byval first_
     for i as int32 = 0 to iif( count < np, count, np ) - 1
         if c.types->Kind( c.types->ProcParam( sig, i ) ) <> TK_REFERENCE then continue for
         dim as NodeId arg = c.ast->ChildAt( first_, i )
-        if c.info->CoercionKindOf( arg ) <> COER_CTOR then RefuseByref_( c, arg, arg )
+        if c.info->CoercionKindOf( arg ) <> COER_CTOR then RefuseByref_( c, arg, arg, c.types->ProcParam( sig, i ) )
     next
 end sub
 
@@ -211,6 +223,10 @@ private sub JudgeCall_( byref c as Ctx, byval n as NodeId )
         else
             sid = c.info->RefOf( tgt )
         end if
+    end if
+    if c.baseCallT.Contains( cast( uint32, n ) ) then                             '' 'base( v.b1 )'
+        JudgeArgs_( c, StructorFor_( c, cast( TypeId, c.baseCallT[cast( uint32, n )] ), "__ctor", lp->first, lp->count ), n, lp->first, lp->count )
+        return
     end if
     '' THE SETTER, for the target of 'o.P( i ) = v' (propaccess.tiko RecordPropertyStores_):
     '' the statement judges that one, with its value.
@@ -261,7 +277,11 @@ private function JudgeStore_( byref c as Ctx, byval sp as StmtPayload ptr, byval
     if decl = NODE_NONE then return false
     dim as NodeId prm = ProcDeclParam_( c.ast, decl, 0 )
     if prm = NODE_NONE then return false
-    if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then RefuseByref_( c, sp->b, sp->b )
+    '' 'x = cx' over 'let( byref as X )', an X from a const X, is taken by fbc (it copies the bytes).
+    dim as TypeId pu = c.types->Unqualify( ParamType_( c, prm ) ), vu = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
+    if c.types->Kind( vu ) = TK_REFERENCE then vu = c.types->Unqualify( c.types->Inner( vu ) )
+    if (cast( TokenKind, sp->op ) = TK_EQ) andalso (c.types->Kind( pu ) = TK_UDT) andalso (pu = vu) then return true
+    if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then RefuseByref_( c, sp->b, sp->b, ParamType_( c, prm ) )
     return true
 end function
 
@@ -278,7 +298,7 @@ private sub JudgeOperator_( byref c as Ctx, byval sid as SymbolId, byval lhs as 
         dim as NodeId v = iif( i = np - 1, rhs, lhs )
         dim as NodeId prm = ProcDeclParam_( c.ast, decl, i )
         if (prm = NODE_NONE) orelse ((c.ast->Flags( prm ) and NF_BYREF) = 0) then continue for
-        if c.info->CoercionKindOf( v ) <> COER_CTOR then RefuseByref_( c, v, v )
+        if c.info->CoercionKindOf( v ) <> COER_CTOR then RefuseByref_( c, v, v, ParamType_( c, prm ) )
     next
 end sub
 
@@ -310,11 +330,11 @@ sub CheckBitfieldAddresses_( byref c as Ctx )
     for i as int32 = 1 to c.ast->Count( )
         dim as NodeId n = cast( NodeId, i )
         if c.info->CoercionKindOf( n ) = COER_CTOR then
-            if (BitfieldNamed_( c, n ) <> nullptr) andalso (letTaken.Contains( cast( uint32, n ) ) = false) then
+            if letTaken.Contains( cast( uint32, n ) ) = false then
                 dim as NodeId decl = CalleeDecl_( c, c.info->CoercionViaOf( n ) )
                 if decl <> NODE_NONE then
                     dim as NodeId prm = ProcDeclParam_( c.ast, decl, 0 )
-                    if (prm <> NODE_NONE) andalso ((c.ast->Flags( prm ) and NF_BYREF) <> 0) then RefuseByref_( c, n, n )
+                    if (prm <> NODE_NONE) andalso ((c.ast->Flags( prm ) and NF_BYREF) <> 0) then RefuseByref_( c, n, n, ParamType_( c, prm ) )
                 end if
             end if
         end if
@@ -334,6 +354,9 @@ sub CheckBitfieldAddresses_( byref c as Ctx )
             NewCtorArgs_( c, n, nf, nc )
             dim as TypeId nt = c.types->Unqualify( c.info->TypeOf_( n ) )
             if c.types->Kind( nt ) = TK_POINTER then nt = c.types->Inner( nt )
+            '' ...not the compiler's own copy of a sum's payload: a const source, 'Optional( of JsonValue )',
+            '' whose value has only a 'constructor( byref as JsonValue )'.
+            if Tko.IsSumPlacement( *c.ast, *c.names, n ) then exit select
             if nc > 0 then JudgeArgs_( c, StructorFor_( c, nt, "__ctor", nf, nc ), n, nf, nc )
         case N_TUPLE
             dim as ListPayload ptr tp = c.ast->ListOf( n )
@@ -349,11 +372,11 @@ sub CheckBitfieldAddresses_( byref c as Ctx )
             if (fp->a <> NODE_NONE) andalso (fp->c <> NODE_NONE) then
                 dim as TypeId ft = c.info->TypeOf_( fp->a )
                 JudgeValueInto_( c, fp->c, ft )
-                if BitfieldNamed_( c, fp->c ) <> nullptr then
+                if c.ast->Kind( fp->c ) <> N_TUPLE then
                     dim as NodeId fd = CalleeDecl_( c, StructorForOne_( c, ft, "__ctor", fp->c ) )
                     if fd <> NODE_NONE then
                         dim as NodeId fprm = ProcDeclParam_( c.ast, fd, 0 )
-                        if (fprm <> NODE_NONE) andalso ((c.ast->Flags( fprm ) and NF_BYREF) <> 0) then RefuseByref_( c, fp->c, fp->c )
+                        if (fprm <> NODE_NONE) andalso ((c.ast->Flags( fprm ) and NF_BYREF) <> 0) then RefuseByref_( c, fp->c, fp->c, ParamType_( c, fprm ) )
                     end if
                 end if
             end if

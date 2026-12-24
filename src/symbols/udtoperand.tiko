@@ -1,0 +1,197 @@
+'' udtoperand.tiko -- A TYPE'S CASTS, AND A BOOLEAN, AS AN OPERATOR'S OPERAND.
+''
+'' Measured on fbc 1.10.1 and 1.20, the same on both, 2026-12-24, over types casting only to boolean
+'' (t1), only to an enum E (c1), to long (u1), to 'long ptr' (p1) and to 'byref as zstring' (b1):
+''
+''     t1 + 1    1 + t1    t1 shl 1    t1 < t2    u1 * b    -t1      20; 'and', 'or', '=' and 'not' are fine
+''     c1 = 1    c1 + 1    c1 = c1    c1 = g1    not c1              20; only against an E, 'c1 = e1'
+''     -p1    not p1    p1 andalso 1    b1 = zp                      20
+''     k += t1    k += b    b += 1    k and= c1    s &= u1           20
+''     if b = zp    b + zp, b a boolean                              fine; tiko refuses 'b + zp'
+''     if c1 then    iif( c1, 1, 2 )    do while c1                  99
+''     k = c1    dim k as long = c1                                  181, 24
+''
+'' tiko stopped on TKO0994 for most of them, or gave the sum. 'p + t1' over a pointer is fbc's 'p - 1'.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+const UO_NUM = 1, UO_BOOL = 2, UO_ENUM = 4, UO_CHAR = 8, UO_STR = 16, UO_PTR = 32
+const UO_UDT = 64
+
+private function UoType_ ( byref c as Ctx, byval n as NodeId ) as TypeId
+    if n = NODE_NONE then return TYPE_NONE
+    dim as TypeId t = c.types->Unqualify( ThisValueType_( c, n, c.info->TypeOf_( n ) ) )
+    if t = TYPE_NONE then return TYPE_NONE
+    if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return t
+end function
+
+'' One type, a cast's or an operand's own.
+private function UoScalar_ ( byref c as Ctx, byval t as TypeId, byval byRes as boolean, byval isCast as boolean ) as int32
+    if t = TYPE_NONE then return 0
+    if (isCast = false) andalso (c.types->Kind( t ) = TK_ARRAY) then
+        return iif( Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE, UO_STR, 0 )
+    end if
+    select case c.types->Kind( t )
+    case TK_ENUM : return UO_ENUM
+    case TK_POINTER : return UO_PTR
+    case TK_BUILTIN
+        select case c.types->BuiltinOf( t )
+        case TY_BOOLEAN : return UO_BOOL
+        case TY_STRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR : return UO_STR
+        case TY_ZSTRING, TY_WSTRING
+            if isCast andalso byRes then return UO_STR or UO_CHAR
+            return UO_STR
+        case TY_VOID, TY_ANY, TY_CVA_LIST : return 0
+        end select
+        return UO_NUM
+    end select
+    return 0
+end function
+
+'' What an operand offers: for a type, every cast of its own. 0 is not judged.
+private function UoKinds_ ( byref c as Ctx, byval t as TypeId ) as int32
+    if t = TYPE_NONE then return 0
+    if c.types->Kind( t ) <> TK_UDT then return UoScalar_( c, t, false, false )
+    if PlainUdtOperand_( c, t ) = false then return 0
+    dim as int32 bits = 0
+    dim as Symbol ptr cs = StructorOf_( c, t, "cast" )
+    for guard as int32 = 0 to 255
+        if cs = nullptr then exit for
+        dim as TypeId rt = c.types->Unqualify( cs->type_ )
+        dim as boolean byRes = false
+        dim as NodeId pn = cast( NodeId, cs->payload )
+        if (pn <> NODE_NONE) andalso (c.ast->Kind( pn ) = N_PROC) then
+            byRes = ((c.ast->StmtOf( pn )->extra and PF_BYREF_RESULT) <> 0) orelse ((c.ast->Flags( pn ) and NF_BYREF) <> 0)
+        end if
+        if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) ) : byRes = true
+        dim as int32 b = UoScalar_( c, rt, byRes, true )
+        if b = 0 then return 0          '' a cast to another type: not judged
+        bits or= b
+        cs = c.syms->SymbolAt( cs->nextOverload )
+    next
+    if bits = 0 then return 0
+    return bits or UO_UDT
+end function
+
+'' Its number, if it has one, is a boolean / an enum.
+private function UoOnlyBool_ ( byval k as int32 ) as boolean
+    return ((k and UO_BOOL) <> 0) andalso ((k and (UO_NUM or UO_CHAR)) = 0)
+end function
+
+function UoOnlyEnum_ ( byval k as int32 ) as boolean
+    return ((k and UO_UDT) <> 0) andalso ((k and UO_ENUM) <> 0) andalso ((k and (UO_NUM or UO_BOOL or UO_CHAR)) = 0)
+end function
+
+'' Does 't' cast to an enum and to no other number? strcastcheck.tiko and the conditions ask.
+function CastsOnlyToEnum_ ( byref c as Ctx, byval t as TypeId ) as boolean
+    return UoOnlyEnum_( UoKinds_( c, t ) )
+end function
+
+private function UoArith_ ( byval op as TokenKind ) as boolean
+    select case op
+    case TK_PLUS, TK_MINUS, TK_STAR, TK_SLASH, TK_BACKSLASH, TK_CARET, KW_MOD, KW_SHL, KW_SHR, _
+         TK_PLUSEQ, TK_MINUSEQ, TK_STAREQ, TK_SLASHEQ, TK_BSLASHEQ, TK_CARETEQ
+        return true
+    end select
+    return false
+end function
+
+private function UoBinaryBad_ ( byval op as TokenKind, byval l as int32, byval r as int32 ) as boolean
+    dim as boolean lU = ((l and UO_UDT) <> 0), rU = ((r and UO_UDT) <> 0)
+    dim as boolean lP = (l = UO_PTR), rP = (r = UO_PTR)
+    dim as boolean sum = (op = TK_PLUS) orelse (op = TK_MINUS)
+    '' TWO PLAIN OPERANDS: only a boolean beside a pointer is not judged elsewhere.
+    if (lU orelse rU) = false then
+        if ((lP andalso (r = UO_BOOL)) orelse (rP andalso (l = UO_BOOL))) = false then return false
+        return UoArith_( op )
+    end if
+    if (l = UO_STR) orelse (r = UO_STR) then return false       '' UdtCastOperands_, proccheck.tiko
+    if UoOnlyEnum_( l ) andalso (r <> UO_ENUM) then return true
+    if UoOnlyEnum_( r ) andalso (l <> UO_ENUM) then return true
+    '' A CHARACTER is a number, and not an address.
+    if lP andalso ((r and UO_CHAR) <> 0) andalso ((r and (UO_NUM or UO_BOOL or UO_PTR)) = 0) then return true
+    if rP andalso ((l and UO_CHAR) <> 0) andalso ((l and (UO_NUM or UO_BOOL or UO_PTR)) = 0) then return true
+    select case op
+    case KW_ANDALSO, KW_ORELSE
+        const TRUTH = UO_NUM or UO_BOOL or UO_ENUM or UO_CHAR
+        if lU andalso ((l and TRUTH) = 0) then return true
+        if rU andalso ((r and TRUTH) = 0) then return true
+        return ((l and r and UO_CHAR) <> 0) andalso (((l or r) and (UO_NUM or UO_BOOL)) = 0)
+    case TK_LT, TK_GT, TK_LE, TK_GE
+    case else
+        if UoArith_( op ) = false then return false
+        '' ...and text beside text: 'sb1 + "a"', and an address moved by a boolean.
+        if sum andalso (lP orelse rP) then return false
+    end select
+    return UoOnlyBool_( l ) orelse UoOnlyBool_( r )
+end function
+
+private function UoCompoundBad_ ( byref c as Ctx, byval op as TokenKind, byval lt as TypeId, byval rt as TypeId ) as boolean
+    dim as int32 l = UoKinds_( c, lt ), r = UoKinds_( c, rt )
+    if (l = 0) orelse ((l and UO_UDT) <> 0) then return false
+    if l = UO_STR then
+        if (c.types->Kind( rt ) <> TK_UDT) orelse (r = 0) then return false
+        return (r and UO_STR) = 0
+    end if
+    if (r = 0) orelse (op = TK_AMPEQ) then return false
+    dim as boolean rU = ((r and UO_UDT) <> 0)
+    if rU andalso ((r and (UO_NUM or UO_BOOL or UO_ENUM or UO_CHAR)) = 0) then return (l <> UO_PTR)
+    if UoOnlyEnum_( r ) then return (l <> UO_ENUM)
+    if (UoArith_( op ) = false) orelse (l = UO_PTR) orelse (r = UO_STR) then return false
+    return (l = UO_BOOL) orelse UoOnlyBool_( r )
+end function
+
+'' A CONDITION over a type that casts only to an enum.
+private sub UoCond_ ( byref c as Ctx, byval e as NodeId )
+    if e = NODE_NONE then return
+    if CastsOnlyToEnum_( c, UoType_( c, e ) ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( e ) ) )
+end sub
+
+sub CheckCastOperand_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
+    select case k
+    case N_BINARY
+        if c.info->RefOf( id ) <> SYMBOL_NONE then return
+        dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
+        dim as TokenKind op = cast( TokenKind, bp->op )
+        if UoBinaryBad_( op, UoKinds_( c, UoType_( c, bp->lhs ) ), UoKinds_( c, UoType_( c, bp->rhs ) ) ) then
+            Report0820_( c, id, lcase( TokenKindText( op ) ) )
+        end if
+    case N_UNARY
+        if c.info->RefOf( id ) <> SYMBOL_NONE then return
+        dim as UnaryPayload ptr up = c.ast->UnaryOf( id )
+        dim as int32 u = UoKinds_( c, UoType_( c, up->operand ) )
+        if (u and UO_UDT) = 0 then return
+        dim as int32 want
+        select case cast( TokenKind, up->op )
+        case TK_MINUS, TK_PLUS : want = UO_NUM or UO_CHAR
+        case KW_NOT : want = UO_NUM or UO_CHAR or UO_BOOL
+        case else : return
+        end select
+        if (u and want) = 0 then Report0820_( c, id, lcase( TokenKindText( cast( TokenKind, up->op ) ) ) )
+    case N_AMBIGUOUS
+        if (c.info->AmbiguousOf( id ) <> AMB_ASSIGN) orelse (c.info->RefOf( id ) <> SYMBOL_NONE) then return
+        dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+        dim as string selfNm = CompoundSelfName_( cast( TokenKind, sp->op ) )
+        if (len( selfNm ) = 0) orelse (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
+        if UoCompoundBad_( c, cast( TokenKind, sp->op ), UoType_( c, sp->a ), UoType_( c, sp->b ) ) then
+            Report0820_( c, id, left( selfNm, len( selfNm ) - 1 ) )
+        end if
+    case N_IF_BRANCH, N_WHILE
+        UoCond_( c, c.ast->StmtOf( id )->a )
+    case N_DO
+        UoCond_( c, c.ast->StmtOf( id )->a )
+        UoCond_( c, c.ast->StmtOf( id )->c )
+    end select
+end sub
+
+end namespace

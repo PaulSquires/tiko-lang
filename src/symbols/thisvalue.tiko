@@ -1,0 +1,86 @@
+'' thisvalue.tiko -- 'this' WRITTEN AS A VALUE IS THE OBJECT. Its own unit (build/sources.txt).
+''
+'' The ABI passes the receiver's address, so tiko types 'this' as 'T ptr', where in the source it is
+'' a T. Every rule that meets one as a value has to know that, and the ones that did not were wrong in
+'' both directions: 'T( this )', 'new T( this )', 'type<T>( this )' and 'f( ( this ) )' stopped on
+'' TKO0994, and 'new T( this )' without a copy constructor, 'dim t as T = ( this )' and 'var t = this'
+'' copied the wrong bytes or called nothing. fbc 1.10.1 and 1.20 treat it as any other T there,
+'' 2026-12-24 (tests/codegen/this-value.test).
+''
+'' '*p' over a 'T ptr' already is that T everywhere, so in the positions below the node becomes the
+'' dereference '*this', before anything is typed. A member access, '@this' and an assignment to
+'' 'this' keep the pointer, which is what they want.
+
+#import "std/containers"
+#include once "symbols/checkctx.ti"
+
+namespace Tko.Check
+
+'' 'this' in a method, by what it is bound to: a procedure may have a parameter it calls 'this'.
+private function IsReceiver_( byref c as Ctx, byval n as Tko.NodeId ) as boolean
+    if (n = Tko.NODE_NONE) orelse (c.ast->Kind( n ) <> Tko.N_IDENT) then return false
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PARAMETER )) then return false
+    if (s->type_ = Tko.TYPE_NONE) orelse (c.types->Kind( s->type_ ) <> Tko.TK_POINTER) then return false
+    if s->name <> c.names->Fold( c.names->GetString( "this" ) ) then return false
+    return c.types->Kind( c.types->Unqualify( c.types->Inner( s->type_ ) ) ) = Tko.TK_UDT
+end function
+
+private sub AsObject_( byref c as Ctx, byval n as Tko.NodeId )
+    if IsReceiver_( c, n ) = false then exit sub
+    dim as Tko.AstNode nn = *c.ast->NodeAt( n )
+    c.ast->PushNode( nn )
+    c.info->Resize( c.ast->NodePoolCount( ) )
+    dim as Tko.NodeId id = cast( Tko.NodeId, c.ast->NodePoolCount( ) - 1 )
+    c.info->SetScope( id, c.info->ScopeOf( n ) )
+    c.info->SetRef( id, c.info->RefOf( n ) )
+    c.info->SetType( id, c.info->TypeOf_( n ) )
+
+    dim as Tko.UnaryPayload up
+    up.op = cast( uint16, Tko.TK_STAR )
+    up.operand = id
+    c.ast->PushUnary( up )
+    c.ast->SetKind( n, cast( uint16, Tko.N_DEREF ) )
+    c.ast->SetData( n, cast( uint32, c.ast->UnaryPoolCount( ) - 1 ) )
+    c.ast->NodeAt( n )->flags = 0
+    c.info->SetRef( n, Tko.SYMBOL_NONE )
+    c.info->SetType( n, Tko.TYPE_NONE )
+end sub
+
+private sub ItemsAsObject_( byref c as Ctx, byval first_ as int32, byval count as int32 )
+    for i as int32 = 0 to count - 1
+        AsObject_( c, c.ast->ChildAt( first_, i ) )
+    next
+end sub
+
+private sub StmtAsObject_( byref c as Ctx, byval n as Tko.NodeId )
+    dim as Tko.StmtPayload sp = *c.ast->StmtOf( n )
+    AsObject_( c, sp.b )
+    ItemsAsObject_( c, sp.first, sp.count )
+end sub
+
+sub ThisAsValue_( byref c as Ctx )
+    dim as int32 total = c.ast->Count( )
+    for i as int32 = 1 to total
+        dim as Tko.NodeId n = cast( Tko.NodeId, i )
+        select case c.ast->Kind( n )
+        case Tko.N_PAREN, Tko.N_TUPLE, Tko.N_INITIALIZER, Tko.N_NEW, Tko.N_CALL, Tko.N_INDEX
+            if c.ast->Kind( n ) = Tko.N_INDEX then AsObject_( c, c.ast->ListOf( n )->target )
+            ItemsAsObject_( c, c.ast->ListOf( n )->first, c.ast->ListOf( n )->count )
+        case Tko.N_UNARY, Tko.N_AWAIT, Tko.N_YIELD
+            AsObject_( c, c.ast->UnaryOf( n )->operand )
+        case Tko.N_BINARY
+            AsObject_( c, c.ast->BinaryOf( n )->lhs )
+            AsObject_( c, c.ast->BinaryOf( n )->rhs )
+        case Tko.N_AMBIGUOUS, Tko.N_VAR_ITEM
+            StmtAsObject_( c, n )       '' 'a' is an assignment's target, a call's callee, a declared type
+        case Tko.N_INTRINSIC, Tko.N_FOR, Tko.N_RETURN, Tko.N_SELECT, Tko.N_CASE, Tko.N_CASE_RANGE, _
+             Tko.N_IF_BRANCH, Tko.N_WHILE, Tko.N_DO
+            AsObject_( c, c.ast->StmtOf( n )->a )
+            StmtAsObject_( c, n )
+            AsObject_( c, c.ast->StmtOf( n )->c )
+        end select
+    next
+end sub
+
+end namespace

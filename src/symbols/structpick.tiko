@@ -531,16 +531,18 @@ end function
 '' 'first_'; NONE for no viable one, and NONE for a tie -- an ambiguous construction, not
 '' a silent pick. 'tiesOut', when given, receives how many other candidates tied the winner
 '' -- non-zero only for that ambiguous NONE.
-function PickStructor _
+'' 'constRule': a CONST value does not reach a 'byref' parameter that is not const.
+private function PickStructorBy_ _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
       byref names as Tko.Interner, byref info as Tko.SemanticInfo, _
       byval first_ as Tko.SymbolId, byref argT as containers.Array( of uint32 ), _
-      byval tiesOut as int32 ptr = nullptr ) as Tko.SymbolId
+      byval tiesOut as int32 ptr, byval constRule as boolean ) as Tko.SymbolId
 
     dim as Tko.SymbolId best = Tko.SYMBOL_NONE
     dim as int32 bestCost = CONV_NONE
     dim as int32 ties = 0
     dim as Tko.SymbolId cur = SkipGenericProcs( ast, syms, first_ )
+    dim as boolean isSet = (syms.SymbolAt( first_ ) <> nullptr) andalso (syms.SymbolAt( first_ )->nextOverload <> Tko.SYMBOL_NONE)
     while cur <> Tko.SYMBOL_NONE
         dim as Tko.Symbol ptr s = syms.SymbolAt( cur )
         if s = nullptr then exit while
@@ -614,12 +616,15 @@ function PickStructor _
                         end if
                         cost = ConversionCost( ae, pt2, types )
                     else
-                        cost = ConversionCost( at2, pt2, types )
+                        cost = iif( isSet, SetConvCost( at2, pt2, types ), ConversionCost( at2, pt2, types ) )
                         if cost >= CONV_NONE then cost = StructorUserConvCost( ast, syms, types, names, info, at2, pt2 )
                         if cost >= CONV_NONE then cost = StructorCastCost( ast, syms, types, names, at2, pt2 )
                         if cost >= CONV_NONE then cost = UdtCastCtorCost( syms, types, names, at2, pt2 )
                     end if
                     ai += 1
+                    if constRule andalso (at2 <> Tko.TYPE_NONE) andalso (pt2 <> Tko.TYPE_NONE) then
+                        if ((ast.Flags( prm ) and (Tko.NF_BYREF or Tko.NF_ARRAY)) = Tko.NF_BYREF) andalso types.IsConst( at2 ) andalso (types.IsConst( pt2 ) = false) then cost = CONV_NONE
+                    end if
                     if cost >= CONV_NONE then
                         viable = false
                         exit for
@@ -664,6 +669,26 @@ function PickStructor _
     if tiesOut <> nullptr then *tiesOut = iif( best = Tko.SYMBOL_NONE, 0, ties )
     if ties > 0 then return Tko.SYMBOL_NONE
     return best
+end function
+
+'' 'T( k )', k a const long, with both 'byref as long' and 'byref as const long' runs the second
+'' (fbc 1.10.1 and 1.20). With only the first the pick stands, and constref.tiko refuses it.
+function PickStructor _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, _
+      byval first_ as Tko.SymbolId, byref argT as containers.Array( of uint32 ), _
+      byval tiesOut as int32 ptr = nullptr ) as Tko.SymbolId
+
+    dim as boolean anyConst = false
+    for i as int32 = 0 to argT.Count - 1
+        if (argT[i] = ELIDED_ARG) orelse (argT[i] = cast( uint32, Tko.TYPE_NONE )) then continue for
+        if types.IsConst( cast( Tko.TypeId, argT[i] ) ) then anyConst = true
+    next
+    if anyConst then
+        dim as Tko.SymbolId pick = PickStructorBy_( ast, syms, types, names, info, first_, argT, tiesOut, true )
+        if pick <> Tko.SYMBOL_NONE then return pick
+    end if
+    return PickStructorBy_( ast, syms, types, names, info, first_, argT, tiesOut, false )
 end function
 
 '' A NUMBER, AN ENUM OR A POINTER -- what Coerce converts between on its own.
@@ -1299,6 +1324,9 @@ function NumericCastPick _
         if rk > 0 then
             dim as int32 cost = 0
             if w <> Tko.TYPE_NONE then cost = ConversionCost( rt, w, types )
+            '' AN ENUM CAST IS FOR ITS ENUM, and last for a number: over [E, long] 'l1 + 1', 'k += l1' and
+            '' 'dim d as double = l1' read the long, 'l1 + e1' the E (fbc 1.10.1 and 1.20, 2026-12-24).
+            if (types.Kind( rt ) = Tko.TK_ENUM) andalso (rt <> w) then cost = CONV_NONE - 1
             if (cost < bestCost) orelse ((cost = bestCost) andalso (rk > bestRank)) then
                 best = cur : bestCost = cost : bestRank = rk
             end if

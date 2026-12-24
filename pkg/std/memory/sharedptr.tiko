@@ -516,7 +516,7 @@ public function MakeSharedFrom( of T )( byref v as const T ) as SharedPtr( of T 
     dim as SpCtl ptr c = new SpCtl
     c->strong = 1
     c->weak   = 1
-    c->obj    = new T( v )
+    c->obj    = new T( *cptr( T ptr, @v ) )     '' a 'constructor( byref as T )' copies a const v too
 
     dim as SharedPtr( of T ) r
     r.hAdopt( c )

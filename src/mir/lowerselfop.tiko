@@ -270,7 +270,9 @@ function SelfOpMemberCall_ _
         if UStrParamArgTemp_( c, value, bpt, av ) = false then
             '' A FIXED STRING'S TEMPORARY IS COPIED BACK (LOW-13): measured, an operator that writes its
             '' 'byref s as string' changes the 'zstring * 8' it was given -- NarrowRefStrArg_.
-            if NarrowParamArgTemp_( c, value, bpt, av ) = false then av = LowerAddr( c, value )
+            if NarrowParamArgTemp_( c, value, bpt, av ) = false then
+                if NumByrefArg_( c, value, bpt, av ) = false then av = LowerAddr( c, value )   '' 't += 5' has none
+            end if
         end if
     else
         av = LowerExpr( c, value )
@@ -467,6 +469,24 @@ function LowerRgbCall_ _
 
     outv = Coerce( c, acc, MT_I32, true )
     return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' A NUMBER, A POINTER OR AN ENUM FOR A 'let' OR AN 'op=' THAT TAKES ONE BYREF: its address, or a
+'' temporary's. 't = v' over 'let( byref n as long )' passed v's value as the address -- a module
+'' that did not assemble -- and 't += 5' had none, TKO0994. fbc 1.10.1 and 1.20, 2026-12-24: 'let'
+'' writes v, and 5 goes into a temporary. False for any other parameter or argument.
+function NumByrefArg_ _
+    ( byref c as Ctx, byval argNode as Tko.NodeId, byval pt as Tko.TypeId, byref outv as MirValue ) as boolean
+
+    if (argNode = Tko.NODE_NONE) orelse (pt = Tko.TYPE_NONE) then return false
+    dim as Tko.TypeId pu = c.types->Unqualify( pt ), au = c.types->Unqualify( c.info->TypeOf_( argNode ) )
+    if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+    if c.types->Kind( au ) = Tko.TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
+    if (c.types->Kind( au ) = Tko.TK_UDT) orelse (c.types->Kind( au ) = Tko.TK_ARRAY) then return false
+    dim as MirType pmt = LowerType( pu, *c.types )
+    if (pmt = MT_VOID) orelse (pmt = MT_AGG) orelse ((pmt = MT_PTR) andalso (c.types->Kind( pu ) <> Tko.TK_POINTER)) then return false
+    if ParenlessProcTemp_( c, argNode, pu, outv ) then return (outv.kind <> cast( uint8, MV_NONE ))
+    return CtorByrefArgAddr_( c, argNode, pu, outv )
 end function
 
 end namespace

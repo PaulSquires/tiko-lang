@@ -210,7 +210,7 @@ private function EitherIsThis_ _
     return false
 end function
 
-declare sub CheckPrintStrCast_ ( byref c as Ctx, byval id as NodeId ) : declare sub CheckGetPutUStr_ ( byref c as Ctx, byval id as NodeId ) : declare function JudgeStrCast_( byref c as Ctx, byval at as NodeId, byval udt as TypeId, byval dst as TypeId ) as boolean  '' strcastcheck.tiko
+declare sub CheckPrintStrCast_ ( byref c as Ctx, byval id as NodeId ) : declare sub CheckGetPutUStr_ ( byref c as Ctx, byval id as NodeId ) : declare function JudgeStrCast_( byref c as Ctx, byval at as NodeId, byval udt as TypeId, byval dst as TypeId, byval byAssign as boolean ) as boolean  '' strcastcheck.tiko
 
 sub JudgeConversion_ _
     ( byref c as Ctx, byval at as NodeId, byval lt as TypeId, byval rt as TypeId, _
@@ -238,7 +238,7 @@ sub JudgeConversion_ _
     if rUdt then other = lu : udt = ru
     dim as TypeKind ok = c.types->Kind( other )
     '' A UDT INTO 'string', 'ustring' OR 'wstring * N' takes fbc's pick (strcastcheck.tiko).
-    if rUdt andalso JudgeStrCast_( c, at, udt, other ) then return
+    if rUdt andalso JudgeStrCast_( c, at, udt, other, byAssign ) then return
     if (ok <> TK_BUILTIN) andalso (ok <> TK_POINTER) then return
     '' A UDT INTO A POINTER, WHEN IT HAS POINTER CASTS, takes one that reaches it -- see
     '' PtrCastFit (structpick.tiko), which is the rule lowering's PtrCastPick follows.

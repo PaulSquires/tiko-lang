@@ -245,7 +245,7 @@ end sub
 
 '' Each PEM block of `pem` read with `reader` (PEM_read_bio_X509 / _PrivateKey).
 private function hPemObjects( byref pem as const string, byval reader as TkoFnPPPP2P, byref objs as Array( of any ptr ) ) as boolean
-    dim as any ptr b = tko_BIO_new_mem_buf( strptr( pem ), len( pem ) )
+    dim as any ptr b = tko_BIO_new_mem_buf( cptr( any ptr, strptr( pem ) ), len( pem ) )
     if( b = nullptr ) then return FALSE
     do
         dim as any ptr o = reader( b, nullptr, nullptr, nullptr )
