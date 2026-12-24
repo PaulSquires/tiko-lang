@@ -34,3 +34,10 @@ dim as Flags b
 b.s = true
 b.p += 0.5 : b.q += 0.7 : b.s *= 0.5
 print "boolean " & b.p & " " & b.q & " " & b.s
+'' A field of 64 bits, past the range of a signed one.
+type Wide
+    u : 64 as ulongint
+end type
+dim as Wide w
+w.u = 10000000000000000000ull : w.u *= 1.0
+print "wide " & w.u

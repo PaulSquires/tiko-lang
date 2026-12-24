@@ -315,6 +315,8 @@ function BitfieldCompound_ _
         res = Emit( c, bi )
     end if
     if res.kind = cast( uint8, MV_NONE ) then return false
+    '' 2^63 and over is out of range for the store's signed conversion.
+    if IsFloatTy( cast( MirType, res.ty ) ) andalso uu andalso (bw = 64) then res = Coerce( c, res, MT_I64, false, true )
     return BitfieldStoreParts_( c, probe, bo, bw, ut, uu, BitVal_( c, res, Tko.TYPE_NONE, BfDst_( c, target ) ) )
 end function
 
