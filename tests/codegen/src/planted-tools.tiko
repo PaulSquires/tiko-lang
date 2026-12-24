@@ -1,0 +1,93 @@
+'' codegen/planted-tools-run: a project that ships its own git and curl, and one whose
+'' .git/config names a command. Compiling either must run none of them (GHSA-www7-2fgx-gfmp).
+'' The program is all of it: started as 'git' or 'curl' it is the planted one and leaves a
+'' marker; otherwise it makes the projects and compiles each from its own directory.
+#import "std/process"
+#import "std/os"
+#import "std/fs"
+#import "std/outcome"
+
+const ROOT_ = "build/.planted"
+
+#ifdef __FB_WIN32__
+    const EXE_ = ".exe"
+#else
+    const EXE_ = ""
+#endif
+
+sub WriteTo( byref p as const ustring, byref s as const ustring )
+    if fs.WriteAllText( p, s ).IsOk( ) = false then
+        print "cannot write " & p
+        end 2
+    end if
+end sub
+
+sub MakeDir( byref p as const ustring )
+    if fs.CreateDirAll( p ).IsOk( ) = false then
+        print "cannot make " & p
+        end 2
+    end if
+end sub
+
+function Has( byref s as const ustring, byref what as const ustring ) as string
+    return iif( instr( s, what ) > 0, "yes", "no" )
+end function
+
+'' The compiler with 'dir_' as the current directory; what it said.
+function Compile( byref dir_ as const ustring, byref fetch as const ustring ) as ustring
+    dim as process.Command c = process.Command( fs.AbsolutePath( "bin/tiko" & EXE_ ).Value( ) )
+    c.Arg( "check" ).Arg( "main.tiko" ).Cwd( fs.AbsolutePath( dir_ ).Value( ) )
+    c.Env( "TIKO_PKGSTORE", fs.AbsolutePath( ROOT_ & "/store" ).Value( ) )
+    c.Env( "GIT_TERMINAL_PROMPT", "0" ).Env( "TIKO_FETCH", fetch )
+    '' Set, it takes the current directory out of CreateProcess's search and hides the fault.
+    c.EnvRemove( "NoDefaultCurrentDirectoryInExePath" )
+    c.StderrToStdout( )
+    var r = process.Capture( c )
+    if r.IsOk( ) = false then return "the compiler did not start"
+    return r.Value( ).StdoutText( )
+end function
+
+dim as ustring self_ = fs.AbsolutePath( command( 0 ) ).Value( )
+dim as ustring base_ = lcase( fs.PathStem( self_ ) )
+if (base_ = "git") orelse (base_ = "curl") then
+    WriteTo( "ran-" & base_, "ran" )
+    end 1
+end if
+
+if fs.IsDir( ROOT_ ) then
+    if fs.RemoveDirAll( ROOT_ ).IsOk( ) = false then end 2
+end if
+dim as string nl = chr( 10 ), q = chr( 34 )
+dim as string gitDep = "[package]" & nl & "name = " & q & "a" & q & nl & nl & "[dependencies]" & nl & _
+         "x = { git = " & q & "https://127.0.0.1:1/x.git" & q & ", tag = " & q & "v1" & q & " }" & nl
+
+'' 1. A git and a curl beside the manifest.
+dim as ustring d = ROOT_ & "/tools"
+MakeDir( d )
+WriteTo( d & "/main.tiko", "print 1" )
+if fs.CopyFile( self_, d & "/git" & EXE_ ).IsOk( ) = false then end 2
+if fs.CopyFile( self_, d & "/curl" & EXE_ ).IsOk( ) = false then end 2
+WriteTo( d & "/tiko.toml", gitDep )
+dim as ustring said = Compile( d, "" )
+print "git: fetch tried " & Has( said, "TKO1365" ) & ", planted ran " & iif( fs.IsFile( d & "/ran-git" ), "yes", "no" )
+
+WriteTo( d & "/tiko.toml", "[package]" & nl & "name = " & q & "a" & q & nl )
+WriteTo( d & "/tiko.lock", "version = 1" & nl & nl & "[[package]]" & nl & "id = " & q & "o/csv" & q & nl & _
+     "kind = " & q & "index" & q & nl & "index = " & q & "https://127.0.0.1:1" & q & nl & "version = " & q & "1.0.0" & q & nl & _
+     "source = " & q & "x.tar.gz" & q & nl & "tree = " & q & "sha256-tree1:" & string( 64, "0" ) & q & nl & "deps = []" & nl )
+said = Compile( d, "curl" )
+print "curl: fetch tried " & Has( said, "TKO1365" ) & ", planted ran " & iif( fs.IsFile( d & "/ran-curl" ), "yes", "no" )
+
+'' 2. A .git/config that sends the dependency's address to a command.
+d = ROOT_ & "/config"
+MakeDir( d & "/.git/objects" )
+MakeDir( d & "/.git/refs" )
+WriteTo( d & "/.git/HEAD", "ref: refs/heads/main" & nl )
+WriteTo( d & "/.git/config", "[core]" & nl & "repositoryformatversion = 0" & nl & "[protocol " & q & "ext" & q & "]" & nl & "allow = always" & nl & _
+     "[url " & q & "ext::sh x.sh #" & q & "]" & nl & "insteadOf = https://127.0.0.1:1/" & nl )
+WriteTo( d & "/x.sh", "echo ran > ran-config" & nl )
+WriteTo( d & "/main.tiko", "print 1" )
+WriteTo( d & "/tiko.toml", gitDep )
+said = Compile( d, "" )
+print "config: fetch tried " & Has( said, "TKO1365" ) & ", command ran " & iif( fs.IsFile( d & "/ran-config" ), "yes", "no" )
+if fs.RemoveDirAll( ROOT_ ).IsOk( ) = false then print "left " & ROOT_

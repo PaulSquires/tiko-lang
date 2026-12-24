@@ -237,16 +237,17 @@ function FetchUrl _
     return ok
 end function
 
-'' Run git with args; true when it exited 0. The output (both streams) is in outText.
+'' Run git with args; true when it exited 0. The output (both streams) is in outText. 'opts'
+'' goes before args and is left out of the message.
 private function Git_ _
     ( byref ctx as Tko.CompilerContext, byref lname as string, byref tmp as string, _
-      byref args as string, byref outText as string ) as boolean
+      byref args as string, byref outText as string, byref opts as string = "" ) as boolean
     dim as string lg = tmp & "/git-" & ctx.pkgTmpSerial & ".log"
     ctx.pkgTmpSerial += 1
     '' NO LINE-ENDING CONVERSION: 'git archive' applies core.autocrlf and the repository's
     '' eol attributes to what it writes, so a Windows git with autocrlf=true made CRLF of LF
     '' files and another tree id. Turned off here, and in the clone's info/attributes.
-    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "git", "-c core.autocrlf=false -c core.eol=lf " & args, lg )
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartOnPath( "git", "-c core.autocrlf=false -c core.eol=lf " & opts & args, lg )
     if p = 0 then
         ctx.diags.ReportGlobal( Tko.TKO1366, lname )
         return false
@@ -273,10 +274,13 @@ function GitResolveTag _
       byref loc as string, byref tag as string, byref rev as string ) as boolean
     dim as string tmp = TmpDir_( ctx, root )
     dim as string outText
+    '' NO REPOSITORY'S CONFIGURATION BUT THE USER'S OWN: ls-remote reads the .git/config of the
+    '' directory it runs in, and a project's could name a command there (GHSA-www7-2fgx-gfmp). A
+    '' --git-dir that does not exist is no repository. 'clone' does not read it (measured).
     '' '--': what follows is a location and refs, whatever it starts with.
     dim as string args = "ls-remote -- " & Tko.Spawn.QuoteArg( loc ) & " " & _
                          Tko.Spawn.QuoteArg( "refs/tags/" & tag ) & " " & Tko.Spawn.QuoteArg( "refs/tags/" & tag & "^{}" )
-    dim as boolean ok = Git_( ctx, lname, tmp, args, outText )
+    dim as boolean ok = Git_( ctx, lname, tmp, args, outText, "--git-dir=" & Tko.Spawn.QuoteArg( tmp & "/none" ) & " " )
     RemoveTree_( tmp )
     if ok = false then return false
     '' An annotated tag lists twice: the tag object, then '^{}' with the commit it peels to.
