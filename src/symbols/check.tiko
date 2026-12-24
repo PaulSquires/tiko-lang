@@ -806,7 +806,9 @@ private function TypeOfUncached_ _
         '' A USER-DEFINED UNARY OPERATOR, for the same reason the binary one comes
         '' first: '-d' over a UDT is a call, and the fallback below hands back the
         '' operand's own type as if the minus were free.
-        dim as Tko.SymbolId uuop = UserUnaryOp_( c, op, ThisArgType_( c, up->operand, inner ) )   '' '-this': the object
+        dim as boolean uuTied
+        dim as Tko.SymbolId uuop = UserUnaryOp_( c, op, ThisArgType_( c, up->operand, inner ), uuTied )   '' '-this': the object
+        if uuTied then exit select   '' no type: proccheck.tiko refuses it
         if uuop <> Tko.SYMBOL_NONE then
             dim as Tko.Symbol ptr uus = c.syms->SymbolAt( uuop )
             if uus <> nullptr then
@@ -826,6 +828,8 @@ private function TypeOfUncached_ _
         if inner <> Tko.TYPE_NONE then
             if c.types->Kind( c.types->Unqualify( inner ) ) = Tko.TK_UDT then
                 dim as Tko.TypeId nct = UdtCastResultOf_( c, inner, false )
+                dim as Tko.TypeId uch
+                if (nct = Tko.TYPE_NONE) andalso ((op = Tko.TK_MINUS) orelse (op = Tko.TK_PLUS) orelse (op = Tko.KW_NOT)) andalso (CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, inner, uch ) <> Tko.SYMBOL_NONE) then nct = uch   '' 'byref as zstring': its first character
                 if nct <> Tko.TYPE_NONE then inner = nct
             end if
         end if
@@ -1381,7 +1385,7 @@ private function TypeOfUncached_ _
         '' as a pointer dereference, so it arrives here rather than at the unary case.
         '' Untyped, every use of one declined.
         if t = Tko.TYPE_NONE then
-            dim as Tko.SymbolId dop = UserUnaryOp_( c, Tko.TK_STAR, inner )
+            dim as Tko.SymbolId dop = UnaryOpOver_( c, Tko.TK_STAR, inner, false )
             if dop <> Tko.SYMBOL_NONE then
                 c.info->SetRef( id, dop )
                 dim as Tko.Symbol ptr ds = c.syms->SymbolAt( dop )

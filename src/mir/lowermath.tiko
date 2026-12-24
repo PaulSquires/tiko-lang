@@ -96,11 +96,15 @@ function LowerMathCall_ _
         '' for the real call -- before the name below declined it.
         if instr( " sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac ", " " & nm & " " ) = 0 then return false
         dim as Tko.SymbolId cov = UserCastNumOverload_( c, c.types->Unqualify( at ) )
-        if cov = Tko.SYMBOL_NONE then return false
-        if UserCastToNum_( c, a0, pre ) = false then return false
+        if cov = Tko.SYMBOL_NONE then
+            if UserCastCharRef_( c, a0, pre ) = false then return false   '' the first character
+            at = c.types->Builtin( Tko.TY_LONG )
+        else
+            if UserCastToNum_( c, a0, pre ) = false then return false
+            at = c.types->Unqualify( c.syms->SymbolAt( cov )->type_ )
+        end if
         if pre.kind = cast( uint8, MV_NONE ) then return false
         havePre = true
-        at = c.types->Unqualify( c.syms->SymbolAt( cov )->type_ )
     end if
     dim as MirType amt = LowerType( at, *c.types )
     dim as boolean isFlt = (amt = MT_F32) orelse (amt = MT_F64)
@@ -114,7 +118,10 @@ function LowerMathCall_ _
         if havePre = false then v0 = LowerExpr( c, a0 )
         if v0.kind = cast( uint8, MV_NONE ) then return false
         dim as MirValue v1     '' a UDT second argument converts through its numeric cast too (T40)
-        if UserCastToNum_( c, a1, v1 ) = false then v1 = LowerExpr( c, a1 )
+        dim as Tko.TypeId v1t = c.info->TypeOf_( a1 )
+        if UserCastToNum_( c, a1, v1 ) = false then
+            if UserCastCharRef_( c, a1, v1 ) then v1t = c.types->Builtin( Tko.TY_LONG ) else v1 = LowerExpr( c, a1 )
+        end if
         if v1.kind = cast( uint8, MV_NONE ) then return false
         '' SINGLE IN, SINGLE OUT, THROUGH A DIFFERENT ENTRY POINT. Measured:
         '' 'atan2( f, f )' over two SINGLEs is 'atan2f( F, F )' returning a float, and
@@ -132,7 +139,7 @@ function LowerMathCall_ _
             end if
         end if
         v0 = Coerce( c, v0, a2t, uns )
-        v1 = CoerceTy( c, v1, a2t, c.info->TypeOf_( a1 ))
+        v1 = CoerceTy( c, v1, a2t, v1t )
         dim as containers.Array( of uint32 ) aa
         aa.Push( cast( uint32, v0.kind ) ) : aa.Push( cast( uint32, v0.id ) )
         aa.Push( cast( uint32, v1.kind ) ) : aa.Push( cast( uint32, v1.id ) )

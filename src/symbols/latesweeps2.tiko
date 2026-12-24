@@ -285,6 +285,7 @@ sub JudgeConversion_ _
         case TY_ANY, TY_FIXSTR, TY_FIXUSTR
             return
         end select
+        if rUdt andalso UdtToNumberBad_( c, udt, other ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) ) : return   '' castuse.tiko
         '' A UDT INTO A 'string' NEEDS A CAST YIELDING TEXT: one casting only to numbers is fbc's
         '' 24 and 181 (structpick.tiko UdtHasStrCast) -- its cast vouched for it and tiko converted
         '' the number. A fixed 'zstring * N' or 'wstring * N' is not this question; fbc takes them.
@@ -1450,7 +1451,7 @@ sub WalkExtra_ _
     if k = N_INTRINSIC then CheckSwapTypes_( c, id ) : CheckNoMoveSwap_( c, id )
     if k = N_VAR then CheckNoMoveRedim_( c, id )   '' checkmove.tiko (RFC 0018 V5)
     if k = N_INTRINSIC then CheckThreadCall_( c, id )
-    if k = N_BINARY then CheckIsTest_( c, id )
+    if k = N_BINARY then CheckIsTest_( c, id ) : CheckCastUse_( c, id, k ) else if (k = N_FOR) orelse (k = N_INTRINSIC) orelse (k = N_CALL) then CheckCastUse_( c, id, k )
     if k = N_PARAM then CheckByrefParamDefault_( c, id )
     if k = N_ASSERT then CheckAssertTypes_( c, id )
     if k = N_PP_TYPEOF then ReportPpTypeof_( c, id )   '' '#print typeof( x )': pptypeof.tiko

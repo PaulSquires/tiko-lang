@@ -1,0 +1,74 @@
+'' cmdwords.tiko -- '#cmdline's text as argv words. Its own unit (build/sources.txt), declared in
+'' ppvalue.ti; out of directive.tiko verbatim, 2026-12-24, for the unit's line cap.
+
+#import "std/containers"
+#include once "pp/ppvalue.ti"
+
+namespace Tko
+
+'' '#cmdline "..."' SPLIT INTO ARGV WORDS, the way a command line is split and not
+'' the way a string is: '-p "C:\Program Files"' has to stay two words with the space
+'' kept, because splitting on blanks alone would name two directories that do not
+'' exist. Double quotes group and are removed; runs of blanks separate.
+''
+'' Blanks around and between words are skipped rather than making empty arguments.
+'' Measured against fbc 1.20.0: '#cmdline "   -d   FOO   "' defines FOO.
+'' The literal's TEXT: its raw spelling between the outer quotes has every '"' doubled.
+function UndoubleQuotes_( byref s as string ) as string
+    dim as string r = ""
+    dim as int32 i = 1
+    while i <= len( s )
+        dim as string ch = mid( s, i, 1 )
+        r &= ch
+        if (ch = chr( 34 )) andalso (mid( s, i + 1, 1 ) = chr( 34 )) then i += 1
+        i += 1
+    wend
+    return r
+end function
+
+sub SplitCmdlineWords_( byref s as string, byref outv as StrVec )
+    dim as int32 n = len( s )
+    dim as int32 i = 1
+
+    while i <= n
+        '' to the start of the next word
+        do
+            if i > n then exit do
+            dim as string ch = mid( s, i, 1 )
+            dim as boolean isSp = (ch = " ")
+            dim as boolean isTab = (ch = chr( 9 ))
+            dim as boolean blank = isSp orelse isTab
+            if blank = false then exit do
+            i += 1
+        loop
+        if i > n then exit while
+
+        dim as string w = ""
+        dim as boolean quoted = false
+        do
+            if i > n then exit do
+            dim as string ch2 = mid( s, i, 1 )
+            if ch2 = """" then
+                quoted = not quoted
+                '' ...AND KEPT IN A DEFINE'S VALUE: '-d MSG="hello world"' through #cmdline defines MSG
+                '' as the string 'hello world' (fbc-modern 1.20, measured 2026-10-25); the quotes were
+                '' dropped and 'Acme' read as a name (by-example BUG-preprocessor-2).
+                if instr( w, "=" ) > 0 then w &= ch2
+            else
+                dim as boolean isSp2 = (ch2 = " ")
+                dim as boolean isTab2 = (ch2 = chr( 9 ))
+                dim as boolean blank2 = isSp2 orelse isTab2
+                dim as boolean ends_ = blank2 andalso (quoted = false)
+                if ends_ then exit do
+                w &= ch2
+            end if
+            i += 1
+        loop
+
+        '' AN EMPTY WORD IS DROPPED. '#cmdline ""' then injects nothing, rather than
+        '' an empty argument the option parser would have to have an opinion about.
+        if len( w ) > 0 then outv.Push( w )
+    wend
+end sub
+
+end namespace

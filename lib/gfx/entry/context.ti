@@ -168,7 +168,7 @@ end sub
 '' Returns NULL when there is nothing to draw on -- no screen open and no image
 '' given, or an image whose header does not read. Every caller must check: an
 '' entry point on a closed screen is a no-op in fbc, not a fault.
-private function ContextFor( byval target as any ptr ) as GfxContext ptr
+private function ContextOf( byval target as any ptr ) as GfxContext ptr
     if target = nullptr then
         if TheScreen.isOpen = 0 then return nullptr
         return @ScreenCtx
@@ -204,6 +204,23 @@ private function ContextFor( byval target as any ptr ) as GfxContext ptr
     ContextBindImage( ImageCtx(slot), img )
     if ImageCtx(slot).inuse = 0 then return nullptr
     return @ImageCtx(slot)
+end function
+
+'' ONE PEN FOR EVERY TARGET. gfxlib2's last_x and last_y belong to the screen's one
+'' context, whatever is drawn into: after 'pset ( 10, 10 )', 'line im, -( 3, 4 )' starts
+'' at 10, 10 in the image, and 'pointcoord( 0 )' is then 3 (1.10.1 and 1.20, 2026-12-24).
+'' It moves here to the context drawn into; PenCtx is the one that has it.
+dim shared as GfxContext ptr PenCtx
+
+private function ContextFor( byval target as any ptr ) as GfxContext ptr
+    dim as single px, py
+    if PenCtx <> nullptr then px = PenCtx->draw.last_x : py = PenCtx->draw.last_y
+    dim as GfxContext ptr c = ContextOf( target )
+    if c = nullptr then return nullptr
+    c->draw.last_x = px
+    c->draw.last_y = py
+    PenCtx = c
+    return c
 end function
 
 '' Drop every cached context for an image. Called when one is destroyed, so a

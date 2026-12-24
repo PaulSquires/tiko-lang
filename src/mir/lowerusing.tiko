@@ -62,6 +62,12 @@ private function IsPrintPos_( byref c as Ctx, byval it as Tko.NodeId ) as boolea
     return (nm = "spc") orelse (nm = "tab")
 end function
 
+private function IsBareZstr_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return (c.types->Kind( t ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( t ) = Tko.TY_ZSTRING)
+end function
+
 '' TWO ENTRY SHAPES, one body. 'print using f; a; b' puts the format on the STATEMENT
 '' and covers every item; 'print x; using f; a' puts it in the ITEM LIST and covers only
 '' what follows it -- so the run needs a starting index and a format that may come from
@@ -157,7 +163,9 @@ function LowerPrintUsing _
                (IsUStringType( c, c.info->TypeOf_( fmtNode ) ) = false) then
             '' A 'ustring * N' is an ARRAY of the fixed element and no string TYPE, so
             '' this refused it before the ustring branch below could convert it.
-            return false
+            '' A 'string * N', a 'zstring * N' and a type that casts to text have a descriptor made for
+            '' them; each stopped on TKO0994 (2026-12-24).
+            if StrDescriptorOf_( c, fmtNode, fmt ) = false then return false
         else
         '' A CONCATENATION IS A STRING WITH NO ADDRESS. The corpus writes the format
         '' as one more often than it writes a variable -- 'using ( QT(fmt) & ", " &
@@ -187,6 +195,9 @@ function LowerPrintUsing _
             if fmt.kind = cast( uint8, MV_NONE ) then
                 fmt = LowerAddr( c, Unparen_( c, fmtNode ) )
             end if
+        elseif IsConstNameRef_( c, fmtNode ) orelse IsBareZstr_( c, c.info->TypeOf_( fmtNode ) ) then
+            '' 'const F = "##" : print using F; n', and '*zp': text, and no descriptor at an address.
+            if StrDescriptorOf_( c, fmtNode, fmt ) = false then return false
         else
             fmt = LowerAddr( c, Unparen_( c, fmtNode ) )
         end if

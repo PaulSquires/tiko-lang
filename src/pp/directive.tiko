@@ -317,71 +317,6 @@ private sub PpExpandRestOfLine _
 
 end sub
 
-'' '#cmdline "..."' SPLIT INTO ARGV WORDS, the way a command line is split and not
-'' the way a string is: '-p "C:\Program Files"' has to stay two words with the space
-'' kept, because splitting on blanks alone would name two directories that do not
-'' exist. Double quotes group and are removed; runs of blanks separate.
-''
-'' Blanks around and between words are skipped rather than making empty arguments.
-'' Measured against fbc 1.20.0: '#cmdline "   -d   FOO   "' defines FOO.
-'' The literal's TEXT: its raw spelling between the outer quotes has every '"' doubled.
-private function UndoubleQuotes_( byref s as string ) as string
-    dim as string r = ""
-    dim as int32 i = 1
-    while i <= len( s )
-        dim as string ch = mid( s, i, 1 )
-        r &= ch
-        if (ch = chr( 34 )) andalso (mid( s, i + 1, 1 ) = chr( 34 )) then i += 1
-        i += 1
-    wend
-    return r
-end function
-
-private sub SplitCmdlineWords_( byref s as string, byref outv as StrVec )
-    dim as int32 n = len( s )
-    dim as int32 i = 1
-
-    while i <= n
-        '' to the start of the next word
-        do
-            if i > n then exit do
-            dim as string ch = mid( s, i, 1 )
-            dim as boolean isSp = (ch = " ")
-            dim as boolean isTab = (ch = chr( 9 ))
-            dim as boolean blank = isSp orelse isTab
-            if blank = false then exit do
-            i += 1
-        loop
-        if i > n then exit while
-
-        dim as string w = ""
-        dim as boolean quoted = false
-        do
-            if i > n then exit do
-            dim as string ch2 = mid( s, i, 1 )
-            if ch2 = """" then
-                quoted = not quoted
-                '' ...AND KEPT IN A DEFINE'S VALUE: '-d MSG="hello world"' through #cmdline defines MSG
-                '' as the string 'hello world' (fbc-modern 1.20, measured 2026-10-25); the quotes were
-                '' dropped and 'Acme' read as a name (by-example BUG-preprocessor-2).
-                if instr( w, "=" ) > 0 then w &= ch2
-            else
-                dim as boolean isSp2 = (ch2 = " ")
-                dim as boolean isTab2 = (ch2 = chr( 9 ))
-                dim as boolean blank2 = isSp2 orelse isTab2
-                dim as boolean ends_ = blank2 andalso (quoted = false)
-                if ends_ then exit do
-                w &= ch2
-            end if
-            i += 1
-        loop
-
-        '' AN EMPTY WORD IS DROPPED. '#cmdline ""' then injects nothing, rather than
-        '' an empty argument the option parser would have to have an opinion about.
-        if len( w ) > 0 then outv.Push( w )
-    wend
-end sub
-
 private function PpEvalRestOfLine _
     ( byref e as PpEngine, byval at as SourceLoc, byval what as string ) as boolean
 
@@ -512,6 +447,35 @@ function IsDirectiveWord( byval w as string ) as boolean
     return false
 end function
 
+'' THE NAME AN '#ifdef' LINE OPENS WITH: a macro, a declared name or a keyword.
+private function LineNameDefined_( byref e as PpEngine ) as boolean
+    dim as Token t, nx
+    if PeekOnLine( e, t ) = false then return false
+    '' '#ifdef NS.nv', '#ifdef ..v': what the namespace or type declares (PpQualDefined_). What names
+    '' neither is answered by its first name, as it was.
+    dim as boolean isGlobal = (Tk( t ) = TK_DOT)
+    if (isGlobal orelse (Tk( t ) = TK_IDENT)) andalso PeekTokAhead( e, nx ) andalso (Tk( nx ) = TK_DOT) then
+        dim as TokenVec rest
+        CollectLine( e, rest )
+        dim as int32 last = 0
+        dim as int32 q = PpQualDefined_( e, rest, 0, last )
+        if q = 1 then return true
+        if q = 0 then return false
+        '' '#ifdef ..loc' is the function; a macro is in no namespace, and no.
+        if isGlobal then return (rest.Count > 2) andalso IsKeywordKind( Tk( rest[2] ) )
+    end if
+    if Tk( t ) = TK_IDENT then
+        dim as InternId wantId = cast( InternId, t.literal )
+        PpModConsult( e, wantId )
+        return (MacroFor( e, wantId ) <> nullptr) orelse IsDefinedBuiltin_( e, wantId )
+    end if
+    '' A KEYWORD IS DEFINED, as 'defined( K )' already answers (ppexpr.tiko). Measured,
+    '' fbc takes the true branch of '#ifdef K' for all 246 keywords that are tokens, and
+    '' tiko took none: win/winnt.bi's '#ifndef BOOLEAN' guard declared a type BOOLEAN
+    '' that fbc never sees.
+    return IsKeywordKind( Tk( t ) )
+end function
+
 private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
     dim as SourceLoc at = hashTok.loc
     dim as Token w
@@ -541,22 +505,8 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
         '' A MACRO OR A DECLARED NAME, the same pair 'defined( X )' answers for -- see
         '' ppexpr.tiko. '#ifndef D3DCOLORVALUE' guarding 'type D3DCOLORVALUE' is the
         '' shape that needs it, and AfxD2D1.bi writes it twice, 737 lines apart.
-        dim as boolean defined_ = false
         e.modst.pendingUser = PpModFirstUserIdent( e )
-        dim as Token t
-        if PeekOnLine( e, t ) then
-            if Tk( t ) = TK_IDENT then
-                dim as InternId wantId = cast( InternId, t.literal )
-                PpModConsult( e, wantId )
-                defined_ = (MacroFor( e, wantId ) <> nullptr) orelse IsDefinedBuiltin_( e, wantId )
-            '' A KEYWORD IS DEFINED, as 'defined( K )' already answers (ppexpr.tiko). Measured,
-            '' fbc takes the true branch of '#ifdef K' for all 246 keywords that are tokens, and
-            '' tiko took none: win/winnt.bi's '#ifndef BOOLEAN' guard declared a type BOOLEAN
-            '' that fbc never sees.
-            elseif IsKeywordKind( Tk( t ) ) then
-                defined_ = true
-            end if
-        end if
+        dim as boolean defined_ = LineNameDefined_( e )
         SkipToEol( e )
         if word = "ifndef" then defined_ = (defined_ = false)
         PushCond( e, defined_, at )
@@ -585,19 +535,9 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
                 SkipToEol( e )
             end if
         case else
-            dim as Token t
-            dim as boolean d = false
-            if PeekOnLine( e, t ) then
-                if Tk( t ) = TK_IDENT then
-                    '' ...and the same pair here, so '#elseifndef' agrees with
-                    '' '#ifndef' about what counts as defined.
-                    dim as InternId wantId2 = cast( InternId, t.literal )
-                    PpModConsult( e, wantId2 )
-                    d = (MacroFor( e, wantId2 ) <> nullptr) orelse IsDefinedBuiltin_( e, wantId2 )
-                elseif IsKeywordKind( Tk( t ) ) then
-                    d = true
-                end if
-            end if
+            '' ...and the same question here, so '#elseifndef' agrees with '#ifndef' about
+            '' what counts as defined.
+            dim as boolean d = LineNameDefined_( e )
             SkipToEol( e )
             if word = "elseifndef" then d = (d = false)
             want = d
