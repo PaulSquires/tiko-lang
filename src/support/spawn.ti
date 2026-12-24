@@ -45,6 +45,16 @@ namespace Tko.Spawn
     '' stream (build/testrun.tiko). Readable while the child writes it.
     declare function StartLogged( byref exe as string, byref args as string, byref logPath as string ) as Proc
 
+    '' The full path of the program 'name_' -- a bare name, without '.exe' -- on PATH, or "" when
+    '' no entry has it. ONLY ABSOLUTE ENTRIES: never the current directory, which is the project
+    '' being compiled, whoever wrote it.
+    declare function FindOnPath( byref name_ as string ) as string
+
+    '' As StartLogged, for a program named rather than given by its path ("git", "curl", "gh"):
+    '' FindOnPath's, 0 when there is none. A BARE NAME NEVER GOES TO Start: CreateProcess looks in
+    '' the current directory before PATH, so a project's own git.exe was run (GHSA-www7-2fgx-gfmp).
+    declare function StartOnPath( byref name_ as string, byref args as string, byref logPath as string ) as Proc
+
     '' Waits at most 'ms' milliseconds. True when it has exited: 'code' is its exit code (-1
     '' as Wait gives it) and the Proc is finished with, as after Wait. False when it is still
     '' running after 'ms': wait again, or Kill it.

@@ -31,31 +31,6 @@ private function FileContains_( byref p as string, byref needle as string ) as b
     return instr( buf, needle ) > 0
 end function
 
-'' The first directory on PATH that holds 'exeName', or "" when none does. An entry
-'' written in quotes -- Windows allows one around a path with spaces -- is unquoted, and
-'' an empty one is skipped rather than read as the current directory.
-private function SearchPath_( byref exeName as string ) as string
-    #ifdef __FB_WIN32__
-        const SEP = ";", DIRSEP = "\"
-    #else
-        const SEP = ":", DIRSEP = "/"
-    #endif
-    dim as string path_ = environ( "PATH" ) & SEP
-    dim as int32 at = 1
-    while at <= len( path_ )
-        dim as int32 nx = instr( at, path_, SEP )
-        dim as string d = mid( path_, at, nx - at )
-        at = nx + 1
-        if (len( d ) >= 2) andalso (left( d, 1 ) = """") andalso (right( d, 1 ) = """") then
-            d = mid( d, 2, len( d ) - 2 )
-        end if
-        if len( d ) = 0 then continue while
-        if (right( d, 1 ) <> "/") andalso (right( d, 1 ) <> "\") then d += DIRSEP
-        if FileExists_( d & exeName ) then return d & exeName
-    wend
-    return ""
-end function
-
 '' ANDROID'S NDK (docs/tiko-android A1, D-A1-4). tiko compiles Android with its own clang;
 '' the NDK supplies only what the LINK needs and no LLVM install has: Bionic's sysroot (libc.so
 '' and its siblings as stubs, crtbegin_dynamic.o, crtend_android.o) and the compiler-rt
@@ -213,11 +188,7 @@ function FindTools _
             ''    llvm-ar, llvm-rc and libclang follow it: all three are derived from
             ''    its directory.
             if FileExists_( t.clangExe ) = false then
-                #ifdef __FB_WIN32__
-                    dim as string onPath = SearchPath_( "clang.exe" )
-                #else
-                    dim as string onPath = SearchPath_( "clang" )
-                #endif
+                dim as string onPath = Tko.Spawn.FindOnPath( "clang" )
                 if len( onPath ) > 0 then t.clangExe = onPath
             end if
         end if
@@ -399,8 +370,8 @@ private function MingwLinker_( byref clangExe as string ) as string
     if instrrev( clangExe, "\" ) > sl then sl = instrrev( clangExe, "\" )
     dim as string p = left( clangExe, sl ) & "ld.lld" & EXE_
     if (sl > 0) andalso FileExists_( p ) then return p
-    p = SearchPath_( "ld.lld" & EXE_ )
-    if len( p ) = 0 then p = SearchPath_( "x86_64-w64-mingw32-ld" & EXE_ )
+    p = Tko.Spawn.FindOnPath( "ld.lld" )
+    if len( p ) = 0 then p = Tko.Spawn.FindOnPath( "x86_64-w64-mingw32-ld" )
     return p
 end function
 

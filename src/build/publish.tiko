@@ -299,9 +299,9 @@ private function Today_( ) as string
     return mid( d, 7, 4 ) & "-" & left( d, 2 ) & "-" & mid( d, 4, 2 )
 end function
 
-'' A program's output, through a log (Spawn.StartLogged); -1 when it would not start.
+'' The output of a program on PATH, through a log (Spawn.StartOnPath); -1 when it would not start.
 private function Run_( byref exe as string, byref args as string, byref logPath as string, byref outText as string ) as int32
-    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( exe, args, logPath )
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartOnPath( exe, args, logPath )
     if p = 0 then return -1
     dim as int32 rc = Tko.Spawn.Wait( p )
     outText = ""

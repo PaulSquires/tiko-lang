@@ -1,0 +1,13 @@
+'' RUN: A PROJECT'S OWN git.exe, curl.exe OR .git/config IS NEVER RUN BY COMPILING IT. The
+'' program puts them in projects and compiles each from its own directory: CreateProcess looks
+'' for a bare name there before PATH, and 'git ls-remote' reads that directory's configuration.
+'' TEST: cli
+'' HOSTS: linux
+'' ARGS: -target linux-x86_64 tests/codegen/src/planted-tools.tiko -o tests/codegen/plantedtoolslinux.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/linux-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/plantedtoolslinux.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: git: fetch tried yes, planted ran no
+'' EXPECT-RUN-OUT: curl: fetch tried yes, planted ran no
+'' EXPECT-RUN-OUT: config: fetch tried yes, command ran no

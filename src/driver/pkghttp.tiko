@@ -15,7 +15,7 @@ private function Curl_ _
     dim as string outp = tmp & "/download.bin"
     '' '--url': what follows is a location, whatever it starts with.
     dim as string args = "-fsSL --proto =https -o " & Tko.Spawn.QuoteArg( outp ) & " --url " & Tko.Spawn.QuoteArg( url )
-    dim as Tko.Spawn.Proc p = Tko.Spawn.StartLogged( "curl", args, tmp & "/curl.log" )
+    dim as Tko.Spawn.Proc p = Tko.Spawn.StartOnPath( "curl", args, tmp & "/curl.log" )
     if p = 0 then
         why = "no TLS library for https, and no 'curl' on PATH"
         return 0

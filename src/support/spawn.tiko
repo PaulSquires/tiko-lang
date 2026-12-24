@@ -1,6 +1,8 @@
 '' spawn.tiko -- see spawn.ti.
 
 #import "std/containers"
+#import "std/fs"
+#import "std/os"
 #include once "support/spawn.ti"
 
 #ifdef __FB_WIN32__
@@ -210,6 +212,36 @@ function Start( byref exe as string, byref args as string, byval quiet as boolea
 end function
 
 function StartLogged( byref exe as string, byref args as string, byref logPath as string ) as Proc
+    return Start_( exe, args, false, logPath )
+end function
+
+function FindOnPath( byref name_ as string ) as string
+    #ifdef __FB_WIN32__
+        const SEP = 59, EXE_ = ".exe"
+        dim as ustring path_ = os.GetEnv( "PATH" ).ValueOr( "" )
+    #else
+        const SEP = 58, EXE_ = ""
+        dim as ustring path_ = os.GetEnv( "PATH" ).ValueOr( "/usr/local/bin:/usr/bin:/bin" )
+    #endif
+    dim as int32 st = 0
+    for i as int32 = 0 to len( path_ )
+        if i < len( path_ ) then
+            if path_[i] <> SEP then continue for
+        end if
+        dim as ustring d = trim( mid( path_, st + 1, i - st ) )
+        st = i + 1
+        '' Windows allows quotes around an entry.
+        if (len( d ) >= 2) andalso (left( d, 1 ) = """") andalso (right( d, 1 ) = """") then d = mid( d, 2, len( d ) - 2 )
+        if fs.PathIsAbsolute( d ) = false then continue for
+        dim as ustring f = fs.PathJoin( d, name_ & EXE_ )
+        if fs.IsFile( f ) then return f
+    next
+    return ""
+end function
+
+function StartOnPath( byref name_ as string, byref args as string, byref logPath as string ) as Proc
+    dim as string exe = FindOnPath( name_ )
+    if len( exe ) = 0 then return 0
     return Start_( exe, args, false, logPath )
 end function
 
