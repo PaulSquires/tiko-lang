@@ -1,0 +1,22 @@
+'' RUN: 'typeof( p )' where a type and a variable are both p is the TYPE's, with fbc's warning 37, in '#if' too; '(p)' is the
+'' variable, and a field's name hides nothing. tiko took the variable's type and said nothing. fbc 1.10.1 and 1.20 print this.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/typeof-names-type.bas -o tests/codegen/typeofnamestype.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: typeof-names-type.bas(5,5): warning TKO1433
+'' EXPECT-OUT: typeof-names-type.bas(3,10): warning TKO1433
+'' EXPECT-OUT: typeof-names-type.bas(4,28): warning TKO1433
+'' EXPECT-OUT: typeof-names-type.bas(10,8): warning TKO1433
+'' EXPECT-OUT: typeof-names-type.bas(18,15): warning TKO1433
+'' EXPECT-OUT: typeof-names-type.bas(22,14): warning TKO1433
+'' EXPECT-MAX-DIAG: 6
+'' RUN: tests/codegen/typeofnamestype.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  16 16 1
+'' EXPECT-RUN-OUT: type
+'' EXPECT-RUN-OUT:  16
+'' EXPECT-RUN-OUT:  2
+'' EXPECT-RUN-OUT:  10
+'' EXPECT-RUN-OUT:  16
+'' EXPECT-RUN-OUT:  4

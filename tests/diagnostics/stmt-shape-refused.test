@@ -1,0 +1,24 @@
+'' Statements fbc 1.10.1 and 1.20 refuse and tiko took: IIF alone (24), NAME's first path in parentheses before 'as' or ',' (5),
+'' GETMOUSE and GETJOYSTICK short of arguments (99, 1), 'err( )' (10), bare WIDTH (9), and the drawing statements
+'' without a point (6, 15, 16).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --dump-ir tests/diagnostics/src/stmt-shape-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: stmt-shape-refused.bas(3,11): error TKO0401: expected ','
+'' EXPECT-OUT: stmt-shape-refused.bas(4,10): error TKO0401: expected ','
+'' EXPECT-OUT: stmt-shape-refused.bas(8,4): error TKO0401: expected '='
+'' EXPECT-OUT: stmt-shape-refused.bas(9,6): error TKO0400: expected an expression
+'' EXPECT-OUT: stmt-shape-refused.bas(10,5): error TKO0401: expected '('
+'' EXPECT-OUT: stmt-shape-refused.bas(11,7): error TKO0401: expected '('
+'' EXPECT-OUT: stmt-shape-refused.bas(12,6): error TKO0401: expected '('
+'' EXPECT-OUT: stmt-shape-refused.bas(13,7): error TKO0401: expected '('
+'' EXPECT-OUT: stmt-shape-refused.bas(14,5): error TKO0401: expected '('
+'' EXPECT-OUT: stmt-shape-refused.bas(15,11): error TKO0401: expected '-'
+'' EXPECT-OUT: stmt-shape-refused.bas(16,11): error TKO0401: expected '-'
+'' EXPECT-OUT: stmt-shape-refused.bas(17,13): error TKO0401: expected '-'
+'' EXPECT-OUT: stmt-shape-refused.bas(18,13): error TKO0401: expected ','
+'' EXPECT-OUT: stmt-shape-refused.bas(5,1): error TKO0632: no overload of 'getmouse' matches these arguments
+'' EXPECT-OUT: stmt-shape-refused.bas(2,1): error TKO0874: a value alone is not a statement; expected '='
+'' EXPECT-OUT: stmt-shape-refused.bas(6,9): error TKO0632: no overload of 'getmouse' matches these arguments
+'' EXPECT-OUT: stmt-shape-refused.bas(7,1): error TKO0776: argument 1 of 'getjoystick' is left out, and it has no default
+'' EXPECT-MAX-DIAG: 17

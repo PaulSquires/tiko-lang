@@ -502,6 +502,17 @@ private function PxSizeQuery_( byref x as PpExprState, byval isLen as boolean ) 
     return PxNum( v )
 end function
 
+'' 'typeof( p )' OVER A NAME DECLARED TWICE, a type's and perhaps a variable's too: the value is the type's
+'' text either way, and TKO1433 is the program's own passes' to say (driver/ppsize.tiko).
+private sub PxTwoMeanings_( byref x as PpExprState, byval at as int32 )
+    if x.decided orelse (at < 2) orelse (x.pos <> at + 2) orelse (Tk( (*x.toks)[at] ) <> TK_IDENT) then return
+    '' A parameter is not counted.
+    if (x.e->procMarks.Count = 0) andalso (PpFlagOf_( x.e->ix.declTimes, cast( uint32, x.e->names->Fold( cast( InternId, (*x.toks)[at].literal ) ) ) ) < 2) then return
+    dim as int64 v = 0
+    dim as PpSizeFn fn = x.e->cfg->sizeFn
+    if fn <> nullptr then fn( x.e->cfg->sizeCtx, x.e->outp, *x.toks, at - 2, at + 1, false, v )
+end sub
+
 '' primary := number | string | identifier | defined(id) | '(' expr ')'
 private function PxPrimary( byref x as PpExprState ) as PpValue
     dim as TokenKind k = PxPeek( x )
@@ -808,7 +819,10 @@ private function PxPrimary( byref x as PpExprState ) as PpValue
         if paren andalso (k = KW_TYPEOF) then
             dim as int32 at0 = x.pos
             dim as string key = PxTypeOperand_( x )
-            if len( key ) > 0 then return PxTypeValue_( *x.e, key )
+            if len( key ) > 0 then
+                PxTwoMeanings_( x, at0 )
+                return PxTypeValue_( *x.e, key )
+            end if
             x.pos = at0
         end if
         dim as TokenKind inner = PxPeek( x )

@@ -80,8 +80,9 @@ if command( 1 ) = "" orelse command( 2 ) = "" then
 end if
 if command( 1 ) = "-l" then end iif( ListArchive( command( 2 ) ), 0, 1 )
 
-dim as zipFile zf = zipOpen64( strptr( command( 1 ) ), APPEND_STATUS_CREATE )
-if zf = nullptr then print "cannot create "; command( 1 ) : end 1
+dim as string archive = command( 1 )
+dim as zipFile zf = zipOpen64( strptr( archive ), APPEND_STATUS_CREATE )
+if zf = nullptr then print "cannot create "; archive : end 1
 dim as boolean ok = true
 dim as integer i = 2
 while command( i ) <> ""
@@ -89,5 +90,5 @@ while command( i ) <> ""
     i += 1
 wend
 zipClose( zf, "made by tiko's examples/compression/03-zip" )
-if ListArchive( command( 1 ) ) = false then ok = false
+if ListArchive( archive ) = false then ok = false
 end iif( ok, 0, 1 )

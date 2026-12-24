@@ -1,0 +1,8 @@
+'' 'o += 1' in the body of a byref o that can take an argument: fbc 1.10.1 and 1.20, error 9. tiko called it. One with no
+'' parameter is called ('z += 5').
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --dump-ir tests/diagnostics/src/byref-overload-compound.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: byref-overload-compound.bas(3,5): error TKO0872: 'o' needs an argument list
+'' EXPECT-OUT: byref-overload-compound.bas(10,5): error TKO0872: 'd' needs an argument list
+'' EXPECT-MAX-DIAG: 2

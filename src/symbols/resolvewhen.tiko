@@ -66,7 +66,8 @@ end function
 '' What a type operand names: a type written as one, a type's or a type parameter's name, or a
 '' variable -- its declared type.
 private function OperandType_ _
-    ( byref c as Ctx, byval a as Tko.NodeId, byval here as Tko.ScopeId ) as Tko.TypeId
+    ( byref c as Ctx, byval a as Tko.NodeId, byval here as Tko.ScopeId, byref fn as string ) as Tko.TypeId
+    dim as Tko.NodeId was = a
     a = WUnparen_( c, a )
     if a = Tko.NODE_NONE then return Tko.TYPE_NONE
     if c.ast->Kind( a ) = Tko.N_TYPEREF then return ResolveTypeRef( c, a, here )
@@ -76,6 +77,9 @@ private function OperandType_ _
         return Tko.TYPE_NONE
     end select
     BindExpr_( c, a, here )
+    if (a = was) andalso (c.ast->Kind( a ) = Tko.N_IDENT) andalso (c.info->RefOf( a ) <> Tko.SYMBOL_NONE) then
+        c.info->SetRef( a, TypeofNamed_( c, a, c.info->RefOf( a ), IdentNameOf( c, a ), here, fn ) )   '' twomeanings.tiko
+    end if
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( a ) )
     if s <> nullptr then
         if s->type_ <> Tko.TYPE_NONE then return s->type_
@@ -89,7 +93,7 @@ private function TypeofOf_ _
     dim as string nm
     dim as Tko.NodeId a = IntrinsicArg_( c, n, nm )
     if (a = Tko.NODE_NONE) orelse (nm <> "typeof") then return Tko.TYPE_NONE
-    return OperandType_( c, a, here )
+    return OperandType_( c, a, here, nm )
 end function
 
 private function SizeOfType_( byref c as Ctx, byval t as Tko.TypeId ) as int64
@@ -116,7 +120,7 @@ private function IntOf_ _
     dim as string nm
     dim as Tko.NodeId a = IntrinsicArg_( c, n, nm )
     if (a <> Tko.NODE_NONE) andalso ((nm = "sizeof") orelse (nm = "len")) then
-        dim as Tko.TypeId t = OperandType_( c, a, here )
+        dim as Tko.TypeId t = OperandType_( c, a, here, nm )
         if t = Tko.TYPE_NONE then return false
         v = SizeOfType_( c, t )
         return (v >= 0)
@@ -216,7 +220,7 @@ end function
 private function IsOf_ _
     ( byref c as Ctx, byval lhs as Tko.NodeId, byval rhs as Tko.NodeId, byval here as Tko.ScopeId ) as int32
     dim as Tko.TypeId t = TypeofOf_( c, lhs, here )
-    if t = Tko.TYPE_NONE then t = OperandType_( c, lhs, here )
+    if t = Tko.TYPE_NONE then t = OperandType_( c, lhs, here, "typeof" )
     if (t = Tko.TYPE_NONE) orelse (rhs = Tko.NODE_NONE) then return WV_UNKNOWN
     if c.ast->Kind( rhs ) <> Tko.N_TYPEREF then return WV_UNKNOWN
     dim as int32 k = StructuralConstraintOf_( c, rhs, here )

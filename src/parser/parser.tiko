@@ -57,7 +57,7 @@ declare function NextTokIs_ _
 declare function ClosesABlock( byval k as Tko.TokenKind ) as boolean
 declare function IsBlockEnderAt( byref p as Tko.ParserState ) as boolean
 declare sub MarkLetList_( byref p as Tko.ParserState, byval n as Tko.NodeId )
-declare function AcceptNext_( byref p as Tko.ParserState, byval openedAt as Tko.SourceLoc = 0, byval isEach as boolean = false ) as boolean
+declare function AcceptNext_( byref p as Tko.ParserState, byval openedAt as Tko.SourceLoc = 0, byval isEach as boolean = false, byval counted as Tko.StmtPayload ptr = nullptr ) as boolean
 declare function IsLabelHere_( byref p as Tko.ParserState ) as boolean
 declare function ParenlessFnCall_( byref p as Tko.ParserState, byval callee as Tko.NodeId, _
     byval loc as Tko.SourceLoc, byref args as Tko.NodeIdVec ) as Tko.NodeId
@@ -614,13 +614,13 @@ private function ParseFor( byref p as Tko.ParserState ) as Tko.NodeId
     p.ast->PushChild( cast( uint32, fromExpr ) )
     p.ast->PushChild( cast( uint32, toExpr ) )
     p.ast->PushChild( cast( uint32, stepExpr ) )
+    p.ast->PushChild( cast( uint32, Tko.NODE_NONE ) )   '' the NEXT's name, when it differs: NextName_
 
     p.forDepth += 1
     sp.b = Block( p )
     p.forDepth -= 1
     if sp.b <> Tko.NODE_NONE then p.ast->SetLoc( sp.b, Cur( p ).loc )   '' the NEXT, for diagnostics
-    AcceptNext_( p, t.loc )
-
+    AcceptNext_( p, t.loc, false, @sp )
     return MakeStmt( p, Tko.N_FOR, t.loc, sp )
 end function
 
@@ -1337,7 +1337,7 @@ function Statement( byref p as Tko.ParserState ) as Tko.NodeId
             Advance( p )
             n = ParseAmbiguous( p )
             MarkLetList_( p, n )    '' not tuple destructuring -- see NF_LET_LIST, parserend.tiko
-        elseif KeywordLedExpression( p, k ) then
+        elseif (ErrAssignStmt_( p, k ) = false) andalso KeywordLedExpression( p, k ) then
             '' A statement whose head is a KEYWORD-led expression rather than a name:
             ''
             ''     cast( U, x ).i = 5        mid( s, 1, 1 ) = "H"

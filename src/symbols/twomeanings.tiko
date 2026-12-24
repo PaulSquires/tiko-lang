@@ -8,6 +8,7 @@
 ''                             None for a 'p' that IS a P (or an array of them), a field, a procedure,
 ''                             'sizeof( (p) )', 'sizeof( p.a )' or 'sizeof( N.p )'; an ALIAS always warns
 ''                             A generic's own parameter or local is itself, and no warning (1.20)
+''     typeof( p )             the same rule and the same warning, wherever a type is written
 ''
 ''     in the body of f        'f = 1' sets the result. Everything else over the name CALLS f:
 ''     f += 1   f( ) = 1       a byref f writes through what it answers, and f->a, *f, f.p[ 0 ] through a
@@ -17,6 +18,7 @@
 
 #import "std/containers"
 #include once "symbols/resolvectx.ti"
+#include once "symbols/constsize.ti"
 #include once "diag/diagids.ti"
 
 namespace Tko.Resolve
@@ -88,6 +90,23 @@ function MeasuredType_ _
     next
     c.diags->Report( Tko.TKO1433, Tko.PointRange( at ), fn, c.names->Spelling( v->name ), what )
     return true
+end function
+
+'' The symbol the bare name a 'typeof' was given means: 'got', what an ordinary lookup finds, or the type of
+'' that name. 'at' is where the 'typeof' stands.
+function TypeofNamed_ _
+    ( byref c as Ctx, byval at as Tko.NodeId, byval got as Tko.SymbolId, byval nm as Tko.InternId, _
+      byval scope_ as Tko.ScopeId, byref fn as string ) as Tko.SymbolId
+    dim as Tko.Symbol ptr v = c.syms->SymbolAt( got )
+    dim as Tko.SymbolId tid = c.syms->LookupTyped( scope_, nm, true )
+    '' The type was declared first, in the same scope: the value is behind it.
+    if (v <> nullptr) andalso (got = tid) then v = c.syms->SymbolAt( c.syms->LookupTyped( scope_, nm, false ) )
+    dim as Tko.Symbol ptr t = c.syms->SymbolAt( tid )
+    if (v = nullptr) orelse (t = nullptr) then return got
+    if Tko.Check.TypeNameWins( *c.syms, scope_, v, t ) = false then return got
+    if (v->kind <> cast( uint8, Tko.SYM_PROC )) andalso DeclaredBelow_( c, tid, at, scope_ ) then return got
+    if MeasuredType_( c, at, at, fn, v, t ) then return tid
+    return got
 end function
 
 '' 'val "1"': the call it is, and nothing left for the statement. 'val' alone and 'val "1", 5' stay as they

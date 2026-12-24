@@ -193,7 +193,7 @@ private function ReadDotArgAsCall_ _
     dim as Tko.NodeId mnode = sp->a
     if c.ast->Kind( mnode ) = Tko.N_CALL then mnode = ListOf( c, mnode )->target
     if mnode = Tko.NODE_NONE then return false
-    if c.ast->Kind( mnode ) <> Tko.N_MEMBER then return false
+    if (c.ast->Kind( mnode ) <> Tko.N_MEMBER) orelse ((c.ast->Flags( mnode ) and Tko.NF_ARROW) <> 0) then return false   '' 'fo->m( )' calls fo
 
     dim as Tko.BinaryPayload ptr mb = _
         c.ast->BinaryOf( mnode )
@@ -241,7 +241,7 @@ private function ReadDotArgAsCall_ _
     end if
     if rtlBase = false then
         if bs = nullptr then return false
-        if bs->kind <> cast( uint8, Tko.SYM_PROC ) then return false
+        if (bs->kind <> cast( uint8, Tko.SYM_PROC )) orelse MemberOfResult_( c, bs ) then return false   '' 'f.m( )'
     end if
 
     '' THE REWRITE. Dropping the member's base turns '<.Proc>.Fn' back into the '.Fn'
@@ -680,13 +680,13 @@ private sub ResolveAmbiguous _
         '' the TYPE -- was what reached here and the diagnostic fired on a legal
         '' statement. fbc emits '_ZN3UDTC1Ev( &TMP$2$0 ); _ZN3UDT12COPYTOGLOBALEv(
         '' &TMP$2$0 );' and prints 123.
-        if c.ast->Kind( sp->a ) = Tko.N_CALL then
-            dim as Tko.NodeId uc = ListOf( c, sp->a )->target
-            if c.ast->Kind( uc ) = Tko.N_MEMBER then
-                c.info->SetAmbiguous( id, Tko.AMB_CALL )
-                c.st->calls += 1
-                return
-            end if
+        dim as Tko.NodeId uc = sp->a
+        if c.ast->Kind( uc ) = Tko.N_CALL then uc = ListOf( c, uc )->target
+        '' ...nor of what 'N.f' returns: 'N.f.m 3'.
+        if (c.ast->Kind( uc ) = Tko.N_MEMBER) andalso ((uc <> sp->a) orelse ProcMemberBase_( c, uc )) then
+            c.info->SetAmbiguous( id, Tko.AMB_CALL )
+            c.st->calls += 1
+            return
         end if
         '' This is the diagnostic the ambiguous node exists to make possible.
         dim as Tko.SourceRange r = Tko.PointRange( c.ast->Loc( id ) )

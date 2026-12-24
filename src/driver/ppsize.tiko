@@ -41,7 +41,7 @@ end function
 '' TKO1433 over the condition's own operand, which the unit's own pass never sees: said for it, once.
 private sub SayMeasuredType_ _
     ( byref ctx as Tko.CompilerContext, byref own as Tko.DiagnosticEngine, byval at as Tko.SourceLoc, _
-      byref nm as string, byval isLen as boolean )
+      byref nm as string, byref fn as string )
     for i as int32 = 0 to own.pending.Count - 1
         if (own.pending[i].id <> Tko.TKO1433) orelse (own.pending[i].range.first <> at) then continue for
         for k as int32 = 0 to ctx.diags.pending.Count - 1
@@ -50,7 +50,7 @@ private sub SayMeasuredType_ _
         dim as string what = "variable"
         if instr( own.pending[i].text, "not the parameter " ) > 0 then what = "parameter"
         if instr( own.pending[i].text, "not the constant " ) > 0 then what = "constant"
-        ctx.diags.Report( Tko.TKO1433, Tko.PointRange( at ), iif( isLen, "len", "sizeof" ), nm, what )
+        ctx.diags.Report( Tko.TKO1433, Tko.PointRange( at ), fn, nm, what )
         return
     next
 end sub
@@ -58,7 +58,7 @@ end sub
 '' The tokens of 'toks', then the constant. Parsed on its own: no stream, so no '#if' inside it.
 private function Fold_ _
     ( byref ctx as Tko.CompilerContext, byref pr as Tko.PpResult, byref toks as Tko.TokenVec, _
-      byval nm as Tko.InternId, byref opnd as Tko.Token, byval isLen as boolean, byref v as int64 ) as boolean
+      byval nm as Tko.InternId, byref opnd as Tko.Token, byref inner as Tko.Token, byval isLen as boolean, byref v as int64 ) as boolean
 
     dim as Tko.DiagnosticEngine diags
     diags.Attach( @ctx.sources )
@@ -102,7 +102,9 @@ private function Fold_ _
     dim as Tko.Resolve.Stats rst
     Tko.Resolve.Run( fu, rst, @p, ctx.options.maxInstDepth )
     if opnd.kind = cast( uint16, Tko.TK_IDENT ) then
-        SayMeasuredType_( ctx, diags, opnd.loc, ctx.names.Spelling( cast( Tko.InternId, opnd.literal ) ), isLen )
+        SayMeasuredType_( ctx, diags, opnd.loc, ctx.names.Spelling( cast( Tko.InternId, opnd.literal ) ), iif( isLen, "len", "sizeof" ) )
+    elseif (opnd.kind = cast( uint16, Tko.KW_TYPEOF )) andalso (inner.kind = cast( uint16, Tko.TK_IDENT )) then
+        SayMeasuredType_( ctx, diags, opnd.loc, ctx.names.Spelling( cast( Tko.InternId, inner.literal ) ), "typeof" )
     end if
 
     for sid as int32 = syms.Count( ) to 1 step -1
@@ -172,7 +174,7 @@ private function Hook_ cdecl _
     toks.Push( Tok_( Tko.TK_RPAREN, at ) )
     toks.Push( Tok_( Tko.TK_EOL, at ) )
     toks.Push( Tok_( Tko.TK_EOF, at ) )
-    return Fold_( *ctx, *outp, toks, nm, cond[first], isLen, v )
+    return Fold_( *ctx, *outp, toks, nm, cond[first], cond[iif( last - first >= 2, first + 2, first )], isLen, v )
 end function
 
 sub ConfigureHook( byref cfg as Tko.PpConfig, byref ctx as Tko.CompilerContext )

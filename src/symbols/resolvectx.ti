@@ -234,6 +234,8 @@ declare function SizedInt_ _
 declare function LocalDotName_ _
     ( byref c as Ctx, byval nm as Tko.InternId, byval use as Tko.NodeId, _
       byval scope_ as Tko.ScopeId, byval wantType as boolean ) as Tko.SymbolId
+declare function ProcMemberBase_( byref c as Ctx, byval m as Tko.NodeId ) as boolean
+declare function MemberOfResult_( byref c as Ctx, byval s as Tko.Symbol ptr ) as boolean
 declare sub ForDotCounter_( byref c as Ctx, byval id as Tko.NodeId, byval scope_ as Tko.ScopeId )
 declare sub UnparenCallStmt_( byref c as Ctx, byval sp as Tko.StmtPayload ptr )
 '' Is this code neither in a namespace nor in a method -- resolveunbound.tiko.
@@ -390,6 +392,9 @@ declare function ResultTarget_( byref c as Ctx, byval sp as Tko.StmtPayload ptr,
 declare function MeasuredType_ _
     ( byref c as Ctx, byval opnd as Tko.NodeId, byval root as Tko.NodeId, byref fn as string, _
       byval v as Tko.Symbol ptr, byval t as Tko.Symbol ptr ) as boolean
+declare function TypeofNamed_ _
+    ( byref c as Ctx, byval at as Tko.NodeId, byval got as Tko.SymbolId, byval nm as Tko.InternId, _
+      byval scope_ as Tko.ScopeId, byref fn as string = "typeof" ) as Tko.SymbolId
 declare sub BuiltinStmt_( byref c as Ctx, byval sp as Tko.StmtPayload ptr )
 
 end namespace

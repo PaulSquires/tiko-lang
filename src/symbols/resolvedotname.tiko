@@ -65,11 +65,59 @@ function LocalDotName_ _
     return Tko.SYMBOL_NONE
 end function
 
+'' 'f.m( )' OPENING A STATEMENT, over a function f that takes nothing: fbc calls f, then m. Measured on 1.10.1
+'' and 1.20, 2026-12-24, which agree, with or without spaces and with or without m's parentheses. An f with a
+'' parameter, even an optional one, or with an overload has '.m( )' for its argument, and is the caller's.
+function MemberOfResult_( byref c as Ctx, byval s as Tko.Symbol ptr ) as boolean
+    if s->nextOverload <> Tko.SYMBOL_NONE then return false
+    dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+    if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) then return false
+    dim as Tko.StmtPayload ptr pp = StmtOf( c, pn )
+    if pp->op <> cast( uint16, Tko.KW_FUNCTION ) then return false
+    for i as int32 = 0 to pp->count - 1
+        if c.ast->Kind( c.ast->ChildAt( pp->first, i ) ) = Tko.N_PARAM then return false
+    next
+    return true
+end function
+
+'' What the '.' of the member 'm' follows is itself a member, and a procedure: 'N.f.m'.
+function ProcMemberBase_( byref c as Ctx, byval m as Tko.NodeId ) as boolean
+    dim as Tko.NodeId l = c.ast->BinaryOf( m )->lhs
+    if (l = Tko.NODE_NONE) orelse (c.ast->Kind( l ) <> Tko.N_MEMBER) then return false
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( l ) )
+    return (s <> nullptr) andalso (s->kind = cast( uint8, Tko.SYM_PROC ))
+end function
+
+'' 'N.z', as it was written.
+private function DottedText_( byref c as Ctx, byval n as Tko.NodeId ) as string
+    if n = Tko.NODE_NONE then return ""
+    if c.ast->Kind( n ) = Tko.N_IDENT then return c.names->Spelling( c.ast->IdentOf( n )->name )
+    if c.ast->Kind( n ) <> Tko.N_MEMBER then return ""
+    return DottedText_( c, c.ast->BinaryOf( n )->lhs ) & "." & DottedText_( c, c.ast->BinaryOf( n )->rhs )
+end function
+
+'' 'for i .. next j': fbc's 283 when the two names are not one variable (1.10.1 and 1.20, 2026-12-24). The
+'' parser keeps the NEXT's name, as a fourth child, only when it is spelled otherwise than the counter: under
+'' 'using N', 'for N.z' may be closed by 'next z'. A name nothing declares is TKO0743's.
+private sub ForNextName_( byref c as Ctx, byval sp as Tko.StmtPayload ptr )
+    if sp->count < 4 then return
+    dim as Tko.NodeId nx = c.ast->ChildAt( sp->first, 3 )
+    if (nx = Tko.NODE_NONE) orelse (sp->a = Tko.NODE_NONE) then return
+    dim as Tko.SymbolId want = c.info->RefOf( sp->a ), got = c.info->RefOf( nx )
+    if (want = Tko.SYMBOL_NONE) orelse (got = Tko.SYMBOL_NONE) orelse (got = want) then return
+    dim as Tko.SourceLoc at = c.ast->Loc( nx )
+    for i as int32 = 0 to c.diags->pending.Count - 1
+        if (c.diags->pending[i].id = Tko.TKO1435) andalso (c.diags->pending[i].range.first = at) then return
+    next
+    c.diags->Report( Tko.TKO1435, Tko.PointRange( at ), DottedText_( c, nx ), DottedText_( c, sp->a ) )
+end sub
+
 '' 'for .y = 1 to 3', 'for ..y' AND 'for N.y': a variable by a qualified name is a counter like any
 '' other, and its node becomes the plain name the loop is lowered from. Not in a namespace or in a
 '' method, where fbc wants a plain variable (error 131), nor for 'T.s' (42).
 sub ForDotCounter_( byref c as Ctx, byval id as Tko.NodeId, byval scope_ as Tko.ScopeId )
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
+    ForNextName_( c, sp )
     dim as Tko.NodeId a = sp->a
     if (a = Tko.NODE_NONE) orelse (sp->c <> Tko.NODE_NONE) then return
     if c.ast->Kind( a ) <> Tko.N_MEMBER then return

@@ -76,6 +76,7 @@ private function BareCall_( byref c as Ctx, byval n as NodeId ) as NodeId
     dim as NodeId r = cast( NodeId, c.ast->NodePoolCount( ) - 1 )
     c.info->SetRef( r, sid )
     c.info->SetType( r, t )
+    c.info->SetAmbiguous( r, AMB_CALL )      '' no parentheses were written: CheckByrefCompound_ (stmtshape.tiko)
     return r
 end function
 
@@ -232,6 +233,15 @@ sub BindWritePlaces_( byref c as Ctx )
             next
         case N_TYPEREF
             CheckTypeofMember_( c, id )
+        case N_MEMBER
+            '' '(f).m( )', '(f).a', '(f)->a' OVER A FUNCTION call f (both fbcs, 2026-12-24); lowering took the
+            '' name for an object, and read f's code.
+            dim as NodeId l = c.ast->BinaryOf( id )->lhs
+            if (l = NODE_NONE) orelse (c.ast->Kind( l ) <> N_PAREN) then continue for
+            l = Unparen3_( c, l )
+            if (l = NODE_NONE) orelse (BareProc_( c, l, KW_FUNCTION ) = SYMBOL_NONE) then continue for
+            dim as NodeId lc = BareCall_( c, l )
+            if lc <> l then c.ast->BinaryOf( id )->lhs = lc
         case N_INDEX
             '' A pointer result is read for its value and needs no call here.
             dim as NodeId b = Unparen3_( c, c.ast->ListOf( id )->target )
