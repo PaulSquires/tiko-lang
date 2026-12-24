@@ -1007,6 +1007,15 @@ function UserConvOperand_ _
                 if ru = pu then
                     dim as MirValue self_ = LowerAddr( c, e )
                     if self_.kind = cast( uint8, MV_NONE ) then return false
+                    '' A TRIVIAL ONE COMES BACK BY VALUE, not behind a pointer: 'w - u' was TKO0993.
+                    if (UsesSretReturn( c, pu ) = false) andalso (UdtByrefCast_( c, et, pu ) = Tko.SYMBOL_NONE) then
+                        dim as MirValue tv = CastResultValue_( c, cur, false, self_, pu )
+                        outa.kind = cast( uint8, MV_LOCAL ) : outa.ty = cast( uint8, MT_PTR )
+                        outa.id = NewTempLocal( c, MT_AGG, SizeOfType( c, pu ) )
+                        if (tv.kind = cast( uint8, MV_NONE )) orelse (outa.id < 0) then return false
+                        StoreThrough( c, outa, tv )
+                        return true
+                    end if
                     outa = EmitMemberCall( c, cur, self_, MT_PTR )
                     return (outa.kind <> cast( uint8, MV_NONE ))
                 end if

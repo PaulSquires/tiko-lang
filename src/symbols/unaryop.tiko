@@ -1,0 +1,48 @@
+'' unaryop.tiko -- THE USER'S UNARY OPERATOR: one over the operand (UnaryOpOver_, overload.tiko), or
+'' one over exactly what an 'operator cast' of the operand's own yields. Its own unit
+'' (build/sources.txt), called from check.tiko.
+''
+'' Measured on fbc 1.10.1
+'' and 1.20, 2026-12-24: with 'operator -( byref v as V ) as long', '-u' over a U casting to V calls
+'' it, and so over a U casting to V AND to long, in either order. A cast to a type that extends V, or
+'' a V reached in two casts, is 20; two operators reached are 98, and 'tied'.
+
+#import "std/containers"
+#include once "symbols/checkctx.ti"
+
+namespace Tko.Check
+
+function UserUnaryOp_ _
+    ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byref tied as boolean ) as Tko.SymbolId
+
+    tied = false
+    dim as Tko.SymbolId own = UnaryOpOver_( c, op, ot, false )
+    if own <> Tko.SYMBOL_NONE then return own
+    select case op
+    case Tko.TK_MINUS, Tko.TK_PLUS, Tko.KW_NOT
+    case else
+        return Tko.SYMBOL_NONE
+    end select
+    if ot = Tko.TYPE_NONE then return Tko.SYMBOL_NONE
+    dim as Tko.TypeId u = c.types->Unqualify( ot )
+    if c.types->Kind( u ) = Tko.TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
+    if c.types->Kind( u ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+    dim as Tko.SymbolId found = Tko.SYMBOL_NONE, cur = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, u, "cast" )
+    for guard as int32 = 0 to 255
+        dim as Tko.Symbol ptr cs = c.syms->SymbolAt( cur )
+        if cs = nullptr then exit for
+        dim as Tko.TypeId rt = iif( cs->type_ = Tko.TYPE_NONE, Tko.TYPE_NONE, c.types->Unqualify( cs->type_ ) )
+        if rt <> Tko.TYPE_NONE then
+            if c.types->Kind( rt ) = Tko.TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
+            dim as Tko.SymbolId via = UnaryOpOver_( c, op, rt, true )
+            if via <> Tko.SYMBOL_NONE then
+                if (found <> Tko.SYMBOL_NONE) andalso (found <> via) then tied = true : return Tko.SYMBOL_NONE
+                found = via
+            end if
+        end if
+        cur = cs->nextOverload
+    next
+    return found
+end function
+
+end namespace

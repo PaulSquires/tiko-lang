@@ -35,7 +35,7 @@ declare function GfxPoint _
     ( byref p as Tko.ParserState, byref items as Tko.NodeIdVec, _
       byref stepped as boolean ) as boolean
 declare function GfxTarget _
-    ( byref p as Tko.ParserState, byval needPoint as boolean = true ) as Tko.NodeId
+    ( byref p as Tko.ParserState, byval needPoint as boolean = true, byval isLine as boolean = false ) as Tko.NodeId
 declare function GfxNone( byref p as Tko.ParserState ) as Tko.NodeId
 declare function GfxOption _
     ( byref p as Tko.ParserState, byref outv as Tko.NodeId ) as boolean
@@ -112,17 +112,19 @@ end function
 '' the point. DRAW has no coordinates at all: it is 'draw [target,] <string>', so the
 '' comma is the whole signal, and demanding a point after it backtracked EVERY targeted
 '' DRAW into a malformed statement. gfx/image-expr.bas writes seven of them.
+'' LINE's first point may be left out, so a '-' is its coordinate too: 'line im, -( 3, 4 )'. In front of
+'' the whole it is no target's: fbc's 6 for 'line -5, ( 1, 2 )-( 3, 4 )'.
 private function GfxTarget _
-    ( byref p as Tko.ParserState, byval needPoint as boolean = true ) as Tko.NodeId
+    ( byref p as Tko.ParserState, byval needPoint as boolean = true, byval isLine as boolean = false ) as Tko.NodeId
 
-    if AtGfxPoint( p ) then return Tko.NODE_NONE
+    if AtGfxPoint( p ) orelse (isLine andalso (Peek( p ) = Tko.TK_MINUS)) then return Tko.NODE_NONE
     if (Peek( p ) = Tko.TK_EOL) orelse AtEnd( p ) then return Tko.NODE_NONE
     dim as int32 save = p.pos
     dim as Tko.NodeId e = Expression( p )
     if e <> Tko.NODE_NONE then
         if Accept( p, Tko.TK_COMMA ) then
             if needPoint = false then return e
-            if AtGfxPoint( p ) then return e
+            if AtGfxPoint( p ) orelse (isLine andalso (Peek( p ) = Tko.TK_MINUS)) then return e
         end if
     end if
     p.pos = save
@@ -224,7 +226,7 @@ function ParseGfxStmt _
 
     dim as boolean wantPoint = (k <> Tko.KW_DRAW)
     if drawStr then wantPoint = true
-    sp.a = GfxTarget( p, wantPoint )
+    sp.a = GfxTarget( p, wantPoint, k = Tko.KW_LINE )
     if sp.a <> Tko.NODE_NONE then sp.extra or= GFX_HASTARGET
 
     '' DRAW STRING: [target,] [STEP] (x,y), text [, colour [, font [, method
@@ -282,7 +284,10 @@ function ParseGfxStmt _
 
     '' 'line -(20,20)' -- the start point omitted entirely. Measured: fbc emits x1 = y1
     '' = 0.0f WITH the first-point-relative bit set, so it means "from where we are".
-    if twoPoints andalso (Peek( p ) = Tko.TK_MINUS) then
+    '' 'line step -(20,20)' is the same: the STEP is over the point left out. LINE's alone: 'view -(8,9)'
+    '' is fbc's 3.
+    if (k = Tko.KW_LINE) andalso (Peek( p ) = Tko.KW_STEP) andalso NextTokIs_( p, Tko.TK_MINUS ) then Advance( p )
+    if (k = Tko.KW_LINE) andalso (Peek( p ) = Tko.TK_MINUS) then
         sp.extra or= GFX_NOSTART
         items.Push( cast( uint32, GfxNone( p ) ) )
         items.Push( cast( uint32, GfxNone( p ) ) )

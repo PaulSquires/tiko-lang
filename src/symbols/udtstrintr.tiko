@@ -17,7 +17,7 @@
 '' The builtin a type's first TEXT 'operator cast' yields -- through a reference or a
 '' byref pointer -- or TY_NONE. A type extending something that is not a UDT -- 'extends
 '' wstring' -- is not judged at all.
-private function UdtTextCast_ ( byref c as Ctx, byval t as TypeId ) as BuiltinType
+function UdtTextCast_ ( byref c as Ctx, byval t as TypeId ) as BuiltinType
     t = c.types->Unqualify( t )
     if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
     if c.types->Kind( t ) <> TK_UDT then return TY_NONE

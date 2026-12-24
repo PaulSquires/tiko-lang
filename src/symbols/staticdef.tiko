@@ -192,7 +192,9 @@ private function MathArgIsNumber_ _
             end if
             cs = c.syms->SymbolAt( cs->nextOverload )
         next
-        return false
+        '' ...or a 'byref as zstring' cast: its first character, 'abs( z )' over "A" is 65 (2026-12-24).
+        dim as TypeId chT
+        return (Tko.Check.CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, at, chT ) <> SYMBOL_NONE)
     end select
     return true
 end function
@@ -216,6 +218,19 @@ end sub
 '' 'hex( a )' (and oct, bin, their wide halves) is error 98, the overloads all reaching it
 '' through the one cast at one flat score; 'chr( a )' and 'wchr( a )' are 58. tiko took the
 '' cast, or failed to lower. A tuple is tiko's own; a user overload of the name is not this.
+'' TEXT FOR A 'chr' OR 'wchr' CODE is fbc's 58, 'chr( s )' and 'chr( 65, *zp )' alike; one character
+'' of it, 'chr( s[0] )', is a number (1.10.1 and 1.20, 2026-12-24).
+private sub CheckChrText_ ( byref c as Ctx, byval lp as ListPayload ptr )
+    for i as int32 = 0 to lp->count - 1
+        dim as NodeId a = cast( NodeId, c.ast->ChildSlot( lp->first + i ) )
+        dim as TypeId t = ValueType_( c, c.info->TypeOf_( a ) )
+        if t = TYPE_NONE then continue for
+        dim as boolean text_ = (Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE)
+        if c.types->Kind( t ) = TK_BUILTIN then text_ = IsStringyType_( c, t )
+        if text_ then c.diags->Report( TKO0698, PointRange( c.ast->Loc( a ) ) ) : return
+    next
+end sub
+
 private sub CheckUdtRadixChr_ _
     ( byref c as Ctx, byval id as NodeId, byval lp as ListPayload ptr, byref nm as string )
 
@@ -244,7 +259,7 @@ private sub CheckUdtRadixChr_ _
         if c.types->Kind( ft ) <> TK_UDT then return
         dim as string fh = left( c.names->Spelling( c.types->NameOf( ft ) ), 1 )
         if (fh = "(") orelse (fh = "$") orelse (fh = "~") then return
-        if BaseOf_( c, ft ) <> TYPE_NONE then return
+        if (BaseOf_( c, ft ) <> TYPE_NONE) andalso (ExtendsUdt_( c, ft ) = false) then return
         if Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, ft, TYPE_NONE ) <> SYMBOL_NONE then return
         c.diags->Report( TKO0698, PointRange( c.ast->Loc( fa ) ) )
         return
@@ -260,6 +275,7 @@ private sub CheckUdtRadixChr_ _
     '' and 'woct( zstring * 4 )' are 99, 'hex( *z )', 'bin( z[0] )' and 'hex( *w )' over a zstring
     '' or wstring are 58 -- with a width too. tiko typed the call as nothing and dropped the
     '' statement, TKO0994.
+    if right( nm, 3 ) = "chr" then CheckChrText_( c, lp )
     if right( nm, 3 ) <> "chr" then
         dim as boolean strArg = (Tko.Check.FixedStringElem( at, *c.types ) <> TYPE_NONE)
         if c.types->Kind( at ) = TK_BUILTIN then
@@ -302,7 +318,7 @@ private sub CheckUdtExactCast_ _
     dim as string h = left( c.names->Spelling( un ), 1 )
     if (h = "(") orelse (h = "$") orelse (h = "~") then return
     if instr( c.names->Spelling( un ), "<" ) > 0 then return
-    if BaseOf_( c, at ) <> TYPE_NONE then return
+    if (BaseOf_( c, at ) <> TYPE_NONE) andalso (ExtendsUdt_( c, at ) = false) then return
     '' NO 'operator cast' AT ALL is fbc's 20 as well (measured: 'cast( integer, t )', 'cast( double, t )'
     '' over a type with only fields). It was left to "another rule" that did not exist, and lowering
     '' declined the statement -- the one TKO0994 the tests still had (LATER-PLAN D step 5).
@@ -435,8 +451,8 @@ sub CheckConvIntrinsic_ ( byref c as Ctx, byval id as NodeId )
         dim as string h = left( c.names->Spelling( un ), 1 )
         if (h = "(") orelse (h = "$") orelse (h = "~") then return
         if instr( c.names->Spelling( un ), "<" ) > 0 then return
-        '' A type that extends another may convert through the base's cast: not judged.
-        if BaseOf_( c, at ) <> TYPE_NONE then return
+        '' A type that extends another does not convert through the base's cast (castuse.tiko).
+        if (BaseOf_( c, at ) <> TYPE_NONE) andalso (ExtendsUdt_( c, at ) = false) then return
         dim as Symbol ptr cs = StructorOf_( c, at, "cast" )
         for guard as int32 = 0 to 63
             if cs = nullptr then exit for

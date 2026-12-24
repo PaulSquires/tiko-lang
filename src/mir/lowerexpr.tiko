@@ -750,13 +750,13 @@ function LowerExprIn_ _
         '' 'operator cast( ) as integer' and a negation of its result, measured. The
         '' binary case has had this since the operator was implemented; the unary one
         '' lowered the UDT itself and negated an aggregate.
-        dim as MirValue x
+        dim as MirValue x : dim as Tko.TypeId xt = c.info->TypeOf_( up->operand )
         if UserCastToNum_( c, up->operand, x ) = false then
-            x = LowerExpr( c, up->operand )
+            '' A 'byref as zstring' cast: its first character. Not under 'any', INSTRREV's: the text.
+            if (up->op <> cast( uint16, Tko.KW_ANY )) andalso UserCastCharRef_( c, up->operand, x ) then xt = c.types->Builtin( Tko.TY_LONG ) else x = LowerExpr( c, up->operand )
         end if
         if x.kind = cast( uint8, MV_NONE ) then return v
         '' ...AND ONE CAST TO BOOLEAN IS A BOOLEAN OPERAND: 'not b' is false over a true one.
-        dim as Tko.TypeId xt = c.info->TypeOf_( up->operand )
         if UserCastIsBool_( c, up->operand, Tko.TYPE_NONE ) then xt = c.types->Builtin( Tko.TY_BOOLEAN )
         '' THE OPERAND IS COERCED TO THE RESULT'S TYPE, which the BINARY path has
         '' always done and this one did not. Check types 'not flags' over a ULONG as a

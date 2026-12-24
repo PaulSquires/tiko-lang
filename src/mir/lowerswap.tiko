@@ -1303,6 +1303,11 @@ private function OperandValue_ _
             c.udtTemps.Push( cast( uint32, ucSlot ) )
             c.udtTempTypes.Push( cast( uint32, ucType ) )
         end if
+        '' A BYVAL UDT PARAMETER takes the object converted to, not its address.
+        if (byref_ = false) andalso (LowerType( pt, *c.types ) = MT_AGG) andalso (ByvalUdtIndirect_( c, pt ) = false) then
+            v = LowerExprLoad( c, v, MT_AGG, SizeOfType( c, pt ) )
+            if v.kind = cast( uint8, MV_NONE ) then return false
+        end if
         args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
         return true
     end if

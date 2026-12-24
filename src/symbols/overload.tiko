@@ -630,8 +630,8 @@ end function
 '' binary one, with the arity the other way round: a GLOBAL unary operator takes ONE
 '' parameter and a member takes NONE, so the two are told apart by the scope they are
 '' declared in rather than by counting.
-function UserUnaryOp_ _
-    ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId ) as Tko.SymbolId
+function UnaryOpOver_ _
+    ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byval exact as boolean ) as Tko.SymbolId
 
     if IsUdtOperand_( c, ot ) = false then return Tko.SYMBOL_NONE
     dim as string nm = Tko.TokenKindText( op )
@@ -680,6 +680,7 @@ function UserUnaryOp_ _
                     elseif (np = 0) andalso member_ then
                         total = CONV_EXACT
                     end if
+                    if exact andalso (total <> CONV_EXACT) then total = CONV_NONE
                     if total < CONV_NONE then RankOffer_( c, best, bestCost, ties, cur, total )
                 end if
             end if

@@ -906,12 +906,17 @@ private sub UdtArith_ ( byref c as Ctx, byval id as NodeId, byval bp as BinaryPa
         end if
         return
     end if
-    if lUdt then
-        if StructorOf_( c, lt, "cast" ) <> nullptr then return
-    end if
-    if rUdt then
-        if StructorOf_( c, rt, "cast" ) <> nullptr then return
-    end if
+    '' A CAST TO NO NUMBER takes these nowhere: 'v and 1' is 20 too. The others are UdtCastOperands_'.
+    select case cast( TokenKind, bp->op )
+    case TK_BACKSLASH, TK_CARET, KW_MOD, KW_AND, KW_OR, KW_XOR, KW_EQV, KW_IMP, KW_SHL, KW_SHR
+    case else
+        if lUdt then
+            if StructorOf_( c, lt, "cast" ) <> nullptr then return
+        end if
+        if rUdt then
+            if StructorOf_( c, rt, "cast" ) <> nullptr then return
+        end if
+    end select
     Report0820_( c, id, _
                      lcase( TokenKindText( cast( TokenKind, bp->op ) ) ) )
 end sub
@@ -1091,7 +1096,7 @@ sub CheckUdtUnary_ ( byref c as Ctx, byval id as NodeId )
         if (c.types->Kind( t ) = TK_POINTER) andalso (up->op = KW_NOT) then return
     else
         if TupleLike_( c, t ) then return
-        if StructorOf_( c, t, "cast" ) <> nullptr then return
+        if (StructorOf_( c, t, "cast" ) <> nullptr) andalso (c.info->TypeOf_( id ) <> TYPE_NONE) then return
     end if
     Report0820_( c, id, _
                      lcase( TokenKindText( cast( TokenKind, up->op ) ) ) )

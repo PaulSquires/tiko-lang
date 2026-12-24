@@ -257,7 +257,16 @@ private sub IntrOpen _
     '' an OPEN with no FOR clause would silently be opened in the wrong mode.
     sp.extra = (sp.extra and not Tko.OPEN_MODE_MASK) or 1
 
-    sp.a = Expression( p )
+    '' 'open pipe *zp for input as #1': a device and its text. A product is no file's name.
+    if (Peek( p ) = Tko.TK_IDENT) andalso NextTokIs_( p, Tko.TK_STAR ) then
+        select case lcase( p.names->Spelling( cast( Tko.InternId, Cur( p ).literal ) ) )
+        case "pipe", "com", "lpt"
+            dim as Tko.Token dvt = Cur( p )
+            sp.a = MakeIdent( p, dvt )
+            Advance( p )
+        end select
+    end if
+    if sp.a = Tko.NODE_NONE then sp.a = Expression( p )
     '' 'open scrn "dead" for input as #1' -- SCRN, CONS and ERR name their device and take
     '' no file name: fbc's error 5, "Expected 'AS'" (fbc-modern 1.20, 2026-09-29;
     '' qb/file_open_scrn_fail). LPT, COM and PIPE do take one. The string was collected as a
