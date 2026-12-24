@@ -68,6 +68,19 @@ b.Principal_ = DecimalParse( "100501.01" ).Value( )
 b.BalloonAmount_ = b.Principal_
 Check( Walk( b ), "60 0.00 500.00 499.42 100001.00 29500.00", "interest only, a cent over every month" )
 
+'' an accelerated payment is more than a period's interest: the first one is already the last
+b.Principal_ = DecimalFromInt( 100000 )
+b.BalloonAmount_ = b.Principal_
+b.PaymentFrequency_ = PAY_ACCELERATED_BIWEEKLY
+Check( LoanAnnualPercentageRate( b, DecimalZero( ) ).Value( ).ToStringFixed( 6 ), "0.060000", "accelerated, interest only: APR" )
+dim as long rows = 0
+dim as Decimal lastPaid
+for each row in LoanSchedule( b ).Value( )
+    rows += 1
+    lastPaid = row.Payment_
+next
+Check( rows & " " & lastPaid.ToStringFixed( 2 ), "1 229.93", "accelerated, interest only" )
+
 '' an extra payment on the first day counts at once
 dim as LoanTerms d = LoanTermsMake( DecimalFromInt( 1200 ), DecimalParse( "0.12" ).Value( ), 12, _
                                     PAY_MONTHLY, COMPOUND_MONTHLY )

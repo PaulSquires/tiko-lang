@@ -429,7 +429,10 @@ sub AmortizationIterator.hAdvance( )
     if( paidAtStart ) then
         '' Here an interest-only loan goes down to its target with the FIRST payment and then
         '' stays there, give or take a cent of rounding a period.  Neither is completion.
-        makesProgress = ( makesProgress andalso ( firstDay = FALSE ) andalso ( opening > target ) )
+        '' An accelerated payment is more than a period's interest, so the one made on the first day may
+        '' already reach the target.
+        dim as boolean mayEnd = ( ( firstDay = FALSE ) orelse hLoanIsAccelerated( this.m_terms.PaymentFrequency_ ) )
+        makesProgress = ( makesProgress andalso mayEnd andalso ( opening > target ) )
     end if
     dim as boolean lastPeriod = ( this.m_period = this.m_maxPeriods )
 
@@ -983,6 +986,13 @@ public function LoanAnnualPercentageRate overload _
             a.Periods_     -= 1
             a.PresentValue_ = advanced - pmt.Value( )
             a.Timing_       = PAY_END_OF_PERIOD
+            if( a.Periods_ = 0 ) then
+                '' Down to the target on the first day: only the balloon is left, a period later.
+                a.Periods_      = 1
+                a.Payment_      = DecimalZero( )
+                a.PresentValue_ = advanced - last_.Payment_
+                a.FutureValue_  = -t.BalloonAmount_
+            end if
         end if
     end if
 
