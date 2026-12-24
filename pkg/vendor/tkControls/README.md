@@ -51,6 +51,7 @@ Each directory is one module, `vendor/tkControls/<name>`.
 | `tkLayout` | automatic position and size: Anchor and Dock, in design units; a hidden docked control takes no space, and a dock can take its height from the control |
 | `tkStack` | a column or a row of controls, one after another, for a phone screen: fixed, own-size (a callback) or FILL items, padding and gaps in design units, a hidden item taking no space, nested stacks (cards); `Measure` gives a scroll panel its content height |
 | `tkLabel`, `tkPanel`, `tkGroupBox`, `tkPicture`, `tkTabControl` | text, containers, images and tabbed pages |
+| `tkShape` | lines and basic shapes to set controls apart without a container: rectangle, round rect, square, ellipse, circle, triangle, diamond, horizontal / vertical / diagonal lines; outline width, dash style and colour, solid or gradient fill; the mouse goes through it unless a click callback is set |
 | `tkSplitter`, `tkScrollPanel`, `tkScrollBar`, `tkVScrollBar`, `tkHScrollBar` | layout and scrolling |
 | `tkMessageBox`, `tkColorPicker`, `tkTooltip`, `tkProgressBar`, `tkSpinner`, `tkFileDialog` | popups and feedback |
 | `tkInfoBar` | an inline message bar in the layout: severity, title, message, actions, close |

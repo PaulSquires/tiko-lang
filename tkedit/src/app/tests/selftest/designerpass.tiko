@@ -508,6 +508,21 @@ public sub DesignerPass( byref t as Tally, byval sc as single )
     tkTest_PumpFor( h, 30 )
     t.Check( d->Text( ) = beforeTimer, P( sc, "placing a Timer is one undoable step" ) )
 
+    ' ---- a Shape drawn over a finished control goes under it: that control is still the one clicked
+    scope
+        dim as long sx = Ctl( c, "lblB" ).X - 8, sy = Ctl( c, "lblB" ).Y - 8
+        c->Tool = "Shape"
+        DragPx( h, ox + tkHost_Scale( h, sx ), oy + tkHost_Scale( h, sy ), ox + tkHost_Scale( h, sx + 120 ), oy + tkHost_Scale( h, sy + 48 ) )
+        dim as long iShp = FindControl( c->Doc, "Shape1" ), iLbl = FindControl( c->Doc, "lblB" )
+        dim as TKRECT rcL = c->RectOf( c->WidgetOf( "lblB" ) )
+        t.Check( (iShp >= 0) andalso (iShp < iLbl) andalso (SelText( c ) = "Shape1"), P( sc, "a drawn Shape goes under the controls, selected" ) )
+        t.Check( (c->HitControl( rcL.left + 4, rcL.top + 4 ) = iLbl) andalso (c->HitControl( rcL.right + 4, rcL.top + 4 ) = iShp), _
+                 P( sc, "the control over it is still hit, the Shape beside it" ) )
+        Primary( h, SDLK_Z, SDL_SCANCODE_Z )
+        tkTest_PumpFor( h, 30 )
+        t.Check( FindControl( c->Doc, "Shape1" ) < 0, P( sc, "and one Undo takes it away" ) )
+    end scope
+
     ' ---- a Badge hung on a Button (D-B3; the badge listed first), and an AvatarGroup's items
     scope
         dim as ustring keepForm = d->Text( ), nl = wchr( 10 )

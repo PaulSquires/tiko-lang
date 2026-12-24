@@ -253,6 +253,8 @@ public type TK_PAINT
     declare sub PaintEllipse( byval rc as TKRECT ptr, byval nPenWidth as long = 0 )
     declare sub PaintPolygon( byval pts as TKPOINT ptr, byval nCount as long, byval nPenWidth as long = 0 )
     declare sub PaintPolygonF( byval pts as SDL_FPoint ptr, byval nCount as long, byval nPenWidth as long = 0 )
+    declare sub PaintGradientPolygonF( byval pts as SDL_FPoint ptr, byval nCount as int32, byval clr1 as uint32, _
+                                       byval clr2 as uint32, byval nMode as int32 = TK_GRADIENT_VERTICAL )
     declare sub PaintPie( byval rc as TKRECT ptr, byval startAngle as single, byval sweepAngle as single, _
                           byval nPenWidth as long = 0 )
     declare sub PaintPieRing( byval rc as TKRECT ptr, byval nInnerRatio as single, byval startAngle as single, _
@@ -1145,11 +1147,9 @@ sub TK_PAINT.PaintRoundOutline( byval rc as TKRECT ptr, byval curvature as long 
     StrokeClosedP( this, pts(), n, thick, this.clrPen )
 end sub
 
-sub TK_PAINT.PaintGradientRect( byval rc as TKRECT ptr, byval clr1 as ulong, byval clr2 as ulong, _
-                                byval nMode as long = TK_GRADIENT_VERTICAL, byval nCurvature as long = 0 )
-    if rc = 0 then exit sub
-    dim as single x0 = rc->left + this.ox, y0 = rc->top + this.oy, x1 = rc->right + this.ox, y1 = rc->bottom + this.oy
-    if (x1 <= x0) orelse (y1 <= y0) then exit sub
+' The gradient of a TK_GRADIENT_* mode over a box, window pixels.
+private function LinearGrad( byval x0 as single, byval y0 as single, byval x1 as single, byval y1 as single, _
+                             byval clr1 as ulong, byval clr2 as ulong, byval nMode as long ) as GRAD
     dim as GRAD gr
     gr.on_ = true : gr.c1 = clr1 : gr.c2 = clr2
     select case nMode
@@ -1162,6 +1162,15 @@ sub TK_PAINT.PaintGradientRect( byval rc as TKRECT ptr, byval clr1 as ulong, byv
     case else
         gr.x0 = x0 : gr.y0 = y0 : gr.x1 = x0 : gr.y1 = y1
     end select
+    return gr
+end function
+
+sub TK_PAINT.PaintGradientRect( byval rc as TKRECT ptr, byval clr1 as ulong, byval clr2 as ulong, _
+                                byval nMode as long = TK_GRADIENT_VERTICAL, byval nCurvature as long = 0 )
+    if rc = 0 then exit sub
+    dim as single x0 = rc->left + this.ox, y0 = rc->top + this.oy, x1 = rc->right + this.ox, y1 = rc->bottom + this.oy
+    if (x1 <= x0) orelse (y1 <= y0) then exit sub
+    dim as GRAD gr = LinearGrad( x0, y0, x1, y1, clr1, clr2, nMode )
     if nCurvature <= 0 then
         ' a quad with four vertex colours: exact for a linear gradient, crisp edges
         GradRectP( this, x0, y0, x1, y1, gr )
@@ -1212,6 +1221,24 @@ sub TK_PAINT.PaintPolygonF( byval pts as SDL_FPoint ptr, byval nCount as long, b
     dim as GRAD gr
     FillPolyP( this, p(), nCount, this.clrBack, gr )
     if nPenWidth > 0 then StrokeClosedP( this, p(), nCount, nPenWidth, this.clrPen )
+end sub
+
+' PaintPolygonF filled with a linear gradient across the points' bounding box (PaintGradientRect's
+' modes); never stroked.
+sub TK_PAINT.PaintGradientPolygonF( byval pts as SDL_FPoint ptr, byval nCount as int32, byval clr1 as uint32, _
+                                    byval clr2 as uint32, byval nMode as int32 = TK_GRADIENT_VERTICAL )
+    if (pts = 0) orelse (nCount < 3) then exit sub
+    dim as SDL_FPoint p(0 to nCount - 1)
+    dim as float32 x0, y0, x1, y1
+    for i as int32 = 0 to nCount - 1
+        p(i).x = pts[i].x + this.ox : p(i).y = pts[i].y + this.oy
+        if (i = 0) orelse (p(i).x < x0) then x0 = p(i).x
+        if (i = 0) orelse (p(i).x > x1) then x1 = p(i).x
+        if (i = 0) orelse (p(i).y < y0) then y0 = p(i).y
+        if (i = 0) orelse (p(i).y > y1) then y1 = p(i).y
+    next
+    dim as GRAD gr = LinearGrad( x0, y0, x1, y1, clr1, clr2, nMode )
+    FillPolyP( this, p(), nCount, clr1, gr )
 end sub
 
 ' A wedge of the ellipse in rc, filled with the back colour; a pen (DPI-scaled) centred on the

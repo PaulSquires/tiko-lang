@@ -287,6 +287,7 @@ public type TK_WIDGET_
     bNoTooltips   as boolean = false    ' tkWidget_SetShowTooltips( w, false ): no tooltip on it or inside it
     bAdorner      as boolean = false    ' an ADORNMENT of its parent (tkWidget_SetAdorner): painted after the
                                         ' parent's subtree with the parent's own clip, never hit-tested
+    bHitThrough   as boolean = false    ' tkWidget_SetHitThrough: the mouse goes to what is under it
 end type
 
 public type TK_FONT
@@ -1660,6 +1661,23 @@ public function tkWidget_IsAdorner( byval w as TK_WIDGET ptr ) as boolean
     return (w <> 0) andalso w->bAdorner
 end function
 
+' The mouse goes THROUGH w to the sibling or parent under it: clicks, the wheel, the hot state and
+' a right-click menu. Its children are still hit, and its place in the z-order and its painting do
+' not change. For decoration that shares a form with controls (tkShape).
+public sub tkWidget_SetHitThrough( byval w as TK_WIDGET ptr, byval bOn as boolean )
+    if (w = 0) orelse (w->bHitThrough = bOn) then exit sub
+    w->bHitThrough = bOn
+    if bOn andalso (w->pHost <> 0) then
+        ' let go of the mouse, as tkWidget_SetAdorner does
+        if w->pHost->pCapture = w then tkHost_ReleaseCapture( w->pHost )
+        if w->pHost->pHot = w then w->pHost->pHot = 0
+    end if
+end sub
+
+public function tkWidget_IsHitThrough( byval w as TK_WIDGET ptr ) as boolean
+    return (w <> 0) andalso w->bHitThrough
+end function
+
 ' ---- context menus: a component (tkContextMenu) a right-click or the Menu key opens. The
 ' ---- release of the right button over w, or over anything inside it, goes to the component as
 ' ---- TKM_CONTEXTMENU INSTEAD of to the control, so it replaces a control's own menu. --------
@@ -2096,7 +2114,7 @@ private function HitIn( byval w as TK_WIDGET ptr, byval px as single, byval py a
                 dim as TK_WIDGET ptr d = HitIn( c, px, py, cx, cy )
                 if d then return d
             end if
-            if bIn then return c
+            if bIn andalso (c->bHitThrough = false) then return c
         end if
         c = c->pPrev
     wend

@@ -1073,6 +1073,35 @@ events = [
 ]
 
 [[control]]
+name = "Shape"
+module = "tkShape"
+category = "Common"
+width = 120
+height = 80
+default_event = "Click"
+colors = { struct="TKSHAPE_COLORS", get="tkShape_GetColors", theme="tkShape_ThemeColors" }
+color_fields = [
+  { field="LineColor", part="Line", state="Normal" },
+  { field="FillColor", part="Fill", state="Normal" },
+  { field="FillColor2", part="Fill2", state="Normal" },
+]
+# A line kind ignores the fill rows, and only RoundRect reads CornerRadius. The mouse goes through a
+# shape until Click has a handler.
+props = [
+  { name="Kind", kind="enum", enum="Rectangle=TKSHAPE_RECTANGLE,RoundRect=TKSHAPE_ROUNDRECT,Square=TKSHAPE_SQUARE,Ellipse=TKSHAPE_ELLIPSE,Circle=TKSHAPE_CIRCLE,Triangle=TKSHAPE_TRIANGLE,Diamond=TKSHAPE_DIAMOND,HorizontalLine=TKSHAPE_HLINE,VerticalLine=TKSHAPE_VLINE,LineDown=TKSHAPE_LINEDOWN,LineUp=TKSHAPE_LINEUP", set="tkShape_SetKind", get="tkShape_GetKind", default="Rectangle" },
+  { name="LineWidth", kind="int", set="tkShape_SetLineWidth", get="tkShape_GetLineWidth", default="1" },
+  { name="LineStyle", kind="enum", enum="Solid=TK_PENDASH_SOLID,Dash=TK_PENDASH_DASH,Dot=TK_PENDASH_DOT,DashDot=TK_PENDASH_DASHDOT", set="tkShape_SetLineStyle", get="tkShape_GetLineStyle", default="Solid" },
+  { name="FillStyle", kind="enum", enum="None=TKSHAPE_FILL_NONE,Solid=TKSHAPE_FILL_SOLID,Horizontal=TKSHAPE_FILL_HORIZONTAL,Vertical=TKSHAPE_FILL_VERTICAL,DiagonalDown=TKSHAPE_FILL_FDIAGONAL,DiagonalUp=TKSHAPE_FILL_BDIAGONAL", set="tkShape_SetFillStyle", get="tkShape_GetFillStyle", default="None" },
+  { name="CornerRadius", kind="int", set="tkShape_SetCornerRadius", get="tkShape_GetCornerRadius", default="8" },
+  { name="LineColor", kind="color", set="tkShape_SetLineColor", get="tkShape_GetLineColor", inspector=false },
+  { name="FillColor", kind="color", set="tkShape_SetFillColor", get="tkShape_GetFillColor", inspector=false },
+  { name="FillColor2", kind="color", set="tkShape_SetFillColor2", get="tkShape_GetFillColor2", inspector=false },
+]
+events = [
+  { name="Click", set="tkShape_SetClickCallback", type="SHP_ClickCallbackSub", sig="byval hShape as TK_WIDGET ptr, byval id as int32", params="", args="" },
+]
+
+[[control]]
 name = "Panel"
 module = "tkPanel"
 category = "Containers"

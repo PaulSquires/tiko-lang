@@ -217,6 +217,7 @@ type TK_PAINT
     declare sub PaintGradientRect( byval rc as TKRECT ptr, byval clr1 as ulong, byval clr2 as ulong, byval nMode as long = TK_GRADIENT_VERTICAL, byval nCurvature as long = 0 )
     declare sub PaintEllipse( byval rc as TKRECT ptr, byval nPenWidth as long = 0 )
     declare sub PaintPolygon( byval pts as TKPOINT ptr, byval nCount as long, byval nPenWidth as long = 0 )
+    declare sub PaintGradientPolygonF( byval pts as SDL_FPoint ptr, byval nCount as int32, byval clr1 as uint32, byval clr2 as uint32, byval nMode as int32 = TK_GRADIENT_VERTICAL )
     declare sub PaintPie( byval rc as TKRECT ptr, byval startAngle as single, byval sweepAngle as single, byval nPenWidth as long = 0 )
     declare sub PaintPieRing( byval rc as TKRECT ptr, byval nInnerRatio as single, byval startAngle as single, byval sweepAngle as single, byval nPenWidth as long = 0 )
     declare sub PaintPolyline( byval pts as TKPOINT ptr, byval nCount as long, byval nPenWidth as long = 1 )

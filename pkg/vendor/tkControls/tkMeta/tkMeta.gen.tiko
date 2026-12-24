@@ -20,6 +20,7 @@
 #import "../tkSpinner"
 #import "../tkColorPicker"
 #import "../tkPicture"
+#import "../tkShape"
 #import "../tkPanel"
 #import "../tkGroupBox"
 #import "../tkTabControl"
@@ -80,6 +81,7 @@ using tkProgressBar
 using tkSpinner
 using tkColorPicker
 using tkPicture
+using tkShape
 using tkPanel
 using tkGroupBox
 using tkTabControl
@@ -2747,6 +2749,133 @@ end sub
 
 private function R_Picture_Transparent( byval w as TK_WIDGET ptr ) as ustring
     if tkPicture_GetTransparent( w ) then return "true" else return "false"
+end function
+
+private function C_Shape( byval hParent as TK_WIDGET ptr, byval id as int32, byref arg as const ustring ) as TK_WIDGET ptr
+    return tkShape_Create( hParent, id )
+end function
+
+private sub G_Shape( byval w as TK_WIDGET ptr, byval pSlots as uint32 ptr )
+    tkShape_GetColors( w, cast( TKSHAPE_COLORS ptr, pSlots ) )
+end sub
+
+private sub T_Shape( byref t as TKTHEME_COLORS, byval pSlots as uint32 ptr )
+    *cast( TKSHAPE_COLORS ptr, pSlots ) = tkShape_ThemeColors( t )
+end sub
+
+private sub A_Shape_Kind( byval w as TK_WIDGET ptr, byref v as const ustring )
+    select case v
+    case "Rectangle" : tkShape_SetKind( w, TKSHAPE_RECTANGLE )
+    case "RoundRect" : tkShape_SetKind( w, TKSHAPE_ROUNDRECT )
+    case "Square" : tkShape_SetKind( w, TKSHAPE_SQUARE )
+    case "Ellipse" : tkShape_SetKind( w, TKSHAPE_ELLIPSE )
+    case "Circle" : tkShape_SetKind( w, TKSHAPE_CIRCLE )
+    case "Triangle" : tkShape_SetKind( w, TKSHAPE_TRIANGLE )
+    case "Diamond" : tkShape_SetKind( w, TKSHAPE_DIAMOND )
+    case "HorizontalLine" : tkShape_SetKind( w, TKSHAPE_HLINE )
+    case "VerticalLine" : tkShape_SetKind( w, TKSHAPE_VLINE )
+    case "LineDown" : tkShape_SetKind( w, TKSHAPE_LINEDOWN )
+    case "LineUp" : tkShape_SetKind( w, TKSHAPE_LINEUP )
+    end select
+end sub
+
+private function R_Shape_Kind( byval w as TK_WIDGET ptr ) as ustring
+    select case tkShape_GetKind( w )
+    case TKSHAPE_RECTANGLE : return "Rectangle"
+    case TKSHAPE_ROUNDRECT : return "RoundRect"
+    case TKSHAPE_SQUARE : return "Square"
+    case TKSHAPE_ELLIPSE : return "Ellipse"
+    case TKSHAPE_CIRCLE : return "Circle"
+    case TKSHAPE_TRIANGLE : return "Triangle"
+    case TKSHAPE_DIAMOND : return "Diamond"
+    case TKSHAPE_HLINE : return "HorizontalLine"
+    case TKSHAPE_VLINE : return "VerticalLine"
+    case TKSHAPE_LINEDOWN : return "LineDown"
+    case TKSHAPE_LINEUP : return "LineUp"
+    end select
+    return ""
+end function
+
+private sub A_Shape_LineWidth( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkShape_SetLineWidth( w, clng( val( v ) ) )
+end sub
+
+private function R_Shape_LineWidth( byval w as TK_WIDGET ptr ) as ustring
+    return str( tkShape_GetLineWidth( w ) )
+end function
+
+private sub A_Shape_LineStyle( byval w as TK_WIDGET ptr, byref v as const ustring )
+    select case v
+    case "Solid" : tkShape_SetLineStyle( w, TK_PENDASH_SOLID )
+    case "Dash" : tkShape_SetLineStyle( w, TK_PENDASH_DASH )
+    case "Dot" : tkShape_SetLineStyle( w, TK_PENDASH_DOT )
+    case "DashDot" : tkShape_SetLineStyle( w, TK_PENDASH_DASHDOT )
+    end select
+end sub
+
+private function R_Shape_LineStyle( byval w as TK_WIDGET ptr ) as ustring
+    select case tkShape_GetLineStyle( w )
+    case TK_PENDASH_SOLID : return "Solid"
+    case TK_PENDASH_DASH : return "Dash"
+    case TK_PENDASH_DOT : return "Dot"
+    case TK_PENDASH_DASHDOT : return "DashDot"
+    end select
+    return ""
+end function
+
+private sub A_Shape_FillStyle( byval w as TK_WIDGET ptr, byref v as const ustring )
+    select case v
+    case "None" : tkShape_SetFillStyle( w, TKSHAPE_FILL_NONE )
+    case "Solid" : tkShape_SetFillStyle( w, TKSHAPE_FILL_SOLID )
+    case "Horizontal" : tkShape_SetFillStyle( w, TKSHAPE_FILL_HORIZONTAL )
+    case "Vertical" : tkShape_SetFillStyle( w, TKSHAPE_FILL_VERTICAL )
+    case "DiagonalDown" : tkShape_SetFillStyle( w, TKSHAPE_FILL_FDIAGONAL )
+    case "DiagonalUp" : tkShape_SetFillStyle( w, TKSHAPE_FILL_BDIAGONAL )
+    end select
+end sub
+
+private function R_Shape_FillStyle( byval w as TK_WIDGET ptr ) as ustring
+    select case tkShape_GetFillStyle( w )
+    case TKSHAPE_FILL_NONE : return "None"
+    case TKSHAPE_FILL_SOLID : return "Solid"
+    case TKSHAPE_FILL_HORIZONTAL : return "Horizontal"
+    case TKSHAPE_FILL_VERTICAL : return "Vertical"
+    case TKSHAPE_FILL_FDIAGONAL : return "DiagonalDown"
+    case TKSHAPE_FILL_BDIAGONAL : return "DiagonalUp"
+    end select
+    return ""
+end function
+
+private sub A_Shape_CornerRadius( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkShape_SetCornerRadius( w, clng( val( v ) ) )
+end sub
+
+private function R_Shape_CornerRadius( byval w as TK_WIDGET ptr ) as ustring
+    return str( tkShape_GetCornerRadius( w ) )
+end function
+
+private sub A_Shape_LineColor( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkShape_SetLineColor( w, cast( uint32, valulng( v ) ) )
+end sub
+
+private function R_Shape_LineColor( byval w as TK_WIDGET ptr ) as ustring
+    return "&h" & hex( tkShape_GetLineColor( w ), 8 )
+end function
+
+private sub A_Shape_FillColor( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkShape_SetFillColor( w, cast( uint32, valulng( v ) ) )
+end sub
+
+private function R_Shape_FillColor( byval w as TK_WIDGET ptr ) as ustring
+    return "&h" & hex( tkShape_GetFillColor( w ), 8 )
+end function
+
+private sub A_Shape_FillColor2( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkShape_SetFillColor2( w, cast( uint32, valulng( v ) ) )
+end sub
+
+private function R_Shape_FillColor2( byval w as TK_WIDGET ptr ) as ustring
+    return "&h" & hex( tkShape_GetFillColor2( w ), 8 )
 end function
 
 private function C_Panel( byval hParent as TK_WIDGET ptr, byval id as int32, byref arg as const ustring ) as TK_WIDGET ptr
@@ -7747,6 +7876,21 @@ sub Fill_( )
     Prop_( "BackColor", "color", "", "", "tkPicture_SetBackColor", "tkPicture_GetBackColor", @A_Picture_BackColor, @R_Picture_BackColor, 0, true, true, "", 0 )
     Prop_( "Transparent", "bool", "true", "", "tkPicture_SetTransparent", "tkPicture_GetTransparent", @A_Picture_Transparent, @R_Picture_Transparent, 0, true, true, "", 0 )
     Event_( "Click", "tkPicture_SetClickCallback", "PIC_ClickCallbackSub", "byval hPicture as TK_WIDGET ptr, byval id as int32", "", "" )
+    Event_( "MouseMove", "tkWidget_SetMouseMoveCallback", "TK_MouseMoveSub", "byval hWidget as TK_WIDGET ptr, byval x as int32, byval y as int32, byval buttons as int32, byval mods as int32", "byval x as int32, byval y as int32, byval buttons as int32, byval mods as int32", "x, y, buttons, mods" )
+    Add_( "Shape", "tkShape", "Common", 120, 80, "Click", "", @C_Shape, "", "", "", "" )
+    Colors_( "TKSHAPE_COLORS", "tkShape_GetColors", "tkShape_ThemeColors", @G_Shape, @T_Shape )
+    Color_( "LineColor", "Line", "Normal", "", false )
+    Color_( "FillColor", "Fill", "Normal", "", false )
+    Color_( "FillColor2", "Fill2", "Normal", "", false )
+    Prop_( "Kind", "enum", "Rectangle", "Rectangle=TKSHAPE_RECTANGLE,RoundRect=TKSHAPE_ROUNDRECT,Square=TKSHAPE_SQUARE,Ellipse=TKSHAPE_ELLIPSE,Circle=TKSHAPE_CIRCLE,Triangle=TKSHAPE_TRIANGLE,Diamond=TKSHAPE_DIAMOND,HorizontalLine=TKSHAPE_HLINE,VerticalLine=TKSHAPE_VLINE,LineDown=TKSHAPE_LINEDOWN,LineUp=TKSHAPE_LINEUP", "tkShape_SetKind", "tkShape_GetKind", @A_Shape_Kind, @R_Shape_Kind, 0, true, true, "", 0 )
+    Prop_( "LineWidth", "int", "1", "", "tkShape_SetLineWidth", "tkShape_GetLineWidth", @A_Shape_LineWidth, @R_Shape_LineWidth, 0, true, true, "", 0 )
+    Prop_( "LineStyle", "enum", "Solid", "Solid=TK_PENDASH_SOLID,Dash=TK_PENDASH_DASH,Dot=TK_PENDASH_DOT,DashDot=TK_PENDASH_DASHDOT", "tkShape_SetLineStyle", "tkShape_GetLineStyle", @A_Shape_LineStyle, @R_Shape_LineStyle, 0, true, true, "", 0 )
+    Prop_( "FillStyle", "enum", "None", "None=TKSHAPE_FILL_NONE,Solid=TKSHAPE_FILL_SOLID,Horizontal=TKSHAPE_FILL_HORIZONTAL,Vertical=TKSHAPE_FILL_VERTICAL,DiagonalDown=TKSHAPE_FILL_FDIAGONAL,DiagonalUp=TKSHAPE_FILL_BDIAGONAL", "tkShape_SetFillStyle", "tkShape_GetFillStyle", @A_Shape_FillStyle, @R_Shape_FillStyle, 0, true, true, "", 0 )
+    Prop_( "CornerRadius", "int", "8", "", "tkShape_SetCornerRadius", "tkShape_GetCornerRadius", @A_Shape_CornerRadius, @R_Shape_CornerRadius, 0, true, true, "", 0 )
+    Prop_( "LineColor", "color", "", "", "tkShape_SetLineColor", "tkShape_GetLineColor", @A_Shape_LineColor, @R_Shape_LineColor, 0, true, false, "", 0 )
+    Prop_( "FillColor", "color", "", "", "tkShape_SetFillColor", "tkShape_GetFillColor", @A_Shape_FillColor, @R_Shape_FillColor, 0, true, false, "", 0 )
+    Prop_( "FillColor2", "color", "", "", "tkShape_SetFillColor2", "tkShape_GetFillColor2", @A_Shape_FillColor2, @R_Shape_FillColor2, 0, true, false, "", 0 )
+    Event_( "Click", "tkShape_SetClickCallback", "SHP_ClickCallbackSub", "byval hShape as TK_WIDGET ptr, byval id as int32", "", "" )
     Event_( "MouseMove", "tkWidget_SetMouseMoveCallback", "TK_MouseMoveSub", "byval hWidget as TK_WIDGET ptr, byval x as int32, byval y as int32, byval buttons as int32, byval mods as int32", "byval x as int32, byval y as int32, byval buttons as int32, byval mods as int32", "x, y, buttons, mods" )
     Add_( "Panel", "tkPanel", "Containers", 200, 120, "", "self", @C_Panel, "", "", "", "" )
     Colors_( "TKPANEL_COLORS", "tkPanel_GetColors", "tkPanel_ThemeColors", @G_Panel, @T_Panel )
