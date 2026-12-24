@@ -1,0 +1,128 @@
+' tkShape demo: separators in the three dash styles, a frame round some buttons (the buttons still
+' work: the mouse goes through a shape), every closed kind with a fill, and a clickable one.
+'
+'   demo                     interactive
+'   demo --shot out.bmp      render once, save the window, exit
+'   demo --scale 1.75        pin the scale instead of asking the display
+#import "vendor/tkControls/tkShape"
+#import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkLabel"
+using tkShape
+using tkButton
+using tkLabel
+using tkTheme
+using tkHost
+using tkPaint
+
+dim shared as TK_HOST ptr gHost
+dim shared as int32 gnId
+
+function S( byval v as int32 ) as int32
+    return tkHost_Scale( gHost, v )
+end function
+
+function AddShape( byval nKind as int32, byval x as int32, byval y as int32, byval w as int32, byval h as int32 ) as TK_WIDGET ptr
+    gnId += 1
+    dim as TK_WIDGET ptr sh = tkShape_Create( tkHost_Root( gHost ), gnId, nKind )
+    tkWidget_SetPos( sh, S( x ), S( y ), S( w ), S( h ) )
+    return sh
+end function
+
+sub AddLabel( byref text as const ustring, byval x as int32, byval y as int32, byval w as int32 )
+    gnId += 1
+    dim as TK_WIDGET ptr l = tkLabel_Create( tkHost_Root( gHost ), gnId )
+    tkLabel_SetText( l, text )
+    tkWidget_SetPos( l, S( x ), S( y ), S( w ), S( 20 ) )
+end sub
+
+' The next fill, each time.
+sub Badge_Click( byval hShape as TK_WIDGET ptr, byval id as int32 )
+    tkShape_SetFillStyle( hShape, (tkShape_GetFillStyle( hShape ) + 1) mod (TKSHAPE_FILL_BDIAGONAL + 1) )
+end sub
+
+private function ArgValue( byref name_ as string ) as string
+    for i as int32 = 1 to 20
+        if command( i ) = "" then exit for
+        if command( i ) = name_ then return command( i + 1 )
+    next
+    return ""
+end function
+
+private sub SaveShot( byref path as string )
+    tkHost_RenderTo( gHost, false )
+    dim as SDL_Surface ptr sf = SDL_RenderReadPixels( gHost->renderer, 0 )
+    if sf then
+        SDL_SaveBMP( sf, strptr( path ) )
+        print "shot: " & path & "  " & sf->w & "x" & sf->h & "  scale=" & gHost->fScale
+        SDL_DestroySurface( sf )
+    end if
+end sub
+
+' ---- main --------------------------------------------------------------------------------
+if SDL_Init( SDL_INIT_VIDEO ) = false then print "SDL_Init: " & *SDL_GetError() : end 1
+if TTF_Init() = false then print "TTF_Init: " & *SDL_GetError() : end 1
+gHost = tkHost_Create( "tkShape", 640, 400, tkHost_FontDir() & TK_FONT_UI, val( ArgValue( "--scale" ) ) )
+if gHost = 0 then print "host: " & *SDL_GetError() : end 1
+gHost->clrBack = tkTheme_Of( tkHost_Root( gHost ) ).Window
+
+' a frame first, so it lies under the buttons
+dim as TK_WIDGET ptr sh = AddShape( TKSHAPE_ROUNDRECT, 20, 20, 280, 70 )
+tkShape_SetFillStyle( sh, TKSHAPE_FILL_SOLID )
+for i as int32 = 0 to 2
+    gnId += 1
+    dim as TK_WIDGET ptr bt = tkButton_Create( tkHost_Root( gHost ), gnId )
+    tkButton_SetText( bt, "Button " & (i + 1) )
+    tkWidget_SetPos( bt, S( 34 + i * 88 ), S( 40 ), S( 78 ), S( 30 ) )
+next
+
+' separators
+dim as ustring names(0 to 3) = { "Solid", "Dash", "Dot", "DashDot" }
+for i as int32 = 0 to 3
+    AddLabel( names(i), 330, 14 + i * 20, 60 )
+    sh = AddShape( TKSHAPE_HLINE, 400, 14 + i * 20, 220, 20 )
+    tkShape_SetLineStyle( sh, TK_PENDASH_SOLID + i )
+    tkShape_SetLineWidth( sh, iif( i = 0, 1, 2 ) )
+    tkShape_SetLineColor( sh, tkRGB( 122, 180, 230 ) )
+next
+AddShape( TKSHAPE_HLINE, 20, 104, 600, 8 )
+AddShape( TKSHAPE_VLINE, 312, 20, 8, 76 )
+
+' the closed kinds: one fill each, then the outlines dashed
+dim as ustring kinds(0 to 6) = { "Rectangle", "RoundRect", "Square", "Ellipse", "Circle", "Triangle", "Diamond" }
+for i as int32 = 0 to 6
+    AddLabel( kinds(i), 20 + i * 87, 120, 80 )
+    sh = AddShape( TKSHAPE_RECTANGLE + i, 20 + i * 87, 144, 76, 56 )
+    tkShape_SetFillStyle( sh, TKSHAPE_FILL_SOLID + (i mod 5) )
+    tkShape_SetFillColor( sh, tkRGB( 21, 101, 192 ) )
+    tkShape_SetFillColor2( sh, tkRGB( 128, 222, 234 ) )
+    tkShape_SetLineColor( sh, tkRGB( 200, 225, 245 ) )
+    tkShape_SetLineWidth( sh, 2 )
+    sh = AddShape( TKSHAPE_RECTANGLE + i, 20 + i * 87, 212, 76, 56 )
+    tkShape_SetLineStyle( sh, TK_PENDASH_DASH + (i mod 3) )
+    tkShape_SetLineColor( sh, tkRGB( 229, 192, 123 ) )
+    tkShape_SetLineWidth( sh, 2 )
+next
+
+' diagonals, and one that takes the mouse
+sh = AddShape( TKSHAPE_LINEDOWN, 20, 290, 100, 80 )
+tkShape_SetLineWidth( sh, 3 )
+sh = AddShape( TKSHAPE_LINEUP, 20, 290, 100, 80 )
+tkShape_SetLineWidth( sh, 3 )
+AddLabel( "Click the circle: its next fill", 230, 320, 240 )
+sh = AddShape( TKSHAPE_CIRCLE, 140, 290, 80, 80 )
+tkShape_SetFillStyle( sh, TKSHAPE_FILL_BDIAGONAL )
+tkShape_SetFillColor( sh, tkRGB( 72, 151, 13 ) )
+tkShape_SetFillColor2( sh, tkRGB( 229, 192, 123 ) )
+tkShape_SetClickCallback( sh, @Badge_Click )
+
+tkHost_Show( gHost )
+dim as string shot = ArgValue( "--shot" )
+if len( shot ) then
+    tkHost_Pump( gHost )
+    SaveShot( shot )
+else
+    tkHost_Run( gHost )
+end if
+tkHost_Destroy( gHost )
+TTF_Quit()
+SDL_Quit()

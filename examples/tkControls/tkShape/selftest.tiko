@@ -1,0 +1,219 @@
+' tkShape self-test, one check per distinct behaviour. Real windows; two passes, scale pinned at 1.0
+' and 1.75. Pixels are read on a black form with pinned colours, so a pixel names its part.
+'
+'   selftest            exit code = number of failures
+#import "vendor/tkControls/tkShape"
+#import "vendor/tkControls/tkTest"
+using tkShape
+using tkTheme
+using tkTest
+using tkHost
+using tkPaint
+
+const C_FORM = &hFF000000ul
+const C_LINE = &hFFFF0000ul
+const C_FILL = &hFF00FF00ul
+const C_END  = &hFF0000FFul
+
+dim shared as TK_HOST ptr gH
+dim shared as TK_WIDGET ptr gW
+dim shared as int32 gClicks, gUnder
+
+sub OnClick( byval hShape as TK_WIDGET ptr, byval id as int32 )
+    gClicks += id
+end sub
+
+' What lies under the shape: counts the presses that reach it.
+function UnderProc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as boolean
+    if m->msg = TKM_LBUTTONDOWN then gUnder += 1
+    return m->msg = TKM_LBUTTONDOWN
+end function
+
+function Px( byval x as int32, byval y as int32 ) as uint32
+    tkHost_RenderTo( gH, false )
+    return tkTest_PixelAt( gH, gW->x + x, gW->y + y ) or &hFF000000ul
+end function
+
+' The pixel is colour c but for a little antialiasing (a curve's or a diagonal's edge).
+function Is_( byval x as int32, byval y as int32, byval c as uint32 ) as boolean
+    dim as uint32 a = Px( x, y )
+    for s as int32 = 0 to 16 step 8
+        if abs( clng( (a shr s) and 255 ) - clng( (c shr s) and 255 ) ) > 24 then return false
+    next
+    return true
+end function
+
+' How many pixels of row y (or column x) of the shape are the pure line colour, and in how many runs.
+function LineRuns( byval bRow as boolean, byval at as int32, byref nInk as int32 ) as int32
+    tkHost_RenderTo( gH, false )
+    dim as int32 n = iif( bRow, gW->cw, gW->ch ), runs = 0
+    dim as boolean bWas = false
+    nInk = 0
+    for i as int32 = 0 to n - 1
+        dim as uint32 c = tkTest_PixelAt( gH, gW->x + iif( bRow, i, at ), gW->y + iif( bRow, at, i ) ) or &hFF000000ul
+        ' at least half covered
+        dim as boolean bIs = ((c shr 16) and 255) >= 128
+        if bIs then nInk += 1
+        if bIs andalso (bWas = false) then runs += 1
+        bWas = bIs
+    next
+    return runs
+end function
+
+' Pixels lit in the ring of 3 px just outside the shape's box: 0 = everything stays inside.
+function Spill( ) as int32
+    tkHost_RenderTo( gH, false )
+    dim as int32 n = 0
+    for y as int32 = -3 to gW->ch + 2
+        for x as int32 = -3 to gW->cw + 2
+            if (x >= 0) andalso (y >= 0) andalso (x < gW->cw) andalso (y < gW->ch) then continue for
+            if (tkTest_PixelAt( gH, gW->x + x, gW->y + y ) and &hFFFFFF) <> 0 then n += 1
+        next
+    next
+    return n
+end function
+
+sub Setup( byval nKind as int32, byval cw as int32, byval ch as int32, byval nWidth as int32, byval nFill as int32 )
+    tkWidget_SetPos( gW, 60, 60, cw, ch )
+    tkShape_SetKind( gW, nKind )
+    tkShape_SetLineWidth( gW, nWidth )
+    tkShape_SetLineStyle( gW, TK_PENDASH_SOLID )
+    tkShape_SetFillStyle( gW, nFill )
+end sub
+
+sub RunPass( byval fScale as float32 )
+    tkTest_Begin( "scale " & fScale )
+    gH = tkHost_Create( "tkShape selftest", 500, 360, tkHost_FontDir() & TK_FONT_UI, fScale )
+    gH->clrBack = C_FORM
+    dim as TK_WIDGET ptr root_ = tkHost_Root( gH )
+    dim as TK_WIDGET ptr under = tkWidget_CreateChild( root_, 5, @UnderProc, 0 )
+    tkWidget_SetPos( under, 60, 60, 200, 120 )
+    gW = tkShape_Create( root_, 7 )
+    tkHost_Show( gH )
+    tkTest_PumpFor( gH, 50 )
+
+    dim as TKTHEME_COLORS dk = tkTheme_Of( root_ )
+    dim as TKSHAPE_COLORS c
+    tkShape_GetColors( gW, @c )
+    tkTest_Check( "a new one: an unfilled rectangle in the theme's border colour", (tkShape_GetKind( gW ) = TKSHAPE_RECTANGLE) _
+                  andalso (tkShape_GetFillStyle( gW ) = TKSHAPE_FILL_NONE) andalso (c.LineColor = dk.Border) andalso (gW->isFocusable = false) )
+    c.LineColor = C_LINE : c.FillColor = C_FILL : c.FillColor2 = C_END
+    tkShape_SetColors( gW, @c )
+
+    dim as int32 w2 = cint( 2 * fScale )                            ' a pen of 2 design units
+    Setup( TKSHAPE_RECTANGLE, 120, 80, 2, TKSHAPE_FILL_NONE )
+    tkTest_Check( "rectangle: the pen's width inside the box, crisp, nothing in the middle", (Px( 0, 0 ) = C_LINE) _
+                  andalso (Px( w2 - 1, 40 ) = C_LINE) andalso (Px( w2, 40 ) = C_FORM) andalso (Px( 119, 79 ) = C_LINE) andalso (Px( 60, 40 ) = C_FORM) )
+    tkShape_SetFillStyle( gW, TKSHAPE_FILL_SOLID )
+    tkTest_Check( "solid fill, up to the outline", (Px( 60, 40 ) = C_FILL) andalso (Px( w2, w2 ) = C_FILL) andalso (Px( 0, 40 ) = C_LINE) )
+    tkShape_SetLineWidth( gW, 0 )
+    tkTest_Check( "line width 0: the fill alone, to the box's edge", (Px( 0, 0 ) = C_FILL) andalso (Px( 119, 79 ) = C_FILL) )
+
+    ' the gradients: FillColor (green) at one end, FillColor2 (blue) at the other, in each direction
+    dim as int32 ax(0 to 3) = { 2, 60, 2, 117 }, ay(0 to 3) = { 40, 2, 2, 2 }
+    dim as string bad
+    for i as int32 = 0 to 3
+        tkShape_SetFillStyle( gW, TKSHAPE_FILL_HORIZONTAL + i )
+        dim as uint32 a = Px( ax(i), ay(i) ), b = Px( 119 - ax(i), 79 - ay(i) ), m = Px( 60, 40 )
+        if (((a shr 8) and 255) < 230) orelse ((b and 255) < 230) orelse (abs( clng( (m shr 8) and 255 ) - 127 ) > 8) then
+            bad &= i & ":" & hex( a ) & "/" & hex( m ) & "/" & hex( b ) & " "
+        end if
+    next
+    tkTest_Check( "the four gradients run from FillColor to FillColor2", len( bad ) = 0, bad )
+
+    Setup( TKSHAPE_ROUNDRECT, 120, 80, 2, TKSHAPE_FILL_SOLID )
+    tkShape_SetCornerRadius( gW, 12 )
+    tkTest_Check( "round rect: open corners, straight sides", (Px( 0, 0 ) = C_FORM) andalso (Px( 60, 0 ) = C_LINE) andalso (Px( 60, 40 ) = C_FILL) )
+    Setup( TKSHAPE_ELLIPSE, 120, 80, 2, TKSHAPE_FILL_SOLID )
+    tkTest_Check( "ellipse: the box's middles, not its corners", (Is_( 10, 8, C_FORM )) andalso (Is_( 0, 40, C_LINE )) _
+                  andalso (Is_( 60, 1, C_LINE )) andalso (Is_( 60, 40, C_FILL )) andalso (Is_( 30, 20, C_FILL )) )
+    Setup( TKSHAPE_SQUARE, 120, 80, 2, TKSHAPE_FILL_SOLID )
+    dim as boolean bSq = (Is_( 19, 40, C_FORM )) andalso (Is_( 20, 0, C_LINE )) andalso (Is_( 99, 79, C_LINE )) andalso (Is_( 100, 40, C_FORM ))
+    tkShape_SetKind( gW, TKSHAPE_CIRCLE )
+    tkTest_Check( "square and circle: the short side, centred", bSq andalso (Is_( 19, 40, C_FORM )) andalso (Is_( 20, 40, C_LINE )) _
+                  andalso (Is_( 22, 2, C_FORM )) andalso (Is_( 60, 40, C_FILL )) )
+    Setup( TKSHAPE_TRIANGLE, 120, 80, 2, TKSHAPE_FILL_SOLID )
+    dim as boolean bTri = (Is_( 60, 40, C_FILL )) andalso (Is_( 60, 79, C_LINE )) andalso (Is_( 10, 20, C_FORM )) andalso (Is_( 110, 20, C_FORM ))
+    tkShape_SetKind( gW, TKSHAPE_DIAMOND )
+    tkTest_Check( "triangle and diamond", bTri andalso (Is_( 60, 40, C_FILL )) andalso (Is_( 10, 10, C_FORM )) andalso (Is_( 110, 70, C_FORM )) _
+                  andalso (Px( 60, 77 ) <> C_FORM) )
+
+    ' the lines
+    dim as int32 ink, inkR, runsR
+    Setup( TKSHAPE_HLINE, 120, 9, 1, TKSHAPE_FILL_SOLID )
+    dim as int32 w1 = cint( fScale )
+    dim as boolean bOne = (LineRuns( false, 60, ink ) = 1) andalso (ink = w1) andalso (LineRuns( true, 4, inkR ) = 1) andalso (inkR = 120)
+    Setup( TKSHAPE_VLINE, 9, 100, 1, TKSHAPE_FILL_SOLID )
+    tkTest_Check( "horizontal and vertical lines: whole pixels, the box's length, never filled", bOne _
+                  andalso (LineRuns( true, 50, ink ) = 1) andalso (ink = w1) andalso (LineRuns( false, 4, inkR ) = 1) andalso (inkR = 100), ink & " " & inkR )
+    Setup( TKSHAPE_HLINE, 120, 1, 1, TKSHAPE_FILL_NONE )
+    tkTest_Check( "a separator one pixel high still draws", Px( 60, 0 ) = C_LINE )
+    Setup( TKSHAPE_LINEDOWN, 100, 60, 3, TKSHAPE_FILL_NONE )
+    dim as boolean bDown = (Is_( 50, 30, C_LINE )) andalso (Is_( 25, 15, C_LINE )) andalso (Is_( 25, 45, C_FORM ))
+    tkShape_SetKind( gW, TKSHAPE_LINEUP )
+    tkTest_Check( "the two diagonals", bDown andalso (Is_( 25, 45, C_LINE )) andalso (Is_( 25, 15, C_FORM )) )
+
+    ' dashes: a line begins and ends on one; an outline has no seam and keeps the fill
+    dim as int32 rowsN(0 to 2)
+    dim as boolean bEnds = true
+    for i as int32 = 0 to 2
+        Setup( TKSHAPE_HLINE, 200, 10, 2, TKSHAPE_FILL_NONE )
+        tkShape_SetLineStyle( gW, TK_PENDASH_DASH + i )
+        rowsN(i) = LineRuns( true, 5, ink )
+        if (Px( 1, 5 ) = C_FORM) orelse (Px( 198, 5 ) = C_FORM) then bEnds = false
+    next
+    tkTest_Check( "dash, dot, dash-dot: broken lines that start and end on ink, the dots closest", bEnds andalso (rowsN(0) > 4) _
+                  andalso (rowsN(1) > rowsN(2)) andalso (rowsN(2) > rowsN(0)), rowsN(0) & " " & rowsN(1) & " " & rowsN(2) )
+    Setup( TKSHAPE_RECTANGLE, 200, 120, 2, TKSHAPE_FILL_NONE )
+    tkShape_SetLineStyle( gW, TK_PENDASH_DASH )
+    dim as int32 rT = LineRuns( true, 0, ink ), rL = LineRuns( false, 0, inkR )
+    tkTest_Check( "a dashed outline: about 4 / 7 inked on every side", (rT > 4) andalso (rL > 2) andalso (abs( ink / 200 - 4 / 7 ) < 0.12) _
+                  andalso (abs( inkR / 120 - 4 / 7 ) < 0.15), rT & " " & ink & " " & rL & " " & inkR )
+
+    ' every kind, thick and dashed, in ordinary and tiny boxes: nothing outside the box, no crash
+    dim as int32 bw(0 to 4) = { 90, 7, 3, 1, 40 }, bh(0 to 4) = { 50, 30, 3, 1, 2 }
+    bad = ""
+    for k as int32 = TKSHAPE_RECTANGLE to TKSHAPE_LINEUP
+        for s as int32 = 0 to 4
+            Setup( k, bw(s), bh(s), 6, TKSHAPE_FILL_VERTICAL )
+            dim as int32 a = Spill( )
+            tkShape_SetLineStyle( gW, TK_PENDASH_DASHDOT )
+            a += Spill( )
+            if a then bad &= k & "@" & bw(s) & "x" & bh(s) & "=" & a & " "
+        next
+    next
+    tkTest_Check( "a thick pen stays inside the box, for every kind down to 1 x 1", len( bad ) = 0, bad )
+
+    ' the mouse
+    Setup( TKSHAPE_RECTANGLE, 120, 80, 2, TKSHAPE_FILL_SOLID )
+    gClicks = 0 : gUnder = 0
+    tkTest_Click( gH, 100, 100 )
+    tkTest_PumpFor( gH, 30 )
+    dim as boolean bThrough = (gUnder = 1) andalso (tkHost_HitTest( gH, 100, 100 ) = under)
+    tkShape_SetClickCallback( gW, @OnClick )
+    tkTest_Click( gH, 100, 100 )
+    tkTest_PumpFor( gH, 30 )
+    dim as boolean bTook = (gUnder = 1) andalso (gClicks = 7)
+    tkShape_SetClickCallback( gW, 0 )
+    tkTest_Click( gH, 100, 100 )
+    tkTest_PumpFor( gH, 30 )
+    tkTest_Check( "the mouse goes through; with a click callback the shape takes it; without, through again", _
+                  bThrough andalso bTook andalso (gUnder = 2) andalso (gClicks = 7), bThrough & " " & bTook & " " & gUnder & " " & gClicks )
+
+    tkShape_ApplyTheme( gW, tkTheme_Light( ) )
+    dim as boolean bPinned = (tkShape_GetLineColor( gW ) = C_LINE)
+    tkShape_UnpinColors( gW )
+    tkShape_ApplyTheme( gW, tkTheme_Light( ) )
+    tkTest_Check( "set colours stay through a theme change; UnpinColors hands them back", bPinned _
+                  andalso (tkShape_GetLineColor( gW ) = tkTheme_Light( ).Border) andalso (tkShape_GetFillColor( gW ) = tkTheme_Light( ).Divider) )
+
+    tkHost_Destroy( gH )
+    gH = 0
+end sub
+
+if tkTest_Init() = false then end 99
+RunPass( 1.0 )
+RunPass( 1.75 )
+dim as int32 nFail = tkTest_Report( "tkShape" )
+tkTest_Quit()
+end nFail

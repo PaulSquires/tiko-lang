@@ -1,0 +1,528 @@
+'    Copyright (C) 2016-2026 Paul Squires, PlanetSquires Software
+'
+'    This Source Code Form is subject to the terms of the Mozilla Public
+'    License, v. 2.0. If a copy of the MPL was not distributed with this
+'    file, You can obtain one at https://mozilla.org/MPL/2.0/.
+'
+' tkShape -- a line or a basic shape on a form: a separator, a frame round related controls, a
+' coloured backdrop. An outline (width, dash style, colour) and a fill (none, solid, a gradient).
+' It is decoration: never focused, no keys, and THE MOUSE GOES THROUGH IT to what is under it until
+' a click callback is set. It has no background of its own: outside the shape, and inside an
+' unfilled one, whatever is under it shows. Setters are silent.
+' Sizes are design units scaled at paint; every stroke lies INSIDE the widget's box.
+#module "tkShape"
+
+#import "../tkHost" public
+#import "../tkTheme" public
+using tkHost
+using tkPaint
+using tkTheme
+
+public enum
+    TKSHAPE_RECTANGLE = 0
+    TKSHAPE_ROUNDRECT       ' corners of CornerRadius
+    TKSHAPE_SQUARE          ' the largest that fits, centred
+    TKSHAPE_ELLIPSE
+    TKSHAPE_CIRCLE          ' the largest that fits, centred
+    TKSHAPE_TRIANGLE        ' point up
+    TKSHAPE_DIAMOND
+    TKSHAPE_HLINE           ' across the middle of the box
+    TKSHAPE_VLINE           ' down the middle of the box
+    TKSHAPE_LINEDOWN        ' top left to bottom right
+    TKSHAPE_LINEUP          ' bottom left to top right
+end enum
+
+public enum
+    TKSHAPE_FILL_NONE = 0
+    TKSHAPE_FILL_SOLID           ' FillColor
+    TKSHAPE_FILL_HORIZONTAL      ' FillColor at the left, FillColor2 at the right
+    TKSHAPE_FILL_VERTICAL        ' FillColor at the top, FillColor2 at the bottom
+    TKSHAPE_FILL_FDIAGONAL       ' top left to bottom right
+    TKSHAPE_FILL_BDIAGONAL       ' top right to bottom left
+end enum
+
+public const as int32 TKSHAPE_DEFAULT_LINEWIDTH = 1
+public const as int32 TKSHAPE_DEFAULT_RADIUS = 8
+
+public type TKSHAPE_COLORS
+    LineColor  as uint32
+    FillColor  as uint32
+    FillColor2 as uint32         ' a gradient's end
+end type
+
+public type SHP_ClickCallbackSub as sub( byval hShape as TK_WIDGET ptr, byval id as int32 )
+
+public type TKSHAPE_STATE
+    hWin          as TK_WIDGET ptr
+    id            as int32
+    nKind         as int32 = TKSHAPE_RECTANGLE
+    nLineWidth    as int32 = TKSHAPE_DEFAULT_LINEWIDTH
+    nLineStyle    as int32 = TK_PENDASH_SOLID
+    nFillStyle    as int32 = TKSHAPE_FILL_NONE
+    nCornerRadius as int32 = TKSHAPE_DEFAULT_RADIUS
+    colors        as TKSHAPE_COLORS
+    bColorsPinned as boolean
+    bDown         as boolean
+    ClickCallback as SHP_ClickCallbackSub
+end type
+
+public declare function tkShape_ThemeColors( byref t as TKTHEME_COLORS ) as TKSHAPE_COLORS
+public declare sub tkShape_ApplyTheme( byval hShape as TK_WIDGET ptr, byref t as TKTHEME_COLORS )
+
+private const as float64 PI_ = 3.14159265358979
+
+private function StateOf( byval w as TK_WIDGET ptr ) as TKSHAPE_STATE ptr
+    if w = 0 then return 0
+    return cast( TKSHAPE_STATE ptr, w->pData )
+end function
+
+public function tkShape_IsLineKind( byval nKind as int32 ) as boolean
+    return (nKind >= TKSHAPE_HLINE) andalso (nKind <= TKSHAPE_LINEUP)
+end function
+
+
+' ==========================================================================================
+' Painting. All points are widget-local EDGE coordinates (0 = the box's left edge).
+' ==========================================================================================
+private sub PutPt( pts() as SDL_FPoint, byref n as int32, byval x as float32, byval y as float32 )
+    pts(n).x = x : pts(n).y = y
+    n += 1
+end sub
+
+' A rounded rect clockwise from its top left corner, corner radii rx, ry; with half the box's sides
+' it is an ellipse. The arcs' shared end points are dropped, so no edge has zero length.
+private function RoundPts( byval x0 as float32, byval y0 as float32, byval x1 as float32, byval y1 as float32, _
+                           byval rx as float32, byval ry as float32, pts() as SDL_FPoint ) as int32
+    dim as int32 seg = cint( iif( rx > ry, rx, ry ) / 1.5 ) + 3
+    if seg > 32 then seg = 32
+    redim pts( 0 to 4 * (seg + 1) - 1 )
+    dim as float32 cx(0 to 3) = { x0 + rx, x1 - rx, x1 - rx, x0 + rx }
+    dim as float32 cy(0 to 3) = { y0 + ry, y0 + ry, y1 - ry, y1 - ry }
+    dim as int32 n = 0
+    for corner as int32 = 0 to 3
+        for i as int32 = 0 to seg
+            dim as float64 a = PI_ + PI_ / 2 * (corner + i / seg)
+            dim as float32 x = cx(corner) + rx * cos( a ), y = cy(corner) + ry * sin( a )
+            if (n > 0) andalso (abs( x - pts(n - 1).x ) < 0.02) andalso (abs( y - pts(n - 1).y ) < 0.02) then continue for
+            PutPt( pts(), n, x, y )
+        next
+    next
+    if (n > 3) andalso (abs( pts(n - 1).x - pts(0).x ) < 0.02) andalso (abs( pts(n - 1).y - pts(0).y ) < 0.02) then n -= 1
+    return n
+end function
+
+' A triangle or diamond shrunk by d on every side: both have an inscribed circle (radius r, centre
+' c), so moving every edge in by d is scaling towards c by (r - d) / r.
+private sub ShrinkPts( pts() as SDL_FPoint, byval n as int32, byval cx as float32, byval cy as float32, byval k as float32 )
+    for i as int32 = 0 to n - 1
+        pts(i).x = cx + (pts(i).x - cx) * k
+        pts(i).y = cy + (pts(i).y - cy) * k
+    next
+end sub
+
+' The closed outline at the CENTRE of its stroke, for a pen of w pixels inside a cw x ch box. w comes
+' back smaller when the box has no room for it.
+private function OutlinePts( byval p as TKSHAPE_STATE ptr, byval cw as int32, byval ch as int32, byref w as float32, _
+                             pts() as SDL_FPoint ) as int32
+    dim as int32 x0 = 0, y0 = 0, x1 = cw, y1 = ch
+    dim as int32 side = iif( cw < ch, cw, ch )
+    if (p->nKind = TKSHAPE_SQUARE) orelse (p->nKind = TKSHAPE_CIRCLE) then
+        x0 = (cw - side) \ 2 : y0 = (ch - side) \ 2
+        x1 = x0 + side : y1 = y0 + side
+    end if
+    dim as float32 bw = x1 - x0, bh = y1 - y0
+    dim as int32 n = 0
+    select case p->nKind
+    case TKSHAPE_TRIANGLE, TKSHAPE_DIAMOND
+        dim as float32 r, cx = bw / 2, cy
+        redim pts( 0 to 3 )
+        PutPt( pts(), n, bw / 2, 0 )
+        if p->nKind = TKSHAPE_TRIANGLE then
+            PutPt( pts(), n, bw, bh )
+            PutPt( pts(), n, 0, bh )
+            r = bw * bh / (bw + 2 * sqr( bw * bw / 4 + bh * bh ))      ' 2 x area / perimeter
+            cy = bh - r
+        else
+            PutPt( pts(), n, bw, bh / 2 )
+            PutPt( pts(), n, bw / 2, bh )
+            PutPt( pts(), n, 0, bh / 2 )
+            r = bw * bh / (2 * sqr( bw * bw + bh * bh ))
+            cy = bh / 2
+        end if
+        if w > r then w = r
+        ShrinkPts( pts(), n, cx, cy, (r - w / 2) / r )
+        return n
+    end select
+    if w > side / 2 then w = side / 2
+    dim as float32 d = w / 2
+    dim as float32 rx = 0, ry = 0
+    select case p->nKind
+    case TKSHAPE_ELLIPSE, TKSHAPE_CIRCLE
+        rx = bw / 2 - d : ry = bh / 2 - d
+    case TKSHAPE_ROUNDRECT
+        rx = p->nCornerRadius * p->hWin->pHost->fScale
+        if rx > side / 2 then rx = side / 2
+        rx -= d : ry = rx
+    end select
+    if (rx >= 0.5) andalso (ry >= 0.5) then return RoundPts( x0 + d, y0 + d, x1 - d, y1 - d, rx, ry, pts() )
+    redim pts( 0 to 3 )
+    PutPt( pts(), n, x0 + d, y0 + d )
+    PutPt( pts(), n, x1 - d, y0 + d )
+    PutPt( pts(), n, x1 - d, y1 - d )
+    PutPt( pts(), n, x0 + d, y1 - d )
+    return n
+end function
+
+' One dash: a single mitred band however many points it bends through, so a translucent pen has no
+' darker joints (TK_PAINT's own dashes restart at every point, which beads along a curve).
+private sub StrokeRun( byval b as TK_PAINT ptr, run() as SDL_FPoint, byval n as int32, byval w as float32 )
+    if n >= 2 then b->PaintPolylineF( @run(0), n, w / b->fScale, false, false )
+end sub
+
+' pts dashed, in pen widths. The pattern is stretched a little to end where the path does: a closed
+' outline then has no odd dash at its start, a line has a whole one at each end.
+private sub StrokeDashed( byval b as TK_PAINT ptr, src() as SDL_FPoint, byval nSrc as int32, byval bClosed as boolean, _
+                          byval w as float32, byval nStyle as int32 )
+    ' a closed outline is walked from the middle of its first edge and back, so that no corner is a seam
+    dim as SDL_FPoint pts(0 to nSrc + 1)
+    dim as int32 n = 0
+    if bClosed then PutPt( pts(), n, (src(0).x + src(1).x) / 2, (src(0).y + src(1).y) / 2 )
+    for i as int32 = iif( bClosed, 1, 0 ) to nSrc - 1
+        PutPt( pts(), n, src(i).x, src(i).y )
+    next
+    if bClosed then
+        PutPt( pts(), n, src(0).x, src(0).y )
+        PutPt( pts(), n, pts(0).x, pts(0).y )
+    end if
+
+    dim as float32 pat(0 to 3) = { 4, 3, 4, 3 }                                              ' DASH
+    if nStyle = TK_PENDASH_DOT then pat(0) = 1 : pat(1) = 2 : pat(2) = 1 : pat(3) = 2
+    if nStyle = TK_PENDASH_DASHDOT then pat(1) = 2.5 : pat(2) = 1 : pat(3) = 2.5
+    dim as float64 total = 0
+    for i as int32 = 0 to n - 2
+        total += sqr( (pts(i + 1).x - pts(i).x) ^ 2 + (pts(i + 1).y - pts(i).y) ^ 2 )
+    next
+    if total < 0.01 then exit sub
+    ' DASH and DOT repeat after two entries, DASHDOT after four
+    dim as int32 np = iif( nStyle = TK_PENDASH_DASHDOT, 4, 2 )
+    dim as float64 period = 0
+    for i as int32 = 0 to np - 1 : period += pat(i) * w : next
+    dim as float64 tail = iif( bClosed, 0, pat(0) * w )                 ' a line ends on a dash
+    dim as int32 reps = cint( (total - tail) / period )
+    if reps < 1 then reps = 1
+    dim as float64 k = total / (reps * period + tail)
+
+    dim as SDL_FPoint run(0 to n + 1)
+    dim as int32 nRun = 0, ip = 0
+    dim as float64 left_ = pat(0) * w * k
+    dim as boolean bOn = true
+    PutPt( run(), nRun, pts(0).x, pts(0).y )
+    for i as int32 = 0 to n - 2
+        dim as float64 dx = pts(i + 1).x - pts(i).x, dy = pts(i + 1).y - pts(i).y
+        dim as float64 l = sqr( dx * dx + dy * dy ), at = 0
+        if l < 0.0001 then continue for
+        while l - at > left_
+            at += left_
+            dim as float32 x = pts(i).x + dx * at / l, y = pts(i).y + dy * at / l
+            if bOn then PutPt( run(), nRun, x, y ) : StrokeRun( b, run(), nRun, w )
+            nRun = 0
+            bOn = not bOn
+            if bOn then PutPt( run(), nRun, x, y )
+            ip = (ip + 1) mod np
+            left_ = pat(ip) * w * k
+        wend
+        left_ -= l - at
+        if bOn then PutPt( run(), nRun, pts(i + 1).x, pts(i + 1).y )
+    next
+    if bOn then StrokeRun( b, run(), nRun, w )
+end sub
+
+private sub PaintLineKind( byval p as TKSHAPE_STATE ptr, byval b as TK_PAINT ptr, byval cw as int32, byval ch as int32, _
+                           byval w as int32 )
+    if w <= 0 then exit sub
+    dim as SDL_FPoint pts(0 to 1)
+    dim as boolean bAcross = (p->nKind = TKSHAPE_HLINE)
+    if bAcross orelse (p->nKind = TKSHAPE_VLINE) then
+        dim as int32 room = iif( bAcross, ch, cw )
+        if w > room then w = room
+        dim as int32 at = (room - w) \ 2                                ' whole pixels: a crisp line
+        if p->nLineStyle = TK_PENDASH_SOLID then
+            dim as TKRECT rc
+            if bAcross then tkRect_Set( rc, 0, at, cw, at + w ) else tkRect_Set( rc, at, 0, at + w, ch )
+            b->SetBackColor( p->colors.LineColor )
+            b->PaintRect( @rc )
+            exit sub
+        end if
+        if bAcross then
+            pts(0).x = 0 : pts(0).y = at + w / 2 : pts(1).x = cw : pts(1).y = pts(0).y
+        else
+            pts(0).x = at + w / 2 : pts(0).y = 0 : pts(1).x = pts(0).x : pts(1).y = ch
+        end if
+    else
+        ' the ends move in along the diagonal's box so that the pen's corners stay inside
+        dim as float32 l = sqr( cw * cw + ch * ch )
+        dim as float32 ix = w / 2 * ch / l, iy = w / 2 * cw / l
+        if ix > cw / 2 then ix = cw / 2
+        if iy > ch / 2 then iy = ch / 2
+        pts(0).x = ix : pts(1).x = cw - ix
+        pts(0).y = iy : pts(1).y = ch - iy
+        if p->nKind = TKSHAPE_LINEUP then swap pts(0).y, pts(1).y
+    end if
+    b->SetPenColor( p->colors.LineColor )
+    if p->nLineStyle = TK_PENDASH_SOLID then
+        b->PaintPolylineF( @pts(0), 2, w / b->fScale, false, false )
+    else
+        StrokeDashed( b, pts(), 2, false, w, p->nLineStyle )
+    end if
+end sub
+
+private sub OnPaint( byval p as TKSHAPE_STATE ptr, byval b as TK_PAINT ptr )
+    dim as int32 cw = p->hWin->cw, ch = p->hWin->ch
+    if (cw <= 0) orelse (ch <= 0) then exit sub
+    dim as int32 wpx = 0
+    if p->nLineWidth > 0 then
+        wpx = cint( p->nLineWidth * p->hWin->pHost->fScale )
+        if wpx < 1 then wpx = 1
+    end if
+    ' the pens here are whole pixels already and no TK_PAINT dash is wanted
+    dim as int32 nDash = b->GetPenDashStyle( )
+    b->SetPenDashStyle( TK_PENDASH_SOLID )
+    if tkShape_IsLineKind( p->nKind ) then
+        PaintLineKind( p, b, cw, ch, wpx )
+    else
+        dim as SDL_FPoint pts()
+        dim as float32 w = wpx
+        dim as int32 n = OutlinePts( p, cw, ch, w, pts() )
+        select case p->nFillStyle
+        case TKSHAPE_FILL_NONE
+        case TKSHAPE_FILL_SOLID
+            b->SetBackColor( p->colors.FillColor )
+            b->PaintPolygonF( @pts(0), n, 0 )
+        case else
+            b->PaintGradientPolygonF( @pts(0), n, p->colors.FillColor, p->colors.FillColor2, _
+                                      p->nFillStyle - TKSHAPE_FILL_HORIZONTAL + TK_GRADIENT_HORIZONTAL )
+        end select
+        if w > 0 then
+            b->SetPenColor( p->colors.LineColor )
+            if p->nLineStyle = TK_PENDASH_SOLID then
+                b->PaintPolylineF( @pts(0), n, w / b->fScale, true, false )
+            else
+                StrokeDashed( b, pts(), n, true, w, p->nLineStyle )
+            end if
+        end if
+    end if
+    b->SetPenDashStyle( nDash )
+end sub
+
+
+' ==========================================================================================
+' The widget
+' ==========================================================================================
+private function Proc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as boolean
+    dim as TKSHAPE_STATE ptr p = StateOf( w )
+    if p = 0 then return false
+    select case m->msg
+    case TKM_PAINT
+        OnPaint( p, m->pPaint )
+        return true
+    case TKM_SIZE, TKM_SCALECHANGED
+        tkWidget_Invalidate( w )
+        return true
+    case TKM_THEMECHANGED
+        tkShape_ApplyTheme( w, tkTheme_Of( w ) )
+        return true
+    case TKM_LBUTTONDOWN
+        p->bDown = true
+        return true
+    case TKM_MOUSELEAVE
+        p->bDown = false
+        return true
+    case TKM_LBUTTONUP
+        dim as boolean bClick = p->bDown andalso tkWidget_IsEnabled( w ) andalso (m->x >= 0) andalso (m->y >= 0) _
+                                andalso (m->x < w->cw) andalso (m->y < w->ch)
+        p->bDown = false
+        if bClick andalso (p->ClickCallback <> 0) then p->ClickCallback( w, p->id )
+        return true
+    case TKM_DESTROY
+        delete p
+        w->pData = 0
+        return true
+    end select
+    return false
+end function
+
+public function tkShape_Create( byval hParent as TK_WIDGET ptr, byval ctrlId as int32, _
+                                byval nKind as int32 = TKSHAPE_RECTANGLE ) as TK_WIDGET ptr
+    if hParent = 0 then return 0
+    dim as TKSHAPE_STATE ptr p = new TKSHAPE_STATE
+    p->id = ctrlId
+    if (nKind >= TKSHAPE_RECTANGLE) andalso (nKind <= TKSHAPE_LINEUP) then p->nKind = nKind
+    dim as TK_WIDGET ptr w = tkWidget_CreateChild( hParent, ctrlId, @Proc, p )
+    p->hWin = w
+    tkWidget_SetHitThrough( w, true )
+    p->colors = tkShape_ThemeColors( tkTheme_Of( w ) )
+    ' the theme's recipes for this type apply from the start, not just after a theme change
+    tkTheme_ResolveInto( w, tkTheme_Of( w ), cast( ulong ptr, @p->colors ), sizeof( TKSHAPE_COLORS ) \ 4, "Shape" )
+    return w
+end function
+
+public function tkShape_GetID( byval hShape as TK_WIDGET ptr ) as int32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->id, 0 )
+end function
+
+' An unknown kind is ignored.
+public sub tkShape_SetKind( byval hShape as TK_WIDGET ptr, byval nKind as int32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if (p = 0) orelse (nKind < TKSHAPE_RECTANGLE) orelse (nKind > TKSHAPE_LINEUP) then exit sub
+    p->nKind = nKind
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetKind( byval hShape as TK_WIDGET ptr ) as int32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->nKind, TKSHAPE_RECTANGLE )
+end function
+
+' Design units; 0 = no outline (a line then draws nothing).
+public sub tkShape_SetLineWidth( byval hShape as TK_WIDGET ptr, byval nWidth as int32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->nLineWidth = iif( nWidth < 0, 0, nWidth )
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetLineWidth( byval hShape as TK_WIDGET ptr ) as int32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->nLineWidth, 0 )
+end function
+
+' TK_PENDASH_SOLID, _DASH, _DOT or _DASHDOT.
+public sub tkShape_SetLineStyle( byval hShape as TK_WIDGET ptr, byval nStyle as int32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if (p = 0) orelse (nStyle < TK_PENDASH_SOLID) orelse (nStyle > TK_PENDASH_DASHDOT) then exit sub
+    p->nLineStyle = nStyle
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetLineStyle( byval hShape as TK_WIDGET ptr ) as int32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->nLineStyle, TK_PENDASH_SOLID )
+end function
+
+' TKSHAPE_FILL_*; the line kinds have nothing to fill.
+public sub tkShape_SetFillStyle( byval hShape as TK_WIDGET ptr, byval nStyle as int32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if (p = 0) orelse (nStyle < TKSHAPE_FILL_NONE) orelse (nStyle > TKSHAPE_FILL_BDIAGONAL) then exit sub
+    p->nFillStyle = nStyle
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetFillStyle( byval hShape as TK_WIDGET ptr ) as int32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->nFillStyle, TKSHAPE_FILL_NONE )
+end function
+
+' TKSHAPE_ROUNDRECT's corners, design units; drawn no larger than half the short side.
+public sub tkShape_SetCornerRadius( byval hShape as TK_WIDGET ptr, byval nRadius as int32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->nCornerRadius = iif( nRadius < 0, 0, nRadius )
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetCornerRadius( byval hShape as TK_WIDGET ptr ) as int32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->nCornerRadius, 0 )
+end function
+
+
+' ==========================================================================================
+' Colours. A host-chosen one survives a theme change; tkShape_UnpinColors hands them back.
+' ==========================================================================================
+public function tkShape_GetLineColor( byval hShape as TK_WIDGET ptr ) as uint32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->colors.LineColor, 0ul )
+end function
+
+public sub tkShape_SetLineColor( byval hShape as TK_WIDGET ptr, byval clr as uint32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->colors.LineColor = clr
+    p->bColorsPinned = true
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetFillColor( byval hShape as TK_WIDGET ptr ) as uint32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->colors.FillColor, 0ul )
+end function
+
+public sub tkShape_SetFillColor( byval hShape as TK_WIDGET ptr, byval clr as uint32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->colors.FillColor = clr
+    p->bColorsPinned = true
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_GetFillColor2( byval hShape as TK_WIDGET ptr ) as uint32
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    return iif( p <> 0, p->colors.FillColor2, 0ul )
+end function
+
+public sub tkShape_SetFillColor2( byval hShape as TK_WIDGET ptr, byval clr as uint32 )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->colors.FillColor2 = clr
+    p->bColorsPinned = true
+    tkWidget_Invalidate( hShape )
+end sub
+
+public sub tkShape_GetColors( byval hShape as TK_WIDGET ptr, byval pColors as TKSHAPE_COLORS ptr )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if (p = 0) orelse (pColors = 0) then exit sub
+    *pColors = p->colors
+end sub
+
+public sub tkShape_SetColors( byval hShape as TK_WIDGET ptr, byval pColors as TKSHAPE_COLORS ptr )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if (p = 0) orelse (pColors = 0) then exit sub
+    p->colors = *pColors
+    p->bColorsPinned = true
+    tkWidget_Invalidate( hShape )
+end sub
+
+public function tkShape_ThemeColors( byref t as TKTHEME_COLORS ) as TKSHAPE_COLORS
+    dim as TKSHAPE_COLORS c
+    c.LineColor = t.Border
+    c.FillColor = t.Divider             ' not Surface: that is a button's own back colour
+    c.FillColor2 = t.Window
+    return c
+end function
+
+public sub tkShape_ApplyTheme( byval hShape as TK_WIDGET ptr, byref t as TKTHEME_COLORS )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if (p = 0) orelse p->bColorsPinned then exit sub
+    dim as TKTHEME_COLORS tr = tkTheme_Styled( hShape, t )
+    p->colors = tkShape_ThemeColors( tr )
+    tkTheme_ResolveInto( hShape, tr, cast( ulong ptr, @p->colors ), sizeof( TKSHAPE_COLORS ) \ 4, "Shape" )
+    tkWidget_Invalidate( hShape )
+end sub
+
+public sub tkShape_UnpinColors( byval hShape as TK_WIDGET ptr )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->bColorsPinned = false
+    tkShape_ApplyTheme( hShape, tkTheme_Of( hShape ) )
+end sub
+
+' A click anywhere in the box. Set, the shape takes the mouse over what is under it; 0 lets the
+' mouse through again.
+public sub tkShape_SetClickCallback( byval hShape as TK_WIDGET ptr, byval usersub as SHP_ClickCallbackSub )
+    dim as TKSHAPE_STATE ptr p = StateOf( hShape )
+    if p = 0 then exit sub
+    p->ClickCallback = usersub
+    p->bDown = false
+    tkWidget_SetHitThrough( hShape, usersub = 0 )
+end sub

@@ -1455,6 +1455,32 @@ sub GaugeSuite( )
            andalso (FindSetting( nd.Controls[j].Props, "Data" ) >= 0), "gauge, sparkline: a dropped one has something to draw" )
 end sub
 
+' A Shape: its rows and colours in the generated code, and a dropped one under what is there already.
+sub ShapeSuite( )
+    dim as ustring src = Header( ) & Ctl( "shpSep", "Shape" ) & "[control.props]" & LF & "Kind = ""HorizontalLine""" & LF _
+        & "LineStyle = ""Dash""" & LF & "LineWidth = 2" & LF _
+        & LF & Ctl( "shpBox", "Shape" ) & "[control.props]" & LF & "Kind = ""RoundRect""" & LF & "FillStyle = ""Vertical""" & LF _
+        & LF & "[control.colors]" & LF & "FillColor = ""#1565C0""" & LF _
+        & LF & "[control.events]" & LF & "Click = ""shpBox_Click""" & LF
+    dim as FormDoc d
+    Check( ReadForm( src, d ), "shape: the form parses" )
+    Accepted( src, "shape: its rows and colours" )
+    dim as ustring g = codegen.Generate( d, "frmS", "frmS.tkform", src )
+    HasLine( g, "shpSep.Kind = TKSHAPE_HLINE", "shape: a line kind" )
+    HasLine( g, "shpSep.LineStyle = TK_PENDASH_DASH", "shape: the line style" )
+    HasLine( g, "shpBox.FillStyle = TKSHAPE_FILL_VERTICAL", "shape: the fill" )
+    Check( instr( g, "' FillColor" & LF ) > 0, "shape: the colour's recipe", LineWith( g, "FillColor" ) )
+    HasLine( g, "declare sub shpBox_Click( )", "shape: Click declared" )
+    dim as FormDoc nd
+    ReadForm( Header( ), nd )
+    edits.AddControl( nd, "Panel", "", -1, 8, 8, 200, 100 )
+    edits.AddControl( nd, "Button", "Panel1", -1, 8, 8, 88, 30 )
+    dim as long i = edits.AddControl( nd, "Shape", "Panel1", -1, 0, 0, 120, 80 )
+    dim as long j = edits.AddControl( nd, "Shape", "Panel1", -1, 0, 0, 60, 40 )
+    Check( (nd.Controls[i].Name = "Shape1") andalso (nd.Controls[j].Name = "Shape2") andalso (nd.Controls[0].Name = "Panel1") _
+           andalso (nd.Controls[3].Name = "Button1"), "shape: dropped over its parent and older shapes, under its other siblings", i & " " & j )
+end sub
+
 ' A Label's links: the Links text, the link colours (its colour struct's) and LinkClick, which answers Handled. The file
 ' names Links before Text: the generated code (and the canvas, through PropOrder) sets Text first,
 ' since new text drops the links.
@@ -3329,6 +3355,7 @@ SliderSuite( )
 BarcodeSuite( )
 MaskEditSuite( )
 GaugeSuite( )
+ShapeSuite( )
 LabelLinksSuite( )
 PrintPreviewSuite( )
 ReportViewerSuite( )

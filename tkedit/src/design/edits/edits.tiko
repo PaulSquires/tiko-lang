@@ -101,8 +101,8 @@ public function TopLevelOf( byref doc as FormDoc, byref names as Array( of ustri
     return out_
 end function
 
-' A new control at the top of its siblings, named after its type, its Text set to that name as VB
-' does. The answer is its index, or -1 for an unknown type.
+' A new control at the top of its siblings (a Shape: under them), named after its type, its Text set
+' to that name as VB does. The answer is its index, or -1 for an unknown type.
 public function AddControl( byref doc as FormDoc, byref typeName as const ustring, byref parent as const ustring, _
                             byval page as long, byval x as long, byval y as long, byval w as long, byval h as long ) as long
     dim as TKMETA_CONTROL ptr m = catalog.Find( typeName )
@@ -152,6 +152,17 @@ public function AddControl( byref doc as FormDoc, byref typeName as const ustrin
                 dim as long g = FindSetting( doc.Controls[k].Props, "GroupID" )
                 if g >= 0 then c.Props.Push( doc.Controls[k].Props[g] )
                 exit for
+            end if
+        next
+    end if
+    ' a shape is a frame or a backdrop for what is already there, so it goes under every sibling that
+    ' isn't a shape itself, or a filled one would hide them and any one would be in the way of a click
+    if m->Name = "Shape" then
+        for k as long = 0 to doc.Controls.Count( ) - 1
+            if (lcase( doc.Controls[k].Parent ) = lcase( c.Parent )) andalso (doc.Controls[k].Page = c.Page) _
+               andalso (doc.Controls[k].TypeName <> "Shape") then
+                doc.Controls.Insert( k, c )
+                return k
             end if
         next
     end if
