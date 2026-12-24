@@ -98,6 +98,8 @@ public type ItemsEditor
     declare sub Close( )
     declare sub AddField( byref key_ as const ustring, byref caption as const ustring, byref options as const ustring = "" )
     declare sub AddCheck( byref key_ as const ustring, byref caption as const ustring )
+    declare function GroupFrameH( ) as long
+    declare sub FitHeight( )
     declare sub Layout( )
     declare sub FillList( )
     declare function RowText( byval i as long ) as ustring
@@ -193,6 +195,7 @@ sub ItemsEditor.AddField( byref key_ as const ustring, byref caption as const us
     if len( options ) then
         f.IsCombo = true
         f.Edit = tkComboBox_Create( root_, Fields.Count( ) + 20 )
+        tkComboBox_SetCornerCurvature( f.Edit, 0 )      ' square, as the text boxes are
         dim as ustring t = options & ","
         dim as long a = 1, b = instr( a, t, "," )
         while b > 0
@@ -323,6 +326,7 @@ sub ItemsEditor.Open( byval owner as TK_FORM ptr, byval kind_ as long, byref ite
     tkForm_OnSize( Win, sub( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
         if f->Tag then cast( ItemsEditor ptr, f->Tag )->Layout( )
     end sub )
+    this.FitHeight( )
     this.FillList( )
     if Items.Count( ) then this.ShowItem( 0 ) else this.ShowItem( -1 )
     tkForm_Show( Win )
@@ -347,6 +351,36 @@ sub ItemsEditor.Finish( byval ok as boolean )
         RaiseOwner_( Win )
         tkForm_EndModal( Win, iif( ok, 1, 0 ) )
     end if
+end sub
+
+' What the group box's border and caption add to its rows' height.
+function ItemsEditor.GroupFrameH( ) as long
+    dim as long h4 = 4 * tkForm_Scale( Win, ROW_CY )
+    tkWidget_SetSize( Group, tkForm_Scale( Win, 200 ), h4 )
+    dim as TKRECT inner
+    tkGroupBox_GetClientRect( Group, inner )
+    return h4 - (inner.bottom - inner.top)
+end function
+
+' A window as tall as its fields need (Layout's sums), never shorter than it was made: a DataGrid
+' column's twelve rows ran under OK and Cancel and off the bottom (issue #121). Before the first show.
+sub ItemsEditor.FitHeight( )
+    dim as TK_HOST ptr h = tkForm_Host( Win )
+    dim as long g = tkForm_Scale( Win, 8 ), bh = tkForm_Scale( Win, 28 )
+    dim as long need = 2 * g + bh + this.GroupFrameH( ) + Fields.Count( ) * tkForm_Scale( Win, ROW_CY ) + g + bh + g
+    if need <= h->root->ch then exit sub
+    tkHost_SetPixelSize( h, h->root->cw, need )
+    if h->bVirtual then
+        tkHost_CentreVirtual( h )
+        exit sub
+    end if
+    ' centred over its owner again, its top never above the owner's: the title bar stays in reach
+    dim as long ox, oy, ow, oh, w, wh
+    SDL_GetWindowPosition( h->pOwner->win, @ox, @oy )
+    SDL_GetWindowSize( h->pOwner->win, @ow, @oh )
+    SDL_GetWindowSize( h->win, @w, @wh )
+    dim as long dy = (oh - wh) \ 2
+    SDL_SetWindowPosition( h->win, ox + (ow - w) \ 2, oy + iif( dy > 0, dy, 0 ) )
 end sub
 
 sub ItemsEditor.Layout( )
@@ -376,10 +410,8 @@ sub ItemsEditor.Layout( )
     tkWidget_SetPos( BtnDel, fx + gw + gap, g, gw, bh )
     dim as long gy = 2 * g + bh, n = Fields.Count( )
     ' the box sized once to read its frame and caption, then to fit its rows
-    tkWidget_SetPos( Group, fx, gy, fw, 4 * rh )
+    dim as long frameH = this.GroupFrameH( )
     dim as TKRECT inner
-    tkGroupBox_GetClientRect( Group, inner )
-    dim as long frameH = 4 * rh - (inner.bottom - inner.top)
     tkWidget_SetPos( Group, fx, gy, fw, frameH + n * rh )
     if Note then
         dim as long ny = gy + frameH + n * rh + g

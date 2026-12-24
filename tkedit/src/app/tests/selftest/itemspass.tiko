@@ -17,6 +17,7 @@
 #import "tka/mainwin"
 #import "tkd/canvas"
 #import "tkd/catalog"
+#import "tkd/colorsdlg"
 #import "tkd/itemsdlg"
 #import "tkd/model"
 #import "tkd/panels"
@@ -635,4 +636,46 @@ public sub LinksPass( byref t as Tally, byval sc as single )
         dd->Main.SetSavePoint( )
     next
     mw.Destroy( )
+end sub
+
+' The entries editor is as tall as its fields: a DataGrid column's twelve rows end above OK and
+' Cancel, at 1.0 and 1.75 (issue #121: they ran under the buttons and off the window). The Colors
+' dialog is as tall as its preview.
+public sub ColumnsPass( byref t as Tally, byval sc as single )
+    dim as TK_FORM ptr owner = tkApp_NewForm( "columns", 700, 500, 0, sc )
+    t.Check( owner <> 0, P( sc, "columns: an owner" ) )
+    if owner = 0 then exit sub
+    tkForm_Show( owner )
+    dim as Array( of FormItem ) items
+    dim as FormItem it
+    it.Text = "Name"
+    items.Push( it )
+    dim as itemsdlg.ItemsEditor dlg
+    dlg.Open( owner, catalog.ItemsKind.ItemsGridColumns, items, "DataGrid1" )
+    t.Check( dlg.Win <> 0, P( sc, "columns: the editor opens" ) )
+    if dlg.Win then
+        tkTest_PumpFor( tkForm_Host( dlg.Win ), 100 )
+        dim as TK_WIDGET ptr r = tkForm_Widget( dlg.Win ), last_ = dlg.Fields[dlg.Fields.Count( ) - 1].Edit
+        dim as long gb = dlg.Group->y + dlg.Group->ch, lb = dlg.Group->y + last_->y + last_->ch
+        t.Check( (lb <= gb) andalso (gb < dlg.BtnOk->y) andalso (dlg.BtnOk->y + dlg.BtnOk->ch < r->ch), _
+                 P( sc, "columns: the fields end above OK, in the window: last " & lb & ", box " & gb & ", OK " & dlg.BtnOk->y & ", client " & r->ch ) )
+        dim as boolean square = true
+        for each f as itemsdlg.ItemField in dlg.Fields
+            if f.IsCombo andalso (tkComboBox_GetCornerCurvature( f.Edit ) <> 0) then square = false
+        next
+        t.Check( square, P( sc, "columns: the combo boxes have square corners" ) )
+        dlg.Close( )
+    end if
+    ' the Colors dialog, as tall as its two samples: a Calendar's, the control and its disabled twin
+    dim as Array( of Setting ) none
+    dim as colorsdlg.ColorsDialog cd
+    cd.Open( owner, "Calendar", "", none, "", "Calendar1" )
+    t.Check( cd.Win <> 0, P( sc, "columns: the Colors dialog opens" ) )
+    if cd.Win then
+        tkTest_PumpFor( tkForm_Host( cd.Win ), 100 )
+        t.Check( (cd.PvOff->y >= cd.PvLive->y + cd.PvLive->ch) andalso (cd.PvOff->y + cd.PvOff->ch <= cd.Preview->ch), _
+                 P( sc, "columns: both samples are inside the preview: " & (cd.PvOff->y + cd.PvOff->ch) & " of " & cd.Preview->ch ) )
+        cd.Close( )
+    end if
+    tkForm_Destroy( owner )
 end sub
