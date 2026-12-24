@@ -64,6 +64,7 @@ public type Array( of T )
     as T items( any )
     as long num
     as long cap_                        '' slots allocated -- see Capacity( )
+    declare sub Grow_( )
 
     public:
     '' CONST, so a const Array can be read: an encoder takes what it writes out 'byref as const'
@@ -165,6 +166,18 @@ sub Array( of T ).Reserve( byval n as long )
     end if
 end sub
 
+'' ROOM FOR ONE MORE ELEMENT, OR RUNTIME ERROR 4. Count is a long: the push after 2^31 - 1
+'' elements wrote past the block and turned Count negative, and a Reserve that found no memory
+'' leaves no slot either. Past 2^30 the doubling is to the most an Array holds: Reserve would
+'' give one slot, and every push would then reallocate the whole block.
+sub Array( of T ).Grow_( )
+    if( this.num < &h7FFFFFFF ) then
+        if( this.num >= (1 shl 30) ) then this.Reserve( &h7FFFFFFF )
+        this.Reserve( this.num + 1 )
+    end if
+    if( this.num >= this.cap_ ) then error( FB.FB_RTERROR_OUTOFMEM )
+end sub
+
 sub Array( of T ).Shrink( )
     if( this.num = 0 ) then
         erase this.items
@@ -219,7 +232,7 @@ end sub
 '' growth reallocates.
 sub Array( of T ).Push( byval v as T )
     if( this.num >= this.Capacity( ) ) then
-        this.Reserve( this.num + 1 )
+        this.Grow_( )
     end if
     swap this.items( this.num ), v
     this.num += 1
@@ -233,7 +246,7 @@ end sub
 '' SetCount does, so T needs no 'let' and a move-only T can be emplaced.
 function Array( of T ).Emplace( ) byref as T
     if( this.num >= this.Capacity( ) ) then
-        this.Reserve( this.num + 1 )
+        this.Grow_( )
     end if
     dim as T blank
     swap this.items( this.num ), blank
@@ -257,7 +270,9 @@ sub Array( of T ).Insert( byval i as long, byval v as T )
         exit sub
     end if
 
-    this.Reserve( this.num + 1 )
+    if( this.num >= this.Capacity( ) ) then
+        this.Grow_( )
+    end if
 
     '' every move is a SWAP: no element is copied, only the new one (see sort.tiko)
     for k as long = this.num to i+1 step -1

@@ -1037,6 +1037,7 @@ end function
 public function ReadAllBytes( byref p as const ustring, buf as Array( of ubyte ), byval maxBytes as longint ) as FsResultI64
     buf.Clear( )
     if( maxBytes < 0 ) then return FsFail( of longint )( FS_INVALID_ARGUMENT, "ReadAllBytes", p )
+    if( maxBytes > &h7FFFFFFFll ) then maxBytes = &h7FFFFFFFll      '' what an Array holds
 
     dim as File f
     dim as FsResultBool o = f.OpenRead( p )

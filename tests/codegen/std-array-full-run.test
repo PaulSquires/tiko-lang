@@ -1,0 +1,11 @@
+'' RUN: A PUSH ONTO A FULL containers.Array IS RUNTIME ERROR 4. With 2^31 - 1 elements the count
+'' plus one was negative, Reserve did nothing, and Push, Emplace and Insert wrote past the block
+'' and left Count at -2^31. Needs 2 GB of address space and commit, not of memory.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-array-full.tiko -o tests/codegen/stdarrayfull.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdarrayfull.exe
+'' EXPECT-RUN-EXIT: 4
+'' EXPECT-RUN-OUT: full 2147483647 2147483647
+'' EXPECT-RUN-OUT: runtime error 4
