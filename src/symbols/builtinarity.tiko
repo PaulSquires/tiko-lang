@@ -100,6 +100,9 @@ end function
 '' 'wait 1', 'stop 1, 2', 'hex': a statement whose callee is an unbound builtin's spelling, with
 '' arguments no form of it takes. Reported at the callee, where lowering reported it.
 private sub CheckBuiltinStmt_ ( byref c as Ctx, byval id as NodeId )
+    dim as NodeId hd = c.ast->StmtOf( id )->a
+    if (hd <> NODE_NONE) andalso (c.ast->Kind( hd ) = N_CALL) then hd = c.ast->ListOf( hd )->target
+    c.stmtHead = hd
     select case c.info->AmbiguousOf( id )
     case AMB_CALL, AMB_UNRESOLVED
     case else
@@ -183,6 +186,7 @@ private function CheckTypeOperand_ ( byref c as Ctx, byval lp as ListPayload ptr
 end function
 
 private sub CheckBuiltinArity_ ( byref c as Ctx, byval id as NodeId )
+    CheckNoArgsCall_( c, id )
     dim as ListPayload ptr lp = c.ast->ListOf( id )
     if (lp->target = NODE_NONE) orelse (c.ast->Kind( lp->target ) <> N_IDENT) then return
     if c.info->RefOf( lp->target ) <> SYMBOL_NONE then return
@@ -201,7 +205,16 @@ private sub CheckBuiltinArity_ ( byref c as Ctx, byval id as NodeId )
     end if
     dim as int32 lo, hi
     if BuiltinArity_( nm, lo, hi ) = false then
-        if RtlBuiltinArity_( nm, lo, hi ) = false then return
+        if RtlBuiltinArity_( nm, lo, hi ) = false then
+            '' Three whose statement takes fewer: 'x = get( 5 )', 'x = screen( 5 )' are fbc's 16.
+            if lp->target = c.stmtHead then return
+            select case nm
+            case "get", "put" : lo = 3
+            case "screen" : lo = 2
+            case else : return
+            end select
+            hi = 99
+        end if
     end if
     if (lp->count >= lo) andalso (lp->count <= hi) then return
     c.diags->Report( TKO0801, PointRange( c.ast->Loc( id ) ), nm )
@@ -229,24 +242,6 @@ private sub CheckEnumAmbig_ ( byref c as Ctx, byval id as NodeId )
     c.diags->Report( TKO0983, PointRange( c.ast->Loc( id ) ), c.names->Spelling( s->name ) )
 end sub
 
-'' Is 'id' the FIELD of an 'offsetof( T, field )'? Then it names a field and no builtin:
-'' 'offsetof( FBSTRING, len )' over tiko-rt's descriptor was TKO0872, "'len' needs an
-'' argument list" (fbc accepts it). Asked only when about to report, so the scan over
-'' every call costs the ordinary path nothing.
-private function IsOffsetofField_ ( byref c as Ctx, byval id as NodeId ) as boolean
-    for i as int32 = 1 to c.ast->Count( )
-        if c.ast->Kind( cast( NodeId, i ) ) <> N_CALL then continue for
-        dim as ListPayload ptr lp = c.ast->ListOf( i )
-        if lp->count <> 2 then continue for
-        if cast( NodeId, c.ast->ChildSlot( lp->first + 1 ) ) <> id then continue for
-        if (lp->target = NODE_NONE) orelse (c.ast->Kind( lp->target ) <> N_IDENT) then continue for
-        dim as string cn = lcase( c.names->Spelling( _
-            c.ast->IdentOf( lp->target )->name ) )
-        return (cn = "offsetof")
-    next
-    return false
-end function
-
 '' ...AND THE OTHER BUILTIN FUNCTIONS WRITTEN ALONE AS A VALUE, 'x = .peek' and 'print cvi':
 '' fbc's 6, 42 or 1 for each (measured 2026-12-22), TKO0994 here.
 private function BareNeedsArguments_ ( byref nm as string ) as boolean
@@ -258,7 +253,7 @@ private function BareNeedsArguments_ ( byref nm as string ) as boolean
          "strptr", "sadd", "seek", "string", "wstring", "wchr", "wstr", "point", "imagecreate", _
          "rgb", "rgba", "bit", "bitset", "bitreset", _
          "allocate", "callocate", "reallocate", "chain", "dylibload", "dylibsymbol", "run", "bload", _
-         "bsave", "pmap", "pointcoord", "setdate", "settime", "out", "wait"
+         "bsave", "pmap", "pointcoord", "setdate", "settime", "out", "wait", "open", "close", "get", "put"
         return true
     end select
     return false
@@ -272,6 +267,7 @@ end function
 
 '' ...and the bare name, 'print len': a name no call owns (NF_CALL_TARGET marks one that is).
 private sub CheckBareBuiltin_ ( byref c as Ctx, byval id as NodeId )
+    if CheckNoValueName_( c, id ) then return
     if (c.ast->Flags( id ) and NF_CALL_TARGET) <> 0 then return
     if c.info->RefOf( id ) <> SYMBOL_NONE then return
     dim as string nm = lcase( c.names->Spelling( c.ast->IdentOf( id )->name ) )
@@ -285,6 +281,12 @@ end sub
 '' bareruntime.tiko.
 private sub CheckRuntimeAddr_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     dim as NodeId o = NODE_NONE
+    if k = N_INTRINSIC then CheckRestoreData_( c, id ) : return
+    if k = N_MEMBER then
+        CheckNoValueName_( c, id )
+        if (c.ast->Flags( id ) and NF_ARROW) = 0 then c.dotLeft = c.ast->BinaryOf( id )->lhs
+        return
+    end if
     if k = N_ADDROF then
         o = c.ast->UnaryOf( id )->operand
     elseif k = N_CALL then
@@ -294,6 +296,7 @@ private sub CheckRuntimeAddr_ ( byref c as Ctx, byval id as NodeId, byval k as N
         o = cast( NodeId, c.ast->ChildSlot( lp->first ) )
     end if
     if (o = NODE_NONE) orelse (c.ast->Kind( o ) <> N_IDENT) then return
+    if c.info->RefOf( o ) = SYMBOL_NONE then c.stmtHead = o      '' '@deallocate' needs no value
     if (c.info->RefOf( o ) <> SYMBOL_NONE) orelse (c.info->TypeOf_( id ) <> TYPE_NONE) then return
     dim as string nm = lcase( c.names->Spelling( c.ast->IdentOf( o )->name ) )
     dim as boolean isKw = (instr( "|close|end|get|put|", "|" & nm & "|" ) > 0)   '' a statement's keyword, read as a name

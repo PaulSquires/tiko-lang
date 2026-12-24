@@ -258,18 +258,6 @@ private sub SetSlot( byref e as PpEngine, byval id as InternId, byval slot as in
     e.macroSlot[cast( int32, id )] = cast( uint32, slot )
 end sub
 
-'' DECLARED-NAME MARKS. Kept on the engine, set by the parser through the stream, and
-'' read by 'defined'. The slot array grows on demand exactly as macroSlot's does; an
-'' InternId past the end has simply not been declared.
-private sub MarkDeclared_( byref e as PpEngine, byval id as InternId, byval kind as int32 = 1 )
-    if id = INTERN_NONE then return
-    dim as int32 ix = cast( int32, id )
-    while e.declaredMark.Count <= ix
-        e.declaredMark.Push( 0 )
-    wend
-    e.declaredMark[ix] = cast( uint32, iif( kind < 1, 1, kind ) )
-end sub
-
 '' THE KIND a declared name was noted with -- parser/declkind.tiko -- or 0 for none.
 private function DeclaredKind_( byref e as PpEngine, byval id as InternId ) as int32
     if id = INTERN_NONE then return 0

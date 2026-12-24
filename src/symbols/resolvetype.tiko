@@ -762,7 +762,7 @@ function ResolveTypeRefAt_ _
         '' A more complicated operand was discarded by the parser and stays unresolved
         '' here, which is what it was before.
         if sp->rawName <> 0 then
-            dim as Tko.SymbolId tsid2 = c.syms->Lookup( scope_, sp->rawName )
+            dim as Tko.SymbolId tsid2 = TypeofNamed_( c, id, c.syms->Lookup( scope_, sp->rawName ), sp->rawName, scope_ )   '' twomeanings.tiko
             '' RECORDED ON THE TYPEREF, because Check may have to ask again. A
             '' 'var' has no type yet HERE, and Check's repair pass cannot repeat the
             '' lookup: an expression node inside a procedure has no recorded scope

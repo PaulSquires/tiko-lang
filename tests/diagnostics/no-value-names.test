@@ -1,0 +1,15 @@
+'' A namespace (fbc 120), a runtime SUB (17) and a statement's own word or an operator (3, 9) where a value is read: fbc 1.10.1
+'' and 1.20 refuse the same nine lines. tiko stopped on TKO0994.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --dump-ir tests/diagnostics/src/no-value-names.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: no-value-names.bas(5,7): error TKO1436: 'n' is a namespace and has no value: name something in it, as in 'n.x'
+'' EXPECT-OUT: no-value-names.bas(6,5): error TKO1436: 'n' is a namespace and has no value: name something in it, as in 'n.x'
+'' EXPECT-OUT: no-value-names.bas(7,21): error TKO1436: 'n' is a namespace and has no value: name something in it, as in 'n.x'
+'' EXPECT-OUT: no-value-names.bas(8,5): error TKO0873: 'stop' is a sub and has no value
+'' EXPECT-OUT: no-value-names.bas(9,5): error TKO0873: 'reset' is a sub and has no value
+'' EXPECT-OUT: no-value-names.bas(10,5): error TKO0873: 'system' is a sub and has no value
+'' EXPECT-OUT: no-value-names.bas(11,5): error TKO0400: expected an expression
+'' EXPECT-OUT: no-value-names.bas(12,1): error TKO0400: expected an expression
+'' EXPECT-OUT: no-value-names.bas(13,5): error TKO0400: expected an expression
+'' EXPECT-MAX-DIAG: 9

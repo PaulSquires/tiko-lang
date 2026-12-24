@@ -47,6 +47,12 @@ private function BuiltinIsValue_ ( byref c as Ctx, byval cl as NodeId, byref nm 
          "csng", "cdbl", "cbool"
         if text then return KnownNow_( c, z )
         return (CalledValue_( c, z, depth + 1 ) = false)
+    case "iif"
+        '' A condition known now leaves the arm it takes; any other makes a value, whatever the arms are (24).
+        if (lp->count <> 3) orelse ((c.ast->Flags( lp->target ) and NF_MATCH_IIF) <> 0) then return false
+        dim as Check.ConstVal cv = Check.ConstOf( *c.ast, a, *c.srcMgr, *c.names, 64, c.syms, SCOPE_GLOBAL, 0, c.types, c.info )
+        if cv.known = false then return true
+        return (CalledValue_( c, c.ast->ChildAt( lp->first, iif( cv.value <> 0, 1, 2 ) ), depth + 1 ) = false)
     case "csign", "cunsg", "cast", "cptr"
         return (CalledValue_( c, z, depth + 1 ) = false)
     case "len"

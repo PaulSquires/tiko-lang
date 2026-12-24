@@ -1,0 +1,167 @@
+'' novalue.tiko -- A NAME THAT HAS NO VALUE, WHERE ONE IS READ: CheckNoValueName_, asked by builtinarity.tiko
+'' of every N_IDENT and N_MEMBER, and CheckRestoreData_, of every N_INTRINSIC. Its own unit
+'' (build/sources.txt).
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' Is 'id' the FIELD of an 'offsetof( T, field )'? Then it names a field and no builtin:
+'' 'offsetof( FBSTRING, len )' over tiko-rt's descriptor was TKO0872, "'len' needs an
+'' argument list" (fbc accepts it). '__FB_QUERY_SYMBOL__( q, sym )' and 'procptr( reset, sig )' are the
+'' other such places. Asked only when about to report, so the scan over
+'' every call costs the ordinary path nothing.
+function IsOffsetofField_ ( byref c as Ctx, byval id as NodeId ) as boolean
+    for i as int32 = 1 to c.ast->Count( )
+        if c.ast->Kind( cast( NodeId, i ) ) <> N_CALL then continue for
+        dim as ListPayload ptr lp = c.ast->ListOf( i )
+        if (lp->count < 1) orelse (lp->count > 2) then continue for
+        dim as boolean first_ = (cast( NodeId, c.ast->ChildSlot( lp->first ) ) = id)
+        if (first_ = false) andalso (cast( NodeId, c.ast->ChildSlot( lp->first + lp->count - 1 ) ) <> id) then continue for
+        if (lp->target = NODE_NONE) orelse (c.ast->Kind( lp->target ) <> N_IDENT) then continue for
+        dim as string cn = lcase( c.names->Spelling( _
+            c.ast->IdentOf( lp->target )->name ) )
+        if first_ then return (cn = "procptr")
+        return (cn = "offsetof") orelse (cn = "__fb_query_symbol__")
+    next
+    return false
+end function
+
+'' Has something been said at 'at' already?
+private function SaidAt_ ( byref c as Ctx, byval at as SourceLoc ) as boolean
+    for i as int32 = 0 to c.diags->pending.Count - 1
+        if c.diags->pending[i].range.first = at then return true
+    next
+    return false
+end function
+
+'' Is 'id' a clause of OPEN's, 'open f for output shared as #1', which the parser keeps beside the file name?
+private function IsOpenClause_ ( byref c as Ctx, byval id as NodeId ) as boolean
+    for i as int32 = 1 to c.ast->Count( ) - 1
+        if c.ast->Kind( cast( NodeId, i ) ) <> N_INTRINSIC then continue for
+        dim as StmtPayload ptr sp = c.ast->StmtOf( cast( NodeId, i ) )
+        if sp->op <> cast( uint16, KW_OPEN ) then continue for
+        for j as int32 = 0 to sp->count - 1
+            if c.ast->ChildAt( sp->first, j ) = id then return true
+        next
+    next
+    return false
+end function
+
+'' A WORD THAT HAS NO VALUE, WHERE ONE IS READ. Measured on fbc 1.10.1 and 1.20, 2026-12-24, over each word
+'' bare and with '( 5 )':
+''
+''     print swap    x = exit( 5 )    x = imp( 1, 0 )     3 or 9: a statement's own word, or an operator
+''     print stop    x = deallocate( p )                  17: a SUB of the runtime's
+''     print N       if N then        @N    N[ 0 ]        120: a namespace, unless a '.' follows it
+''
+'' tiko stopped on TKO0994 for each. True when it was said.
+function CheckNoValueName_ ( byref c as Ctx, byval id as NodeId ) as boolean
+    if id = c.dotLeft then return false
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( id ) )
+    if s <> nullptr then
+        if s->kind <> cast( uint8, SYM_NAMESPACE ) then return false
+        '' '__FB_QUERY_SYMBOL__( q, N )' asks about N.
+        if IsOffsetofField_( c, id ) then return false
+        dim as SourceLoc at = c.ast->Loc( id )
+        if SaidAt_( c, at ) then return true
+        dim as NodeId nm_ = iif( c.ast->Kind( id ) = N_IDENT, id, c.ast->BinaryOf( id )->rhs )
+        if (nm_ = NODE_NONE) orelse (c.ast->Kind( nm_ ) <> N_IDENT) then return false
+        c.diags->Report( TKO1436, PointRange( at ), c.names->Spelling( c.ast->IdentOf( nm_ )->name ) )
+        return true
+    end if
+    if c.ast->Kind( id ) <> N_IDENT then return false
+    dim as string nm = lcase( c.names->Spelling( c.ast->IdentOf( id )->name ) )
+    '' 'mod$' is a variable of QB's.
+    if c.ast->IdentOf( id )->spellLength <> len( nm ) then return false
+    select case nm
+    case "stop", "reset", "system", "deallocate", "dylibfree", "clear"
+        if (id = c.stmtHead) orelse IsOffsetofField_( c, id ) then return false
+        if SaidAt_( c, c.ast->Loc( id ) ) then return true
+        c.diags->Report( TKO0873, PointRange( c.ast->Loc( id ) ), nm )
+        return true
+    case "print", "data", "read", "restore", "swap", "erase", "redim", "exit", "return", "goto", "for", "next", _
+         "while", "wend", "do", "loop", "if", "then", "else", "elseif", "select", "case", "sub", "function", "dim", _
+         "let", "assert", "view", "error", "write", "lock", "unlock", "line", "pset", "preset", "circle", "paint", _
+         "draw", "palette", "window", "poke", "var", "static", "with", "scope", "enum", "union", "declare", _
+         "continue", "delete", "namespace", "extern", "import", "common", "shared", "option", "on", "resume", _
+         "gosub", "const", "lset", "rset", "using", "end", _
+         "and", "or", "xor", "eqv", "imp", "mod", "shl", "shr", "andalso", "orelse", "is"
+        if (((nm = "assert") orelse (nm = "end")) andalso (id = c.stmtHead)) orelse IsOffsetofField_( c, id ) then return false
+        if SaidAt_( c, c.ast->Loc( id ) ) then return true
+        if (nm = "shared") andalso IsOpenClause_( c, id ) then return false
+        c.diags->Report( TKO0400, PointRange( c.ast->Loc( id ) ) )
+        return true
+    end select
+    return false
+end function
+
+'' 'restore lbl' WITH NO DATA AFTER lbl. fbc takes it and writes C that names a block it never wrote, so no
+'' program comes of it; 'restore' alone in a module with no DATA is right (mir/lowerdata.tiko).
+sub CheckRestoreData_ ( byref c as Ctx, byval id as NodeId )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    if (sp->op <> cast( uint16, KW_RESTORE )) orelse (sp->count < 1) then return
+    dim as NodeId lbl = c.ast->ChildAt( sp->first, 0 )
+    if (lbl = NODE_NONE) orelse (c.ast->Kind( lbl ) <> N_IDENT) orelse (c.ast->Kind( c.root ) <> N_MODULE) then return
+    dim as InternId want = c.names->Fold( c.ast->IdentOf( lbl )->name )
+    dim as ListPayload ptr mp = c.ast->ListOf( c.root )
+    dim as boolean seen = false
+    for i as int32 = 0 to mp->count - 1
+        dim as NodeId n = c.ast->ChildAt( mp->first, i )
+        select case c.ast->Kind( n )
+        case N_LABEL
+            if c.names->Fold( c.ast->StmtOf( n )->name ) = want then seen = true
+        case N_INTRINSIC
+            if seen andalso (c.ast->StmtOf( n )->op = cast( uint16, KW_DATA )) then return
+        end select
+    next
+    '' A label of a procedure's own is no place for DATA. One nothing declares is TKO0743's.
+    if seen = false then
+        for i as int32 = 1 to c.ast->Count( ) - 1
+            if (c.ast->Kind( cast( NodeId, i ) ) = N_LABEL) andalso (c.names->Fold( c.ast->StmtOf( cast( NodeId, i ) )->name ) = want) then seen = true : exit for
+        next
+    end if
+    if seen then c.diags->Report( TKO1437, PointRange( c.ast->Loc( lbl ) ), c.names->Spelling( c.ast->IdentOf( lbl )->name ) )
+end sub
+
+'' 'ov( )' OVER A SET IN WHICH EVERY ONE NEEDS AN ARGUMENT, 'getmouse( )' among them: fbc's 99. Nothing bound
+'' the call, and it stopped on TKO0994.
+sub CheckNoArgsCall_ ( byref c as Ctx, byval id as NodeId )
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
+    if (lp->count <> 0) orelse (lp->target = NODE_NONE) then return
+    if (c.ast->Kind( lp->target ) <> N_IDENT) andalso (c.ast->Kind( lp->target ) <> N_MEMBER) then return
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( lp->target ) )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) then return
+    s = c.syms->SymbolAt( c.syms->LookupLocal( s->parent, s->name ) )
+    if (s = nullptr) orelse (s->nextOverload = SYMBOL_NONE) then return
+    dim as InternId nm = s->name
+    for guard as int32 = 0 to 4095
+        if s->kind <> cast( uint8, SYM_PROC ) then return
+        dim as NodeId pn = cast( NodeId, s->payload )
+        if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return
+        select case c.ast->StmtOf( pn )->op
+        case cast( uint16, KW_FUNCTION ), cast( uint16, KW_SUB )
+        case else : return
+        end select
+        if ((c.ast->StmtOf( pn )->extra and PF_GENERIC_PROC) <> 0) orelse (RequiredParams_( c, pn ) = 0) then return
+        '' 'nums( ) as long ...' takes none too.
+        dim as StmtPayload ptr pp = c.ast->StmtOf( pn )
+        for i as int32 = 0 to pp->count - 1
+            if (c.ast->Flags( c.ast->ChildAt( pp->first, i ) ) and NF_VARIADIC) <> 0 then return
+        next
+        if s->nextOverload = SYMBOL_NONE then exit for
+        s = c.syms->SymbolAt( s->nextOverload )
+    next
+    dim as SourceLoc at = c.ast->Loc( id )
+    if SaidAt_( c, at ) orelse SaidAt_( c, c.ast->Loc( lp->target ) ) then return
+    c.diags->Report( TKO0632, PointRange( at ), c.names->Spelling( nm ) )
+end sub
+
+end namespace

@@ -18,6 +18,21 @@ private function PpFlagOf_( byref v as IdVec, byval i as uint32 ) as uint32
     return v[ix]
 end function
 
+'' DECLARED-NAME MARKS. Kept on the engine, set by the parser through the stream, and
+'' read by 'defined'. The slot array grows on demand exactly as macroSlot's does; an
+'' InternId past the end has simply not been declared.
+private sub MarkDeclared_( byref e as PpEngine, byval id as InternId, byval kind as int32 = 1 )
+    if id = INTERN_NONE then return
+    dim as int32 ix = cast( int32, id )
+    while e.declaredMark.Count <= ix
+        e.declaredMark.Push( 0 )
+    wend
+    e.declaredMark[ix] = cast( uint32, iif( kind < 1, 1, kind ) )
+    '' Declared twice, it may name a type AND a value: PxTwoMeanings_ (ppexpr.tiko).
+    dim as uint32 fid = cast( uint32, e.names->Fold( id ) )
+    PpFlagSet_( e.ix.declTimes, fid, PpFlagOf_( e.ix.declTimes, fid ) + 1 )
+end sub
+
 '' '#include once' / '#pragma once' / '#cinclude' / an '#import''s interfaces: onceFiles.
 private sub PpOnceAdd_( byref e as PpEngine, byval f as FileId )
     e.onceFiles.Push( cast( uint32, f ) )

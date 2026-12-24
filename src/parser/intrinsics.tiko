@@ -393,6 +393,7 @@ function OpenExprCall( byref p as Tko.ParserState ) as Tko.NodeId
     dim as Tko.StmtPayload sp
     sp.op = cast( uint16, Tko.KW_OPEN )
     IntrOpen( p, sp, true )
+    if (sp.b = Tko.NODE_NONE) andalso (sp.count < 2) then return ErrorNode( p, Tko.TKO0401, "as" )     '' 'open( 5 )': fbc's 327
     Expect( p, Tko.TK_RPAREN, ")" )
     if (devN <> Tko.NODE_NONE) andalso (sp.a <> Tko.NODE_NONE) then
         dim as int32 nf = p.ast->ChildPoolCount( )
@@ -857,24 +858,6 @@ private function KeywordAsCall_( byref p as Tko.ParserState, byval k as Tko.Toke
     return callN
 end function
 
-'' The cursor is on a '(' whose list has a ',' of its own.
-private function ParenPair_( byref p as Tko.ParserState ) as boolean
-    if Peek( p ) <> Tko.TK_LPAREN then return false
-    dim as int32 depth = 0, i = p.pos
-    while HasTok( p, i )
-        select case cast( Tko.TokenKind, p.toks->At( i ).kind )
-        case Tko.TK_LPAREN, Tko.TK_LBRACKET, Tko.TK_LBRACE : depth += 1
-        case Tko.TK_RPAREN, Tko.TK_RBRACKET, Tko.TK_RBRACE
-            depth -= 1
-            if depth = 0 then return false
-        case Tko.TK_COMMA : if depth = 1 then return true
-        case Tko.TK_EOL, Tko.TK_EOF : return false
-        end select
-        i += 1
-    wend
-    return false
-end function
-
 '' A STATEMENT THAT NEEDS SOMETHING AFTER IT, AND HAS NOTHING -- 'erase', '.get', 'poke' alone.
 '' Measured 2026-12-22, both fbcs: 14 for erase, input, read and swap, 6, 9 or 327 for the rest.
 '' tiko took each and stopped in lowering (TKO0994). The cursor is past the keyword.
@@ -883,7 +866,7 @@ private function BareStatementErr_( byref p as Tko.ParserState, byval k as Tko.T
     select case k
     case Tko.KW_ERASE, Tko.KW_INPUT, Tko.KW_READ, Tko.KW_SWAP, Tko.KW_LSET, Tko.KW_RSET
         d = Tko.TKO0406
-    case Tko.KW_GET, Tko.KW_PUT, Tko.KW_ERROR, Tko.KW_POKE, Tko.KW_DRAW, Tko.KW_SEEK, Tko.KW_LOCK, Tko.KW_UNLOCK
+    case Tko.KW_GET, Tko.KW_PUT, Tko.KW_ERROR, Tko.KW_POKE, Tko.KW_DRAW, Tko.KW_SEEK, Tko.KW_LOCK, Tko.KW_UNLOCK, Tko.KW_WIDTH
         d = Tko.TKO0400
     case else
         return d
@@ -925,11 +908,13 @@ function ParseIntrinsic( byref p as Tko.ParserState ) as Tko.NodeId
     case Tko.IFORM_ON       : IntrOn( p, sp )
 
     case Tko.IFORM_SWAP, Tko.IFORM_NAME
-        '' 'name( a, b )', as the function it is (fbc 1.10.1 and 1.20). 'name ("a"), "b"' has one in parentheses.
-        if (k = Tko.KW_NAME) andalso ParenPair_( p ) then
+        '' 'name( a, b )', as the function it is, and a '(' always begins its list: 'name( "a" ) as "b"' and
+        '' 'name ("a"), "b"' are fbc's 5 (1.10.1 and 1.20).
+        if (k = Tko.KW_NAME) andalso (Peek( p ) = Tko.TK_LPAREN) then
             Advance( p )
             sp.a = Expression( p )
-            Expect( p, Tko.TK_COMMA, "," )
+            if Peek( p ) <> Tko.TK_COMMA then return ErrorNode( p, Tko.TKO0401, "," )
+            Advance( p )
             sp.b = Expression( p )
             Expect( p, Tko.TK_RPAREN, ")" )
             if Peek( p ) = Tko.TK_COMMA then return ErrorNode( p, Tko.TKO0420 )

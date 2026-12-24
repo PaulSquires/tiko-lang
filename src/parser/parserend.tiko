@@ -112,7 +112,8 @@ function ErrAssignStmt_ _
     if k <> Tko.KW_ERR then return false
     if HasTok( p, p.pos + 1 ) = false then return false
     dim as Tko.TokenKind nk = cast( Tko.TokenKind, p.toks->At( p.pos + 1 ).kind )
-    return ((nk = Tko.TK_EQ) orelse (nk = Tko.TK_FATARROW))
+    '' 'err( )' too, outside a method, where it could be a member's name: fbc's 10.
+    return (nk = Tko.TK_EQ) orelse (nk = Tko.TK_FATARROW) orelse ((nk = Tko.TK_LPAREN) andalso (p.memberDepth = 0))
 end function
 
 '' 'err = n', the statement (parser.tiko says why it is one). Its TOKENS ARE KEPT in a member body:
@@ -121,6 +122,7 @@ function ErrAssignNode_( byref p as Tko.ParserState ) as Tko.NodeId
     dim as int32 tok0 = p.pos
     dim as Tko.SourceLoc at = Cur( p ).loc
     Advance( p )
+    if Peek( p ) = Tko.TK_LPAREN then return ErrorNode( p, Tko.TKO0401, "=" )
     Advance( p )
     dim as Tko.StmtPayload erp
     erp.op = cast( uint16, Tko.KW_ERR )
@@ -259,9 +261,23 @@ end function
 '' 'next x', and a FOR EACH reached through a name list, 'next w, v' or 'next i, v'
 '' (fbc-modern 1.20, 2026-09-25; its generics/fail-foreach-nextvar.bas). tiko took the
 '' name as it takes one for a FOR, and compiled.
+''
+'' 'next j' KEEPS ITS NAME, in the FOR's fourth child, when that is not the counter's as written: whether the
+'' two are one variable is Resolve's to say (symbols/resolvedotname.tiko ForNextName_).
+private sub NextName_( byref p as Tko.ParserState, byref sp as Tko.StmtPayload )
+    if (Peek( p ) <> Tko.TK_IDENT) orelse (sp.a = Tko.NODE_NONE) then return
+    dim as Tko.NodeId nm = Expression( p, Tko.PREC_POSTFIX )
+    if (nm = Tko.NODE_NONE) orelse (p.ast->Kind( nm ) = Tko.N_ERROR) then return
+    if (p.ast->Kind( nm ) = Tko.N_IDENT) andalso (p.ast->Kind( sp.a ) = Tko.N_IDENT) then
+        if p.names->Fold( p.ast->IdentOf( nm )->name ) = p.names->Fold( p.ast->IdentOf( sp.a )->name ) then return
+    end if
+    p.ast->SetChildSlot( sp.first + 3, cast( uint32, nm ) )
+    sp.count = 4
+end sub
+
 function AcceptNext_ _
     ( byref p as Tko.ParserState, byval openedAt as Tko.SourceLoc = 0, _
-      byval isEach as boolean = false ) as boolean
+      byval isEach as boolean = false, byval counted as Tko.StmtPayload ptr = nullptr ) as boolean
     if p.pendingNext > 0 then
         p.pendingNext -= 1
         if isEach then ErrorNode( p, Tko.TKO0819 )
@@ -276,6 +292,7 @@ function AcceptNext_ _
     elseif Peek( p ) = Tko.TK_DOT then
         ErrorNode( p, Tko.TKO0420 )     '' 'next .y': fbc's 3, though 'for .y' and 'next y' are fine
     end if
+    if counted <> nullptr then NextName_( p, *counted )
     dim as int32 depth = 0
     while (Peek( p ) <> Tko.TK_EOL) andalso (Peek( p ) <> Tko.TK_EOF)
         dim as Tko.TokenKind k = Peek( p )
