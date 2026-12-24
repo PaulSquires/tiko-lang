@@ -125,7 +125,8 @@ function Run1( byval sql as string, byval a as string, _
 end function
 
 '' Move an amount from one account to another: both updates or neither.
-'' A commit can fail too, and then nothing was kept.
+'' A commit can fail too. If the connection was lost, it may or may not
+'' have been kept: look before trying again.
 function Transfer( byval src as string, byval dst as string, _
                    byval amount as string ) as string
     PQclear( PQexec( c, "begin" ) )
@@ -185,7 +186,7 @@ alice pays carol 30: SQLSTATE 02000 (no such account)
   bob 50.00
 ```
 
-The second transfer's first `update` breaks the check, so nothing of it stays. **An `update` that finds no row is not an error**: without the look at `PQcmdTuples`, the number of rows a statement changed, the third transfer would take 30 from alice and give it to nobody. **Look at the `commit`'s result too**: a constraint deferred to the end of the transaction, or a lost connection, fails there.
+The second transfer's first `update` breaks the check, so nothing of it stays. **An `update` that finds no row is not an error**: without the look at `PQcmdTuples`, the number of rows a statement changed, the third transfer would take 30 from alice and give it to nobody. **Look at the `commit`'s result too**: a constraint deferred to the end of the transaction, or a lost connection, fails there. After a lost connection the transfer may or may not have been kept, so check before repeating it.
 
 **Test the SQLSTATE**, not the message: `PQresultErrorField( r, PG_DIAG_SQLSTATE )` is a five-character code that every PostgreSQL version and language gives the same (`23514` a check violation, `23505` a duplicate key, `42P01` an unknown table), while the message is translated into the server's language. `PG_DIAG_MESSAGE_PRIMARY`, `PG_DIAG_DETAIL` and `PG_DIAG_HINT` give the parts of the message.
 

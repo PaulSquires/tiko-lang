@@ -196,7 +196,8 @@ end function
 
 '' Both updates or neither. A CHECK that fails is error 3819 on MySQL 8
 '' (4025 on MariaDB), SQLSTATE HY000: test the number, not the state.
-'' A commit can fail too, and then nothing was kept.
+'' A commit can fail too. If the connection was lost, it may or may not
+'' have been kept: look before trying again.
 function Transfer( byval src as string, byval dst as string, _
                    byval amount as int32 ) as uint32
     mysql_autocommit( m, 0 )
@@ -261,7 +262,7 @@ alice pays carol 30: error 1329 -- 02000 no row was changed
 a second bob: error 1062 -- 23000 Duplicate entry 'bob' for key 'account.PRIMARY'
 ```
 
-**`mysql_autocommit( m, 0 )`** starts grouping statements, and **`mysql_commit`** or **`mysql_rollback`** ends the group, keeping all of it or none. The table must use a transactional engine; InnoDB, the default, is one. **Look at `mysql_commit`'s result**: it can fail, for one when the connection is lost.
+**`mysql_autocommit( m, 0 )`** starts grouping statements, and **`mysql_commit`** or **`mysql_rollback`** ends the group, keeping all of it or none. The table must use a transactional engine; InnoDB, the default, is one. **Look at `mysql_commit`'s result**: it can fail, for one when the connection is lost. After a lost connection the transfer may or may not have been kept, so check before repeating it.
 
 **An `update` that finds no row is not an error.** Without the look at `mysql_stmt_affected_rows`, the transfer to carol would take 30 from alice and give it to nobody. It counts the rows that changed: an `update` that sets the value already there counts 0 too.
 
