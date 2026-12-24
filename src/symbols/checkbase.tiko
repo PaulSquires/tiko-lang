@@ -72,20 +72,6 @@ end function
 '' (tiko-rt's io/devstd, io/devcomopen, dt/intldrv) and was silent on the one fbc warns
 '' about -- ptrwarn.tiko patched the type over for the plain shapes only (PwLitAddr_, now
 '' gone). A WIDE literal is not a STRING and keeps the type it has.
-'' T, or 'const T' where 'e' is part of a const object (memberconst.ti). T is e's own type.
-function ConstField_( byref c as Ctx, byval e as Tko.NodeId, byval t as Tko.TypeId ) as Tko.TypeId
-    if (t = Tko.TYPE_NONE) orelse c.types->IsConst( t ) then return t
-    select case c.types->Kind( c.types->Unqualify( t ) )
-    case Tko.TK_ARRAY, Tko.TK_PROC, Tko.TK_REFERENCE : return t
-    case Tko.TK_POINTER
-        if Tko.MemberConst.ThisConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) then
-            return c.types->Pointer_( c.types->Qualify( c.types->Inner( c.types->Unqualify( t ) ), Tko.TF_CONST ) )
-        end if
-    end select
-    if Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) = false then return t
-    return c.types->Qualify( t, Tko.TF_CONST )
-end function
-
 private function AddrOfType_ _
     ( byref c as Ctx, byval operand as Tko.NodeId, byval inner as Tko.TypeId ) as Tko.TypeId
 

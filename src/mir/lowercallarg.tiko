@@ -1312,13 +1312,11 @@ function ByvalUdtCopyArg_ _   '' not private: an operator's operand takes it too
     case 1
         CallImplicitCopy_( c, pt, dst, src )
     case else
-        '' fbc emits '__builtin_memcpy( &TMP$4$0, &D$0, 4 )' and nothing else for a
-        '' type whose only claim on this path is a destructor.
+        '' fbc emits a memcpy and nothing else for a type with only a destructor.
         '' SIZED TO THE PARAMETER, NOT TO THE ARGUMENT. 's1( c0, 2 )' over
         '' 'byval p as parent' with a CHILD argument loaded all sixteen bytes of the
-        '' child and stored them into the eight-byte temporary -- an upcast, and the
-        '' base subobject is at offset 0, so the parameter's size is the whole copy.
-        '' clang refuses the mismatched store, so the module did not build.
+        '' child and stored them into the eight-byte temporary, which clang refuses: an
+        '' upcast, with the base at offset 0, so the parameter's size is the whole copy.
         dim as MirValue whole = LowerExprLoad( c, src, MT_AGG, sz )
         if whole.kind = cast( uint8, MV_NONE ) then return false
         StoreThrough( c, dst, whole )
