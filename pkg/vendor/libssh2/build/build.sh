@@ -94,13 +94,21 @@ if [ "$HOST" = windows ]; then
     VCVARS=${TIKO_VCVARS:-$("C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath 2>/dev/null | tr -d '\r')\\VC\\Auxiliary\\Build\\vcvars64.bat}
     PERLD=${TIKO_PERL_DIR:-C:\\Strawberry\\perl\\bin}
     NASMD=${TIKO_NASM_DIR:-$(winpath "$LOCALAPPDATA")\\bin\\NASM}
+    # THE FOLDERS OPENSSL IS BUILT WITH ARE IN THE LIBRARY, AND IT LOADS FROM THEM: openssl.cnf
+    # (which can name a provider DLL) from --openssldir, engine and provider DLLs from under
+    # --prefix. Never this build tree: on another PC any user can create C:\dev\... and so run code
+    # in someone else's program (GHSA-qm7f-339h-5cc9). These are OpenSSL's own defaults, which only
+    # an administrator can write; nothing is installed there. no-autoload-config: no openssl.cnf is
+    # read unasked at all. The same in vendor/libpq and vendor/libssh2 (RFC-0004 FT-12).
+    OSSL_PREFIX='C:\Program Files\OpenSSL'
+    OSSL_DIR='C:\Program Files\Common Files\SSL'
     # A batch file: vcvars64's environment is cmd's, and MSYS would rewrite nmake's /-options.
     cat > "$W/ossl.bat" <<EOF
 @echo off
 call "$VCVARS" >nul || exit /b 1
 set PATH=$PERLD;$NASMD;C:\\Program Files\\LLVM\\bin;%PATH%
 cd /d $(winpath "$S_OSSL") || exit /b 1
-perl Configure VC-WIN64A CC=clang-cl no-shared no-tests no-docs --prefix=$(winpath "$OSSL") --openssldir=$(winpath "$OSSL")\\ssl || exit /b 1
+perl Configure VC-WIN64A CC=clang-cl no-shared no-tests no-docs no-autoload-config "--prefix=$OSSL_PREFIX" "--openssldir=$OSSL_DIR" || exit /b 1
 nmake /nologo build_libs || exit /b 1
 EOF
     cmd //c "$(winpath "$W/ossl.bat")" >> "$LOG" 2>&1 || fail "OpenSSL"
@@ -142,6 +150,17 @@ EOF
     # never reads the section.
     llvm-objcopy --strip-debug --remove-section=.llvm_addrsig "$W/done/libssh2_windows_x86_64.a" \
         >> "$LOG" 2>&1 || fail "stripping the archive"
+    # WHAT SHIPS HOLDS OPENSSL'S FOLDER ASKED FOR (above) AND NOT THIS BUILD'S. A source file's
+    # name in an assert may stay: nothing is loaded from it.
+    for o in libssh2.dll libssh2_windows_x86_64.a; do
+        grep -aqF "$OSSL_DIR" "$W/done/$o" \
+            || { echo "libssh2: $o does not hold $OSSL_DIR" >&2; exit 1; }
+        for d in "$(winpath "$OSSL")" "$(cygpath -m "$OSSL")"; do
+            # Not -i: Git Bash's grep aborts on it here. 1 is 'not found'; anything else is no answer.
+            rc=0; grep -aqF "$d" "$W/done/$o" || rc=$?
+            [ $rc = 1 ] || { echo "libssh2: $o holds the build folder $d (grep: $rc)" >&2; exit 1; }
+        done
+    done
     if llvm-objdump -h "$W/done/libssh2_windows_x86_64.a" | grep -q '\.debug\$'; then
         echo "libssh2: libssh2_windows_x86_64.a still carries debug sections" >&2; exit 1
     fi
