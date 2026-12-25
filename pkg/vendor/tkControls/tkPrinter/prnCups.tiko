@@ -12,6 +12,7 @@
 
 #ifndef __FB_WIN32__
 #import "../tkPdf"
+#import "std/fs"
 using tkPdf
 using tkPrint
 using tkHost
@@ -179,12 +180,16 @@ function PrnProperties( byval owner as TK_HOST ptr, byref job as TKPRINTJOB ) as
 end function
 
 function PrnPrint( byval doc as TK_PRINTDOC ptr, byref printer as ustring, byref job as TKPRINTJOB, pages() as long ) as boolean
-    dim as string tmp
-    dim as const zstring ptr td = SDL_getenv( "TMPDIR" )
-    tmp = iif( td, *td, "/tmp" )
-    if right( tmp, 1 ) <> "/" then tmp &= "/"
-    tmp &= "tkprint-" & SDL_GetTicks( ) & ".pdf"
-    if tkPrintDoc_ExportPdf( doc, tmp ) = false then PrnFail( "could not write " & tmp ) : return false
+    ' A file made for this job alone, that only this user can read: a name another user could guess
+    ' could be a link of theirs, and the document would be written through it.
+    var made = fs.CreateTempFile( "tkprint" )
+    if made.IsOk( ) = false then PrnFail( "could not make a temporary file: " & made.Failure( ).Message( ) ) : return false
+    dim as string tmp = made.Value( )
+    if tkPrintDoc_ExportPdf( doc, tmp ) = false then
+        PrnFail( "could not write " & tmp )
+        SDL_RemovePath( strptr( tmp ) )
+        return false
+    end if
     dim as string pr8 = printer, title = iif( len( job.title ), job.title, tkPrintDoc_GetTitle( doc ) )
     if len( title ) = 0 then title = "Document"
     dim as string opts = tkPrinter_CupsOptions( doc, job )
