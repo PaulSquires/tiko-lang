@@ -1,4 +1,5 @@
 #module "containers"
+#include once "fberror.bi"
 '' std/containers: map -- containers.Map( of TK, TV ), an open-addressed hash map
 ''
 '' Replaces CDicObj.inc, which obtains a
@@ -90,11 +91,12 @@ public type Map( of TK, TV )
     as long num                         '' live entries
     as long cap_                        '' slots allocated -- see Capacity( )
     as long shift_                      '' 64 - log2( cap_ ) -- see Mix( )
+    as ulongint key_, mult_             '' 0, or a large table's secret -- see Mix( )
     declare function Mix( byref k as TK ) as ulongint
     declare function CtrlOf( byval h as ulongint ) as ubyte
     declare function Locate( byref k as TK, byval h as ulongint ) as long
     declare function NeedsRoom( ) as boolean
-    declare function MakeRoom( byref k as TK, byval h as ulongint ) as long
+    declare function MakeRoom( byref k as TK, byref h as ulongint ) as long
     declare function InsertNew( byval k as TK, byref v as TV, byval h as ulongint, byval at as long ) as boolean   '' consumes v
     declare function InsertBlank( byval k as TK, byval h as ulongint, byval at as long ) as long
 
@@ -193,8 +195,22 @@ end function
 '' THE KEY'S HASH IS 'hashvalue( k )' (RFC 0019 R5), which the compiler resolves for the real
 '' TK: a built-in type, a type that 'derive equal, hash', or one with a HashOf( ) -- the
 '' Hashable shape -- with the values HashOf( k ) gave. A seed that predates it keeps HashOf.
+''
+'' A LARGE TABLE HASHES UNDER A SECRET KEY. hashvalue( k ) and the multiplier are public, so
+'' whoever chooses the keys -- the names in a JSON object -- can choose thousands that share a
+'' home slot, and every insert then walks all the earlier ones. From CONTAINERS_KEYED_CAPACITY
+'' slots up, Mix takes 'hashvalue( k, key_ )', SipHash for text, and a multiplier nobody outside
+'' knows, both drawn per process (hash.tiko); Reserve sets them, and moves every pair as it does.
+'' BELOW THAT NOTHING CHANGES: a probe there is at most a couple of hundred steps whatever the
+'' keys, and a small map keeps one order from run to run. A type's own HashOf( ) has no key to
+'' take: only the multiplier is secret there.
 function Map( of TK, TV ).Mix( byref k as TK ) as ulongint
-#ifdef __TIKO_HASHVALUE__
+#if __TIKO_HASHVALUE__ >= 2
+    if( this.key_ <> 0 ) then
+        return hashvalue( k, this.key_ ) * this.mult_
+    end if
+    return hashvalue( k ) * CONTAINERS_FIB_MULT
+#elseif defined( __TIKO_HASHVALUE__ )
     return hashvalue( k ) * CONTAINERS_FIB_MULT
 #else
     return HashOf( k ) * CONTAINERS_FIB_MULT
@@ -270,12 +286,18 @@ end function
 '' Grow for one more entry, then return the EMPTY slot k goes in -- or -1 when the
 '' table is full at MAP_MAX_CAPACITY, which is when one slot is left: a probe ends at an
 '' EMPTY slot, so there must always be one.  k must not point into this map: the rehash
-'' moves what it would point at.
-function Map( of TK, TV ).MakeRoom( byref k as TK, byval h as ulongint ) as long
+'' moves what it would point at.  h is k's Mix, taken again when the table got its secret key.
+''
+'' A TABLE THAT COULD NOT GROW still takes what its EMPTY slots have room for; the insert that
+'' would need the last of them is runtime error 4, as an Array's push is.
+function Map( of TK, TV ).MakeRoom( byref k as TK, byref h as ulongint ) as long
+    dim as ulongint oldkey = this.key_
     this.Reserve( this.num + 1 )
     if( this.num + 1 >= this.cap_ ) then
+        if( this.cap_ < MAP_MAX_CAPACITY ) then error( FB.FB_RTERROR_OUTOFMEM )
         return -1
     end if
+    if( this.key_ <> oldkey ) then h = this.Mix( k )
     return not this.Locate( k, h )
 end function
 
@@ -283,10 +305,11 @@ end function
 '' 0.75.  There are no tombstones to drop, so a table already big enough is left
 '' alone.
 ''
-'' NOTHING IS COPIED.  Every live key and value is SWAPPED out to a temporary
-'' and swapped into its new slot -- the old rehash copied each one twice, into
-'' the temporary and back through Put, which for string keys is two allocations
-'' per entry per rehash.
+'' NOTHING IS COPIED, AND NOTHING IS LOST WHEN THERE IS NO MEMORY.  The arrays grow by
+'' 'redim preserve', which keeps the old block when it finds none; a table that did not get all
+'' three stays as it was, at its old capacity.  (It recorded the new one, and the next insert
+'' wrote past the block.)  Every live pair is then SWAPPED to its slot in the new table: one that
+'' lands on a pair not moved yet takes its place, and that pair goes on to its own.
 ''
 '' Sizes are worked out in 64 bits and stop at MAP_MAX_CAPACITY: 'want * 3' in a
 '' long overflowed past ~4 x 10^8 entries and the doubling never ended.
@@ -301,28 +324,42 @@ sub Map( of TK, TV ).Reserve( byval n as long )
         exit sub
     end if
 
-    '' move the live entries out, then size the new tables
+    '' the control bytes as they were: the pairs still to be moved
     dim as long oldcap = this.cap_
-    dim oldkeys( any ) as TK
-    dim oldvals( any ) as TV
-    dim oldctrl( any ) as ubyte
-
+    dim todo( any ) as ubyte
     if( oldcap > 0 ) then
-        redim oldkeys( 0 to oldcap-1 )
-        redim oldvals( 0 to oldcap-1 )
-        redim oldctrl( 0 to oldcap-1 )
-        for i as long = 0 to oldcap-1
-            oldctrl( i ) = this.ctrl( i )
-            if( this.ctrl( i ) <> MAP_EMPTY ) then
-                swap oldkeys( i ), this.keys_( i )
-                swap oldvals( i ), this.vals_( i )
-            end if
-        next
+        redim todo( 0 to oldcap-1 )
+        if( @todo( 0 ) = nullptr ) then
+            exit sub
+        end if
     end if
 
-    redim this.keys_( 0 to want-1 )
-    redim this.vals_( 0 to want-1 )
-    redim this.ctrl( 0 to want-1 )
+    redim preserve this.keys_( 0 to want-1 )
+    if( @this.keys_( 0 ) = nullptr ) then
+        exit sub
+    end if
+    if( ubound( this.keys_ ) < want-1 ) then
+        exit sub
+    end if
+    redim preserve this.vals_( 0 to want-1 )
+    if( @this.vals_( 0 ) = nullptr ) then
+        exit sub
+    end if
+    if( ubound( this.vals_ ) < want-1 ) then
+        exit sub
+    end if
+    redim preserve this.ctrl( 0 to want-1 )
+    if( @this.ctrl( 0 ) = nullptr ) then
+        exit sub
+    end if
+    if( ubound( this.ctrl ) < want-1 ) then
+        exit sub
+    end if
+
+    for i as long = 0 to oldcap-1
+        todo( i ) = this.ctrl( i )
+        this.ctrl( i ) = MAP_EMPTY
+    next
     this.cap_ = want
     this.shift_ = 64
     dim as longint w = want
@@ -330,20 +367,41 @@ sub Map( of TK, TV ).Reserve( byval n as long )
         w shr= 1
         this.shift_ -= 1
     wend
+#if __TIKO_HASHVALUE__ >= 2
+    if( ( want >= CONTAINERS_KEYED_CAPACITY ) andalso ( this.key_ = 0 ) ) then
+        this.key_ = tko_HashSeed( )
+        this.mult_ = ContainersMult( this.key_ )
+    end if
+#endif
 
-    '' the new table has no duplicate keys: each entry goes in the first EMPTY slot
-    '' of its probe chain, under a fingerprint for the new size
+    '' the table has no duplicate keys: each pair goes in the first slot of its probe chain
+    '' that no moved pair holds, under a fingerprint for the new size
     dim as long mask = this.cap_ - 1
+    dim as TK k
+    dim as TV v
     for i as long = 0 to oldcap-1
-        if( oldctrl( i ) <> MAP_EMPTY ) then
-            dim as ulongint h = this.Mix( oldkeys( i ) )
-            dim as long j = cast( long, h shr this.shift_ )
-            while( this.ctrl( j ) <> MAP_EMPTY )
-                j = (j + 1) and mask
+        if( todo( i ) <> MAP_EMPTY ) then
+            todo( i ) = MAP_EMPTY
+            swap k, this.keys_( i )
+            swap v, this.vals_( i )
+            dim as boolean more = true
+            while( more )
+                dim as ulongint h = this.Mix( k )
+                dim as long j = cast( long, h shr this.shift_ )
+                while( this.ctrl( j ) <> MAP_EMPTY )
+                    j = (j + 1) and mask
+                wend
+                swap this.keys_( j ), k
+                swap this.vals_( j ), v
+                this.ctrl( j ) = this.CtrlOf( h )
+                more = false
+                if( j < oldcap ) then
+                    if( todo( j ) <> MAP_EMPTY ) then
+                        todo( j ) = MAP_EMPTY
+                        more = true                 '' k and v are now the pair that was there
+                    end if
+                end if
             wend
-            swap this.keys_( j ), oldkeys( i )
-            swap this.vals_( j ), oldvals( i )
-            this.ctrl( j ) = this.CtrlOf( h )
         end if
     next
 end sub
@@ -514,6 +572,7 @@ operator Map( of TK, TV ).[] ( byref k as TK ) byref as TV
     '' A STATEMENT OF ITS OWN: InsertBlank may allocate vals_, and -exx checks an array
     '' before it evaluates the index -- 'vals_( InsertBlank( ... ) )' aborted on an empty map.
     at = this.InsertBlank( k, h, at )
+    if( at < 0 ) then error( FB.FB_RTERROR_OUTOFMEM )
     return this.vals_( at )
 end operator
 
@@ -524,7 +583,7 @@ end operator
 ''
 '' Stores k at the slot InsertNew would, by value for its reasons, and no
 '' value: an EMPTY slot's value is already default-constructed.  Returns the slot -- -1
-'' when the table is full at MAP_MAX_CAPACITY, which the indexer has no way to report.
+'' when the table is full at MAP_MAX_CAPACITY, which is runtime error 4 in the indexer.
 function Map( of TK, TV ).InsertBlank( byval k as TK, byval h as ulongint, byval at as long ) as long
     if( this.NeedsRoom( ) ) then
         at = this.MakeRoom( k, h )

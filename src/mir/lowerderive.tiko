@@ -9,6 +9,7 @@
 ''
 ''     __tko_derive_eq$<code>( a ptr, b ptr ) as i32       1 when every field is '='
 ''     __tko_derive_hash$<code>( a ptr ) as i64            the fold of R4
+''     __tko_derive_khash$<code>( a ptr, key i64 ) as i64  the same, h = key at the start
 ''
 '' THE FIELDS, IN ORDER, are Tko.Check.DeriveFields' (symbols/derivetype.tiko), base first.
 '' A field compares as the language compares it: a number by value (NaN unequal), a string
@@ -20,6 +21,11 @@
 '' array's elements one by one, a dynamic array's bounds before them. A field's hash is the
 '' one hashvalue( ) gives that type -- Tko.Check.HashKindOf, which is today's
 '' containers.HashOf overload choice, measured (tests/semantic/derive/hashedge.tiko).
+''
+'' UNDER A KEY -- 'hashvalue( k, key )', Map's and Set's once a table is large -- text goes
+'' through the keyed entries of lib/rt/src/misc/hashkey.tiko, and a derived hash starts from the
+'' key and hands it to each field. Every other kind hashes as it does without one: it is the
+'' caller's to mix. 'key' below is that value, or NoVal for the plain hash.
 
 #import "std/containers"
 #include once "mir/lowerctx.ti"
@@ -55,6 +61,7 @@ private function DerivedName_( byref c as Ctx, byval t as Tko.TypeId, byval kind
     case DERIVED_ORD_KIND : return "__tko_derive_ord$" & code
     case DERIVED_TEXT_KIND : return "__tko_derive_text$" & code
     case DERIVED_ENUMNAME_KIND : return "__tko_enumname$" & code
+    case DERIVED_KEYHASH_KIND : return "__tko_derive_khash$" & code
     end select
     return "__tko_derive_hash$" & code
 end function
@@ -86,7 +93,7 @@ end function
 '' A call to the derived function of kind_ for t, declared now and defined at the drain.
 private function KindRet_( byval kind_ as int32 ) as MirType
     select case kind_
-    case DERIVED_HASH_KIND : return MT_I64
+    case DERIVED_HASH_KIND, DERIVED_KEYHASH_KIND : return MT_I64
     case DERIVED_TEXT_KIND, DERIVED_ENUMNAME_KIND : return MT_PTR
     end select
     return MT_I32
@@ -106,7 +113,7 @@ private function CallDerived_ _
         dim as MirFunction ptr decl = c.m->AddFunction( id, rt )
         decl->isDefinition = false
         decl->AddParam( MT_PTR )
-        if b <> nullptr then decl->AddParam( MT_PTR )
+        if b <> nullptr then decl->AddParam( iif( kind_ = DERIVED_KEYHASH_KIND, MT_I64, MT_PTR ) )
         if op <> nullptr then decl->AddParam( MT_I32 )
         fidx = c.m->functions.Count - 1
     end if
@@ -129,6 +136,25 @@ private function RtlArgs1_( byref c as Ctx, byval r as RtlId, byref v as MirValu
     dim as containers.Array( of uint32 ) args
     args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
     return EmitRtl( c, r, args )
+end function
+
+private function Keyed_( byref key as MirValue ) as boolean
+    return key.kind <> cast( uint8, MV_NONE )
+end function
+
+'' A text's hash: 'args' hold it as the plain entry takes it, and the keyed one takes the key too.
+private function TextHash_( byref c as Ctx, byref args as containers.Array( of uint32 ), byval plain as RtlId, _
+                            byval under as RtlId, byref key as MirValue ) as MirValue
+    if Keyed_( key ) = false then return EmitRtl( c, plain, args )
+    args.Push( cast( uint32, key.kind ) ) : args.Push( cast( uint32, key.id ) )
+    return EmitRtl( c, under, args )
+end function
+
+private function PtrHash_( byref c as Ctx, byref p as MirValue, byval wide as boolean, byref key as MirValue ) as MirValue
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, p.kind ) ) : args.Push( cast( uint32, p.id ) )
+    if wide then return TextHash_( c, args, RTL_HASH_W, RTL_HASHKEY_W, key )
+    return TextHash_( c, args, RTL_HASH_Z, RTL_HASHKEY_Z, key )
 end function
 
 '' The fold step of R4: h = HashInt( h ) xor x, on the i64 in local slot hslot.
@@ -166,7 +192,7 @@ end function
 
 '' The hash of a VALUE already in hand, for the kinds that are values: integers, boolean,
 '' floats and pointers. MV_NONE for every other kind.
-private function HashOfScalar_( byref c as Ctx, byref v as MirValue, byval hk as int32 ) as MirValue
+private function HashOfScalar_( byref c as Ctx, byref v as MirValue, byval hk as int32, byref key as MirValue ) as MirValue
     select case hk
     case Tko.Check.HK_U8, Tko.Check.HK_U16, Tko.Check.HK_U32, Tko.Check.HK_UPTR, Tko.Check.HK_U64
         return ZextI64_( c, v, IntTyOfKind_( c, hk ) )
@@ -178,22 +204,23 @@ private function HashOfScalar_( byref c as Ctx, byref v as MirValue, byval hk as
     case Tko.Check.HK_PTR
         dim as MirValue pi = PtrToI64_( c, v )
         return RtlArgs1_( c, RTL_HASH_INT, pi )
-    case Tko.Check.HK_ZPTR : return RtlArgs1_( c, RTL_HASH_Z, v )
-    case Tko.Check.HK_WPTR : return RtlArgs1_( c, RTL_HASH_W, v )
+    case Tko.Check.HK_ZPTR, Tko.Check.HK_WPTR : return PtrHash_( c, v, hk = Tko.Check.HK_WPTR, key )
     end select
     return NoVal( )
 end function
 
 '' The hash of the object AT addr, of type t (bare), for every kind but an array.
-private function HashAt_( byref c as Ctx, byref addr as MirValue, byval t as Tko.TypeId, byval hk as int32 ) as MirValue
+private function HashAt_( byref c as Ctx, byref addr as MirValue, byval t as Tko.TypeId, byval hk as int32, _
+                          byref key as MirValue ) as MirValue
     select case hk
     case Tko.Check.HK_STRING, Tko.Check.HK_USTRING
         dim as containers.Array( of uint32 ) args
         PushStrArg( args, addr )
-        return EmitRtl( c, iif( hk = Tko.Check.HK_STRING, RTL_HASH_STR, RTL_HASH_USTR ), args )
-    case Tko.Check.HK_ZFIX : return RtlArgs1_( c, RTL_HASH_Z, addr )
-    case Tko.Check.HK_WFIX : return RtlArgs1_( c, RTL_HASH_W, addr )
+        if hk = Tko.Check.HK_STRING then return TextHash_( c, args, RTL_HASH_STR, RTL_HASHKEY_STR, key )
+        return TextHash_( c, args, RTL_HASH_USTR, RTL_HASHKEY_USTR, key )
+    case Tko.Check.HK_ZFIX, Tko.Check.HK_WFIX : return PtrHash_( c, addr, hk = Tko.Check.HK_WFIX, key )
     case Tko.Check.HK_DERIVED
+        if Keyed_( key ) then return CallDerived_( c, t, DERIVED_KEYHASH_KIND, addr, @key )
         return CallDerived_( c, t, DERIVED_HASH_KIND, addr, nullptr )
     case Tko.Check.HK_METHOD
         dim as Tko.SymbolId m = Tko.Check.UdtHashOfMethod( *c.ast, *c.syms, *c.types, *c.names, t )
@@ -209,7 +236,7 @@ private function HashAt_( byref c as Ctx, byref addr as MirValue, byval t as Tko
     case Tko.Check.HK_PTR, Tko.Check.HK_ZPTR, Tko.Check.HK_WPTR : lt = MT_PTR
     end select
     dim as MirValue v = LowerExprLoad( c, addr, lt )
-    return HashOfScalar_( c, v, hk )
+    return HashOfScalar_( c, v, hk, key )
 end function
 
 '' The innermost element type of a fixed array, and how many of them it holds.
@@ -279,11 +306,12 @@ private function DynBase_( byref c as Ctx, byref d as MirValue ) as MirValue
 end function
 
 '' ------------------------------------------------------------------------- hash
-private sub HashFold_( byref c as Ctx, byval hslot as int32, byref addr as MirValue, byval t as Tko.TypeId )
+private sub HashFold_( byref c as Ctx, byval hslot as int32, byref addr as MirValue, byval t as Tko.TypeId, _
+                       byref key as MirValue )
     t = Bare_( c, t )
     dim as int32 hk = Tko.Check.HashKindOf( *c.ast, *c.syms, *c.types, *c.names, t )
     if hk <> Tko.Check.HK_NONE then
-        dim as MirValue x = HashAt_( c, addr, t, hk )
+        dim as MirValue x = HashAt_( c, addr, t, hk, key )
         if x.kind <> cast( uint8, MV_NONE ) then FoldInto_( c, hslot, x )
         return
     end if
@@ -304,7 +332,7 @@ private sub HashFold_( byref c as Ctx, byval hslot as int32, byref addr as MirVa
         StoreThrough( c, LocalAddr_( bslot ), b0 )
         dim as int32 islot = LoopHead_( c, n, bodyB, doneB, headB )
         dim as MirValue bb = LowerExprLoad( c, LocalAddr_( bslot ), MT_PTR )
-        HashFold_( c, hslot, ElemAddr_( c, bb, islot, esz ), et )
+        HashFold_( c, hslot, ElemAddr_( c, bb, islot, esz ), et, key )
         LoopStep_( c, islot, headB, doneB )
         return
     end if
@@ -313,7 +341,7 @@ private sub HashFold_( byref c as Ctx, byval hslot as int32, byref addr as MirVa
     if (cnt <= 0) orelse (et = t) then return
     dim as int32 esz = SizeOfType( c, et )
     dim as int32 islot = LoopHead_( c, ConstInt( c, cnt, MT_I64 ), bodyB, doneB, headB )
-    HashFold_( c, hslot, ElemAddr_( c, addr, islot, esz ), et )
+    HashFold_( c, hslot, ElemAddr_( c, addr, islot, esz ), et, key )
     LoopStep_( c, islot, headB, doneB )
 end sub
 
@@ -1051,7 +1079,7 @@ sub EmitDerived_( byref c as Ctx, byval t as Tko.TypeId, byval kind_ as int32 )
         at = c.m->functions[at]->nextSameName - 1
     wend
     dim as boolean isEq = (kind_ = DERIVED_EQ_KIND), isOrd = (kind_ = DERIVED_ORD_KIND)
-    dim as boolean isText = (kind_ = DERIVED_TEXT_KIND)
+    dim as boolean isText = (kind_ = DERIVED_TEXT_KIND), isKeyed = (kind_ = DERIVED_KEYHASH_KIND)
     if kind_ = DERIVED_ENUMNAME_KIND then
         EmitEnumName_( c, t, id )
         return
@@ -1061,6 +1089,7 @@ sub EmitDerived_( byref c as Ctx, byval t as Tko.TypeId, byval kind_ as int32 )
     f->isPrivate = true
     f->AddParam( MT_PTR )
     if isEq orelse isOrd then f->AddParam( MT_PTR )
+    if isKeyed then f->AddParam( MT_I64 )
     if isOrd then f->AddParam( MT_I32 )
 
     dim as MirFunction ptr savedF = c.f
@@ -1124,13 +1153,15 @@ sub EmitDerived_( byref c as Ctx, byval t as Tko.TypeId, byval kind_ as int32 )
         Terminate( c, MTERM_RET, -1, -1, ConstInt( c, 0, MT_I32 ) )
     else
         dim as int32 hslot = NewTempLocal( c, MT_I64, 8 )
-        StoreThrough( c, LocalAddr_( hslot ), ConstInt( c, 0, MT_I64 ) )
+        dim as MirValue key = NoVal( )
+        if isKeyed then key.kind = cast( uint8, MV_PARAM ) : key.ty = cast( uint8, MT_I64 ) : key.id = 1
+        StoreThrough( c, LocalAddr_( hslot ), iif( isKeyed, key, ConstInt( c, 0, MT_I64 ) ) )
         for i as int32 = 0 to fs.Count - 1
             dim as Tko.Symbol ptr fsym = c.syms->SymbolAt( cast( Tko.SymbolId, fs[i] ) )
             dim as boolean found = false
             dim as int32 off = c.udts->FieldOffset( c.types->Unqualify( t ), fsym->name, found )
             if found = false then continue for
-            HashFold_( c, hslot, FieldAt_( c, pa, off ), cast( Tko.TypeId, ft[i] ) )
+            HashFold_( c, hslot, FieldAt_( c, pa, off ), cast( Tko.TypeId, ft[i] ), key )
         next
         Terminate( c, MTERM_RET, -1, -1, LowerExprLoad( c, LocalAddr_( hslot ), MT_I64 ) )
     end if
@@ -1182,28 +1213,37 @@ function LowerDerivedCompare_ _
     return true
 end function
 
-'' 'hashvalue( k )', unbound (a program's own hashvalue is lowered as its own).
+'' 'hashvalue( k )' and 'hashvalue( k, key )', unbound (a program's own hashvalue is lowered as its own).
 function LowerHashValue_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
     if c.ast->Kind( id ) <> Tko.N_CALL then return false
     dim as Tko.ListPayload ptr lp = c.ast->ListOf( id )
-    if (lp->count <> 1) orelse (c.ast->Kind( lp->target ) <> Tko.N_IDENT) then return false
+    if (lp->count < 1) orelse (lp->count > 2) orelse (c.ast->Kind( lp->target ) <> Tko.N_IDENT) then return false
     if c.names->Spelling( c.names->Fold( c.ast->IdentOf( lp->target )->name ) ) <> "hashvalue" then return false
     if c.info->RefOf( lp->target ) <> Tko.SYMBOL_NONE then return false
     dim as Tko.NodeId an = c.ast->ChildAt( lp->first, 0 )
     dim as Tko.TypeId at = Bare_( c, c.info->TypeOf_( an ) )
     dim as int32 hk = Tko.Check.HashKindOf( *c.ast, *c.syms, *c.types, *c.names, at )
-    dim as MirValue v
+    if hk = Tko.Check.HK_NONE then return false
+    dim as MirValue v, key = NoVal( )
+    if lp->count = 2 then
+        dim as Tko.NodeId kn = c.ast->ChildAt( lp->first, 1 )
+        key = LowerExpr( c, kn )
+        if Keyed_( key ) = false then return false
+        key = CoerceTy( c, key, MT_I64, c.info->TypeOf_( kn ) )
+    end if
     select case hk
-    case Tko.Check.HK_NONE
-        return false
     case Tko.Check.HK_STRING, Tko.Check.HK_USTRING
         dim as containers.Array( of uint32 ) args
         if EmitStrTerm( c, args, an, hk = Tko.Check.HK_USTRING ) = false then return false
-        v = EmitRtl( c, iif( hk = Tko.Check.HK_STRING, RTL_HASH_STR, RTL_HASH_USTR ), args )
+        if hk = Tko.Check.HK_STRING then
+            v = TextHash_( c, args, RTL_HASH_STR, RTL_HASHKEY_STR, key )
+        else
+            v = TextHash_( c, args, RTL_HASH_USTR, RTL_HASHKEY_USTR, key )
+        end if
     case Tko.Check.HK_ZFIX, Tko.Check.HK_WFIX, Tko.Check.HK_DERIVED, Tko.Check.HK_METHOD
         dim as MirValue a = InitSourceAddr_( c, an )
         if a.kind = cast( uint8, MV_NONE ) then return false
-        v = HashAt_( c, a, at, hk )
+        v = HashAt_( c, a, at, hk, key )
     case else
         dim as MirType vt = IntTyOfKind_( c, hk )
         select case hk
@@ -1214,7 +1254,7 @@ function LowerHashValue_( byref c as Ctx, byval id as Tko.NodeId, byref outv as 
         dim as MirValue x = LowerExpr( c, an )
         if x.kind = cast( uint8, MV_NONE ) then return false
         x = CoerceTy( c, x, vt, c.info->TypeOf_( an ) )
-        v = HashOfScalar_( c, x, hk )
+        v = HashOfScalar_( c, x, hk, key )
     end select
     if v.kind = cast( uint8, MV_NONE ) then return false
     outv = v

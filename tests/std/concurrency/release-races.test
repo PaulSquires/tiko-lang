@@ -1,0 +1,10 @@
+'' A WaitGroup's waiter leaving as the last Done wakes it, and a Context let go as its parent is
+'' cancelled: the first read a frame already gone, the second freed the child twice.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -mt tests/std/concurrency/release-races.tiko -o tests/std/concurrency/release-races.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/concurrency/release-races.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: waiters: ok
+'' EXPECT-RUN-OUT: contexts: ok

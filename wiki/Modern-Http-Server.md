@@ -18,7 +18,7 @@ async function Handle( byval req as http.ServerRequest ) as http.Response
 
 - `Handler` is an async function taking an `http.ServerRequest` by value and giving an `http.Response`. The request has `Method`, `Target`, `Proto`, `Header`, `Body` (read whole) and `Peer`, with `Path( )`, `Query( )` and `Text( )`. Fill in `StatusCode`, `Header` and `SetBody( text )` or `SetBodyBytes( bytes )`; the server writes `Content-Length`.
 - [Listen](Modern-Http-Server-Listen) binds, [Serve](Modern-Http-Server-Serve) serves until [Close](Modern-Http-Server-Close). Each connection is a task on the loop; one request at a time on each, kept alive between requests.
-- Limits: `MaxHeadBytes` (16 KiB, 431 beyond), `MaxBodyBytes` (8 MiB, 413 beyond), `TimeoutMs` and `IdleTimeoutMs` (30 s each). A malformed request is 400, a transfer coding other than chunked 501; a reply it cannot send is replaced by 500.
+- Limits: `MaxHeadBytes` (16 KiB, 431 beyond), `MaxBodyBytes` (8 MiB, 413 beyond), `TimeoutMs` and `IdleTimeoutMs` (30 s each), `HeadTimeoutMs` (30 s for a whole head), `BodyTimeoutMs` (5 minutes for a whole body) and `MaxConnections` (10 000). A malformed request is 400, as is one for HTTP/1.1 without exactly one `Host`, a transfer coding other than chunked 501; a reply it cannot send is replaced by 500.
 - `Tls`, a `tls.TlsConfig` with an identity, makes it HTTPS. `Loops` above 1 (with `-mt`) serves on that many loops, and handlers then run on several threads at once. `ConnectionCount( )` is the connections open now.
 - Needs no `-mt` with one loop. It does no routing, chunked replies, compression or HTTP/2.
 - Not copyable; it must outlive its `Serve`.

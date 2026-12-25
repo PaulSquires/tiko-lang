@@ -7,6 +7,8 @@ using outcome
 '' std/archive: archtar -- tar (POSIX ustar, pax, GNU long names), read from memory, and
 '' extraction into a directory.
 
+const TAR_NAME_MAX = 65536      '' bytes of a member's name or link target; no file system takes more
+
 public enum TarKind
     TAR_FILE = 0            '' '0', NUL or '7'
     TAR_DIR                 '' '5'
@@ -146,6 +148,7 @@ private function Pax_( byval p as const ubyte ptr, byval n as longint, byref pat
             if len( value_ ) = 0 then return false
             for k as int32 = 0 to len( value_ ) - 1
                 if (value_[k] < asc( "0" )) orelse (value_[k] > asc( "9" )) then return false
+                if size_ > (&h7FFFFFFFFFFFFFFFll - 9) \ 10 then return false      '' as Number_: no overflow
                 size_ = size_ * 10 + (value_[k] - asc( "0" ))
             next
         end select
@@ -173,8 +176,12 @@ function TarReader.NextEntry( byref e as TarEntry ) as ArcResultBool
         dim as uint8 typ = h[156]
         if (paxSize >= 0) andalso (typ <> asc( "x" )) andalso (typ <> asc( "g" )) then size_ = paxSize
         dim as longint data_ = this.at + 512
-        dim as longint next_ = data_ + ((size_ + 511) \ 512) * 512
-        if (data_ + size_ > this.srcLen) orelse (next_ > this.srcLen) then
+        '' AGAINST WHAT IS LEFT, before any sum: a size near 2^63 wrapped data_ + size_ and next_
+        '' negative, and both limits passed.
+        dim as longint left_ = this.srcLen - data_
+        dim as longint next_ = data_
+        if size_ <= left_ then next_ += ((size_ + 511) \ 512) * 512
+        if (size_ > left_) orelse (next_ > this.srcLen) then
             return ArcFailB( ARC_TRUNCATED, Field_( h, 100 ), "the member's data is cut off" )
         end if
         select case typ
@@ -217,9 +224,15 @@ function TarReader.NextEntry( byref e as TarEntry ) as ArcResultBool
             return ArcFailB( ARC_UNSUPPORTED, nm, "tar entry type '" & chr( typ ) & "'" )
         end select
         if (e.Kind = TAR_FILE) andalso (len( nm ) > 0) andalso (right( nm, 1 ) = "/") then e.Kind = TAR_DIR
-        while (len( nm ) > 1) andalso (right( nm, 1 ) = "/")
-            nm = left( nm, len( nm ) - 1 )
+        if (len( nm ) > TAR_NAME_MAX) orelse (len( lk ) > TAR_NAME_MAX) then
+            return ArcFailB( ARC_UNSAFE_PATH, left( nm, 100 ), "a name longer than " & TAR_NAME_MAX & " bytes" )
+        end if
+        '' THE END FIRST, THEN ONE CUT: a '/' at a time copied the name at every step.
+        dim as int32 nmLen = len( nm )
+        while (nmLen > 1) andalso (nm[nmLen - 1] = asc( "/" ))
+            nmLen -= 1
         wend
+        if nmLen < len( nm ) then nm = left( nm, nmLen )
         e.NameUtf8 = nm
         e.Name = nm
         e.LinkName = lk
@@ -244,10 +257,11 @@ end type
 
 '' Drop n leading components; "" when the path has no more than n.
 private function Strip_( byref p as string, byval n as int32 ) as string
-    dim as string s = p
-    while (len( s ) > 2) andalso (left( s, 2 ) = "./")
-        s = mid( s, 3 )
+    dim as int32 st = 0
+    while (len( p ) - st > 2) andalso (p[st] = asc( "." )) andalso (p[st + 1] = asc( "/" ))
+        st += 2
     wend
+    dim as string s = mid( p, st + 1 )
     if s = "." then return ""                               '' 'tar -C dir .' names the directory itself
     for k as int32 = 1 to n
         dim as int32 sl = instr( s, "/" )

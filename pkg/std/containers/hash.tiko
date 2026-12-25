@@ -74,6 +74,9 @@ public const FNV_PRIME        as ulongint = 1099511628211ull
 extern "C"
 declare function tko_HashBytes alias "tko_HashBytes" ( byval p as const ubyte ptr, byval n as uinteger ) as ulongint
 declare function tko_HashInt alias "tko_HashInt" ( byval v as ulongint ) as ulongint
+#if __TIKO_HASHVALUE__ >= 2
+declare function tko_HashSeed alias "tko_HashSeed" ( ) as ulongint      '' lib/rt/src/misc/hashkey.tiko
+#endif
 end extern
 
 public function HashBytes _
@@ -113,6 +116,43 @@ end function
 '' 'HashOf( k ) * CONTAINERS_FIB_MULT' (Fibonacci hashing, Map.Mix), so the
 '' containers do their own final mixing and a hash need not mix its low bits.
 const CONTAINERS_FIB_MULT as ulongint = 11400714819323198485ull
+
+'' Slots from which a Map or a Set hashes under the process's secret key -- see Map.Mix.
+const CONTAINERS_KEYED_CAPACITY as longint = 256
+
+'' The secret multiplier that goes with a key: odd, and random, so which hashes share a home
+'' slot cannot be worked out. A DENSE RUN OF SMALL INTEGERS must still spread as it does under
+'' 2^64 / phi, and a multiplier close to a simple fraction of 2^64 piles it up. How close it is
+'' shows in its continued fraction, by a large term; so the terms are what is chosen, each 1, 2 or
+'' 3 (phi's are all 1), and the multiplier is the fraction they make. About 2^60 can come out.
+function ContainersMult( byval key as ulongint ) as ulongint
+    dim as ulongint r = key, p0 = 1, q0 = 0, p1 = 0, q1 = 1
+    dim as ulongint trits = 0
+    do
+        if( trits < 3 ) then
+            r = HashInt( r + 11400714819323198485ull )
+            trits = r
+        end if
+        dim as ulongint term = 1 + trits mod 3
+        trits = trits \ 3
+        dim as ulongint q2 = term * q1 + q0
+        if( q2 >= 1ull shl 61 ) then exit do
+        dim as ulongint p2 = term * p1 + p0
+        p0 = p1 : q0 = q1
+        p1 = p2 : q1 = q2
+    loop
+    '' p1 / q1 of 2^64, a bit at a time
+    dim as ulongint m = 0
+    for i as long = 1 to 64
+        p1 shl= 1
+        m shl= 1
+        if( p1 >= q1 ) then
+            p1 -= q1
+            m or= 1
+        end if
+    next
+    return m or 1
+end function
 
 '' Integer mixing (splitmix64's finaliser).  The integer HashOf overloads do
 '' not call it -- see below -- but it is the tool for COMBINING hashes in

@@ -183,6 +183,8 @@ The dialect:
 | `Remove( section, key )` | removes a key; with no key, the whole section |
 | `ToText( )` | the file as text; `SaveIni( ini, path )` writes it |
 
+INI cannot hold a line break. `SaveIni` gives `CFG_NOT_REPRESENTABLE`, and leaves the file as it was, when a section, key or value has one; `ToText( )` writes a space for each. `SaveIni` returns a `ConfigResultBool`, whose failure is a `ConfigError` (`CFG_IO` when the file cannot be written).
+
 `IniOptions` changes two things: `CaseSensitiveKeys` (`false` by default, so `Host` and `host` are the same name, for sections as well as keys) and `Duplicates` — `INI_LAST_WINS` (the default: a repeated key replaces the first, a repeated section continues it) or `INI_DUP_ERROR`.
 
 ```freebasic
@@ -205,7 +207,7 @@ Every failure is a `ConfigError`: `Code( )`, `Line( )` and `Column( )` (1-based;
 | `CFG_INVALID_ESCAPE` | a bad backslash escape in a TOML string |
 | `CFG_NUMBER_RANGE` | an integer outside 64 bits |
 | `CFG_INVALID_DATETIME` | a date or time that is malformed or does not exist |
-| `CFG_NOT_REPRESENTABLE` | a value `ToTomlText` cannot write |
+| `CFG_NOT_REPRESENTABLE` | a value `ToTomlText` or `SaveIni` cannot write |
 | `CFG_IO` | the file could not be read |
 | `CFG_WRONG_KIND` | `DecodeToml`: a value of another kind than its field |
 | `CFG_UNKNOWN_KEY` | `DecodeToml` with `strict`: a key no field names |

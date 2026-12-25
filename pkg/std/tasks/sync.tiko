@@ -129,21 +129,20 @@ sub WaitGroup.Add( byval delta as long )
         exit sub
     end if
 
-    dim as WgWaiter ptr woken = nullptr
+    '' UNDER THE LOCK, though each woken thread then waits for it a moment. A waiter's record is in
+    '' its own frame, and once the lock is down with n = 0 that waiter may return by itself -- a
+    '' spurious wake, or WaitFor's deadline -- and its frame, or its whole thread, be gone before
+    '' the list is walked. It cannot return without taking this lock.
     if( this.n = 0 ) then
-        woken = this.first
+        dim as WgWaiter ptr woken = this.first
         this.first = nullptr
+        while( woken )
+            Unpark( woken->parker )
+            woken = woken->nextw
+        wend
     end if
 
     MutexUnlock( this.lok )
-
-    '' Unpark outside the lock: every woken thread would otherwise immediately
-    '' block on the lock still being held.
-    while( woken )
-        dim as WgWaiter ptr nxt = woken->nextw
-        Unpark( woken->parker )
-        woken = nxt
-    wend
 end sub
 
 sub WaitGroup.Done( )
@@ -323,15 +322,24 @@ sub hCtxCancel( byval s as CtxState ptr, byval isdeadline as boolean )
     s->cancelled = TRUE
     s->deadline_ = isdeadline
 
+    '' A CHILD WHOSE refs IS 0 IS BEING FREED: its last holder let go and is about to take this lock
+    '' to leave the list (hCtxRelease). Counting it up again would free it twice; nobody is left
+    '' to be told of the cancel, so it is passed over.
     dim as CtxState ptr kids( 0 to CTX_MAXCHILDREN-1 )
-    dim as long nk = s->nchildren
-    for i as long = 0 to nk-1
-        kids( i ) = s->children( i )
-        MutexLock( kids( i )->lok )
-        kids( i )->refs += 1                '' keep alive across the unlock
-        MutexUnlock( kids( i )->lok )
+    dim as long nk = 0
+    for i as long = 0 to s->nchildren-1
+        dim as CtxState ptr kid = s->children( i )
+        MutexLock( kid->lok )
+        if( kid->refs > 0 ) then
+            kid->refs += 1                  '' keep alive across the unlock
+            kids( nk ) = kid
+            nk += 1
+        end if
+        MutexUnlock( kid->lok )
     next
-    dim as any ptr tp = s->timerparker
+    '' Wake the timeout goroutine, if any, so it does not outlive the context: under the lock, as
+    '' WaitGroup.Add's, because it clears timerparker under it before its thread can go.
+    if( s->timerparker ) then Unpark( s->timerparker )
     MutexUnlock( s->lok )
 
     '' Closing the Done channel is what every waiter is actually watching.
@@ -340,9 +348,6 @@ sub hCtxCancel( byval s as CtxState ptr, byval isdeadline as boolean )
             s->done_.Close( )
         end if
     end if
-
-    '' wake the timeout goroutine, if any, so it does not outlive the context
-    if( tp ) then Unpark( tp )
 
     '' Propagates DOWN and only down.  Cancelling a child never touches its
     '' parent.

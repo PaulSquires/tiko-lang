@@ -69,7 +69,8 @@ type AioSock
     as async.ReactorOp rop
     as integer fd
     as int32 refs
-    as async.EventLoop ptr lp
+    as async.EventLoop ptr lp            '' 0 before its first use, and once that loop has ended
+    as async.LoopLink link
     as boolean v6
     as boolean dgram
     as boolean attached
@@ -123,16 +124,29 @@ sub SockRelease_( byval s as AioSock ptr )
         SockForget_( s )
         net.TknCloseFd( s->fd )
     end if
+    if s->lp <> 0 then async.LoopLinkDrop( s->lp, @s->link )
     delete s
+end sub
+
+'' THE LOOP HAS ENDED and its address with it: a socket held in a global outlives an async.Run.
+private sub SockLoopEnd_( byval k as async.LoopLink ptr )
+    dim as AioSock ptr s = cptr( AioSock ptr, cptr( ubyte ptr, k ) - offsetof( AioSock, link ) )
+    s->lp = 0
+    s->attached = false
 end sub
 
 '' The loop a socket's operations complete on: the first waiter's. A second loop is error 1.
 '' A SOCKET BELONGS TO THE LOOP THAT FIRST USES IT (P6: one loop per thread); another loop's use is
 '' runtime error 1. It crosses to another loop only before that first use -- an accepted
 '' connection handed on whole, with async.Post -- and never as copies used on two threads: the
-'' copies' count (refs) is the loop's, not atomic.
+'' copies' count (refs) is the loop's, not atomic. Once its loop has ended it may join another --
+'' on Linux and macOS; Windows ties a socket to one completion port for good, and it is error 1.
 sub SockBind_( byval s as AioSock ptr, byval lp as async.EventLoop ptr )
-    if s->lp = 0 then s->lp = lp
+    if s->lp = 0 then
+        s->lp = lp
+        s->link.onEnd = @SockLoopEnd_
+        async.LoopLinkAdd( lp, @s->link )
+    end if
     if s->lp <> lp then error 1
     if s->attached = false then
         if async.ReactorAttach( lp, s->fd ) = false then error 1

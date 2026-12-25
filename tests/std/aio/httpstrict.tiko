@@ -1,0 +1,307 @@
+'' std/http where being forgiving is a risk, -mt: requests whose framing another server could read
+'' differently (400), clients that send too slowly or are too many, an https body cut off by a
+'' plain TCP close, and a kept https connection after the client's TLS options changed.
+
+#import "std/aio"
+#import "std/async"
+#import "std/containers"
+#import "std/fs"
+#import "std/net"
+#import "std/tls"
+#import "std/http"
+
+using containers
+
+#include once "../../codegen/src/std-tls-pki.ti"
+
+dim shared as int32 passed_, failed_
+
+sub Check( byval ok as boolean, byref what as const ustring )
+    if ok then
+        passed_ += 1
+    else
+        failed_ += 1
+        print "FAIL: "; what
+    end if
+end sub
+
+async function Handle( byval req as http.ServerRequest ) as http.Response
+    dim as http.Response r
+    r.StatusCode = 200
+    r.SetBody( req.Method & " " & req.Body.Count( ) )
+    return r
+end function
+
+'' -------------------------------------------------------------- a raw client
+
+function Bytes( byref s as const string ) as Array( of ubyte )
+    dim as Array( of ubyte ) b
+    for i as int32 = 0 to len( s ) - 1
+        b.Push( s[i] )
+    next
+    return b
+end function
+
+async function Dial( byval port as int32 ) as aio.TcpStream
+    dim as aio.StreamResult r = await aio.Connect( net.SocketAddress( net.Loopback( ), port ) )
+    if r.IsOk( ) = false then
+        dim as aio.TcpStream none_
+        return none_
+    end if
+    return r.Value( )
+end function
+
+async function Send( byval c as aio.TcpStream, byval s as string ) as boolean
+    dim as aio.BufResult w = await c.WriteAll( Bytes( s ) )
+    return w.IsOk( )
+end function
+
+'' What comes until the connection ends.
+async function ReadAll( byval c as aio.TcpStream ) as string
+    dim as string s
+    do
+        dim as Array( of ubyte ) b
+        b.Reserve( 4096 )
+        dim as aio.BufResult r = await c.Read( move( b ) )
+        if r.IsOk( ) = false then exit do
+        dim as Array( of ubyte ) got = r.Value( )
+        if got.Count( ) = 0 then exit do
+        for i as int32 = 0 to got.Count( ) - 1
+            s &= chr( got[i] )
+        next
+    loop
+    return s
+end function
+
+'' The status a request gets, sent whole, with "Connection: close" or a refusal to end the reply.
+async function Status( byval port as int32, byval q as string ) as string
+    dim as aio.TcpStream c = await Dial( port )
+    if ( await Send( c, q ) ) = false then return "not sent"
+    dim as string s = await ReadAll( c )
+    c.Close( )
+    return mid( s, 10, 3 )
+end function
+
+async sub Framing( byval port as int32 )
+    dim as string h = !"Host: x\r\nConnection: close\r\n"
+    dim as string ch = !"POST / HTTP/1.1\r\n" & h & !"Transfer-Encoding: chunked\r\n\r\n"
+    dim as string s
+
+    s = await Status( port, !"GET / HTTP/1.1\r\n" & h & !"\r\n" ) : Check( s = "200", "one Host: " & s )
+    s = await Status( port, !"GET / HTTP/1.1\r\nConnection: close\r\n\r\n" ) : Check( s = "400", "no Host: " & s )
+    s = await Status( port, !"GET / HTTP/1.1\r\nHost: y\r\n" & h & !"\r\n" ) : Check( s = "400", "two Hosts: " & s )
+    s = await Status( port, !"GET / HTTP/1.1\r\nHost: a/b\r\nConnection: close\r\n\r\n" ) : Check( s = "400", "a Host that is a path: " & s )
+    s = await Status( port, !"GET / HTTP/1.1\r\nHost:\r\nConnection: close\r\n\r\n" ) : Check( s = "200", "an empty Host: " & s )
+    s = await Status( port, !"GET / HTTP/1.1\r\nHost: [::1]:8080\r\nConnection: close\r\n\r\n" ) : Check( s = "200", "an IPv6 Host: " & s )
+    s = await Status( port, !"GET / HTTP/1.0\r\n\r\n" ) : Check( s = "200", "HTTP/1.0 without Host: " & s )
+
+    s = await Status( port, ch & !"3;a=b\r\nabc\r\n0\r\nT: x\r\n\r\n" ) : Check( s = "200", "chunked: " & s )
+    s = await Status( port, ch & !"3\nabc\r\n0\r\n\r\n" ) : Check( s = "400", "a size line ending in LF: " & s )
+    s = await Status( port, ch & !"3\r\nabc\n0\r\n\r\n" ) : Check( s = "400", "data ending in LF: " & s )
+    s = await Status( port, ch & !"3;a\rb\r\nabc\r\n0\r\n\r\n" ) : Check( s = "400", "a CR in an extension: " & s )
+    s = await Status( port, ch & !"3\r\nabc\r\n0\r\n\n" ) : Check( s = "400", "the last line ending in LF: " & s )
+    s = await Status( port, !"POST / HTTP/1.0\r\n" & h & !"Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n" )
+    Check( s = "400", "chunked in HTTP/1.0: " & s )
+end sub
+
+'' Sends s, then a byte every 40 ms until the server hangs up or 6 seconds passed: the seconds.
+async function Drip( byval port as int32, byval s as string ) as double
+    dim as aio.TcpStream c = await Dial( port )
+    discard await Send( c, s )
+    dim as double t0 = timer
+    dim as async.Task( of string ) rd = async.Start( ReadAll( c ) )
+    do while ( rd.IsDone( ) = false ) andalso ( timer - t0 < 6 )
+        if ( await Send( c, "a" ) ) = false then exit do
+        await async.Delay( 40 )
+    loop
+    rd.Cancel( )
+    c.Close( )
+    return timer - t0
+end function
+
+async sub Limits( )
+    dim as http.Server srv
+    srv.Handler = @Handle
+    Check( ( srv.HeadTimeoutMs > 0 ) andalso ( srv.BodyTimeoutMs > 0 ) andalso ( srv.MaxConnections > 0 ), "limits by default" )
+    srv.HeadTimeoutMs = 500
+    srv.BodyTimeoutMs = 500
+    srv.MaxConnections = 2
+    Check( srv.Listen( "127.0.0.1:0" ).IsOk( ), "Listen" )
+    dim as async.Task st = async.StartSub( srv.Serve( ) )
+    dim as int32 port = srv.Port( )
+    dim as double d = await Drip( port, !"GET / HTTP/1.1\r\nX: " )
+    Check( ( d > 0.3 ) andalso ( d < 4 ), "a head a byte at a time ends: " & d )
+    d = await Drip( port, !"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 1000\r\n\r\n" )
+    Check( ( d > 0.3 ) andalso ( d < 4 ), "a body a byte at a time ends: " & d )
+
+    '' two connections are open; a third waits for one of them to end
+    dim as aio.TcpStream a = await Dial( port )
+    dim as aio.TcpStream b = await Dial( port )
+    await async.Delay( 100 )
+    dim as async.Task( of string ) third = async.Start( Status( port, !"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n" ) )
+    await async.Delay( 400 )
+    Check( third.IsDone( ) = false, "a connection over the limit waits" )
+    a.Close( )
+    dim as string s = await third
+    Check( s = "200", "and is served when one has ended: " & s )
+    b.Close( )
+    srv.Close( )
+    await st
+end sub
+
+'' -------------------------------------------------------------- cut-off https bodies
+
+dim shared as tls.TlsConfig leaf_
+
+'' An https server whose body has no length: "/cut" ends it with a TCP close and no close_notify.
+async sub OneClose( byval c as aio.TcpStream )
+    dim as aio.TlsStream t
+    dim as tls.TlsResultBool h = await t.Accept( c, leaf_ )
+    if h.IsOk( ) = false then exit sub
+    dim as string q
+    do while instr( q, !"\r\n\r\n" ) = 0
+        dim as Array( of ubyte ) b
+        b.Reserve( 4096 )
+        dim as aio.BufResult r = await t.Read( move( b ) )
+        if r.IsOk( ) = false then exit sub
+        dim as Array( of ubyte ) got = r.Value( )
+        if got.Count( ) = 0 then exit sub
+        for i as int32 = 0 to got.Count( ) - 1
+            q &= chr( got[i] )
+        next
+    loop
+    discard await t.WriteAll( Bytes( !"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\npay 100" ) )
+    if instr( q, "/cut" ) > 0 then
+        discard c.Shutdown( net.SHUTDOWN_WRITE )
+        await async.Delay( 50 )
+        t.Abort( )
+    else
+        discard await t.Close( )
+    end if
+end sub
+
+async sub Closer( byval l as aio.TcpListener )
+    do
+        dim as aio.StreamResult r = await l.Accept( )
+        if r.IsOk( ) = false then exit sub
+        discard async.StartSub( OneClose( r.Value( ) ) )
+    loop
+end sub
+
+function Said( byref r as http.HttpResultResponse ) as ustring
+    if r.IsOk( ) then return "ok " & r.Value( ).Text( )
+    if r.Failure( ).Code( ) = http.HTTP_BAD_RESPONSE then return "cut"
+    return "error " & r.Failure( ).Message( )
+end function
+
+function BlockingGet( byval url as ustring ) as ustring
+    dim as http.Client c
+    discard c.TlsOptions.AddRootPem( CA_PEM )
+    return Said( c.Fetch( url ) )
+end function
+
+function BlockingStream( byval url as ustring ) as ustring
+    dim as http.Client c
+    discard c.TlsOptions.AddRootPem( CA_PEM )
+    dim as http.ResponseStream s
+    if c.Open( http.Request( "GET", url ), s ).IsOk( ) = false then return "not opened"
+    do
+        dim as ubyte b( 0 to 63 )
+        dim as fs.FsResultI64 r = s.Read( @b( 0 ), 64 )
+        if r.IsOk( ) = false then return iif( r.Failure( ).Code( ) = fs.FS_UNEXPECTED_EOF, "cut", "error" )
+        if r.Value( ) = 0 then return "ok"
+    loop
+end function
+
+async function Streamed( byval url as ustring ) as ustring
+    dim as http.AsyncClient c
+    discard c.TlsOptions.AddRootPem( CA_PEM )
+    dim as http.HttpResultAsyncResponse o = await c.Open( http.Request( "GET", url ) )
+    if o.IsOk( ) = false then return "not opened"
+    dim as http.AsyncResponse res = o.Value( )
+    dim as ustring s = "ok"
+    for each await b in res.Body( )
+        if b.IsOk( ) = false then s = iif( b.Failure( ).Code( ) = http.HTTP_BAD_RESPONSE, "cut", "error" )
+    next
+    return s
+end function
+
+async sub CutOff( )
+    dim as aio.TcpListener l
+    discard l.Bind( net.SocketAddress( net.Loopback( ), 0 ) )
+    dim as async.Task acc = async.StartSub( Closer( l ) )
+    dim as ustring base_ = "https://localhost:" & l.LocalAddress( ).Value( ).Port
+    dim as http.AsyncClient c
+    discard c.TlsOptions.AddRootPem( CA_PEM )
+    dim as ustring s = Said( await c.Fetch( base_ & "/whole" ) )
+    Check( s = "ok pay 100", "AsyncClient, close_notify: " & s )
+    s = Said( await c.Fetch( base_ & "/cut" ) )
+    Check( s = "cut", "AsyncClient, no close_notify: " & s )
+    s = await Streamed( base_ & "/whole" ) : Check( s = "ok", "AsyncResponse, close_notify: " & s )
+    s = await Streamed( base_ & "/cut" ) : Check( s = "cut", "AsyncResponse, no close_notify: " & s )
+    s = await async.Offload( of ustring, ustring )( @BlockingGet, base_ & "/whole" )
+    Check( s = "ok pay 100", "Client, close_notify: " & s )
+    s = await async.Offload( of ustring, ustring )( @BlockingGet, base_ & "/cut" )
+    Check( s = "cut", "Client, no close_notify: " & s )
+    s = await async.Offload( of ustring, ustring )( @BlockingStream, base_ & "/whole" )
+    Check( s = "ok", "ResponseStream, close_notify: " & s )
+    s = await async.Offload( of ustring, ustring )( @BlockingStream, base_ & "/cut" )
+    Check( s = "cut", "ResponseStream, no close_notify: " & s )
+    acc.Cancel( )
+end sub
+
+'' -------------------------------------------------------------- kept https connections
+
+function BlockingReuse( byval url as ustring ) as ustring
+    dim as http.Client c
+    c.TlsOptions.InsecureSkipVerify = true
+    if c.Fetch( url ).IsOk( ) = false then return "the first failed"
+    if c.Fetch( url ).IsOk( ) = false then return "the second failed"
+    c.TlsOptions.InsecureSkipVerify = false
+    dim as http.HttpResultResponse r = c.Fetch( url )
+    if r.IsOk( ) then return "unchecked"
+    return iif( r.Failure( ).Code( ) = http.HTTP_TLS_FAILED, "refused", "error" )
+end function
+
+async sub Kept( )
+    dim as http.Server ts
+    ts.Handler = @Handle
+    ts.Tls = leaf_
+    discard ts.Listen( "127.0.0.1:0" )
+    dim as async.Task tt = async.StartSub( ts.Serve( ) )
+    dim as ustring url = "https://localhost:" & ts.Port( ) & "/"
+    dim as http.AsyncClient c
+    c.TlsOptions.InsecureSkipVerify = true
+    dim as http.HttpResultResponse r = await c.Fetch( url )
+    r = await c.Fetch( url )
+    Check( r.IsOk( ) andalso ( c.hOpened = 1 ), "the same options reuse the connection: " & c.hOpened )
+    c.TlsOptions.InsecureSkipVerify = false
+    r = await c.Fetch( url )
+    Check( ( r.IsOk( ) = false ) andalso ( r.Failure( ).Code( ) = http.HTTP_TLS_FAILED ), "AsyncClient checks again" )
+    discard c.TlsOptions.AddRootPem( CA_PEM )
+    r = await c.Fetch( url )
+    Check( r.IsOk( ), "AsyncClient, with the root" )
+    dim as ustring s = await async.Offload( of ustring, ustring )( @BlockingReuse, url )
+    Check( s = "refused", "Client checks again: " & s )
+    c.CloseIdle( )
+    ts.Close( )
+    await tt
+end sub
+
+async sub Main( )
+    discard leaf_.SetIdentityPem( LEAF_PEM, LEAF_KEY )
+    dim as http.Server srv
+    srv.Handler = @Handle
+    Check( srv.Listen( "127.0.0.1:0" ).IsOk( ), "Listen" )
+    dim as async.Task st = async.StartSub( srv.Serve( ) )
+    await Framing( srv.Port( ) )
+    srv.Close( )
+    await st
+    await Limits( )
+    await CutOff( )
+    await Kept( )
+end sub
+
+async.RunSub( Main( ) )
+print "httpstrict: "; passed_; " passed,"; failed_; " failed"
+end iif( failed_ = 0, 0, 1 )

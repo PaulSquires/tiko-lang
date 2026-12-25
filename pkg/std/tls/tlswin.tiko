@@ -691,6 +691,7 @@ function TlsEngDecrypt( byref c as TlsCore, byval buf as ubyte ptr, byval n as l
             end if
             if( st = TKT_SEC_I_CONTEXT_EXPIRED ) then
                 c.hEof = TRUE                               '' close_notify
+                c.hNotified = TRUE
             elseif( st = TKT_SEC_I_RENEGOTIATE ) then
                 e->reneg = TRUE
                 e->needMore = FALSE

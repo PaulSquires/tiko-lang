@@ -1,0 +1,24 @@
+'' vendor/compression/codecs: ZipReader.ExtractAll on Windows refuses names that are a device, a
+'' stream of another file, or that Windows would shorten, as std/archive does.
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/compression/lib/compression.dll
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.compression/mc
+'' ARGS: -target windows-x86_64 tests/modules/src/compression/zip-names.tiko -o build/.compression/zip-names.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.compression/zip-names.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: a/plain.txt: extracted 1
+'' EXPECT-RUN-OUT: null.txt: extracted 1
+'' EXPECT-RUN-OUT: com10: extracted 1
+'' EXPECT-RUN-OUT: .hidden: extracted 1
+'' EXPECT-RUN-OUT: notes.txt:hidden: refused
+'' EXPECT-RUN-OUT: a/com1: refused
+'' EXPECT-RUN-OUT: NUL.txt: refused
+'' EXPECT-RUN-OUT: aux .c: refused
+'' EXPECT-RUN-OUT: .log: refused
+'' EXPECT-RUN-OUT: CONIN$: refused
+'' EXPECT-RUN-OUT: a. /b.txt: refused
+'' EXPECT-RUN-OUT: dot.: refused

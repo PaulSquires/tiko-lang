@@ -1,0 +1,80 @@
+'' Map, Set and Deque whose Reserve finds no memory. See tests/codegen/std-containers-nomem-run.test.
+#import "std/containers"
+using containers
+
+type Big
+    b( 0 to 262143 ) as ubyte
+end type
+
+'' A key as large, for Map's and Set's first array.
+type BigKey extends Hashable
+    as int32 id
+    b( 0 to 262143 ) as ubyte
+    declare function HashOf( ) as ulongint override
+end type
+function BigKey.HashOf( ) as ulongint
+    return this.id
+end function
+operator = ( byref a as BigKey, byref b as BigKey ) as boolean
+    return a.id = b.id
+end operator
+
+'' 2^30 slots of 256 KB: no 64-bit host has the address space.
+const TOOMANY = 700000000
+
+dim shared as BigKey k
+dim shared as Big v
+
+scope
+    dim as Map( of BigKey, int32 ) m
+    for i as int32 = 1 to 4
+        k.id = i
+        m.Put( k, i * 10 )
+    next
+    dim as int32 cap = m.Capacity( )
+    m.Reserve( TOOMANY )
+    print "map keeps its capacity: "; m.Capacity( ) = cap; m.Count( )
+    for i as int32 = 5 to 20
+        k.id = i
+        m.Put( k, i * 10 )
+    next
+    dim as boolean allOk = ( m.Count( ) = 20 )
+    for i as int32 = 1 to 20
+        k.id = i
+        if m[ k ] <> i * 10 then allOk = false
+    next
+    print "map still works: "; allOk
+end scope
+
+scope
+    dim as Set( of BigKey ) s
+    for i as int32 = 1 to 4
+        k.id = i
+        s.Add( k )
+    next
+    s.Reserve( TOOMANY )
+    for i as int32 = 3 to 20
+        k.id = i
+        s.Add( k )
+    next
+    dim as boolean allOk = ( s.Count( ) = 20 )
+    for i as int32 = 1 to 20
+        k.id = i
+        if s.Contains( k ) = false then allOk = false
+    next
+    print "set still works: "; allOk
+end scope
+
+scope
+    dim as Deque( of Big ) d
+    v.b( 9 ) = 1
+    d.PushBack( v )
+    v.b( 9 ) = 2
+    d.PushFront( v )
+    d.Reserve( TOOMANY )
+    for i as int32 = 3 to 20
+        v.b( 9 ) = i
+        d.PushBack( v )
+    next
+    print "deque still works: "; d.Count( ); d[ 0 ].b( 9 ); d[ 1 ].b( 9 ); d[ 19 ].b( 9 )
+end scope

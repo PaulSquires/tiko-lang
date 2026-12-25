@@ -1,0 +1,41 @@
+'' ExtractAll and the names Windows takes for something else than a file of that name.
+#import "std/fs"
+#import "std/outcome"
+#import "vendor/compression/codecs"
+
+const ZIP_ = "build/.compression/names.zip"
+const DIR_ = "build/.compression/names"
+
+sub Try( byref nm as const ustring )
+    discard fs.RemoveDirAll( DIR_ )
+    scope
+        dim as codecs.ZipWriter w
+        discard w.Create( ZIP_ )
+        discard w.AddText( nm, "text" )
+        discard w.Close( )
+    end scope
+    dim as codecs.ZipReader z
+    discard z.Open( ZIP_ )
+    dim as fs.FsResultI64 r = z.ExtractAll( DIR_ )
+    print nm; ": ";
+    if r.IsOk( ) then
+        print "extracted"; r.Value( )
+    else
+        print iif( r.Failure( ).Code( ) = fs.FS_INVALID_PATH, "refused", "another error" )
+    end if
+end sub
+
+Try( "a/plain.txt" )
+Try( "null.txt" )
+Try( "com10" )
+Try( ".hidden" )
+Try( "notes.txt:hidden" )
+Try( "a/com1" )
+Try( "NUL.txt" )
+Try( "aux .c" )
+Try( "lpt" & wchr( &hB2 ) & ".log" )
+Try( "CONIN$" )
+Try( "a. /b.txt" )
+Try( "dot." )
+discard fs.RemoveDirAll( DIR_ )
+discard fs.RemoveFile( ZIP_ )

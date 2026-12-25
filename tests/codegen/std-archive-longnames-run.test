@@ -1,0 +1,14 @@
+'' RUN: std/archive refuses a tar name over 64 KB and takes one under it apart in one pass, and a
+'' pax size near 2^63 is a member cut off, not a sum that wraps.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-archive-longnames.tiko -o tests/codegen/stdarchivelongnames.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdarchivelongnames.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 200000 slashes after a name: refused
+'' EXPECT-RUN-OUT: 60000 characters to take away: extracted 1
+'' EXPECT-RUN-OUT: size 9223372036854775807: corrupt
+'' EXPECT-RUN-OUT: size 9223372036854775000: cut off
+'' EXPECT-RUN-OUT: size 99999999999999999999: corrupt
+'' EXPECT-RUN-OUT: size 4: extracted 1

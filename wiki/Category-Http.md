@@ -113,6 +113,8 @@ if r.IsOk( ) then
 end if
 ```
 
+A body with neither a length nor chunks ends when the server closes the connection. Over https the server must say so with a TLS close message: without one the body may have been cut short, and the read fails with `FS_UNEXPECTED_EOF` (`Send`, `Fetch` and `AsyncClient`: `HTTP_BAD_RESPONSE`).
+
 Read the body to its end and `Close` the stream, and the connection goes back to the client for the next request. A stream closed early closes its connection. A `ResponseStream` must not outlive the `Client` that opened it.
 
 ## Redirects
@@ -154,7 +156,9 @@ A `TlsConfig` is a value:
 
 **Checking the server.** A client checks that the certificate chain ends at a trusted root, that every certificate is in date, and that the certificate names the host it was given — a DNS name, or an IP address for `127.0.0.1` or `[::1]`. Revocation is not checked.
 
-**Closing.** `Close` sends the TLS close message and, after `ConnectHost`, closes the connection too. The peer closing — with or without that message — reads as the end of the stream.
+**Changing the options.** `Client` and `AsyncClient` keep connections open and use one again only while their `TlsOptions` are what they were when it was opened.
+
+**Closing.** `Close` sends the TLS close message and, after `ConnectHost`, closes the connection too. The peer closing — with or without that message — reads as the end of the stream; `EndedCleanly( )` is then `true` only if the message came. Without it anybody on the network may have cut the stream short, so check it when nothing in your protocol says how long the data is.
 
 **On each system.** Windows uses its own TLS (SChannel), on Windows 10 1809 or later; a server's private key is put into the user's key store for the life of the connection and deleted afterwards. Linux uses OpenSSL 3, loaded when the first handshake starts: a program that never uses TLS does not need it, and without `libssl.so.3` every handshake fails with `TLS_UNAVAILABLE`. macOS uses OpenSSL 3 the same way, from Homebrew's `openssl@3`.
 
@@ -184,6 +188,8 @@ Its [`Send`](Modern-Http-AsyncClient-Send), [`Fetch`](Modern-Http-AsyncClient-Fe
 | `Tls` | a `tls.TlsConfig`: the server speaks TLS once it has an identity (`SetIdentityPem`) |
 | `MaxHeadBytes`, `MaxBodyBytes` | 16 KiB and 8 MiB; beyond them the reply is 431 or 413 |
 | `TimeoutMs`, `IdleTimeoutMs` | 30 s each: a read or write in a request, and the wait for a request to begin |
+| `HeadTimeoutMs`, `BodyTimeoutMs` | 30 s and 5 minutes: a request's whole head from its first byte, and its whole body, however steadily they trickle in. 0 is no limit; raise `BodyTimeoutMs` for large uploads over slow links |
+| `MaxConnections` | 10 000 open at once, on all loops together. At the limit a new client waits until a connection ends. 0 is no limit |
 | `Loops` | 1; more needs `-mt`, and 0 is one per hardware thread. Set it before `Listen` |
 | [`Listen( "ip:port" )`](Modern-Http-Server-Listen), `Port( )` | binds the address; port 0 picks one, and `Port( )` says which |
 | [`await Serve( )`](Modern-Http-Server-Serve) | serves until `Close( )`; each connection is a task |
@@ -200,7 +206,7 @@ The server writes `Content-Length` itself:
 Request bodies may come with `Content-Length` or chunked, and `Expect: 100-continue` is answered.
 
 What it refuses, closing the connection after the reply:
-- a malformed request: 400;
+- a malformed request: 400. That includes what another server could read differently: an HTTP/1.1 request with no `Host` or with two, chunked framing in HTTP/1.0, both `Content-Length` and `Transfer-Encoding`, and chunk lines that do not end in CR LF;
 - a head that is too large: 431;
 - a body that is too large: 413;
 - a transfer coding other than chunked: 501.

@@ -394,6 +394,7 @@ constructor Channel( of T )( byval bufcap as long )
     s->core.refs = 1
     if( bufcap > 0 ) then
         redim s->buf( 0 to bufcap-1 )
+        if( @s->buf( 0 ) = nullptr ) then error( FB.FB_RTERROR_OUTOFMEM )
     end if
     this.st = s
 end constructor
