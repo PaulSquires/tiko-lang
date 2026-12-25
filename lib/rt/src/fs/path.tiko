@@ -274,9 +274,12 @@ end function
 private function hNormalize( byval p as FB_UCHAR ptr, byval len_ as integer, _
                              byval gram as int32, byval out_ as FB_UCHAR ptr ) as integer
 
-	dim as integer rootlen = any, at_ = any, o = any, clen = any, cstart = any, top = any
-	dim as integer stack_(0 to 511)
-	dim as int32 nstack = 0, isabs = any, drive = any
+	dim as integer rootlen = any, at_ = any, o = any, clen = any, cstart = any
+	'' How many components at the end of out_ a '..' may take back. Not a list of where
+	'' they start: a fixed one ran out on a deep path, and the '..' past it took the wrong
+	'' ones. The separator before the last one says where it starts.
+	dim as integer npop = 0
+	dim as int32 isabs = any, drive = any
 	dim as FB_UCHAR sep = hNativeSep( gram )
 
 	'' \?\ disables OS parsing, so the interior must not be rewritten.
@@ -310,19 +313,17 @@ private function hNormalize( byval p as FB_UCHAR ptr, byval len_ as integer, _
 		if( hIsDot( p + cstart, clen ) ) then continue do
 
 		if( hIsDotDot( p + cstart, clen ) ) then
-			if( nstack > 0 ) then
-				'' Pop -- UNLESS what is on top is itself a '..', which only
-				'' happens in a relative path that has already climbed out
-				'' of its own start. Popping that would discard a real level.
-				top = stack_(nstack - 1)
-				if( hIsDotDot( out_ + top, o - top ) = 0 ) then
-					o = top
-					if( o > rootlen ) then
-						if( out_[o - 1] = sep ) then o -= 1
-					end if
-					nstack -= 1
-					continue do
-				end if
+			if( npop > 0 ) then
+				'' Pop. A kept '..' is not counted in npop, so it is never
+				'' popped: it only stands in a relative path that has already
+				'' climbed out of its own start, and is a real level.
+				while( o > rootlen )
+					if( out_[o - 1] = sep ) then exit while
+					o -= 1
+				wend
+				if( o > rootlen ) then o -= 1
+				npop -= 1
+				continue do
 			end if
 
 			'' Nothing to pop. An isabs path CLAMPS at its root and never
@@ -330,6 +331,8 @@ private function hNormalize( byval p as FB_UCHAR ptr, byval len_ as integer, _
 			'' '..' is kept. "C:" is relative too: "C:..\foo" starts in the
 			'' drive's current folder and climbs from there.
 			if( isabs orelse ((rootlen > 0) andalso (drive = 0)) ) then continue do
+		else
+			npop += 1
 		end if
 
 		if( (o > 0) andalso ((drive = 0) orelse (o > rootlen)) ) then
@@ -337,11 +340,6 @@ private function hNormalize( byval p as FB_UCHAR ptr, byval len_ as integer, _
 				out_[o] = sep
 				o += 1
 			end if
-		end if
-
-		if( nstack < 512 ) then
-			stack_(nstack) = o
-			nstack += 1
 		end if
 
 		tkrt_UStrCopy2( out_ + o, p + cstart, clen )
