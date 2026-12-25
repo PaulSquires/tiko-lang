@@ -39,23 +39,23 @@ Every routine, type and constant of the library's C header is callable as the li
 | `vendor/SDL3` | SDL 3.4.14 (the binding is 3.4.4's) | `static`, `dynamic` (the default) |
 | `vendor/SDL3/image` | SDL3_image 3.4.x, built from release-3.4.x past 3.4.8 for its ILBM fix (brings `vendor/SDL3`) | `static`, `dynamic` (the default) |
 | `vendor/SDL3/ttf` | SDL3_ttf 3.2.2 with FreeType 2.15.0 and HarfBuzz 14.3.0 (brings `vendor/SDL3`) | `static`, `dynamic` (the default) |
-| `vendor/SDL3/mixer` | SDL3_mixer 3.2.4 (brings `vendor/SDL3`) | `dynamic` (the default) |
-| `vendor/raylib6` | raylib 6.2 | `static`, `dynamic` (the default) |
+| `vendor/SDL3/mixer` | SDL3_mixer 3.2.6 (brings `vendor/SDL3`) | `dynamic` (the default) |
+| `vendor/raylib6` | raylib 6.2, patched: two fixes for crafted fonts and Ogg files that no raylib release has | `static`, `dynamic` (the default) |
 | `vendor/raylib6/raymath` | raylib's raymath (brings `vendor/raylib6`) | chosen on `vendor/raylib6` |
 | `vendor/raylib6/rlgl` | raylib's rlgl (brings `vendor/raylib6`) | chosen on `vendor/raylib6` |
 | `vendor/cJSON` | cJSON 1.7.19, built from master past it with four upstream security PRs applied | `static`, `dynamic` (the default) |
 | `vendor/cJSON/utils` | cJSON_Utils: JSON Pointer, Patch, Merge Patch (brings `vendor/cJSON`) | chosen on `vendor/cJSON` |
-| `vendor/pcre2` | PCRE2 10.49, the 8-bit library (UTF-8), with Unicode support and the JIT | `static`, `dynamic` (the default) |
+| `vendor/pcre2` | PCRE2 10.50, the 8-bit library (UTF-8), with Unicode support and the JIT | `static`, `dynamic` (the default) |
 | `vendor/zint` | libzint 2.16.0, the barcode library: its BSD-3 backend, built without PNG output | `static`, `dynamic` (the default) |
 | `vendor/mxml` | Mini-XML 4.0.6, the small XML library, built from master past it for three memory-safety fixes | `static`, `dynamic` (the default) |
-| `vendor/libpq` | libpq from PostgreSQL 19.0, PostgreSQL's client library, with OpenSSL 3.5.9 inside | `static`, `dynamic` (the default) |
-| `vendor/mariadb` | MariaDB Connector/C 3.4.11, the `mysql.h` client API for MySQL and MariaDB servers (OpenSSL 3.5.9 inside on Linux) | `dynamic` (the default; Connector/C is LGPL) |
+| `vendor/libpq` | libpq from PostgreSQL 19.0, PostgreSQL's client library, with OpenSSL 3.5.10 inside | `static`, `dynamic` (the default) |
+| `vendor/mariadb` | MariaDB Connector/C 3.4.12, the `mysql.h` client API for MySQL and MariaDB servers (OpenSSL 3.5.10 inside on Linux) | `dynamic` (the default; Connector/C is LGPL) |
 | `vendor/miniaudio` | miniaudio 0.11.26, audio playback, capture and decoding, with stb_vorbis 1.25 for Ogg Vorbis. On Android, static | `static`, `dynamic` (the default) |
 | `vendor/pl_mpeg` | pl_mpeg (c871f2b, patched): MPEG-1 video, MP2 audio, the MPEG program stream | `static`, `dynamic` (the default) |
 | `vendor/compression/codecs` | the tiko layer over `vendor/compression`: bytes, text, files, `fs.Stream`s and `.zip` archives; the format detected; `std/fs` errors; checksums on | chosen on `vendor/compression` |
 | `vendor/compression` | seven compression libraries in one: zlib 1.4 (deflate, zlib, gzip) with its minizip (.zip), zstd 1.6.0, xz 5.8.4's liblzma, brotli 1.2.1, lz4 1.11.1, bzip2 1.0.8 | `static`, `dynamic` (the default); Android static |
-| `vendor/libssh2` | libssh2 1.11.1, the SSH-2 client library: SFTP, SCP, remote commands, with OpenSSL 3.5.9's libcrypto inside | `static`, `dynamic` (the default) |
-| `vendor/libcurl` | curl 8.23.0's libcurl: files over FTP, FTPS, SFTP and SCP (and HTTP, HTTPS) by URL, with libssh2 1.11.1 and OpenSSL 3.5.9 inside | `static`, `dynamic` (the default) |
+| `vendor/libssh2` | libssh2 1.11.1 with upstream's later security fixes, the SSH-2 client library: SFTP, SCP, remote commands, with OpenSSL 3.5.10's libcrypto inside | `static`, `dynamic` (the default) |
+| `vendor/libcurl` | curl 8.24.0's libcurl: files over FTP, FTPS, SFTP and SCP (and HTTP, HTTPS) by URL, with libssh2 1.11.1 and OpenSSL 3.5.10 inside | `static`, `dynamic` (the default) |
 
 **`vendor/tkControls/<control>`** is tiko source, not a C library: owner-drawn controls on SDL3 for Windows, Linux and macOS, one module each. On macOS they run with Homebrew's SDL3. It links no library of its own (`vendor/SDL3` does) but has runtime files: its fonts, copied beside every program that imports it, and the scintk library for `tkCodeEdit`. `vendor/tkControls/tkCodeEdit` takes `link static`, which puts scintk inside the program. See [tkControls](Category-tkControls).
 
@@ -85,7 +85,7 @@ Every routine, type and constant of the library's C header is callable as the li
 
 **`vendor/miniaudio` is miniaudio's whole C API** -- the engine (`ma_engine`, `ma_sound`), devices with data callbacks (`ma_device`), decoders and encoders -- as [miniaudio's manual](https://miniaud.io/docs/manual/) has it. Its objects are the caller's memory and must not move while they run; a data callback is a `cdecl` sub run on miniaudio's audio thread. It loads each platform's audio backend at run time, so it links no system library on Windows and Linux (CoreAudio's frameworks on macOS). On Android it links static; five of its records differ there from Linux, and the header carries Android's own layouts (`tiko c2t`'s Android passes). See the [miniaudio Tutorial](Miniaudio-Tutorial).
 
-**`vendor/pl_mpeg` plays one format**, MPEG-1 video with MP2 audio in an MPEG program stream: convert anything else with ffmpeg first. Its header is patched (pl_mpeg.h as published does not compile, and has no export macro for a DLL). With `link dynamic` on Windows never give it a `FILE ptr` of the program's: `pl_mpeg.dll` has its own C runtime, and the process ends. See the [pl_mpeg Tutorial](PL-MPEG-Tutorial).
+**`vendor/pl_mpeg` plays one format**, MPEG-1 video with MP2 audio in an MPEG program stream: convert anything else with ffmpeg first. Its header is patched (pl_mpeg.h as published does not compile, has no export macro for a DLL, and reads past its buffers in a damaged file). With `link dynamic` on Windows never give it a `FILE ptr` of the program's: `pl_mpeg.dll` has its own C runtime, and the process ends. See the [pl_mpeg Tutorial](PL-MPEG-Tutorial).
 
 **`vendor/SDL3` declares `SDL_main.h`'s routines but not its `main`**: `SDL_EnterAppMainCallbacks`, `SDL_RunApp` and `SDL_SetMainReady` (and on Windows `SDL_RegisterApp` and `SDL_UnregisterApp`), as C has them with `SDL_MAIN_HANDLED`. A program written with SDL's main callbacks calls `SDL_EnterAppMainCallbacks` itself; see the [SDL3 tutorial](SDL3-Tutorial).
 
