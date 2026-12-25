@@ -31,7 +31,9 @@ private function Gutter( byval n as int32, byval gutterWidth as int32 ) as strin
     return s
 end function
 
-'' THE SOURCE LINE AS A TERMINAL MAY SEE IT. A diagnostic echoes a line of whatever file
+'' TEXT FROM A SOURCE AS A TERMINAL MAY SEE IT: the line shown, the message -- '#print' and
+'' '#error' pass theirs through -- and the path, which an '#include' may have named
+'' (GHSA-j38g-x9c8-5mf3). A diagnostic echoes a line of whatever file
 '' it is about -- an included header someone else wrote -- and an ESC (or a C1 CSI) in it
 '' was written to the terminal raw: an escape sequence a header could use to rewrite what
 '' the user sees (review ROB-05). A C0 or C1 control or DEL is shown as '?', one cell, as
@@ -128,17 +130,18 @@ function Diagnostic_ _
     dim as string sevTinted = Tint( useColor, SeverityColor( d.sev ), sevName )
     dim as string idName = Tko.DiagIdName( d.id )
     dim as string outp = ""
+    dim as string text_ = SafeLine_( d.text )
 
     if d.hasLocation then
         dim as Tko.DecodedLoc loc = src.Decode( d.range.first )
-        dim as string path = src.ShownPathOf( loc )
+        dim as string path = SafeLine_( src.ShownPathOf( loc ) )
         if fmt = Tko.DIAGFMT_GNU then
             outp += path & ":" & loc.lineNo & ":" & loc.column & ": " & _
-                    sevTinted & ": " & Tint( useColor, ANSI_BOLD, d.text ) & _
+                    sevTinted & ": " & Tint( useColor, ANSI_BOLD, text_ ) & _
                     " [" & idName & "]"
         else
             outp += path & "(" & loc.lineNo & "," & loc.column & "): " & _
-                    sevTinted & " " & idName & ": " & Tint( useColor, ANSI_BOLD, d.text )
+                    sevTinted & " " & idName & ": " & Tint( useColor, ANSI_BOLD, text_ )
         end if
         outp += chr( 10 )
         dim as string snip = Snippet( src, d.range, useColor, SeverityColor( d.sev ) )
@@ -147,29 +150,30 @@ function Diagnostic_ _
         '' No location: driver-level messages. Prefix with the tool name so the line
         '' is still self-identifying in a build log.
         if fmt = Tko.DIAGFMT_GNU then
-            outp += "tiko-lang: " & sevTinted & ": " & d.text & " [" & idName & "]" & chr( 10 )
+            outp += "tiko-lang: " & sevTinted & ": " & text_ & " [" & idName & "]" & chr( 10 )
         else
-            outp += "tiko-lang: " & sevTinted & " " & idName & ": " & d.text & chr( 10 )
+            outp += "tiko-lang: " & sevTinted & " " & idName & ": " & text_ & chr( 10 )
         end if
     end if
 
     for each n as Tko.DiagNote in d.notes
+        dim as string ntext = SafeLine_( n.text )
         dim as string noteTint = Tint( useColor, ANSI_CYAN, "note" )
         dim as boolean noteHasLoc = (n.range.first <> Tko.LOC_NONE)
         if noteHasLoc then
             dim as Tko.DecodedLoc nl = src.Decode( n.range.first )
-            dim as string npath = src.ShownPathOf( nl )
+            dim as string npath = SafeLine_( src.ShownPathOf( nl ) )
             if fmt = Tko.DIAGFMT_GNU then
                 outp += npath & ":" & nl.lineNo & ":" & nl.column & ": " & _
-                        noteTint & ": " & n.text & chr( 10 )
+                        noteTint & ": " & ntext & chr( 10 )
             else
                 outp += npath & "(" & nl.lineNo & "," & nl.column & "): " & _
-                        noteTint & ": " & n.text & chr( 10 )
+                        noteTint & ": " & ntext & chr( 10 )
             end if
             dim as string nsnip = Snippet( src, n.range, useColor, ANSI_CYAN )
             if len( nsnip ) > 0 then outp += nsnip + chr( 10 )
         else
-            outp += "  " & noteTint & ": " & n.text & chr( 10 )
+            outp += "  " & noteTint & ": " & ntext & chr( 10 )
         end if
     next
 

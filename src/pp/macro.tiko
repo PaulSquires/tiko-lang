@@ -535,9 +535,11 @@ private function PpReadArgs _
                     e.stopped = true
                     return false
                 end if
-                if eager then e.argNest += 1
+                dim as int32 held = args.flat.Count
+                if eager then e.argNest += 1 : e.argHeld += held
                 dim as boolean expanded = eager andalso PpExpand( e, em, t )
-                if eager then e.argNest -= 1
+                if eager then e.argNest -= 1 : e.argHeld -= held
+                if e.stopped then return false
                 if expanded then
                     if pendSet = false then
                         pendSet = true
@@ -557,6 +559,7 @@ private function PpReadArgs _
             first = args.flat.Count
             started = true
         end if
+        if OverVolume_( e, e.argHeld + args.flat.Count, t.loc ) then return false   '' 'F( M29 )', M29 doubling 29 times
         args.flat.Push( t )
         count += 1
         Advance( e )
@@ -1341,6 +1344,7 @@ private sub PpSubstitute _
                 pieceAt = outv.Count
                 if ai < args.firsts.Count then
                     dim as int32 first = args.firsts[ai]
+                    if OverVolume_( e, outv.Count + args.counts[ai], useLoc ) then return
                     for j as int32 = 0 to args.counts[ai] - 1
                         dim as Token at = args.flat[first + j]
                         at.flags or= TF_FROM_MACRO
