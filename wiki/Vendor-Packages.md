@@ -189,6 +189,7 @@ A public header is read twice: once in the module, and again in every program th
 | `TKO0157` | two imports of one module with different link modes |
 | `TKO0158` | a module linked dynamically beside a static one its library is built on, such as `vendor/SDL3/mixer` with a static `vendor/SDL3` |
 | `TKO0171` | the dynamic library, or a runtime file, could not be copied beside the output |
+| `TKO1438` | the dynamic library names itself with a path, so it is not copied: the name must be a plain file name |
 | `TKO0176` | a file a module's `runtime` lists is not there |
 | `TKO0369` | `public #include` outside a module file |
 | `TKO0370` | a macro a public header consulted differs between the module and the importer |

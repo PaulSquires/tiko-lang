@@ -1,0 +1,16 @@
+'' A LIBRARY WHOSE OWN NAME IS A PATH (GHSA-3gpj-9q6j-fr87): the build copies a linked DLL beside
+'' the program under the name in its export directory, and badlib's is '..\outside_output.dll'. The
+'' link takes it; the copy went one directory above the output. It is TKO1438 and copies nothing.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=build/.vlbad/pkg
+'' ENV: TIKO_MODCACHE=build/.vlbad/mc
+'' CLEAN: build/.vlbad
+'' COPY: tests/modules/src/vlink/pkg => build/.vlbad/pkg
+'' COPY: tests/modules/src/vlink/badlib/dotdot_windows_x86_64.dll => build/.vlbad/pkg/vendor/alpha/lib/alpha_windows_x86_64.dll
+'' WRITE: build/.vlbad/out/keep.txt :: x
+'' ARGS: -target windows-x86_64 tests/modules/src/vlink/app/dynamic.tiko -o build/.vlbad/out/dynamic.exe
+'' EXPECT-EXIT: 5
+'' EXPECT-OUT: error TKO1438
+'' EXPECT-OUT: the name it gives itself, '..\outside_output.dll', is not a file name
+'' EXPECT-NO-FILE: build/.vlbad/outside_output.dll
