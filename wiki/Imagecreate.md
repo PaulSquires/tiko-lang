@@ -30,7 +30,7 @@ Both procedures allocate memory for an image of the specified `width` and `heigh
 
 ## Return Value
 
-If the image could not be created, NULL (`0`) is returned, otherwise, the address of the image is returned. `ImageCreate` must be called after graphic mode initialization, else it returns `0`.
+If the image could not be created, or would take 2 GB or more, NULL (`0`) is returned, otherwise, the address of the image is returned. `ImageCreate` must be called after graphic mode initialization, else it returns `0`.
 
  Consequently, in case of [`Shared`](Shared) variable declaration, `ImageCreate` cannot be used as integrated initializer, even inside an [`Udt`](Type-Udt) (in member field or constructor), because the initialization value (of shared variable) is set at the start of the program before any user code is run. The image allocation call must be in a separated executable instruction, and after the graphic mode initialization.
 

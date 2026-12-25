@@ -51,6 +51,31 @@ type FB_DTORMULT as sub cdecl ( byval a as FBARRAY ptr, byval dtor as FB_DEFCTOR
 '' doclear's third state. See the header.
 const DOCLEAR_SPACE = 32
 
+'' THE BYTES THE ARRAY NEEDS, or false when that number does not fit in an integer. fbc
+'' multiplies unchecked: bounds from a file header can wrap to a small block, whose
+'' descriptor then claims the full bounds, so that not even -exx sees the writes behind
+'' it. 'elements' is left alone on a false.
+private function hArrayBytes_ _
+	( byval dimensions as uinteger, byval lbTB as integer ptr, byval ubTB as integer ptr, _
+	  byval element_len as uinteger, byref elements as uinteger, byref bytes as uinteger ) as boolean
+
+	'' A signed limit: pointers into the block are subtracted from each other.
+	const LIMIT_ as uinteger = cuint( -1 ) shr 1
+	dim as uinteger total = 1, i = 0
+	while( i < dimensions )
+		'' ubTB >= lbTB was checked, so a count of 0 is the full range, wrapped.
+		dim as uinteger count_ = (cuint( ubTB[i] ) - cuint( lbTB[i] )) + 1
+		if( count_ = 0 ) then return false
+		if( total > LIMIT_ \ count_ ) then return false
+		total *= count_
+		i += 1
+	wend
+	if( (element_len <> 0) andalso (total > LIMIT_ \ element_len) ) then return false
+	elements = total
+	bytes = total * element_len
+	return true
+end function
+
 extern "rtlib"
 	declare function tkrt_ErrorSetNum alias "fb_ErrorSetNum" ( byval e as int32 ) as int32
 	declare function tkrt_ArrayLen alias "fb_ArrayLen" ( byval a as FBARRAY ptr ) as uinteger
@@ -62,8 +87,6 @@ end extern
 
 extern "c"   '' NON-FBCALL: the calc helpers and the dtor loops are declared
              '' plainly in fb_array.h and are undecorated in fbc's win32 archive.
-	declare function tkrt_CalcElements alias "fb_hArrayCalcElements" _
-		( byval dimensions as uinteger, byval lbTB as integer ptr, byval ubTB as integer ptr ) as uinteger
 	declare function tkrt_CalcDiff alias "fb_hArrayCalcDiff" _
 		( byval dimensions as uinteger, byval lbTB as integer ptr, byval ubTB as integer ptr ) as integer
 	declare sub tkrt_ArrayDtorObj alias "fb_hArrayDtorObj" _
@@ -128,15 +151,16 @@ function tkort_ArrayAlloc alias "fb_hArrayAlloc" _
 		dim_ += 1
 	next
 
-	elements = tkrt_CalcElements( dimensions, @lbTB(0), @ubTB(0) )
+	if( hArrayBytes_( dimensions, @lbTB(0), @ubTB(0), element_len, elements, size_ ) = false ) then
+		return tkrt_ErrorSetNum( FB_RTERROR_OUTOFMEM )
+	end if
 	diff = tkrt_CalcDiff( dimensions, @lbTB(0), @ubTB(0) ) * element_len
-	size_ = elements * element_len
 
 	'' Three allocation shapes for doclear's three states, and none of them
 	'' clears when a ctor will run.
 	if( (doclear = DOCLEAR_SPACE) andalso (ctor = nullptr) ) then
 		a->base_ptr = malloc( size_ )
-		memset( a->base_ptr, DOCLEAR_SPACE, size_ )
+		if( a->base_ptr <> nullptr ) then memset( a->base_ptr, DOCLEAR_SPACE, size_ )
 	elseif( (doclear <> 0) andalso (ctor = nullptr) ) then
 		a->base_ptr = calloc( size_, 1 )
 	else
@@ -200,9 +224,10 @@ function tkort_ArrayRealloc alias "fb_hArrayRealloc" _
 		end if
 	next
 
-	elements = tkrt_CalcElements( dimensions, @lbTB(0), @ubTB(0) )
+	if( hArrayBytes_( dimensions, @lbTB(0), @ubTB(0), element_len, elements, size_ ) = false ) then
+		return tkrt_ErrorSetNum( FB_RTERROR_OUTOFMEM )
+	end if
 	diff = tkrt_CalcDiff( dimensions, @lbTB(0), @ubTB(0) ) * element_len
-	size_ = elements * element_len
 
 	'' SHRINKING: destroy what is about to be freed, BEFORE the realloc. The
 	'' comparison is in ELEMENTS, not bytes, because keep_idx is an index.

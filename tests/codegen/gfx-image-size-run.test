@@ -1,0 +1,13 @@
+'' RUN: IMAGECREATE returns 0 for a size its 32-bit pitch or total cannot hold. The pitch wrapped:
+'' an image &h40000001 pixels wide was given 16 bytes and kept the full width.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-image-size.bas -o tests/codegen/gfximagesize.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfximagesize.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: wrapping pitch -1
+'' EXPECT-RUN-OUT: wrapping total -1
+'' EXPECT-RUN-OUT: one byte a pixel -1
+'' EXPECT-RUN-OUT: an ordinary one -1
