@@ -209,15 +209,11 @@ function LowerExprIn_ _
             isInputExpr = (iop = Tko.KW_INPUT) orelse (iop = Tko.KW_WINPUT)
         end if
         if isInputExpr then
-            dim as MirValue nv = LowerExpr( c, isp->a )
-            if nv.kind = cast( uint8, MV_NONE ) then return v
-            nv = Coerce( c, nv, MT_I64, false )
+            dim as MirValue nv = LowerNumArg_( c, isp->a, MT_I64 )
             if nv.kind = cast( uint8, MV_NONE ) then return v
             dim as MirValue fv
             if isp->b <> Tko.NODE_NONE then
-                fv = LowerExpr( c, isp->b )
-                if fv.kind = cast( uint8, MV_NONE ) then return v
-                fv = Coerce( c, fv, MT_I32, false )
+                fv = LowerNumArg_( c, isp->b, MT_I32 )
             else
                 fv = ConstInt( c, 0, MT_I32 )
             end if
@@ -753,7 +749,12 @@ function LowerExprIn_ _
         dim as MirValue x : dim as Tko.TypeId xt = c.info->TypeOf_( up->operand )
         if UserCastToNum_( c, up->operand, x ) = false then
             '' A 'byref as zstring' cast: its first character. Not under 'any', INSTRREV's: the text.
-            if (up->op <> cast( uint16, Tko.KW_ANY )) andalso UserCastCharRef_( c, up->operand, x ) then xt = c.types->Builtin( Tko.TY_LONG ) else x = LowerExpr( c, up->operand )
+            dim as boolean asChar = (up->op <> cast( uint16, Tko.KW_ANY ))
+            if asChar then
+                asChar = UserCastCharRef_( c, up->operand, x )
+                if (asChar = false) andalso (CharLvalueTy_( c, up->operand ) = MT_VOID) then asChar = CharArg_( c, up->operand, x )   '' '-r', r a 'byref as zstring'
+            end if
+            if asChar then xt = c.types->Builtin( Tko.TY_LONG ) else x = LowerExpr( c, up->operand )
         end if
         if x.kind = cast( uint8, MV_NONE ) then return v
         '' ...AND ONE CAST TO BOOLEAN IS A BOOLEAN OPERAND: 'not b' is false over a true one.
@@ -931,6 +932,14 @@ function LowerExprIn_ _
             if NumericTerm_( c, bp->rhs ) andalso IsUdtValue_( c, bp->lhs ) andalso (UserCastNumOverload_( c, c.types->Unqualify( c.info->TypeOf_( bp->lhs ) ) ) <> Tko.SYMBOL_NONE) then cmpStr = false
             if NumericTerm_( c, bp->lhs ) andalso IsUdtValue_( c, bp->rhs ) andalso (UserCastNumOverload_( c, c.types->Unqualify( c.info->TypeOf_( bp->rhs ) ) ) <> Tko.SYMBOL_NONE) then cmpStr = false
         end if
+        '' A NAME CAN BE THAT CHARACTER: 'r = 65', 'r + 1' over a 'byref as zstring'. Beside an object, too,
+        '' '*zp * u' is worked out on the character and the object's number.
+        dim as Tko.TypeId lChT = CharType_( c, bp->lhs ), rChT = CharType_( c, bp->rhs )
+        if cmpStr then
+            if (lChT <> Tko.TYPE_NONE) andalso NumericTerm_( c, bp->rhs ) then cmpStr = false
+            if (rChT <> Tko.TYPE_NONE) andalso NumericTerm_( c, bp->lhs ) then cmpStr = false
+            if ((lChT <> Tko.TYPE_NONE) orelse (rChT <> Tko.TYPE_NONE)) andalso (IsCmpTk_( tk ) = false) andalso (mt <> MT_AGG) andalso (mt <> MT_VOID) andalso (mt <> MT_PTR) then cmpStr = false
+        end if
         if cmpStr then
             dim as MirValue sc = LowerStrCompare( c, id, bp, tk )
             if sc.kind <> cast( uint8, MV_NONE ) then return sc
@@ -966,8 +975,8 @@ function LowerExprIn_ _
         dim as boolean lCast = false, rCast = false
         dim as boolean ptrLess = (tk = Tko.TK_MINUS) andalso (c.types->Kind( ft ) <> Tko.TK_POINTER) andalso (PtrArithElem_( c, c.info->TypeOf_( bp->lhs ) ) + PtrArithElem_( c, c.info->TypeOf_( bp->rhs ) ) > 0)
         if ptrLess = false then
-            lCast = UserCastToNum_( c, bp->lhs, l, c.info->TypeOf_( bp->rhs ) )
-            rCast = UserCastToNum_( c, bp->rhs, r, c.info->TypeOf_( bp->lhs ) )
+            lCast = UserCastToNum_( c, bp->lhs, l, iif( rChT <> Tko.TYPE_NONE, rChT, c.info->TypeOf_( bp->rhs ) ) )
+            rCast = UserCastToNum_( c, bp->rhs, r, iif( lChT <> Tko.TYPE_NONE, lChT, c.info->TypeOf_( bp->lhs ) ) )
         end if
         '' ...AND A UDT AGAINST A POINTER compares by its POINTER cast, the one fbc picks for that
         '' pointer (PtrCastPick): measured on fbc-modern 1.20, 2026-11-13, over [long ptr, double
@@ -998,8 +1007,13 @@ function LowerExprIn_ _
             if udtOperand then return v
         end if
 
-        if lCast = false then l = LowerExpr( c, bp->lhs )
-        if rCast = false then r = LowerExpr( c, bp->rhs )
+        '' A name's character is read here, as a LONG; '*zp' and 'zp[ i ]' read their own.
+        dim as boolean lName = (lCast = false) andalso (lChT <> Tko.TYPE_NONE) andalso (CharLvalueTy_( c, bp->lhs ) = MT_VOID)
+        dim as boolean rName = (rCast = false) andalso (rChT <> Tko.TYPE_NONE) andalso (CharLvalueTy_( c, bp->rhs ) = MT_VOID)
+        if lName then lName = CharArg_( c, bp->lhs, l )
+        if (lCast = false) andalso (lName = false) then l = LowerExpr( c, bp->lhs )
+        if rName then rName = CharArg_( c, bp->rhs, r )
+        if (rCast = false) andalso (rName = false) then r = LowerExpr( c, bp->rhs )
         if (l.kind = cast( uint8, MV_NONE )) orelse (r.kind = cast( uint8, MV_NONE )) then
             return v
         end if
@@ -1030,6 +1044,8 @@ function LowerExprIn_ _
         dim as Tko.TypeId rt = iif( rCast, InitSourceType_( c, bp->rhs ), c.info->TypeOf_( bp->rhs ) )
         if lPtrT <> Tko.TYPE_NONE then lt = lPtrT
         if rPtrT <> Tko.TYPE_NONE then rt = rPtrT
+        if lName then lt = c.types->Builtin( Tko.TY_LONG )
+        if rName then rt = c.types->Builtin( Tko.TY_LONG )
         '' A UDT SIDE CAST TO BOOLEAN IS A BOOLEAN OPERAND, so the boolean rules below apply to
         '' it: measured, 'b = -1' and 'b = pb' are true and 'b = ubyte 255' false over 'operator
         '' cast( ) as boolean' returning true; typed as the UDT it compared its stored 1.

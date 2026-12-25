@@ -64,6 +64,25 @@ private function DeclKindHere_( byref p as Tko.ParserState ) as int32
     return 1
 end function
 
+'' A TYPE's body and a method's, for '#if defined( m )' (pp/pplocal.tiko).
+private sub EnterTypeBody_( byref p as Tko.ParserState, byref sp as Tko.StmtPayload )
+    if p.stream = nullptr then return
+    dim as string nm, bn
+    if sp.name <> Tko.INTERN_NONE then nm = p.names->Spelling( sp.name )
+    if sp.c <> Tko.NODE_NONE then
+        if p.ast->Kind( sp.c ) = Tko.N_TYPEREF then
+            dim as Tko.StmtPayload ptr bp = p.ast->StmtOf( sp.c )
+            if bp->name <> Tko.INTERN_NONE then bn = p.names->Spelling( bp->name )
+            if bp->ownerName <> 0 then bn = p.names->Spelling( bp->ownerName ) & "." & bn
+        end if
+    end if
+    Tko.PpTypeEnter( *cast( Tko.PpStream ptr, p.stream ), p.nsPath, nm, bn )
+end sub
+
+private sub LeaveTypeBody_( byref p as Tko.ParserState )
+    if p.stream <> nullptr then Tko.PpTypeLeave( *cast( Tko.PpStream ptr, p.stream ) )
+end sub
+
 '' THE NOTE ITSELF -- see the rule above parser/decl.tiko's include of this file. A LOCAL is
 '' noted too now, through the pp's undo log, so it is visible to '#if defined' until its
 '' procedure ends (PpProcEnter) -- measured, 'dim i' then '#if defined( i )' inside a
@@ -71,7 +90,9 @@ end function
 private sub NoteDeclaredName_( byref p as Tko.ParserState, byval nm as Tko.InternId )
     if nm = Tko.INTERN_NONE then return
     if p.stream = nullptr then return
-    if p.aggDepth <> 0 then return
+    if p.aggDepth <> 0 then Tko.PpNoteMember( *cast( Tko.PpStream ptr, p.stream ), nm ) : return
+    '' 'sub T.m( )' and 'dim T.v as long' declare no bare 'm' or 'v' (fbc 1.10.1 and 1.20, 2026-12-25).
+    if p.pos >= 2 then if cast( Tko.TokenKind, p.toks->At( p.pos - 2 ).kind ) = Tko.TK_DOT then return
     if p.procDepth <> 0 then
         Tko.PpNoteLocalDeclared( *cast( Tko.PpStream ptr, p.stream ), nm, DeclKindHere_( p ) )
         return

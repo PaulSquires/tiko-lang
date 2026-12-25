@@ -59,9 +59,8 @@ private function LowerNewArray_ _
     '' THE COUNT, once: it is an expression and may have a side effect -- the corpus
     '' writes 'new ClassUDT[sidefx( )]' precisely to check that it runs once.
     dim as Tko.NodeId cntE = cast( Tko.NodeId, c.ast->ChildSlot( cntAt ) )
-    dim as MirValue cnt0 = LowerExpr( c, cntE )
-    if cnt0.kind = cast( uint8, MV_NONE ) then return false
-    dim as MirValue cnt = CoerceTy( c, cnt0, zt, c.info->TypeOf_( cntE ) )
+    dim as MirValue cnt = LowerNumArg_( c, cntE, zt )
+    if cnt.kind = cast( uint8, MV_NONE ) then return false
 
     '' n * sizeof( T ), folded into calloc's FIRST argument as the scalar form does.
     dim as MirInst mul

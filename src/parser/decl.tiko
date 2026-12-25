@@ -1086,10 +1086,10 @@ private function ParseProc _
     '' See ParserState.procDepth: nothing declared inside a body is told to the
     '' preprocessor, because fbc's 'defined' stops seeing it when the body ends.
     p.procDepth += 1 : dim as boolean outerSL = p.staticLocals : dim as int32 outerCoro = EnterCoro( p, sp.extra ) : p.staticLocals = ((sp.extra and Tko.PF_STATIC_LOCALS) <> 0) : if p.stream <> nullptr then Tko.PpProcEnter( *cast( Tko.PpStream ptr, p.stream ) )
-    if isMember then p.memberDepth += 1
+    if isMember then p.memberDepth += 1 : if p.stream <> nullptr then Tko.PpMethodEnter( *cast( Tko.PpStream ptr, p.stream ), p.nsPath, p.names->Spelling( sp.ownerName ) )
     dim as string outerBodyNs = p.bodyNs : if qualified then p.bodyNs = BodyNsOf( p, sp.ownerName )
     sp.b = Block( p )
-    if isMember then p.memberDepth -= 1 : p.bodyNs = outerBodyNs
+    if isMember then p.memberDepth -= 1 : p.bodyNs = outerBodyNs : LeaveTypeBody_( p )
     p.procDepth -= 1 : p.staticLocals = outerSL : LeaveCoro( p, outerCoro ) : if p.stream <> nullptr then Tko.PpProcLeave( *cast( Tko.PpStream ptr, p.stream ) )
     if inGeneric then
         p.genericDepth -= 1
@@ -1145,7 +1145,7 @@ private function ParseAggregateBody _
     '' The typeref is still on the TYPE node as well, because a later pass wanting the
     '' base type should not have to recognise a field by its name.
     '' A CLASS's base, and any type's 'implements' lines, are body lines read first.
-    dim as Tko.NodeId implList = AggPrologue( p, t, sp )   '' declclass.tiko
+    dim as Tko.NodeId implList = AggPrologue( p, t, sp ) : EnterTypeBody_( p, sp )   '' declclass.tiko, declkind.tiko
     if sp.c <> Tko.NODE_NONE then
         dim as Tko.StmtPayload bp
         bp.name = p.names->GetString( "base" )
@@ -1468,7 +1468,7 @@ private function ParseAggregateBody _
     '' THE DECREMENT USED TO SIT AFTER THE RETURN, so aggDepth only ever grew: once one
     '' TYPE had been seen anywhere in the unit, a bare anonymous 'union' at module level
     '' was accepted for the rest of the file rather than being the error fbc calls it.
-    p.aggDepth -= 1
+    p.aggDepth -= 1 : LeaveTypeBody_( p )
     return n
 end function
 

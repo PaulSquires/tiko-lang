@@ -485,7 +485,13 @@ function LowerStrNumCallB_ _
         '' returns false, which is the decline there was before.
         if v0str = false then
             if c.types->Kind( c.types->Unqualify( v0t ) ) = Tko.TK_UDT then
-                v0str = true
+                '' ...but the CVx read the NUMBER it casts to: 'cvl( u )' is 'fb_CVLFROMS( u.cast( ) )'.
+                select case vr
+                case RTL_CVLONGINT, RTL_CVL, RTL_CVD, RTL_CVS
+                    v0str = (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, c.types->Unqualify( v0t ), Tko.TYPE_NONE ) = Tko.SYMBOL_NONE)
+                case else
+                    v0str = true
+                end select
             end if
         end if
         if (v0str = false) andalso (v0t <> Tko.TYPE_NONE) then
@@ -498,9 +504,15 @@ function LowerStrNumCallB_ _
             case RTL_CVS       : fr = RTL_CVS_FROM_L       : want = MT_I32
             end select
             if fr = RTL_NONE then return false
-            dim as MirValue nv = LowerExpr( c, v0 )
+            dim as MirValue nv
+            if c.types->Kind( c.types->Unqualify( v0t ) ) = Tko.TK_UDT then
+                nv = LowerNumArg_( c, v0, want )
+            else
+                nv = LowerExpr( c, v0 )
+                if nv.kind = cast( uint8, MV_NONE ) then return false
+                nv = CoerceTy( c, nv, want, v0t)
+            end if
             if nv.kind = cast( uint8, MV_NONE ) then return false
-            nv = CoerceTy( c, nv, want, v0t)
             dim as containers.Array( of uint32 ) fa
             fa.Push( cast( uint32, nv.kind ) ) : fa.Push( cast( uint32, nv.id ) )
             outv = EmitRtl( c, fr, fa )
@@ -1137,7 +1149,7 @@ end function
 function LowerNumArg_ _
     ( byref c as Ctx, byval e as Tko.NodeId, byval mt as MirType, byval bitDst as Tko.TypeId = Tko.TYPE_NONE ) as MirValue
     dim as MirValue v
-    dim as Tko.TypeId t = c.types->Unqualify( c.info->TypeOf_( e ) )
+    dim as Tko.TypeId t = c.types->Unqualify( ThisCastValueType_( c, e ) )      '' 'this' is its object
     if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
     if c.types->Kind( t ) = Tko.TK_UDT then
         dim as Tko.TypeId want = c.types->Builtin( iif( IsFloatTy( mt ), Tko.TY_DOUBLE, Tko.TY_INTEGER ) )   '' the number it meets

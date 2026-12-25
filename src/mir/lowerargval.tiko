@@ -36,12 +36,60 @@ function UdtNumRest_( byref c as Ctx, byval e as Tko.NodeId, byval mt as MirType
     return CoerceTy( c, v, mt, c.types->Builtin( Tko.TY_LONG ) )
 end function
 
+'' '*zp', 'zp[0]' AND A 'byref as zstring' WHERE A NUMBER IS READ: the character's code, as a LONG.
+'' False, emitting nothing, for everything else.
+function CharArg_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( t ) <> Tko.TK_BUILTIN then return false
+    dim as MirType ct = MT_I8
+    dim as Tko.BuiltinType st = Tko.TY_UBYTE
+    select case c.types->BuiltinOf( t )
+    case Tko.TY_ZSTRING
+    case Tko.TY_WSTRING
+        ct = iif( c.types->target.wcharBytes = 4, MT_I32, MT_I16 )
+        st = iif( ct = MT_I32, Tko.TY_ULONG, Tko.TY_USHORT )
+    case else : return false
+    end select
+    dim as MirValue a = LowerAddr( c, Unparen_( c, e ) )
+    if a.kind = cast( uint8, MV_NONE ) then return false
+    dim as MirValue v = LowerExprLoad( c, a, ct )
+    if v.kind = cast( uint8, MV_NONE ) then return false
+    outv = CoerceTy( c, v, MT_I32, c.types->Builtin( st ) )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' That character's own type, unsigned: 'ubyte', or 'ushort' for a wide one ('ulong' on Linux). TYPE_NONE
+'' for everything else.
+function CharType_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.TypeId
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if t = Tko.TYPE_NONE then return t
+    if c.types->Kind( t ) <> Tko.TK_BUILTIN then return Tko.TYPE_NONE
+    select case c.types->BuiltinOf( t )
+    case Tko.TY_ZSTRING : return c.types->Builtin( Tko.TY_UBYTE )
+    case Tko.TY_WSTRING : return c.types->Builtin( iif( c.types->target.wcharBytes = 4, Tko.TY_ULONG, Tko.TY_USHORT ) )
+    end select
+    return Tko.TYPE_NONE
+end function
+
 '' The address of 'e', or of a temporary holding it.
 function AddrOrTemp_( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
-    dim as MirValue a = LowerAddr( c, e )
-    if a.kind <> cast( uint8, MV_NONE ) then return a
+    dim as MirValue a
     dim as Tko.TypeId t = ArgType_( c, e )
     if t = Tko.TYPE_NONE then return a
+    if c.types->Kind( t ) = Tko.TK_UDT then      '' its number: 'dir( u )' leaves u as it was
+        dim as MirValue uv = LowerNumArg_( c, e, MT_I64 )
+        if uv.kind = cast( uint8, MV_NONE ) then return a
+        dim as int32 us = NewTempLocal( c, MT_I64, 8 )
+        if us < 0 then return a
+        a.kind = cast( uint8, MV_LOCAL )
+        a.ty = cast( uint8, MT_PTR )
+        a.id = us
+        StoreThrough( c, a, uv )
+        return a
+    end if
+    a = LowerAddr( c, e )
+    if a.kind <> cast( uint8, MV_NONE ) then return a
     dim as MirType mt = LowerType( t, *c.types )
     if (mt = MT_VOID) orelse (mt = MT_AGG) then return a
     dim as MirValue v = LowerExpr( c, e )
@@ -85,11 +133,44 @@ function IsNumberArg_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
     return false
 end function
 
+'' Has 'udt' a cast to a text itself, not to a pointer to one?
+function TextCast_( byref c as Ctx, byval udt as Tko.TypeId ) as boolean
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( UdtMemberNamed_( c, udt, "cast" ) )
+    for guard as int32 = 0 to 63
+        if s = nullptr then exit for
+        dim as Tko.TypeId rt = c.types->Unqualify( s->type_ )
+        if c.types->Kind( rt ) = Tko.TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
+        if IsStringType( c, rt ) orelse IsUStringType( c, rt ) orelse IsWideString_( c, rt ) then return true
+        if c.types->Kind( rt ) = Tko.TK_BUILTIN then if c.types->BuiltinOf( rt ) = Tko.TY_ZSTRING then return true
+        s = c.syms->SymbolAt( s->nextOverload )
+    next
+    return false
+end function
+
+'' A record's cast to a text, as a descriptor of its own: 'dir( u )'.
+function UdtTextArg_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( t ) <> Tko.TK_UDT then return false
+    if TextCast_( c, t ) = false then return false
+    dim as Tko.TypeId st = c.types->Builtin( Tko.TY_STRING )
+    dim as int32 slot = -1
+    if ByvalStrTemp_( c, e, st, outv, slot ) = false then return false
+    if slot >= 0 then c.f->locals[slot].frontendType = st : c.strTemps.Push( cast( uint32, slot ) )
+    return true
+end function
+
 '' A POINTER WHERE THE C LIBRARY READS TEXT -- NAME's two paths, ENCODING's name -- goes as it is:
 '' measured, 'name zp, "a"' is 'rename( (char*)ZP$0, "a" )'. False, emitting nothing, for the rest.
 function PtrArgValue_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
     dim as Tko.TypeId t = ArgType_( c, e )
-    if (t = Tko.TYPE_NONE) orelse (c.types->Kind( t ) <> Tko.TK_POINTER) then return false
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( t ) = Tko.TK_UDT then      '' a cast to a pointer, and to no text: 'name u, "a"'
+        if Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, t, Tko.TYPE_NONE ) = Tko.SYMBOL_NONE then return false
+        if TextCast_( c, t ) then return false
+        return UserCastToPtr_( c, e, outv )
+    end if
+    if c.types->Kind( t ) <> Tko.TK_POINTER then return false
     outv = LowerExpr( c, e )
     return (outv.kind <> cast( uint8, MV_NONE ))
 end function

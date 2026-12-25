@@ -265,6 +265,14 @@ namespace Tko.Check
     declare function PtrCastPick _
         ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
           byval udt as Tko.TypeId, byval want as Tko.TypeId ) as Tko.SymbolId
+    '' A 'byref r as zstring' bound to a 'zstring * N', read as its first character: charalias.tiko.
+    declare function AliasOperandType _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval op as Tko.TokenKind, _
+          byval n as Tko.NodeId, byval t as Tko.TypeId, byval other as Tko.TypeId ) as Tko.TypeId
+    declare function AliasAsChar _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+          byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as Tko.TypeId
     declare function NumericCastPick _
         ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
           byval udt as Tko.TypeId, byval want as Tko.TypeId ) as Tko.SymbolId

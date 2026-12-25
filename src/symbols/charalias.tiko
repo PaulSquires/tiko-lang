@@ -1,0 +1,74 @@
+'' charalias.tiko -- 'dim byref r as zstring = z', z a 'zstring * N', READ AS A CHARACTER.
+''
+'' tiko gives the uses of such a name the '* N' type, so a store through it is cut to fit (fbc #514,
+'' udtstrtype.tiko's SizedStrAliasType_). fbc's own is a bare zstring.
+'' Its own unit (build/sources.txt), namespace Tko.Check, declared in check.ti.
+
+#import "std/containers"
+#include once "symbols/check.ti"
+
+namespace Tko.Check
+
+'' ...BUT BESIDE A NUMBER IT IS ITS FIRST CHARACTER, as any 'byref as zstring' is: 'r = 67', 'r += 5',
+'' 'l = r', 'r + 1', 'if r then' (fbc 1.10.1 and 1.20, 2026-12-25). 'n' is retyped and its type
+'' returned; TYPE_NONE when it is no such name.
+function AliasAsChar _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as Tko.TypeId
+    dim as Tko.NodeId outer = n
+    for guard as int32 = 0 to 15
+        if n = Tko.NODE_NONE then return Tko.TYPE_NONE
+        if ast.Kind( n ) <> Tko.N_PAREN then exit for
+        dim as Tko.ListPayload ptr lp = ast.ListOf( n )
+        if lp->count <> 1 then return Tko.TYPE_NONE
+        n = cast( Tko.NodeId, ast.ChildSlot( lp->first ) )
+    next
+    if ast.Kind( n ) <> Tko.N_IDENT then return Tko.TYPE_NONE
+    dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
+    if s = nullptr then return Tko.TYPE_NONE
+    if (s->kind <> cast( uint8, Tko.SYM_VARIABLE )) orelse ((s->flags and Tko.SYMF_BYREF) = 0) then return Tko.TYPE_NONE
+    dim as Tko.TypeId t = types.Unqualify( s->type_ )
+    if t = Tko.TYPE_NONE then return Tko.TYPE_NONE
+    if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    if types.Kind( t ) <> Tko.TK_BUILTIN then return Tko.TYPE_NONE
+    if (types.BuiltinOf( t ) <> Tko.TY_ZSTRING) andalso (types.BuiltinOf( t ) <> Tko.TY_WSTRING) then return Tko.TYPE_NONE
+    '' ...and the brackets round it, '( r ) + 1'.
+    while outer <> n
+        info.SetType( outer, t )
+        outer = cast( Tko.NodeId, ast.ChildSlot( ast.ListOf( outer )->first ) )
+    wend
+    info.SetType( n, t )
+    return t
+end function
+
+'' Is 't' a number, where a character beside it is one too?
+private function NumberBeside_( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval t as Tko.TypeId ) as boolean
+    if t = Tko.TYPE_NONE then return false
+    t = types.Unqualify( t )
+    if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    if types.Kind( t ) = Tko.TK_ENUM then return true
+    if types.Kind( t ) = Tko.TK_UDT then                              '' an object giving a number and no text
+        return (NumericCastPick( syms, types, names, t, Tko.TYPE_NONE ) <> Tko.SYMBOL_NONE) andalso (UdtHasStrCast( syms, types, names, t ) = false)
+    end if
+    if types.Kind( t ) <> Tko.TK_BUILTIN then return false
+    select case types.BuiltinOf( t )
+    case Tko.TY_BYTE, Tko.TY_UBYTE, Tko.TY_SHORT, Tko.TY_USHORT, Tko.TY_LONG, Tko.TY_ULONG, Tko.TY_INTEGER, _
+         Tko.TY_UINTEGER, Tko.TY_LONGINT, Tko.TY_ULONGINT, Tko.TY_SINGLE, Tko.TY_DOUBLE, Tko.TY_BOOLEAN
+        return true
+    end select
+    return false
+end function
+
+'' The type of the operand 'n' of the operator 'op', typed 't', beside one of type 'other'.
+function AliasOperandType _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval op as Tko.TokenKind, _
+      byval n as Tko.NodeId, byval t as Tko.TypeId, byval other as Tko.TypeId ) as Tko.TypeId
+    if (t = Tko.TYPE_NONE) orelse (op = Tko.TK_AMP) then return t
+    if types.Kind( types.Unqualify( t ) ) <> Tko.TK_ARRAY then return t
+    if NumberBeside_( syms, types, names, other ) = false then return t
+    dim as Tko.TypeId a = AliasAsChar( ast, syms, types, info, n )
+    return iif( a <> Tko.TYPE_NONE, a, t )
+end function
+
+end namespace

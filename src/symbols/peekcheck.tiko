@@ -133,6 +133,8 @@ sub CheckPeekUse_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
         if sp->count = 3 then
             pt = PokeScalar_( c, c.ast->ChildAt( sp->first, 0 ) )
             CheckPeekAddr_( c, c.ast->ChildAt( sp->first, 1 ) )
+        else
+            CheckPeekAddr_( c, c.ast->ChildAt( sp->first, 0 ) )
         end if
         JudgeScalarValue_( c, pt, c.ast->ChildAt( sp->first, sp->count - 1 ) )
     case N_NEW

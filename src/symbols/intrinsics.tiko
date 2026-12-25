@@ -337,6 +337,13 @@ private function ArgBuiltin_ _
     return Tko.TY_NONE
 end function
 
+'' 'mki( u )', u casting to a number: untyped, 'print len( mki( u ) )' was not compiled.
+private function MkArg_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( t ) <> Tko.TK_UDT then return false
+    return (NumericCastPick( *c.syms, *c.types, *c.names, t, Tko.TYPE_NONE ) <> Tko.SYMBOL_NONE)
+end function
+
 private function ExprIntrinsicType_ _
     ( byref c as Ctx, byref nm as string, byval cp as Tko.ListPayload ptr ) as Tko.TypeId
 
@@ -358,6 +365,8 @@ private function ExprIntrinsicType_ _
             ab = c.types->BuiltinOf( fs )
         elseif c.types->Kind( a0 ) = Tko.TK_BUILTIN then
             ab = c.types->BuiltinOf( a0 )
+            '' '*zp', 'zp[0]': the maths family reads the one character, 'sqr( zp[0] )' over "3" is 7.14.
+            if ((ab = Tko.TY_ZSTRING) orelse (ab = Tko.TY_WSTRING)) andalso (instr( " sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac ", " " & nm & " " ) > 0) then ab = Tko.TY_UBYTE
         else
             '' A UDT THAT CASTS TO A STRING IS THAT STRING, for the WHOLE family and
             '' not only for STR. Measured, over a type declaring
@@ -578,14 +587,14 @@ private function ExprIntrinsicType_ _
         '' folded row is a divergence check-intrin reports rather than one this hides.
         return c.types->ArrayOf( c.types->Builtin( Tko.TY_WSTRING ), 1, 1 )
     case "chr", "mki", "mkl", "mks", "mkd", "mkshort", "mklongint"
-        if isNum = false then return Tko.TYPE_NONE
+        if isNum = false then if (nm = "chr") orelse (MkArg_( c, a0 ) = false) then return Tko.TYPE_NONE
         return c.types->Builtin( Tko.TY_STRING )
     '' THE CVx FAMILY TAKES A NUMBER TOO. 'cvi( 1.58e40 )' reinterprets a DOUBLE'S
     '' BITS rather than a string's bytes -- fbc has a separate entry point for each
     '' pairing -- and requiring a string here typed every one of them as nothing, so
     '' the declaration they initialise had no value to store.
     case "cvi", "cvl", "cvs", "cvd", "cvshort", "cvlongint"
-        if (isStr orelse isNum) = false then return Tko.TYPE_NONE
+        if (isStr orelse isNum orelse MkArg_( c, a0 )) = false then return Tko.TYPE_NONE
         select case nm
         case "cvi"       : return c.types->Builtin( Tko.TY_INTEGER )
         case "cvl"       : return c.types->Builtin( Tko.TY_LONG )

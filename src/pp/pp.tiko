@@ -159,6 +159,10 @@ type PpEngine
     as StrVec                 typeNs
     as string                 usingIn
     as string                 curNs
+    '' '#if defined( m )' inside a TYPE and its methods: pplocal.tiko.
+    as containers.Array( of string ) memKeys
+    as containers.Array( of int32 )  memBase, memStack
+    as containers.Set( of string )   memNames
     as containers.Array( of any ptr ) lexed         '' Lex.Result ptr, one per FileId
     '' WHERE THE LITERALS AND THE LEXED FILES ACTUALLY LIVE -- this engine's own, or
     '' the invocation's shared ones. See PpConfig.sharedLits.
@@ -300,13 +304,6 @@ private function IsDeclaredVisible_( byref e as PpEngine, byval id as InternId )
         a = b + 1
     wend
     return false
-end function
-
-private function IsDefinedBuiltin_( byref e as PpEngine, byval id as InternId ) as boolean
-    if IsDeclaredVisible_( e, id ) then return true
-    if id = INTERN_NONE then return false
-    dim as string s = lcase( e.names->Spelling( id ) )
-    return (s = "__function__") orelse (s = "__function_nq__") orelse (s = "__fb_query_symbol__")
 end function
 
 private sub MarkConst_ _
@@ -1054,6 +1051,7 @@ function PpSpell _
                 end if
             end if
         end if
+        if t.length = 0 then return Text.LowerAscii( spellText )   '' PredefLoc_, pplocal.tiko
         return spellText
     end if
 

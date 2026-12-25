@@ -7,6 +7,13 @@
 
 namespace Tko.Mir
 
+private function CompoundRhs_ _
+    ( byref c as Ctx, byval value as Tko.NodeId, byval rt as Tko.TypeId, byval isChar as boolean, byref outv as MirValue ) as boolean
+    if isChar then return CharArg_( c, value, outv )
+    if UserConvToScalar_( c, value, rt, outv ) = false then outv = LowerExpr( c, value )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
 '' 'a += b' and its six siblings. The operator was READ BY THE PARSER, recorded on the
 '' statement, and then IGNORED: every compound assignment lowered to a plain store of
 '' the right-hand side, so 'q += w' compiled as 'q = w'. Verifier-clean, no decline, no
@@ -42,7 +49,9 @@ function LowerCompoundAssign _
         '' code, and the program crashed.
         if BitfieldShortCircuit_( c, target, value, (op = Tko.KW_ANDALSO) ) then return true
         dim as int32 psc = PropertyCompound_( c, target, value, op ) : if psc >= 0 then return (psc = 1)
-        dim as Tko.TypeId stt = c.info->TypeOf_( target )
+        dim as Tko.TypeId stt = CharType_( c, target )             '' '*zp andalso= x': its byte
+        dim as boolean isChar = (stt <> Tko.TYPE_NONE)
+        if isChar = false then stt = c.info->TypeOf_( target )
         if stt = Tko.TYPE_NONE then return false
         dim as MirType smt = LowerType( stt, *c.types )
         if (smt = MT_VOID) orelse (smt = MT_AGG) then return false
@@ -51,7 +60,7 @@ function LowerCompoundAssign _
         '' ahead of both; past any other, 'F( )->x', the address is taken first and serves both.
         dim as MirValue sa, cur
         dim as MirValue ptr have_ = nullptr
-        if CallsAhead_( c, target ) = false then
+        if (CallsAhead_( c, target ) = false) orelse isChar then
             sa = LowerAddr( c, target )
             if sa.kind = cast( uint8, MV_NONE ) then return false
             cur = LowerExprLoad( c, sa, smt )
@@ -68,6 +77,7 @@ function LowerCompoundAssign _
 
     dim as Tko.TypeId tt = c.info->TypeOf_( target )
     if tt = Tko.TYPE_NONE then return false
+    if CharType_( c, target ) <> Tko.TYPE_NONE then tt = CharType_( c, target )   '' '*zp += 5': its byte, unsigned
 
     '' A SELF-OPERATOR ON A UDT IS A MEMBER CALL, and it was not lowered at all: this
     '' function bailed on MT_AGG before it ever looked for one, so 'u += v' over a type
@@ -119,7 +129,9 @@ function LowerCompoundAssign _
     '' type rounded a float operand first ('i += 0.5' printed 1, fbc 2) and worked '\' and
     '' 'mod' unpromoted. A pointer target keeps the target's type, and a UDT operand is what its
     '' numeric cast yields: 'i += d', d casting to a double 2.5, added 2 (fbc 1.10.1 and 1.20, 2026-12-23).
-    dim as Tko.TypeId vtn = c.info->TypeOf_( value )
+    dim as Tko.TypeId vtn = CharType_( c, value )                    '' 'l += *zp': the character's code
+    dim as boolean vChar = (vtn <> Tko.TYPE_NONE)
+    if vChar = false then vtn = c.info->TypeOf_( value )
     if c.types->Kind( CastSrcType_( c, value ) ) = Tko.TK_UDT then
         dim as Tko.Symbol ptr ncs = c.syms->SymbolAt( UserCastNumOverload_( c, CastSrcType_( c, value ), tt ) )
         if ncs <> nullptr then vtn = c.types->Unqualify( ncs->type_ )
@@ -141,7 +153,7 @@ function LowerCompoundAssign _
     dim as MirValue rhs
     dim as boolean rhsFirst = ValueFirst_( c, target, value )
     if rhsFirst then
-        if UserConvToScalar_( c, value, rt, rhs ) = false then rhs = LowerExpr( c, value )
+        if CompoundRhs_( c, value, rt, vChar, rhs ) = false then return false
         if rhs.kind = cast( uint8, MV_NONE ) then return false
     end if
 
@@ -164,8 +176,9 @@ function LowerCompoundAssign _
     if smt <> mt then cur = CoerceTy( c, cur, mt, sct, tt )
     cur = CoerceTy( c, cur, wt, tt)
     if rhsFirst = false then
-        if UserConvToScalar_( c, value, rt, rhs ) = false then rhs = LowerExpr( c, value )
+        if CompoundRhs_( c, value, rt, vChar, rhs ) = false then return false
     end if
+    dim as Tko.TypeId rhsT = iif( vChar, c.types->Builtin( Tko.TY_LONG ), c.info->TypeOf_( value ) )
     if rhs.kind = cast( uint8, MV_NONE ) then return false
     '' A POINTER TARGET KEEPS ITS OFFSET AN INTEGER. Coercing the right-hand side to
     '' the TARGET's type makes it a POINTER, and the scale and the add then came out
@@ -180,7 +193,7 @@ function LowerCompoundAssign _
     if ptrTarget then
         rhs = CoerceTy( c, rhs, offT, c.info->TypeOf_( value ))
     else
-        rhs = CoerceTy( c, rhs, wt, c.info->TypeOf_( value ))
+        rhs = CoerceTy( c, rhs, wt, rhsT )
     end if
     dim as boolean twoBools = IsBooleanType( c, rt ) andalso IsBooleanType( c, c.info->TypeOf_( value ) )
 

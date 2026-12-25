@@ -899,7 +899,7 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
                     '' 'defined( .v )', 'defined( ..v )': a SHARED variable only. A local, a parameter and
                     '' the main procedure's own are not global (fbc 1.10.1 and 1.20, 2026-12-24).
                     r = PxNum( iif( PpQualDefined_( *x.e, *x.toks, qAt, qLast ) = 0, 0, -1 ) )
-                elseif (x.pos = qAt + 1) andalso (MacroFor( *x.e, want ) <> nullptr) then
+                elseif (x.pos = qAt + 1) andalso ((MacroFor( *x.e, want ) <> nullptr) orelse IsMemberHere_( *x.e, want )) then
                     r = PxNum( -1 )
                 elseif IsDefinedBuiltin_( *x.e, want ) then
                     r = PxNum( -1 )

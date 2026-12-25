@@ -397,9 +397,9 @@ end sub
 '' 'case "a"' or 'case wstr( "a" )'; a fixed wstring subject measures the same as a
 '' string. Only the string/number divide is asked -- an integer subject with a double
 '' case is a conversion, not this.
-private sub CaseValueKind_ _
-    ( byref c as Ctx, byval v as NodeId, byval subjStr as boolean )
-    if v = NODE_NONE then return
+private function CaseValueKind_ _
+    ( byref c as Ctx, byval v as NodeId, byval subjStr as boolean ) as boolean
+    if v = NODE_NONE then return false
     dim as NodeKind vk = c.ast->Kind( v )
     if vk = N_CASE_RANGE then
         '' A STATEMENT NODE, not a binary: 'a TO b' and 'IS < a' keep their operands in
@@ -408,33 +408,33 @@ private sub CaseValueKind_ _
         '' has made the payload-pool mistake.
         dim as StmtPayload ptr rp = _
             c.ast->StmtOf( v )
-        CaseValueKind_( c, rp->a, subjStr )
-        CaseValueKind_( c, rp->b, subjStr )
-        return
+        '' ...once for a range: both ends are the one mistake, as over a character (fbc says it once).
+        return CaseValueKind_( c, rp->a, subjStr ) orelse CaseValueKind_( c, rp->b, subjStr )
     end if
     dim as TypeId t = c.info->TypeOf_( v )
-    if t = TYPE_NONE then return
+    if t = TYPE_NONE then return false
     dim as TypeId u = c.types->Unqualify( t )
     if c.types->Kind( u ) = TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
     if c.types->Kind( u ) = TK_ARRAY then u = c.types->Unqualify( c.types->Inner( u ) )
-    if c.types->Kind( u ) <> TK_BUILTIN then return
+    if c.types->Kind( u ) <> TK_BUILTIN then return false
     '' A CHARACTER READ THROUGH A POINTER IS A NUMBER AND A STRING BOTH -- the same
     '' duality CheckStringNumberAssign_ declines over. compound/select_const.bas writes
     '' 'select case as const *p' over a 'zstring ptr' and then numeric cases.
-    if CharAccess_( c, v, u ) then return
+    if CharAccess_( c, v, u ) then return false
     dim as boolean vStr = IsStringyType_( c, u )
-    if vStr = subjStr then return
+    if vStr = subjStr then return false
     if vStr = false then
         select case c.types->BuiltinOf( u )
         case TY_BYTE, TY_UBYTE, TY_SHORT, TY_USHORT, TY_LONG, TY_ULONG, _
              TY_INTEGER, TY_UINTEGER, TY_LONGINT, TY_ULONGINT, TY_SINGLE, TY_DOUBLE, _
              TY_INT128, TY_UINT128, TY_BOOLEAN
         case else
-            return
+            return false
         end select
     end if
     c.diags->Report( TKO0714, PointRange( c.ast->Loc( v ) ) )
-end sub
+    return true
+end function
 
 '' A CASE VALUE THE SUBJECT CANNOT HOLD, under AS CONST -- fbc's warning 25, "Overflow in
 '' constant conversion": the value is converted to the subject's type to index the table.
@@ -998,6 +998,7 @@ sub CheckStrCompound_ ( byref c as Ctx, byval id as NodeId )
     dim as int32 lc = OperandClass_( c, lt ), rc = OperandClass_( c, rt )
     if (lc = 0) orelse (rc = 0) orelse ((lc <> 2) andalso (rc <> 2)) then return
     if (op = TK_PLUSEQ) andalso (lc = 2) andalso (rc = 2) then return
+    if (lc <> rc) andalso CharCompound_( c, op, sp->a, lt, sp->b, rt ) then return   '' builtinargs.tiko
     if InGlobalOpInst_( c ) then return
     Report0820_( c, id, left( selfNm, len( selfNm ) - 1 ) )
 end sub

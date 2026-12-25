@@ -224,6 +224,12 @@ function LowerMidAssign _
     return true
 end function
 
+private function UdtHasText_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    dim as Tko.TypeId t = c.types->Unqualify( c.info->TypeOf_( e ) )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return (c.types->Kind( t ) = Tko.TK_UDT) andalso TextCast_( c, t )
+end function
+
 '' DIR, all five spellings. Measured, every row:
 ''
 ''   dir( )                   fb_DirNext( (int32*)0 )
@@ -289,7 +295,7 @@ function LowerDir _
         '' passed @w as the out pointer. fbc: 'fb_Dir( <w as narrow>, 33, 0 )'.
         if IsStringType( c, c.info->TypeOf_( a0 ) ) orelse IsUStringType( c, c.info->TypeOf_( a0 ) ) orelse _
            IsWideString_( c, c.info->TypeOf_( a0 ) ) orelse TermIsWide_( c, a0 ) orelse ConcatHasWideTerm_( c, a0 ) orelse _
-           IsCharBuffer_( c, a0 ) then
+           IsCharBuffer_( c, a0 ) orelse UdtHasText_( c, a0 ) then
             pat = a0
             if cp->count >= 2 then attr = cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 1 ) )
             if cp->count >= 3 then outn = cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 2 ) )
@@ -359,7 +365,7 @@ function LowerDir _
         c.stmt.pathUtf8 = savedPath
         if okw = false then return false
     elseif UStrToStrTemp_( c, pat, pv ) = false then
-        if StrDescriptorOf_( c, pat, pv ) = false then return false
+        if StrDescriptorOf_( c, pat, pv ) = false then if UdtTextArg_( c, pat, pv ) = false then return false
     end if
     args.Push( cast( uint32, pv.kind ) ) : args.Push( cast( uint32, pv.id ) )
 

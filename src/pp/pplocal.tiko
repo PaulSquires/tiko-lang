@@ -2,6 +2,95 @@
 '' local notes they undo, and NoteMacroExpansion_ (TE-005). #included by pp.tiko at the 1500-line
 '' cap; PpNoteConst's local branch writes the same log.
 
+'' A PREDECLARED PROCEDURE IS DEFINED, 'defined( rnd )' and 'defined( .rnd )' alike, until '#undef'
+'' frees it; so is a built-in that is no keyword (fbc 1.10.1 and 1.20, 2026-12-25).
+private function IsDefinedBuiltin_( byref e as PpEngine, byval id as InternId ) as boolean
+    if IsDeclaredVisible_( e, id ) then return true
+    if id = INTERN_NONE then return false
+    dim as int32 ix = cast( int32, e.names->Fold( id ) )
+    if ix < e.topDeclared.Count then if e.topDeclared[ix] = 2 then return false
+    dim as string s = Text.LowerAscii( e.names->Spelling( id ) )
+    select case s
+    case "__function__", "__function_nq__", "__fb_query_symbol__" : return true
+    case "allocate", "callocate", "reallocate", "deallocate", "assert", "assertwarn", "object", "offsetof", _
+         "left", "right", "space", "wspace", "hex", "oct", "bin", "whex", "woct", "wbin", _
+         "val", "valint", "vallng", "valuint", "valulng", "bit", "bitset", "bitreset", "rgb", "rgba", _
+         "dir", "run", "chain", "system", "stop", "reset", "clear", "wait", "out", "getkey", "setdate", "settime", _
+         "bload", "bsave", "pcopy", "pmap", "pointcoord", "screenlist", "dylibload", "dylibsymbol", "dylibfree", _
+         "fb_memcopy", "fb_memmove", "fb_memcopyclear"
+        return true                            '' tiko's own names, in no table of the preprocessor's
+    end select
+    if len( e.cfg->preludeProcs ) = 0 then return false
+    return (instr( e.cfg->preludeProcs, "|" & s & "|" ) > 0)
+end function
+
+'' A TYPE'S MEMBERS, FOR '#if defined( m )' INSIDE ITS BODY AND ITS METHODS: fbc sees a field, a
+'' method, a property, a static, a nested constant and an enum's values there by their bare names, a
+'' base's too, each from its own line on, and none of them outside (fbc 1.10.1 and 1.20, 2026-12-25).
+'' PpEngine.memKeys names each type, by namespace path; memNames holds '<type>:<name>'.
+private function MemberType_( byref e as PpEngine, byref nsPath as string, byref nm as string ) as int32
+    dim as string ns = nsPath
+    do
+        dim as string k = Text.LowerAscii( iif( len( ns ) > 0, ns & "." & nm, nm ) )
+        for i as int32 = e.memKeys.Count - 1 to 0 step -1
+            if e.memKeys[i] = k then return i
+        next
+        if len( ns ) = 0 then return -1
+        dim as int32 dp = instrrev( ns, "." )
+        ns = iif( dp > 0, left( ns, dp - 1 ), "" )
+    loop
+end function
+
+'' The body of the type 'nm', whose base is 'base_' ("" for none). An unnamed UNION's members are the
+'' type's around it.
+sub PpTypeEnter( byref st as PpStream, byval nsPath as string, byval nm as string, byval base_ as string )
+    if st.engine = nullptr then return
+    dim as PpEngine ptr e = cast( PpEngine ptr, st.engine )
+    if len( nm ) = 0 then
+        e->memStack.Push( iif( e->memStack.Count > 0, e->memStack[e->memStack.Count - 1], -1 ) )
+        return
+    end if
+    dim as int32 b = -1
+    if len( base_ ) > 0 then b = MemberType_( *e, nsPath, base_ )
+    e->memKeys.Push( Text.LowerAscii( iif( len( nsPath ) > 0, nsPath & "." & nm, nm ) ) )
+    e->memBase.Push( b )
+    e->memStack.Push( e->memKeys.Count - 1 )
+end sub
+
+'' ...and the body of a method of it.
+sub PpMethodEnter( byref st as PpStream, byval nsPath as string, byval owner as string )
+    if st.engine = nullptr then return
+    dim as PpEngine ptr e = cast( PpEngine ptr, st.engine )
+    e->memStack.Push( MemberType_( *e, nsPath, owner ) )
+end sub
+
+sub PpTypeLeave( byref st as PpStream )
+    if st.engine = nullptr then return
+    dim as PpEngine ptr e = cast( PpEngine ptr, st.engine )
+    if e->memStack.Count > 0 then e->memStack.Pop( )
+end sub
+
+sub PpNoteMember( byref st as PpStream, byval nm as InternId )
+    if (st.engine = nullptr) orelse (nm = INTERN_NONE) then return
+    dim as PpEngine ptr e = cast( PpEngine ptr, st.engine )
+    if e->memStack.Count = 0 then return
+    dim as int32 t = e->memStack[e->memStack.Count - 1]
+    if t >= 0 then e->memNames.Add( str( t ) & ":" & str( cast( int32, e->names->Fold( nm ) ) ) )
+end sub
+
+private function IsMemberHere_( byref e as PpEngine, byval id as InternId ) as boolean
+    if (id = INTERN_NONE) orelse (e.memStack.Count = 0) then return false
+    dim as string f = ":" & str( cast( int32, e.names->Fold( id ) ) )
+    for i as int32 = e.memStack.Count - 1 to 0 step -1
+        dim as int32 t = e.memStack[i]
+        while t >= 0
+            if e.memNames.Contains( str( t ) & f ) then return true
+            t = e.memBase[t]
+        wend
+    next
+    return false
+end function
+
 sub PpProcEnter( byref st as PpStream )
     if st.engine = nullptr then return
     dim as PpEngine ptr e = cast( PpEngine ptr, st.engine )
@@ -99,4 +188,18 @@ private sub NoteMacroExpansion_ _
         end if
     next
     e.diags->NoteMacroUse( lo, hi, site, e.names->Spelling( m->name ) )
+end sub
+
+'' A TOKEN OF A PREDEFINED MACRO'S BODY STANDS AT THE USE. 'lobyte( x )' is '(cuint(x) and &h000000FF)',
+'' text no file holds: 'lobyte( u )' over a record was reported at '<paste>(1,7)' (fbc: 20, on the
+'' line that wrote it), and two of them on two lines were one report.
+'' A keyword moved there has no text of its own to be spelled from: length 0 says so to PpSpell,
+'' which writes it in small letters, as the bodies do ('#x' over a lobyte: fbc's '(cuint(i) and ...').
+private sub PredefLoc_( byref e as PpEngine, byref t as Token, byval useLoc as SourceLoc )
+    if (t.loc = LOC_NONE) orelse (useLoc = LOC_NONE) then return
+    dim as SourceFile ptr f = e.src->FileAt( e.src->Decode( t.loc ).file )
+    if f = nullptr then return
+    if f->isVirtual = false then return
+    t.loc = useLoc
+    if IsKeywordKind( Tk( t ) ) then t.length = 0
 end sub

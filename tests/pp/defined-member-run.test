@@ -1,0 +1,16 @@
+'' 'defined( m )', m a member, unqualified: inside its own TYPE after its declaration, in its methods and in a derived type's;
+'' not outside. And a built-in's own name -- 'left', 'rgb', 'allocate' -- bare or as '.rnd'. Output is fbc's, 1.10.1 and 1.20 alike.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/pp/src/defined-member.bas -o tests/pp/definedmember.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/pp/definedmember.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: body: meth n sv pr smeth inE K T 
+'' EXPECT-RUN-OUT: derived: meth dm later 
+'' EXPECT-RUN-OUT: method: meth n sv pr smeth later inE K 
+'' EXPECT-RUN-OUT: derived method: meth dm pr n 
+'' EXPECT-RUN-OUT: module: T D T.meth T.n 
+'' EXPECT-RUN-OUT: names: rnd .rnd ..rnd sin .sin cls .cls left rgb allocate bit 
+'' EXPECT-RUN-OUT: .rnd rnd 
+'' EXPECT-RUN-OUT: rnd gone

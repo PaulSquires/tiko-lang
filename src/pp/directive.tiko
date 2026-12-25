@@ -489,7 +489,7 @@ private function LineNameDefined_( byref e as PpEngine, byref word as string ) a
     if Tk( t ) = TK_IDENT then
         dim as InternId wantId = cast( InternId, t.literal )
         PpModConsult( e, wantId )
-        return (MacroFor( e, wantId ) <> nullptr) orelse IsDefinedBuiltin_( e, wantId )
+        return (MacroFor( e, wantId ) <> nullptr) orelse IsMemberHere_( e, wantId ) orelse IsDefinedBuiltin_( e, wantId )
     end if
     '' A KEYWORD IS DEFINED, as 'defined( K )' already answers (ppexpr.tiko). Measured,
     '' fbc takes the true branch of '#ifdef K' for all 246 keywords that are tokens, and
