@@ -109,6 +109,16 @@ FBFS_EXTERN
     public declare function FsOsError alias "fb_FsOsError" ( ) as long
 end extern
 
+'' TRUE when p holds a U+0000. The OS calls end at it, so they would act on the path before
+'' it: the calls made from this module refuse one first, with FS_INVALID_PATH, as the
+'' runtime's do. Not exported.
+function FsPathHasNul( byref p as const ustring ) as boolean
+    for i as integer = 0 to len( p ) - 1
+        if( p[i] = 0 ) then return TRUE
+    next
+    return FALSE
+end function
+
 '' The error itself. It OWNS its strings: an FsError outlives the call that
 '' produced it -- that is the entire point of returning one -- so it cannot
 '' borrow the caller's path. That is why it is a few hundred bytes rather than a

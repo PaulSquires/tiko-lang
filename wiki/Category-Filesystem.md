@@ -102,7 +102,7 @@ FS_ALREADY_EXISTS    create refused because the target is there
 FS_NOT_A_DIRECTORY   a component that must be a directory is not
 FS_IS_A_DIRECTORY    a directory where a file is required
 FS_DIR_NOT_EMPTY     RemoveDir on a populated directory
-FS_INVALID_PATH      malformed, or a character the OS refuses
+FS_INVALID_PATH      malformed, a character the OS refuses, or a NUL in the path
 FS_NAME_TOO_LONG     component or whole path exceeds the OS limit
 FS_LOOP              too many symbolic links resolving one path
 FS_NO_SPACE          the volume is full, or a quota is exhausted

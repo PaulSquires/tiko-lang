@@ -1,0 +1,25 @@
+'' path-with-nul.test on Linux, where the paths are narrowed to UTF-8 instead.
+'' TEST: cli
+'' HOSTS: linux
+'' ARGS: -target linux-x86_64 tests/std/filesystem/path-with-nul.tiko -o tests/std/filesystem/path-with-nul-linux.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/linux-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/filesystem/path-with-nul-linux.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 5 ok
+'' EXPECT-RUN-OUT: WriteAllText: invalid path
+'' EXPECT-RUN-OUT: WriteAtomic: invalid path
+'' EXPECT-RUN-OUT: Open: invalid path
+'' EXPECT-RUN-OUT: ReadAllText: false
+'' EXPECT-RUN-OUT: CopyFile: invalid path, invalid path
+'' EXPECT-RUN-OUT: MoveFile: invalid path
+'' EXPECT-RUN-OUT: CreateDir: invalid path
+'' EXPECT-RUN-OUT: CreateDirAll: invalid path, invalid path
+'' EXPECT-RUN-OUT: RemoveFile: invalid path
+'' EXPECT-RUN-OUT: SetTimesNoFollow: invalid path
+'' EXPECT-RUN-OUT: RemoveDirAll: false
+'' EXPECT-RUN-OUT: GetFileId: false
+'' EXPECT-RUN-OUT: Exists: false
+'' EXPECT-RUN-OUT: CreateTempFile: false
+'' EXPECT-RUN-OUT: ReadDir: 0
+'' EXPECT-RUN-OUT: left: 1 keep

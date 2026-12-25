@@ -32,6 +32,7 @@
 
 #include once "inc/descriptors.ti"
 #include once "inc/fserror.ti"
+#include once "inc/fsnul.ti"
 #include once "inc/fspath.ti"
 #include once "inc/sysbind.ti"
 
@@ -141,6 +142,7 @@ private function hFsWide( byval p as FBUSTRING ptr ) as wstring ptr
 	dim as FB_UCHAR ptr w = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	w = malloc( (len_ + 1) * sizeof( FB_UCHAR ) )
 	if( w = nullptr ) then return nullptr
 	if( len_ > 0 ) then memcpy( w, s, len_ * sizeof( FB_UCHAR ) )
@@ -163,7 +165,7 @@ function tkort_UStrFsCreateSymlink alias "fb_UStrFsCreateSymlink" _
 
 	if( (wt = nullptr) orelse (wl = nullptr) ) then
 		free( wt ) : free( wl )
-		return FB_FS_UNKNOWN
+		return hBadPath( target, lnk )
 	end if
 
 	flags = iif( isdir <> 0, SYMLINK_FLAG_DIRECTORY_, 0ul )
@@ -200,7 +202,7 @@ function tkort_UStrFsCreateHardLink alias "fb_UStrFsCreateHardLink" _
 
 	if( (wt = nullptr) orelse (wl = nullptr) ) then
 		free( wt ) : free( wl )
-		return FB_FS_UNKNOWN
+		return hBadPath( target, lnk )
 	end if
 
 	if( w_CreateHardLinkW( wl, wt, nullptr ) = 0 ) then r = tkrt_FsMapOsError( )
@@ -229,7 +231,7 @@ function tkort_UStrFsReadLink alias "fb_UStrFsReadLink" _
 
 	wl = hFsWide( lnk )
 	if( wl = nullptr ) then
-		if( status <> nullptr ) then *status = FB_FS_UNKNOWN
+		if( status <> nullptr ) then *status = hBadPath( lnk )
 		return TKORT_UNULL_DESC()
 	end if
 
@@ -323,7 +325,7 @@ function tkort_UStrFsLinkCount alias "fb_UStrFsLinkCount" _
 	*out_ = 0
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	h = w_CreateFileW( w, 0, _
 		FILE_SHARE_READ_ or FILE_SHARE_WRITE_ or FILE_SHARE_DELETE_, _
@@ -357,7 +359,7 @@ function tkort_UStrFsGetPerm alias "fb_UStrFsGetPerm" _
 	dim as uint32 attrs = any
 
 	*out_ = 0
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	attrs = w_GetFileAttributesW( w )
 	free( w )
@@ -374,7 +376,7 @@ function tkort_UStrFsSetPerm alias "fb_UStrFsSetPerm" _
 	dim as wstring ptr w = hFsWide( p )
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 	if( w_SetFileAttributesW( w, v ) = 0 ) then r = tkrt_FsMapOsError( )
 	free( w )
 	return r
@@ -387,7 +389,7 @@ function tkort_UStrFsSetHidden alias "fb_UStrFsSetHidden" _
 	dim as uint32 attrs = any
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	attrs = w_GetFileAttributesW( w )
 	if( attrs = INVALID_FILE_ATTRIBUTES_ ) then
@@ -438,6 +440,7 @@ private function hFsNarrow( byval p as FBUSTRING ptr ) as zstring ptr
 	dim as zstring ptr b = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	cap = len_ * 3 + 1
 	b = malloc( cap )
 	if( b = nullptr ) then return nullptr
@@ -486,7 +489,7 @@ function tkort_UStrFsCreateSymlink alias "fb_UStrFsCreateSymlink" _
 
 	if( (tp = nullptr) orelse (lp = nullptr) ) then
 		free( tp ) : free( lp )
-		return FB_FS_UNKNOWN
+		return hBadPath( target, lnk )
 	end if
 
 	if( u_symlink( tp, lp ) <> 0 ) then r = tkrt_FsMapOsError( )
@@ -506,7 +509,7 @@ function tkort_UStrFsCreateHardLink alias "fb_UStrFsCreateHardLink" _
 
 	if( (tp = nullptr) orelse (lp = nullptr) ) then
 		free( tp ) : free( lp )
-		return FB_FS_UNKNOWN
+		return hBadPath( target, lnk )
 	end if
 
 	if( u_link( tp, lp ) <> 0 ) then r = tkrt_FsMapOsError( )
@@ -531,7 +534,7 @@ function tkort_UStrFsReadLink alias "fb_UStrFsReadLink" _
 
 	lp = hFsNarrow( lnk )
 	if( lp = nullptr ) then
-		if( status <> nullptr ) then *status = FB_FS_UNKNOWN
+		if( status <> nullptr ) then *status = hBadPath( lnk )
 		return TKORT_UNULL_DESC()
 	end if
 
@@ -581,7 +584,7 @@ function tkort_UStrFsLinkCount alias "fb_UStrFsLinkCount" _
 	dim as int32 r = FB_FS_OK
 
 	*out_ = 0
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	if( u_lstat( path_, @st ) <> 0 ) then
 		r = tkrt_FsMapOsError( )
@@ -606,7 +609,7 @@ function tkort_UStrFsGetPerm alias "fb_UStrFsGetPerm" _
 	dim as int32 r = FB_FS_OK
 
 	*out_ = 0
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	if( u_stat( path_, @st ) <> 0 ) then
 		r = tkrt_FsMapOsError( )
@@ -624,7 +627,7 @@ function tkort_UStrFsSetPerm alias "fb_UStrFsSetPerm" _
 	dim as zstring ptr path_ = hFsNarrow( p )
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 	if( u_chmod( path_, v and ALLPERMS ) <> 0 ) then r = tkrt_FsMapOsError( )
 	free( path_ )
 	return r

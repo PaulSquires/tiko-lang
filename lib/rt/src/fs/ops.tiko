@@ -29,6 +29,7 @@
 
 #include once "inc/descriptors.ti"
 #include once "inc/fserror.ti"
+#include once "inc/fsnul.ti"
 #include once "inc/fspath.ti"
 #include once "inc/sysbind.ti"
 
@@ -87,6 +88,9 @@ end function
 const WHOLE_TRUNCATE_   = 0
 const WHOLE_APPEND_     = 1
 const WHOLE_NEW_SYNCED_ = 2
+'' Mode 2, created 0600 on POSIX: the temporary that is to replace an existing file. A
+'' runtime without it reads it as 'append', like mode 2 before it.
+const WHOLE_NEW_PRIVATE_ = 3
 
 #if defined( __FB_WIN32__ ) or defined( __FB_WIN64__ )
 
@@ -156,6 +160,7 @@ private function hFsWide( byval p as FBUSTRING ptr ) as wstring ptr
 	dim as FB_UCHAR ptr w = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	w = malloc( (len_ + 1) * sizeof( FB_UCHAR ) )
 	if( w = nullptr ) then return nullptr
 	if( len_ > 0 ) then memcpy( w, s, len_ * sizeof( FB_UCHAR ) )
@@ -202,7 +207,7 @@ function tkort_UStrFsReadWhole alias "fb_UStrFsReadWhole" _
 	*outlen = 0
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	'' Checked BEFORE opening so a directory reports FS_IS_A_DIRECTORY. Windows
 	'' has no such code natively and would say "access denied".
@@ -277,9 +282,9 @@ function tkort_UStrFsWriteWhole alias "fb_UStrFsWriteWhole" _
 	dim as int32 e = any
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
-	dim as boolean synced = ( append_ = WHOLE_NEW_SYNCED_ )
+	dim as boolean synced = ( append_ = WHOLE_NEW_SYNCED_ ) orelse ( append_ = WHOLE_NEW_PRIVATE_ )
 	dim as boolean appending = ( append_ <> WHOLE_TRUNCATE_ ) andalso ( synced = FALSE )
 
 	if( synced ) then
@@ -327,7 +332,7 @@ function tkort_UStrFsCreateDir alias "fb_UStrFsCreateDir" ( byval p as FBUSTRING
 	dim as wstring ptr w = hFsWide( p )
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 	if( w_CreateDirectoryW( w, nullptr ) = 0 ) then r = tkrt_FsMapOsError( )
 	free( w )
 	return r
@@ -337,7 +342,7 @@ function tkort_UStrFsRemoveDir alias "fb_UStrFsRemoveDir" ( byval p as FBUSTRING
 	dim as wstring ptr w = hFsWide( p )
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 	if( w_RemoveDirectoryW( w ) = 0 ) then r = tkrt_FsMapOsError( )
 	free( w )
 	return r
@@ -352,7 +357,7 @@ function tkort_UStrFsRemoveFile alias "fb_UStrFsRemoveFile" ( byval p as FBUSTRI
 	dim as uint32 attrs = any
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	attrs = w_GetFileAttributesW( w )
 
@@ -384,7 +389,7 @@ function tkort_UStrFsCopyFile alias "fb_UStrFsCopyFile" _
 
 	if( (ws = nullptr) orelse (wd = nullptr) ) then
 		free( ws ) : free( wd )
-		return FB_FS_UNKNOWN
+		return hBadPath( s, d )
 	end if
 
 	'' fail-if-exists is the DEFAULT. The legacy FileCopy overwrites
@@ -409,7 +414,7 @@ function tkort_UStrFsMoveFile alias "fb_UStrFsMoveFile" _
 
 	if( (ws = nullptr) orelse (wd = nullptr) ) then
 		free( ws ) : free( wd )
-		return FB_FS_UNKNOWN
+		return hBadPath( s, d )
 	end if
 
 	if( overwrite <> 0 ) then flags or= MOVEFILE_REPLACE_EXISTING_
@@ -452,7 +457,7 @@ function tkort_UStrFsReplaceFile alias "fb_UStrFsReplaceFile" _
 
 	if( (wt = nullptr) orelse (wr = nullptr) ) then
 		free( wt ) : free( wr )
-		return FB_FS_UNKNOWN
+		return hBadPath( target, replacement )
 	end if
 
 	r = hReplaceWide( wt, wr )
@@ -519,6 +524,10 @@ private function hCreateTemp( byval prefix as FBUSTRING ptr, byval wantdir as in
 	end if
 
 	hUArg( prefix, @pres, @prelen )
+	if( hUnitsHaveNul( pres, prelen ) <> 0 ) then
+		if( status <> nullptr ) then *status = FB_FS_INVALID_PATH
+		return TKORT_UNULL_DESC()
+	end if
 
 	for attempt = 0 to 63
 		if( tkort_FsRandomBytes( @rb(0), 8 ) <> FB_FS_OK ) then
@@ -602,7 +611,7 @@ function tkort_UStrFsSetReadOnly alias "fb_UStrFsSetReadOnly" _
 	dim as uint32 attrs = any
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	attrs = w_GetFileAttributesW( w )
 	if( attrs = INVALID_FILE_ATTRIBUTES_ ) then
@@ -678,6 +687,7 @@ private function hFsNarrow( byval p as FBUSTRING ptr ) as zstring ptr
 	dim as zstring ptr b = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	cap = len_ * 3 + 1
 	b = malloc( cap )
 	if( b = nullptr ) then return nullptr
@@ -752,7 +762,7 @@ function tkort_UStrFsReadWhole alias "fb_UStrFsReadWhole" _
 	*outlen = 0
 
 	path_ = hFsNarrow( p )
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	fd = u_open( path_, O_RDONLY )
 	#ifdef __FB_ANDROID__
@@ -847,15 +857,15 @@ function tkort_UStrFsWriteWhole alias "fb_UStrFsWriteWhole" _
 	dim as integer n = any
 
 	path_ = hFsNarrow( p )
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
-	if( append_ = WHOLE_NEW_SYNCED_ ) then
+	if( (append_ = WHOLE_NEW_SYNCED_) orelse (append_ = WHOLE_NEW_PRIVATE_) ) then
 		flags = O_WRONLY or O_CREAT or O_EXCL or O_CLOEXEC
 	else
 		flags = O_WRONLY or O_CREAT or iif( append_ <> WHOLE_TRUNCATE_, O_APPEND, O_TRUNC )
 	end if
 
-	fd = u_open( path_, flags, DEFFILEMODE )
+	fd = u_open( path_, flags, iif( append_ = WHOLE_NEW_PRIVATE_, S_IRUSR or S_IWUSR, DEFFILEMODE ) )
 	free( path_ )
 
 	if( fd < 0 ) then return tkrt_FsMapOsError( )
@@ -874,7 +884,7 @@ function tkort_UStrFsWriteWhole alias "fb_UStrFsWriteWhole" _
 		done += n
 	wend
 
-	if( append_ = WHOLE_NEW_SYNCED_ ) then
+	if( (append_ = WHOLE_NEW_SYNCED_) orelse (append_ = WHOLE_NEW_PRIVATE_) ) then
 		if( u_fsync( fd ) <> 0 ) then
 			e = tkrt_FsMapOsError( )
 			u_close( fd )
@@ -891,7 +901,7 @@ function tkort_UStrFsCreateDir alias "fb_UStrFsCreateDir" ( byval p as FBUSTRING
 	dim as zstring ptr path_ = hFsNarrow( p )
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 	if( u_mkdir( path_, ACCESSPERMS ) <> 0 ) then r = tkrt_FsMapOsError( )
 	free( path_ )
 	return r
@@ -901,7 +911,7 @@ function tkort_UStrFsRemoveDir alias "fb_UStrFsRemoveDir" ( byval p as FBUSTRING
 	dim as zstring ptr path_ = hFsNarrow( p )
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	if( u_rmdir( path_ ) <> 0 ) then
 		r = tkrt_FsMapOsError( )
@@ -922,7 +932,7 @@ function tkort_UStrFsRemoveFile alias "fb_UStrFsRemoveFile" ( byval p as FBUSTRI
 	dim as struct_stat st = any
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	'' Matches the Windows behaviour: a directory is FS_IS_A_DIRECTORY, not
 	'' whatever unlink happens to report (EPERM on some systems, EISDIR on
@@ -958,7 +968,7 @@ function tkort_UStrFsCopyFile alias "fb_UStrFsCopyFile" _
 
 	if( (sp = nullptr) orelse (dp = nullptr) ) then
 		free( sp ) : free( dp )
-		return FB_FS_UNKNOWN
+		return hBadPath( s, d )
 	end if
 
 	sfd = u_open( sp, O_RDONLY )
@@ -1140,7 +1150,7 @@ function tkort_UStrFsMoveFile alias "fb_UStrFsMoveFile" _
 
 	if( (sp = nullptr) orelse (dp = nullptr) ) then
 		free( sp ) : free( dp )
-		return FB_FS_UNKNOWN
+		return hBadPath( s, d )
 	end if
 
 	if( overwrite = 0 ) then
@@ -1166,7 +1176,7 @@ function tkort_UStrFsReplaceFile alias "fb_UStrFsReplaceFile" _
 	if( r <> FB_FS_OK ) then return r
 
 	tp = hFsNarrow( target )
-	if( tp = nullptr ) then return FB_FS_UNKNOWN
+	if( tp = nullptr ) then return hBadPath( target )
 
 	dirp = hParentNarrow( tp )
 	r = hSyncDir( dirp )
@@ -1193,7 +1203,7 @@ function tkort_UStrFsIdentity alias "fb_UStrFsIdentity" _
 	*id = 0
 
 	path_ = hFsNarrow( p )
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	if( u_stat( path_, @st ) <> 0 ) then
 		e = tkrt_FsMapOsError( )
@@ -1264,7 +1274,7 @@ private function hCreateTemp( byval prefix as FBUSTRING ptr, byval wantdir as in
 	pre = hFsNarrow( prefix )
 
 	if( pre = nullptr ) then
-		if( status <> nullptr ) then *status = FB_FS_UNKNOWN
+		if( status <> nullptr ) then *status = hBadPath( prefix )
 		return TKORT_UNULL_DESC()
 	end if
 
@@ -1355,7 +1365,7 @@ function tkort_UStrFsSetReadOnly alias "fb_UStrFsSetReadOnly" _
 	dim as mode_t m = any, mask = any
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	if( u_stat( path_, @st ) <> 0 ) then
 		r = tkrt_FsMapOsError( )

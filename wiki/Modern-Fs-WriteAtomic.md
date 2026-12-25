@@ -12,6 +12,10 @@ WriteAtomic( p, bytes )    '' Array( of ubyte ), written as given
 WriteAtomic( p, s, enc [, mode ] )   '' text in a TextEncoding; TEXT_STRICT by default
 ```
 
+## Notes
+
+- On Linux and macOS a replaced file keeps its permissions, and the temporary beside it can be read by its owner only until it takes them.
+
 ## Examples
 
 ```freebasic

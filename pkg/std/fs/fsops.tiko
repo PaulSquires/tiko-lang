@@ -352,7 +352,7 @@ public function CreateDirAll( byref p as const ustring, byval posixMode as ulong
 #elseif defined( __FB_UNIX__ )
     dim as ustring normalized = PathNormalize( p )
 
-    if( len( normalized ) = 0 ) then
+    if( ( len( normalized ) = 0 ) orelse FsPathHasNul( p ) ) then
         return FsFail( of boolean )( FS_INVALID_PATH, "CreateDirAll", p )
     end if
 
@@ -545,7 +545,8 @@ end function
 ''      EXCLUSIVELY, so the create is the existence check and a collision is
 ''      retried (64 times at most); every byte written, flushed to the disk, closed
 ''      -- each step checked.
-''   3. On POSIX it takes p's permission bits, so a 0600 file stays 0600. On
+''   3. On POSIX it takes p's permission bits, so a 0600 file stays 0600; until then
+''      only its owner can read it (mode 3). On
 ''      Windows ReplaceFileW carries the attributes and ACL over.
 ''   4. ReplaceFile: renamed over p, write-through on Windows, the directory synced
 ''      after on POSIX.
@@ -561,6 +562,10 @@ end function
 '' "append", which still creates and writes the temporary -- without the exclusive
 '' create and the flush, i.e. the old guarantee -- until the toolchain is repackaged.
 const FS_WHOLE_NEW_SYNCED = 2
+
+'' Mode 3: mode 2, created readable by its owner only. For a temporary that is to replace a
+'' file: under mode 2 the new contents of a 0600 file were readable by everyone until step 3.
+const FS_WHOLE_NEW_PRIVATE = 3
 
 private function hAtomicTempName( byref p as const ustring ) as ustring
     dim as ubyte rb( 0 to 7 )
@@ -586,6 +591,10 @@ private function hWriteAtomic( byref p as const ustring, byref s as const ustrin
 
     dim as ustring tmp
     dim as long r = FS_ALREADY_EXISTS
+    dim as long how = FS_WHOLE_NEW_SYNCED
+    #ifdef __FB_UNIX__
+        if( Exists( p ) ) then how = FS_WHOLE_NEW_PRIVATE
+    #endif
 
     for attempt as long = 1 to 64
         tmp = hAtomicTempName( p )
@@ -594,9 +603,9 @@ private function hWriteAtomic( byref p as const ustring, byref s as const ustrin
         end if
 
         if( isText ) then
-            r = FsWriteAllTextRaw( tmp, s, FS_WHOLE_NEW_SYNCED )
+            r = FsWriteAllTextRaw( tmp, s, how )
         else
-            r = FsWriteWholeRaw( tmp, d, n, FS_WHOLE_NEW_SYNCED )
+            r = FsWriteWholeRaw( tmp, d, n, how )
         end if
 
         if( r <> FS_ALREADY_EXISTS ) then exit for
