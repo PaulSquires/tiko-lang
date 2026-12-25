@@ -43,7 +43,9 @@ private function PackedArgCost_ _
         costFrom = c.types->Builtin( iif( sw = 2, Tko.TY_WSTRING, Tko.TY_ZSTRING ) )
     end if
     dim as int32 cost = ConversionCost( costFrom, pt, *c.types, overloaded )
-    if cost >= CONV_NONE then cost = ArgShapeCost_( c, an, prm, at, pt, UserConvCost_( c, at, pt, 0, overloaded ) )
+    '' A packed argument is built by the element's constructor in an overload set too: CtorReaches_'s rule is fbc's, for one parameter.
+    dim as boolean inSet = overloaded andalso (c.types->Kind( c.types->Unqualify( pt ) ) <> Tko.TK_UDT)
+    if cost >= CONV_NONE then cost = ArgShapeCost_( c, an, prm, at, pt, UserConvCost_( c, at, pt, 0, inSet ) )
     return cost
 end function
 

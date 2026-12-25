@@ -378,7 +378,7 @@ function ParenlessProcTemp_ _
         dim as Tko.TypeId wt = c.types->Unqualify( pt )
         if c.types->Kind( wt ) = Tko.TK_REFERENCE then wt = c.types->Unqualify( c.types->Inner( wt ) )
         if wt = c.types->Unqualify( c.info->TypeOf_( inner ) ) then
-            if k = Tko.N_MEMBER then
+            if (k = Tko.N_MEMBER) orelse CallReturnsByref_( c, inner ) then
                 outa = LowerAddr( c, inner )
                 if outa.kind <> cast( uint8, MV_NONE ) then return true
             elseif BareAnswerAddr_( c, inner, outa ) then

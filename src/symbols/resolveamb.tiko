@@ -121,6 +121,8 @@ private function ReadCallAssignAsCall_ _
     end if
     if s = nullptr then return false
     if s->kind <> cast( uint8, Tko.SYM_PROC ) then return false
+    '' A PROPERTY is assigned or refused, never this comparison: 'ix( 1 ) = 4' with no setter is TKO0680 (fbc's 3).
+    if (s->payload <> 0) andalso (c.ast->Kind( cast( Tko.NodeId, s->payload ) ) = Tko.N_PROC) andalso (StmtOf( c, cast( Tko.NodeId, s->payload ) )->op = cast( uint16, Tko.KW_PROPERTY )) then return false
 
     dim as Tko.ListPayload ptr lp = ListOf( c, sp->a )
     '' EXACTLY ONE WRITTEN ARGUMENT, not "at least one" (T19). fbc re-reads 'f( x ) = v' because

@@ -30,6 +30,13 @@ function NamesProc_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     return (s->kind = cast( uint8, Tko.SYM_PROC ))
 end function
 
+'' A paren-less call answering 'byref as zstring' -- 't.fz', 't.pz': characters, not a descriptor,
+'' so a text read takes them as it does a zstring variable.
+function NamesByrefZ_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+    dim as int64 n
+    return NamesProc_( c, id ) andalso (StrSwapKind_( c, c.info->TypeOf_( Unparen_( c, id ) ), n ) = 1)
+end function
+
 '' A narrow string operand as an FBSTRING DESCRIPTOR pointer, however it is spelled:
 '' an addressable string, a literal (which borrows a temporary descriptor from the
 '' runtime), a string 'iif', or another member of this family.
@@ -228,7 +235,7 @@ function StrDescriptorOf_ _
     '' -- and the emitter stopped on TKO0993 (rosetta Arithmetic_Complex). It is a UDT
     '' value, and the 'operator cast' branch below converts it.
     dim as MirValue bpv
-    if IsUdtValue_( c, id ) then
+    if IsUdtValue_( c, id ) orelse NamesByrefZ_( c, id ) then
     elseif LowerBareProcCall_( c, id, MT_PTR, bpv ) then
         outv = bpv
         return true
@@ -273,6 +280,8 @@ function StrDescriptorOf_ _
                 end if
             end if
         end if
+        '' A BYREF ZSTRING one is its characters' place, read below as a variable's: it has no descriptor.
+        if isProp3 andalso (IsStringType( c, msy3->type_ ) = false) andalso CallReturnsByref_( c, id ) then isProp3 = false
         if isProp3 then
             dim as MirValue pgv2
             if LowerPropertyGet_( c, id, pgv2 ) then

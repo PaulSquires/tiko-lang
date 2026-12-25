@@ -276,6 +276,7 @@ private sub CheckDeref_ ( byref c as Ctx, byval id as NodeId )
     '' PsPopupMenu both 'redim' through a pointer, and fbc accepts both.
     if (c.ast->Flags( id ) and NF_ARROW) <> 0 then op = TK_ARROW
     if mp->lhs = NODE_NONE then return
+    CheckOpMember_( c, id, mp->lhs )      '' 'abs( v ).a': opresult.tiko
     dim as TypeId bt = c.info->TypeOf_( mp->lhs )
     '' UNTYPED IS NOT AN ERROR: a namespace-qualified name has no type at all, and an
     '' expression that declined earlier would be blamed for someone else's mistake.
@@ -1068,6 +1069,12 @@ function IsProcPtr_ ( byref c as Ctx, byval t as TypeId ) as boolean
     return c.types->Kind( inner_ ) = TK_PROC
 end function
 
+'' An object of a type with no cast.
+function PlainOpnd_( byref c as Ctx, byval n as NodeId ) as boolean
+    dim as TypeId t = ValueType_( c, c.info->TypeOf_( n ) )
+    return (t <> TYPE_NONE) andalso (c.types->Kind( t ) = TK_UDT) andalso (StructorOf_( c, t, "cast" ) = nullptr)
+end function
+
 private sub CheckProcPtrArith_ ( byref c as Ctx, byval id as NodeId )
     dim as BinaryPayload ptr bp = _
         c.ast->BinaryOf( id )
@@ -1079,6 +1086,9 @@ private sub CheckProcPtrArith_ ( byref c as Ctx, byval id as NodeId )
     case else
         return
     end select
+    '' 'm - p' over an 'operator -( M, PF )' runs it (1.10.1 and 1.20, 2026-12-25); with none it is TKO0820's.
+    if OpOf_( c, id ) <> SYMBOL_NONE then return
+    if PlainOpnd_( c, bp->lhs ) orelse PlainOpnd_( c, bp->rhs ) then return
     if IsProcPtr_( c, c.info->TypeOf_( bp->lhs ) ) orelse _
        IsProcPtr_( c, c.info->TypeOf_( bp->rhs ) ) then
         c.diags->Report( TKO0634, PointRange( c.ast->Loc( id ) ) )

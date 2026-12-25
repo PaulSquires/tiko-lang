@@ -170,6 +170,16 @@ private sub CheckTypeofMember_( byref c as Ctx, byval id as NodeId )
     next
 end sub
 
+'' The property 'n' names has a getter that returns byref.
+private function ByrefProp_( byref c as Ctx, byval n as NodeId ) as boolean
+    dim as int32 nIdx
+    dim as SymbolId ps = PropOperand_( c, n, nIdx )
+    if ps = SYMBOL_NONE then return false
+    dim as boolean hasGet, byrefGet, hasSet
+    PropAccessors_( c, ps, nIdx, hasGet, byrefGet, hasSet )
+    return byrefGet
+end function
+
 '' EVERY SUCH OPERAND IS MADE THE PLACE IT IS, before the checks and Lowering read it.
 '' The tree grows here, so no payload pointer is held over a PlaceOf_.
 sub BindWritePlaces_( byref c as Ctx )
@@ -204,6 +214,7 @@ sub BindWritePlaces_( byref c as Ctx )
                 end if
             end select
         case N_AMBIGUOUS
+            if (c.info->AmbiguousOf( id ) = AMB_ASSIGN) orelse (c.info->AmbiguousOf( id ) = AMB_RESULT) then CheckUStrStore_( c, id )      '' 'f = u': opresult.tiko
             if c.info->AmbiguousOf( id ) <> AMB_ASSIGN then continue for
             dim as NodeId tg = c.ast->StmtOf( id )->a
             if tg = NODE_NONE then continue for
@@ -218,8 +229,12 @@ sub BindWritePlaces_( byref c as Ctx )
                     if (cast( TokenKind, c.ast->StmtOf( id )->op ) = TK_EQ) orelse (ByrefFuncName_( c, tg ) = false) then continue for
                 end if
                 dim as NodeId p = PlaceOf_( c, tg )
+                '' '( t.p ) = v' over a byref getter writes what it answers, and 't.p = v' calls the setter:
+                '' the parentheses stay (1.10.1 and 1.20, 2026-12-25).
+                if (c.ast->Kind( tg ) = N_PAREN) andalso ByrefProp_( c, p ) then continue for
                 if p <> tg then c.ast->StmtOf( id )->a = p
             end if
+        case N_BINARY : if c.info->DecisionOf( id ) <> SYMBOL_NONE then BindLeftCast_( c, id )      '' 'v + t': opresult.tiko
         case N_VAR
             '' 'dim byref r as long = fb' names what the call answers.
             if (c.ast->Flags( id ) and NF_BYREF) = 0 then continue for
@@ -292,6 +307,10 @@ function ValueOutput_ ( byref c as Ctx, byval n as NodeId, byref verb as string,
     if ByvalOutput_( c, n ) then return true
     n = Unparen3_( c, n )
     if n = NODE_NONE then return false
+    if (verb = "swap") andalso (len( ValueOpName_( c, n ) ) > 0) then      '' 'swap v, -v'
+        c.diags->Report( TKO1282, PointRange( c.ast->Loc( n ) ), verb )
+        return true
+    end if
     dim as string nm
     if ((verb <> "swap") andalso (len( verb ) > 0)) orelse inner then      '' an assignment's is TKO0680's
         nm = ByvalProp_( c, n )
@@ -359,6 +378,7 @@ private function ByvalText_( byref c as Ctx, byval b as NodeId ) as string
     end select
     dim as string nm = ByvalProp_( c, b )
     if (len( nm ) = 0) andalso (BareProc_( c, b, KW_FUNCTION ) <> SYMBOL_NONE) andalso (ByrefFuncName_( c, b ) = false) then nm = c.names->Spelling( c.syms->SymbolAt( BareProc_( c, b, KW_FUNCTION ) )->name )
+    if len( nm ) = 0 then nm = ValueOpName_( c, b )      '' 'strptr( -v )', '( -v )[ 0 ]': opresult.tiko
     if len( nm ) = 0 then nm = BuiltinName_( c, b )
     if (len( nm ) = 0) andalso (c.ast->Kind( b ) = N_CALL) then
         dim as SymbolId sid = c.info->RefOf( b )
@@ -388,6 +408,8 @@ end sub
 sub CheckStrptrValue_ ( byref c as Ctx, byval id as NodeId )
     select case BuiltinName_( c, id )
     case "strptr", "sadd"
+    case "varptr" : if c.ast->ListOf( id )->count = 1 then CheckOpAddr_( c, id, cast( NodeId, c.ast->ChildSlot( c.ast->ListOf( id )->first ) ) )
+        return
     case else : return
     end select
     if c.ast->ListOf( id )->count <> 1 then return

@@ -156,6 +156,14 @@ declare sub CheckGfxTarget_ ( byref c as Ctx, byval id as NodeId )
 declare sub CheckIndexNeedsPointer_ ( byref c as Ctx, byval id as NodeId )
 declare function UdtArgBuilds_ ( byref c as Ctx, byval pu as TypeId, byval au as TypeId ) as boolean   '' assigncheck.tiko
 declare function BuiltinBesideOp_( byref c as Ctx, byval decl as NodeId, byval first as int32, byval count as int32 ) as boolean   '' opfit.tiko
+declare function ValueOpName_( byref c as Ctx, byval n as NodeId ) as string   '' opresult.tiko, and the next five
+declare function PlainOpnd_( byref c as Ctx, byval n as NodeId ) as boolean   '' semwalk.tiko
+declare function OpOf_( byref c as Ctx, byval n as NodeId ) as SymbolId
+declare sub CheckOpAddr_( byref c as Ctx, byval id as NodeId, byval opnd as NodeId )
+declare sub CheckOpMember_( byref c as Ctx, byval id as NodeId, byval base_ as NodeId )
+declare function UStrStore_( byref c as Ctx, byval lt as TypeId, byval rt as TypeId ) as int32
+declare sub CheckUStrStore_( byref c as Ctx, byval id as NodeId )
+declare sub BindLeftCast_( byref c as Ctx, byval id as NodeId )
 declare sub JudgeLetSource_( byref c as Ctx, byval at as NodeId, byval lu as TypeId, byval ru as TypeId, byval byAssign as boolean )   '' opfit.tiko
 declare function OperatorTakesArg_ _
     ( byref c as Ctx, byval udt as TypeId, byref nm as string, byval at as TypeId ) as int32

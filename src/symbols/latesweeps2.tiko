@@ -297,11 +297,11 @@ sub JudgeConversion_ _
         end if
     end if
     '' ...BY A 'let' THAT TAKES IT: fbc's 181 when none of the type's own does (OperatorTakesArg_, proccheck.tiko).
-    if lUdt andalso byAssign andalso (OperatorTakesArg_( c, lu, "let", ru ) = 0) then
+    if lUdt andalso byAssign andalso (OperatorTakesArg_( c, lu, "let", ru ) = 0) andalso (UStrStore_( c, lu, ru ) <> 1) then
         c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
         return
     end if
-    if Rescued_( c, lu, ru, byAssign ) then return
+    if Rescued_( c, lu, ru, byAssign ) orelse (byAssign andalso (UStrStore_( c, lu, ru ) = 1)) then return   '' 't = u': opresult.tiko
     c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
 end sub
 
