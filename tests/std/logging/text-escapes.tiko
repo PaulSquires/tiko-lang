@@ -1,0 +1,26 @@
+'' TextRenderer: text from outside keeps to its line and its field.
+#import "std/logs"
+#import "std/chrono"
+#import "std/containers"
+
+dim as logs.LogRecord r
+r.level = logs.LOG_INFO
+r.logname = !"a\nb"
+r.message = !"hi\r\n2026-01-01  ERROR  forged\27[31m\ttab C:\\dir" & wchr( &h9B, &h2028, &h7F )
+r.fields.Push( logs.LogField( "plain", logs.LogValue( "C:\dir" ) ) )
+r.fields.Push( logs.LogField( "user", logs.LogValue( !"x\" admin=\"yes" ) ) )
+r.fields.Push( logs.LogField( "path", logs.LogValue( "C:\my dir\" ) ) )
+r.fields.Push( logs.LogField( "lines", logs.LogValue( !"1\n2\t3" ) ) )
+r.fields.Push( logs.LogField( "del", logs.LogValue( wstr( "a" ) & wchr( &h7F ) ) ) )
+r.fields.Push( logs.LogField( !"n\nm", logs.LogValue( "v" ) ) )
+dim as logs.TextRenderer tr
+tr.stamp = logs.TS_NONE
+dim as ustring o
+tr.Render( r, o )
+dim as int32 breaks = 0, other = 0
+for i as int32 = 0 to len( o ) - 1
+    if o[i] = 10 then breaks += 1
+    if ( ( o[i] < 32 ) andalso ( o[i] <> 9 ) andalso ( o[i] <> 10 ) ) orelse ( o[i] > 126 ) then other += 1
+next
+print "line breaks"; breaks; ", other control characters"; other
+print o;

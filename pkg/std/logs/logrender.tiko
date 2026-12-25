@@ -139,12 +139,44 @@ function hStampText( byref r as LogRecord, byval mode as TextStamp, byref monoba
     return ""
 end function
 
+'' TEXT FROM OUTSIDE ENDS UP IN LOGS, so what is written stays on its line and cannot drive a
+'' terminal: a control character (C0, DEL, C1, and Unicode's two line separators) is written as
+'' \n, \r, \t, \xNN or \uNNNN. A tab in a message is harmless and stays. In a quoted field '"' and '\'
+'' get a '\' before them, or the value could close its quotes and add fields of its own.
+function hIsControl( byval c as ulong ) as boolean
+    return ( c < 32 ) orelse ( ( c >= 127 ) andalso ( c <= &h9F ) ) orelse ( c = &h2028 ) orelse ( c = &h2029 )
+end function
+
+sub hTextPut( byref outbuf as ustring, byref v as const ustring, byval quoted as boolean )
+    dim as integer run_ = 0
+    for i as integer = 0 to len( v ) - 1
+        dim as ulong c = v[i]
+        dim as string esc_
+        if( hIsControl( c ) ) then
+            select case c
+            case 9    : if( quoted ) then esc_ = "\t"
+            case 10   : esc_ = "\n"
+            case 13   : esc_ = "\r"
+            case else : esc_ = iif( c < 256, "\x" + hex( c, 2 ), "\u" + hex( c, 4 ) )
+            end select
+        elseif( quoted andalso ( ( c = 34 ) orelse ( c = 92 ) ) ) then
+            esc_ = "\" + chr( c )
+        end if
+        if( len( esc_ ) > 0 ) then
+            if( i > run_ ) then outbuf += mid( v, run_ + 1, i - run_ )
+            outbuf += esc_
+            run_ = i + 1
+        end if
+    next
+    if( run_ = 0 ) then outbuf += v else outbuf += mid( v, run_ + 1 )
+end sub
+
 '' Quoted only if the value would otherwise be ambiguous.
 function hNeedsQuote( byref v as ustring ) as boolean
     if( len( v ) = 0 ) then return TRUE
     for i as integer = 0 to len( v ) - 1
         dim as ulong c = v[i]
-        if( c = asc( " " ) orelse c = asc( "=" ) orelse c = asc( """" ) orelse c < 32 ) then
+        if( c = asc( " " ) orelse c = asc( "=" ) orelse c = asc( """" ) orelse hIsControl( c ) ) then
             return TRUE
         end if
     next
@@ -170,9 +202,12 @@ sub TextRenderer.Render( byref r as LogRecord, byref outbuf as ustring )
 
     '' EMPTY PARTS ARE OMITTED, NOT BLANKED -- no logger name means no name
     '' column, not a double space where one would have been.
-    if( len( r.logname ) > 0 ) then outbuf += r.logname + "  "
+    if( len( r.logname ) > 0 ) then
+        hTextPut( outbuf, r.logname, FALSE )
+        outbuf += "  "
+    end if
 
-    outbuf += r.message
+    hTextPut( outbuf, r.message, FALSE )
 
     '' FIELD ORDER IS RECORD ORDER: inherited first, call-site last. No
     '' sorting -- a child logger's fields would otherwise move around as the
@@ -186,9 +221,12 @@ sub TextRenderer.Render( byref r as LogRecord, byref outbuf as ustring )
         for i as long = 0 to r.fields.Count( ) - 1
             if( i > 0 ) then outbuf += " "
             dim as ustring v = LogValueToText( r.fields[i].value )
-            outbuf += r.fields[i].name + "="
+            hTextPut( outbuf, r.fields[i].name, FALSE )
+            outbuf += "="
             if( r.fields[i].value.kind = LK_STR andalso hNeedsQuote( v ) ) then
-                outbuf += """" + v + """"
+                outbuf += """"
+                hTextPut( outbuf, v, TRUE )
+                outbuf += """"
             else
                 outbuf += v
             end if
