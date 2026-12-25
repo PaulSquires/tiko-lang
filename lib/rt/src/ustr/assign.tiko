@@ -113,6 +113,16 @@ function tkort_UStrAssignEx alias "fb_UStrAssignEx" _
 			end if
 
 			if( is_init = 0 ) then
+				'' A pointer INTO THE DESTINATION'S OWN TEXT: see fb_StrAssignEx.
+				if( (src_size <> FB_USTRSIZEVARLEN) andalso (dstr->data <> nullptr) ) then
+					if( (src_ptr >= dstr->data) andalso (src_ptr <= dstr->data + dstr->size) ) then
+						memmove( dstr->data, src_ptr, src_len * sizeof( FB_UCHAR ) )
+						dstr->len = src_len
+						dstr->data[src_len] = 0
+						STRRELEASE()
+						return dst
+					end if
+				end if
 				'' Only resize when the length actually differs -- the allocator
 				'' has a shrink hysteresis and re-deciding it here would fight it.
 				if( FB_USTRSIZE( dst ) <> src_len ) then

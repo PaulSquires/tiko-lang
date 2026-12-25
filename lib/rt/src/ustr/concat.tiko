@@ -94,9 +94,19 @@ function tkort_UStrConcatAssign alias "fb_UStrConcatAssign" _
 			dim as FBUSTRING ptr dstr = cptr( FBUSTRING ptr, dst )
 			dim as integer dst_len = FB_USTRSIZE( dstr )
 
+			'' A source that is the destination's own text moves with it. See
+			'' fb_StrConcatAssign.
+			dim as integer own_ = -1
+			if( dstr->data <> nullptr ) then
+				if( (src_ptr >= dstr->data) andalso (src_ptr <= dstr->data + dstr->size) ) then
+					own_ = cast( integer, src_ptr - dstr->data )
+				end if
+			end if
+
 			'' keepdata TRUE -- the existing text has to survive the grow, and
 			'' the mode also chooses the ALLOCATOR (src/ustr/core.tiko).
 			if( tkrt_URealloc( dstr, dst_len + src_len, 1 ) <> nullptr ) then
+				if( own_ >= 0 ) then src_ptr = dstr->data + own_
 				tkrt_UStrCopy( dstr->data + dst_len, src_ptr, src_len )
 			end if
 		else
