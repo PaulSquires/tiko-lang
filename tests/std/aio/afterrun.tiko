@@ -1,0 +1,64 @@
+'' A socket held in a global after its async.Run: the loop was a local of Run's, and closing the
+'' socket, or using it in a second Run, read its address (Linux and macOS).
+#import "std/aio"
+#import "std/async"
+#import "std/containers"
+#import "std/net"
+
+using containers
+
+dim shared as aio.TcpListener l_
+dim shared as aio.TcpStream a_, b_
+
+async function Taken( ) as aio.StreamResult
+    return await l_.Accept( )
+end function
+
+async function Pair( ) as boolean
+    discard l_.Bind( net.SocketAddress( net.Loopback( ), 0 ) )
+    dim as async.Task( of aio.StreamResult ) acc = async.Start( Taken( ) )
+    dim as aio.StreamResult c = await aio.Connect( l_.LocalAddress( ).Value( ) )
+    dim as aio.StreamResult s = await acc
+    if ( c.IsOk( ) = false ) orelse ( s.IsOk( ) = false ) then return false
+    a_ = c.Value( )
+    b_ = s.Value( )
+    dim as Array( of ubyte ) x
+    x.Push( 65 )
+    dim as aio.BufResult w = await a_.WriteAll( move( x ) )
+    dim as Array( of ubyte ) y
+    y.Reserve( 16 )
+    dim as aio.BufResult r = await b_.Read( move( y ) )
+    return w.IsOk( ) andalso r.IsOk( ) andalso ( r.Value( ).Count( ) = 1 )
+end function
+
+'' Writes over the stack that Run used.
+function Overwrite( byval n as int32 ) as int32
+    dim as ubyte junk( 0 to 16383 )
+    for i as int32 = 0 to 16383
+        junk( i ) = 1 + ( ( i + n ) and 63 )
+    next
+    if n > 0 then return Overwrite( n - 1 ) + junk( n )
+    return junk( 7 )
+end function
+
+async function Again( ) as boolean
+    dim as Array( of ubyte ) x
+    x.Push( 66 )
+    dim as aio.BufResult w = await a_.WriteAll( move( x ) )
+    dim as Array( of ubyte ) y
+    y.Reserve( 16 )
+    dim as aio.BufResult r = await b_.Read( move( y ) )
+    return w.IsOk( ) andalso r.IsOk( ) andalso ( r.Value( ).Count( ) = 1 )
+end function
+
+print "a pair: "; async.Run( Pair( ) )
+if Overwrite( 6 ) = 0 then print "never"
+#ifndef TIKO_OS_WINDOWS
+'' Windows ties a socket to the first loop's completion port for good.
+print "a second Run: "; async.Run( Again( ) )
+if Overwrite( 6 ) = 0 then print "never"
+#endif
+a_.Close( )
+b_.Close( )
+l_.Close( )
+print "closed"

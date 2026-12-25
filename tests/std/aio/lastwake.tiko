@@ -1,0 +1,29 @@
+'' A wake from another thread that ends the loop, -mt: the loop must outlive the waker's last look
+'' at it. Each Run lasts for one Offload or one Post and nothing else, and what Run's frame held is
+'' overwritten as soon as it returns.
+#import "std/async"
+
+dim shared as int32 seen_
+
+function Twice( byval n as int32 ) as int32
+    return n * 2
+end function
+
+async function Once( byval n as int32 ) as int32
+    return await async.Offload( of int32, int32 )( @Twice, n )
+end function
+
+function Overwrite( byval n as int32 ) as int32
+    dim as ubyte junk( 0 to 4095 )
+    for i as int32 = 0 to 4095
+        junk( i ) = 1 + ( ( i + n ) and 63 )
+    next
+    return junk( n and 4095 )
+end function
+
+dim as boolean allOk = true
+for i as int32 = 1 to 5000
+    if async.Run( Once( i ) ) <> i * 2 then allOk = false
+    if Overwrite( i ) = 0 then allOk = false
+next
+print "5000 loops: "; allOk

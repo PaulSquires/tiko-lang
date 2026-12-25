@@ -85,6 +85,14 @@ end type
 
 #assert sizeof( TaskHeader ) = TASK_RESULT_OFFSET
 
+'' WHAT KEEPS A LOOP'S ADDRESS OUTSIDE ITS TASKS and may outlive it -- std/aio's sockets, which a
+'' program may hold in a global -- links itself in (LoopLinkAdd, loop.tiko). As the loop ends,
+'' onEnd is told, and lets go of the address: a Run's loop is a local variable of its caller.
+public type LoopLink
+    as LoopLink ptr     prev, nx
+    as sub( byval link as LoopLink ptr ) onEnd
+end type
+
 type TimerEntry
     as float64          due      '' MonoNow_( ) seconds
     as TaskHeader ptr   h        '' a Delay's task -- or 0, and the callback below (TimerAdd)
@@ -114,6 +122,8 @@ public type EventLoop
     as any ptr                    watch    '' the reactor's watcher thread (host*.tiko)
     as TaskHeader ptr             running  '' the task resumed now, for IsCancelled
     as any ptr                    inbox    '' Post's stack top, a PostNode_ ptr; atomic (loop.tiko)
+    as int32                      waking   '' other threads inside ResumeHeld_ or Post; atomic (loop.tiko)
+    as LoopLink ptr               links    '' who is told of its end
 end type
 
 '' THE THREAD'S OWN (P6): the runtime's per-thread context for its key FB_TLSKEY_ASYNC, zeroed when
