@@ -163,7 +163,14 @@ natives = ["linux-x86_64=https://…/toml-1.0.0-linux-x86_64.tar.gz#sha256-tree1
   and macOS.
 - **It is stale** when the dependencies in the manifests no longer match its `[[root]]` entries.
   A build then resolves again and rewrites it, unless `--locked` was given (`TKO1362`).
-- **A lock tiko cannot read** is `TKO1369`.
+- **It cannot send a build elsewhere.** Before anything is fetched, a locked package is checked
+  against `tiko.toml` and its index: the same index as this run's (`--index` or `TIKO_INDEX` when it
+  is not the default one), the index's hash and dependencies, the location the manifest gives. A lock
+  that says otherwise is `TKO1369`, as is one tiko cannot read.
+- **A git tag stays at the commit it was locked at**, whatever the repository does with the tag
+  later. To take the new commit, write another tag, or delete `tiko.lock`.
+- **An editor's scan of a source file fetches nothing** and never writes the lock: opening a project
+  runs no git and asks no host. Build it once, or run `tiko fetch`.
 
 ## The package store
 
@@ -176,9 +183,10 @@ Every fetched package is unpacked once into a store shared by every project on t
 | any | `TIKO_PKGSTORE`, when it is set |
 
 ```
-paulsquires/toml/1.0.0/                       the package, as its archive holds it
+paulsquires/toml/1.0.0/                       the package, its excluded files left out
 paulsquires/toml/1.0.0.tree                   its verified hash: written last, so present means complete
 paulsquires/toml/1.0.0.native-windows-x86_64  that target's prebuilt files and their hash
+paulsquires/toml/1.0.0_<hash>/                the same version with other files, from another index
 _url/<hash>/                                  url dependencies
 _git/<host>/<path>/<commit>/                  git dependencies
 ```
@@ -186,6 +194,9 @@ _git/<host>/<path>/<commit>/                  git dependencies
 - **Nothing is used before its hash is checked.** The hash, `sha256-tree1`, covers every file's
   bytes and path, so the same files hash the same from a tar, a git checkout or a Windows directory.
   A mismatch is `TKO1364`.
+- **A project gets the files its lock names.** A package already in the store under that name and
+  version is used only when its hash, and its prebuilt libraries', are the lock's; otherwise the
+  right ones are fetched beside it. `tiko fetch --verify` compares every file with the lock.
 - **An archive may not escape.** Links, devices, absolute paths, `..`, two names that differ only in
   case, and paths over 200 characters are refused (`TKO1367`).
 - **One build writes at a time.** A second waits for the store's lock, up to five minutes.
@@ -371,7 +382,7 @@ checkout of the index instead of opening a pull request.
 | `TKO1366` | a `git` dependency, with no `git` on `PATH` |
 | `TKO1367` | an archive with an unsafe path, a link, or too much in it |
 | `TKO1368` | (warning) the package store cannot be made; `out/pkgstore` is used |
-| `TKO1369` | `tiko.lock` cannot be read |
+| `TKO1369` | `tiko.lock` cannot be read, or names what the manifest or the index does not |
 | `TKO1370` | no version matches the requirement, or none builds with this tiko |
 | `TKO1371` | a package that is not in the index |
 | `TKO1372` | (warning) the locked version is yanked |

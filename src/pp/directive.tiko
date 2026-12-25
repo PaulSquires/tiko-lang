@@ -131,7 +131,7 @@ private sub PpInclude( byref e as PpEngine, byval at as SourceLoc, byval once as
     '' appears there later and would win.
     dim as containers.Array( of ustring ) cands
     dim as StrVec missed_
-    PpQuotedCandidates_( e, at, rel, cands )
+    dim as boolean refused = PpQuotedCandidates_( e, at, rel, cands )
     for each cand as ustring in cands
         got = e.src->LoadFile( cand, why )
         if got <> FILE_NONE then exit for
@@ -140,6 +140,7 @@ private sub PpInclude( byref e as PpEngine, byval at as SourceLoc, byval once as
 
     if got = FILE_NONE then
         Report( e, TKO0301, at, rel )
+        if refused then e.diags->AddNote( TKO0900, PointRange( at ), PP_NO_NETWORK )
         return
     end if
     for each m_ as string in missed_

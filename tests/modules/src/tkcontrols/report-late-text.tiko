@@ -1,0 +1,52 @@
+'' A page's late text -- its number, a total known when the page is full -- beside text from the rows.
+#import "vendor/tkControls/tkReport"
+using tkReport
+using tkBind
+using tkPrint
+using tkHost
+using tkPaint
+
+dim shared as ustring gRow
+
+sub GetRow( byval rpt as TK_REPORT ptr, byval row as integer, byval f as long, byref v as TK_VALUE )
+    if f = 0 then v.SetText( gRow ) else v.SetInt( 5 )
+end sub
+
+sub PrintReport( byref n as const ustring, byref value as const ustring )
+    gRow = value
+    dim as TK_REPORT ptr rpt = tkReport_Create( "late" )
+    dim as ustring names(0 to 1) = { "Name", "N" }
+    dim as long kinds(0 to 1) = { TKV_TEXT, TKV_INT }
+    tkReport_SetFields( rpt, names( ), kinds( ) )
+    tkReport_SetRowCount( rpt, 1 )
+    tkReport_SetGetValueCallback( rpt, @GetRow )
+    tkReport_AddGroup( rpt, 0 )
+    dim as TKRECTF rc
+    tkRectF_Set( rc, 0, 0, 400, 20 )
+    '' a total in a header is known when its group closes: the whole text waits for it
+    dim as TK_RBAND ptr b = tkReport_GetBand( rpt, TKRB_GROUP_HEADER, 0 )
+    tkRBand_SetHeight( b, 20 )
+    tkRBand_AddText( b, rc, "{[Name]}: {Sum([N])}" )
+    b = tkReport_GetBand( rpt, TKRB_PAGE_FOOTER )
+    tkRBand_SetHeight( b, 20 )
+    tkRBand_AddText( b, rc, "page {PageNumber} of {PageCount}" )
+    dim as TK_PRINTDOC ptr doc = tkReport_Run( rpt )
+    dim as string s = n & ": "
+    for i as long = 0 to tkPrintDoc_GetOpCount( doc, 0 ) - 1
+        dim as TKPRINT_OPINFO oi
+        tkPrintDoc_GetOp( doc, 0, i, oi )
+        if oi.op = TKREC_TEXT then s &= oi.text & "|"
+        if oi.op = TKPRINT_OP_LATE then s &= PrLateText( oi.text, 0, 1, doc ) & "|"
+    next
+    print s
+    tkPrintDoc_Destroy( doc )
+    tkReport_Destroy( rpt )
+end sub
+
+if SDL_Init( SDL_INIT_VIDEO ) = false then print "SDL_Init failed" : end 1
+if TTF_Init( ) = false then print "TTF_Init failed" : end 1
+PrintReport( "1", "Acme {s:0} Ltd" )
+PrintReport( "2", "Acme {s: Ltd" )
+PrintReport( "3", "Page {p} of {n}" )
+TTF_Quit( )
+SDL_Quit( )

@@ -125,32 +125,34 @@ private function TexOf( byval rp as TK_PRINTREPLAY ptr, byval doc as TK_PRINTDOC
     return t
 end function
 
-' Late text: {p} -> page number (from 1), {n} -> page count.
+' Late text: {p} -> page number (from 1), {n} -> page count, {s:N} -> late slot N (tkPrintDoc_SetSlot).
+' ONE PASS, left to right: what a slot holds is a row's own text, never searched for markers. A
+' marker that is not one of these, or has no '}', is text.
 public function PrLateText( byref fmt as string, byval page as long, byval count as long, byval doc as TK_PRINTDOC ptr = 0 ) as string
-    dim as string s = fmt
-    dim as long i
-    if doc then                                ' {s:N} = late slot N (tkPrintDoc_SetSlot)
-        i = instr( s, "{s:" )
-        while i
-            dim as long e = instr( i, s, "}" )
-            dim as long n = valint( mid( s, i + 3, e - i - 3 ) )
-            dim as string v
-            if (n >= 0) andalso (n < doc->nSlots) then v = doc->slots(n)
-            s = left( s, i - 1 ) & v & mid( s, e + 1 )
-            i = instr( s, "{s:" )
-        wend
-    end if
-    i = instr( s, "{p}" )
-    while i
-        s = left( s, i - 1 ) & (page + 1) & mid( s, i + 3 )
-        i = instr( s, "{p}" )
-    wend
-    i = instr( s, "{n}" )
-    while i
-        s = left( s, i - 1 ) & count & mid( s, i + 3 )
-        i = instr( s, "{n}" )
-    wend
-    return s
+    dim as string s
+    dim as long at = 1
+    do
+        dim as long i = instr( at, fmt, "{" )
+        if i = 0 then exit do
+        s &= mid( fmt, at, i - at )
+        at = i + 3
+        select case mid( fmt, i, 3 )
+        case "{p}" : s &= (page + 1)
+        case "{n}" : s &= count
+        case else
+            dim as long e = 0
+            if (doc <> 0) andalso (mid( fmt, i, 3 ) = "{s:") then e = instr( i, fmt, "}" )
+            if e = 0 then
+                s &= "{"
+                at = i + 1
+            else
+                dim as long n = valint( mid( fmt, i + 3, e - i - 3 ) )
+                if (n >= 0) andalso (n < doc->nSlots) then s &= doc->slots(n)
+                at = e + 1
+            end if
+        end select
+    loop
+    return s & mid( fmt, at )
 end function
 
 ' Replay page 'page' with its top-left at (x, y) pixels and pxPerPt pixels per point. pClip

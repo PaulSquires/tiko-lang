@@ -454,11 +454,73 @@ private function OriginOrMirror_ _
     return false
 end function
 
+private function Tampered_( byref ctx as Tko.CompilerContext, byref id as string, byref why as string ) as boolean
+    ctx.diags.ReportGlobal( Tko.TKO1369, "[[package]] '" & id & "': " & why )
+    return false
+end function
+
+'' A LOCKED INDEX PACKAGE AGAINST ITS INDEX, before anything of it is fetched: the version's tree and
+'' natives are the index's, as is what it depends on, and where they are fetched from is what the index says now. tiko.lock
+'' alone cannot give a package's name to other files, or name another index than the run's. An index
+'' that cannot be reached says nothing: the lock stands.
+private function CheckIndex_( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32 ) as boolean
+    dim as string id = ctx.pkgNodeId[i], ver = ctx.pkgNodeVersion[i]
+    dim as string written = IndexWritten( ctx )
+    if IndexBase( ctx.pkgNodeIndex[i] ) <> IndexBase( written ) then
+        return Tampered_( ctx, id, "it is from the index '" & ctx.pkgNodeIndex[i] & "' and this run uses '" & written & _
+                          "'; name the lock's with --index or TIKO_INDEX if it is meant" )
+    end if
+    dim as StrVec vers
+    dim as int32 got = IndexVersions( ctx, root, written, id, vers, true )
+    if got < 0 then return true
+    dim as string rec = ""
+    if got = 1 then
+        for each v as string in vers
+            if PkgField( v, 0 ) = ver then rec = v
+        next
+    end if
+    if len( rec ) = 0 then return Tampered_( ctx, id, "the index '" & written & "' has no version " & ver )
+    if PkgField( rec, 3 ) <> ctx.pkgNodeTree[i] then
+        return Tampered_( ctx, id, "its tree " & ctx.pkgNodeTree[i] & " is not the index's, " & PkgField( rec, 3 ) )
+    end if
+    ctx.pkgNodeSource[i] = PkgField( rec, 2 )
+    '' EACH LOCKED TARGET'S NATIVES. A target the index has gained since is not the lock's.
+    dim as string theirs = chr( 1 ) & PkgField( rec, 6 ) & chr( 1 )
+    dim as string nats = ctx.pkgNodeNatives[i], now_ = ""
+    dim as int32 st = 1
+    while st <= len( nats )
+        dim as int32 e = instr( st, nats, chr( 10 ) )
+        if e = 0 then e = len( nats ) + 1
+        dim as string one = mid( nats, st, e - st )
+        st = e + 1
+        dim as string tgt = left( one, instr( one, "=" ) )
+        dim as int32 at = instr( theirs, chr( 1 ) & tgt )
+        dim as string it = ""
+        if at > 0 then it = mid( theirs, at + 1, instr( at + 1, theirs, chr( 1 ) ) - at - 1 )
+        if (at = 0) orelse (mid( it, instrrev( it, "#" ) ) <> mid( one, instrrev( one, "#" ) )) then
+            return Tampered_( ctx, id, "its natives '" & one & "' are not the index's" )
+        end if
+        now_ &= iif( len( now_ ) > 0, chr( 10 ), "" ) & it
+    wend
+    ctx.pkgNodeNatives[i] = now_
+    '' WHAT IT DEPENDS ON: no name of the lock's leads to another package than the index's entry says.
+    dim as string deps = ctx.pkgNodeDeps[i], real = chr( 1 ) & PkgField( rec, 5 )
+    st = 1
+    while st <= len( deps )
+        dim as int32 e = instr( st, deps, chr( 10 ) )
+        if e = 0 then e = len( deps ) + 1
+        dim as string one = mid( deps, st, e - st )
+        st = e + 1
+        if instr( real, chr( 1 ) & one & "@" ) = 0 then return Tampered_( ctx, id, "its dependency '" & one & "' is not the index's" )
+    wend
+    return true
+end function
+
 '' THE BUILD TARGET'S NATIVES of an index node that ships any (K4): fetched into its entry when
 '' its sidecar is missing; TKO1376 when it ships none for this target.
 private function EnsureNative_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref lname as string, _
-      byref locked_ as boolean, byref forTarget as string = "" ) as boolean
+      byref locked_ as boolean, byref forTarget as string = "", byval asked as boolean = false ) as boolean
     dim as string nats = ctx.pkgNodeNatives[i]
     if len( nats ) = 0 then return true
     dim as string target = iif( len( forTarget ) > 0, forTarget, NativeTarget( ctx ) )
@@ -489,6 +551,10 @@ private function EnsureNative_ _
         ctx.diags.ReportGlobal( Tko.TKO1361, lname & " (" & ctx.pkgNodeId[i] & ", its " & target & " natives)" )
         return false
     end if
+    if asked = false then
+        if CheckIndex_( ctx, root, i ) = false then return false
+        return EnsureNative_( ctx, root, i, lname, locked_, forTarget, true )       '' the url may be another now
+    end if
     if locked_ = false then
         if StoreLockTake( ctx, root, ctx.pkgNodeId[i] ) = false then return false
         locked_ = true
@@ -497,17 +563,18 @@ private function EnsureNative_ _
     return OriginOrMirror_( ctx, root, i, lname, IndexSource( ctx.pkgNodeIndex[i], url ), tree, entry_, target )
 end function
 
+private function EntryOf_( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32 ) as string
+    if ctx.pkgNodeKind[i] = "url" then return UrlEntryDir( root, ctx.pkgNodeTree[i] )
+    if ctx.pkgNodeKind[i] = "index" then
+        return IndexEntryDir( root, ctx.pkgNodeId[i], ctx.pkgNodeVersion[i], ctx.pkgNodeTree[i], ctx.pkgNodeNatives[i] )
+    end if
+    return GitEntryDir( root, ctx.pkgNodeId[i], ctx.pkgNodeRev[i] )
+end function
+
 private function Ensure_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byval i as int32, byref lname as string, _
       byref locked_ as boolean ) as boolean
-    dim as string entry_, have
-    if ctx.pkgNodeKind[i] = "url" then
-        entry_ = UrlEntryDir( root, ctx.pkgNodeTree[i] )
-    elseif ctx.pkgNodeKind[i] = "index" then
-        entry_ = root & "/" & ctx.pkgNodeId[i] & "/" & ctx.pkgNodeVersion[i]
-    else
-        entry_ = GitEntryDir( root, ctx.pkgNodeId[i], ctx.pkgNodeRev[i] )
-    end if
+    dim as string entry_ = EntryOf_( ctx, root, i ), have
     if EntryTree( entry_, have ) andalso ((len( ctx.pkgNodeTree[i] ) = 0) orelse (have = ctx.pkgNodeTree[i])) then
         ctx.pkgNodeDir[i] = entry_
         ctx.pkgNodeTree[i] = have
@@ -520,6 +587,7 @@ private function Ensure_ _
     if locked_ = false then
         if StoreLockTake( ctx, root, ctx.pkgNodeId[i] ) = false then return false
         locked_ = true
+        entry_ = EntryOf_( ctx, root, i )           '' another tiko may have taken the name meanwhile
     end if
     dim as string tree = ctx.pkgNodeTree[i]
     dim as string rev = ctx.pkgNodeRev[i]
@@ -527,6 +595,7 @@ private function Ensure_ _
     if ctx.pkgNodeKind[i] = "url" then
         ok = FetchUrl( ctx, root, lname, ctx.pkgNodeSource[i], tree, entry_ )
     elseif ctx.pkgNodeKind[i] = "index" then
+        if CheckIndex_( ctx, root, i ) = false then return false
         ok = OriginOrMirror_( ctx, root, i, lname, IndexSource( ctx.pkgNodeIndex[i], ctx.pkgNodeSource[i] ), tree, entry_, "" )
     else
         ok = FetchGit( ctx, root, lname, ctx.pkgNodeSource[i], ctx.pkgNodeId[i], rev, tree, entry_ )
@@ -550,7 +619,7 @@ end function
 '' own manifest's declarations can be read.
 private function Resolve_ _
     ( byref ctx as Tko.CompilerContext, byref root as string, byref roots as StrVec, byref bases as StrVec, _
-      byref rootsWithId as StrVec, byref locked_ as boolean, byref keep as StrVec ) as boolean
+      byref rootsWithId as StrVec, byref locked_ as boolean, byref keep as StrVec, byref keepTags as StrVec ) as boolean
     dim as StrVec qFrom, qName, qSpec, qBase
     dim as StrVec reqs
     for i as int32 = 0 to roots.Count - 1
@@ -580,7 +649,17 @@ private function Resolve_ _
             tag = mid( pin, 5 )
         end if
         dim as int32 n = NodeIndex_( ctx, id )
+        '' A TAG THE OLD LOCK HAS stays at the lock's commit: another dependency's change does not
+        '' look it up again, and a tag moved since is not taken.
         if (n < 0) andalso (len( tag ) > 0) then
+            dim as string was = id & chr( 9 ) & loc & chr( 9 ) & tag & chr( 9 )
+            for each k as string in keepTags
+                if left( k, len( was ) ) <> was then continue for
+                rev = Field_( k, 3 )
+                tree = Field_( k, 4 )
+            next
+        end if
+        if (n < 0) andalso (len( tag ) > 0) andalso (len( rev ) = 0) then
             if ctx.options.pkgOffline then
                 ctx.diags.ReportGlobal( Tko.TKO1361, lname & " (" & id & ")" )
                 return false
@@ -603,6 +682,11 @@ private function Resolve_ _
         else
             n = AddNode_( ctx, id, kind, loc, tag, rev, tree, BaseOf_( loc ) )
             if Ensure_( ctx, root, n, lname, locked_ ) = false then return false
+            '' A PINNED rev IS A COMMIT, so the lock can be held to it (PinWhy_).
+            if (left( pin, 4 ) = "rev=") andalso (ctx.pkgNodeRev[n] <> rev) then
+                ctx.diags.ReportGlobal( Tko.TKO1365, lname, "'" & rev & "' is not a commit; the commit is " & ctx.pkgNodeRev[n] )
+                return false
+            end if
             '' ITS OWN DECLARATIONS, queued with it as their declarer.
             dim as Tko.Modules.Manifest pm
             if Tko.Modules.LoadManifest( ctx, ctx.pkgNodeDir[n], pm ) = false then return false
@@ -643,6 +727,108 @@ private function Resolve_ _
     for each l as string in links
         Link_( ctx, PkgField( l, 0 ), PkgField( l, 1 ), NodeIndex_( ctx, PkgField( l, 2 ) ) )
     next
+    return true
+end function
+
+'' ------------------------------------------------------------------ a lock in use
+
+'' A location on this machine, which a lock made elsewhere writes otherwise.
+private function LocalLoc_( byref loc as string ) as boolean
+    if lcase( left( loc, 7 ) ) = "file://" then return true
+    return (instr( loc, "://" ) = 0) andalso (instr( loc, "@" ) = 0)
+end function
+
+'' Is node n what spec asks for, its location aside? "" or how it is not.
+private function PinWhy_( byref ctx as Tko.CompilerContext, byval n as int32, byref spec as string ) as string
+    if IdentityOf( spec ) <> ctx.pkgNodeId[n] then return "it is not what '" & spec & "' names"
+    if left( spec, 4 ) = "pkg+" then
+        dim as SemReq r
+        dim as SemVer v
+        dim as string e, req = mid( spec, instrrev( spec, "@" ) + 1 )
+        '' MVS never goes below a requirement, nor out of its class.
+        if (SemreqParse( req, r, e ) = false) orelse (SemverParse( ctx.pkgNodeVersion[n], v, e ) = false) then return ""
+        dim as boolean fits = iif( r.exact, SemverCompare( v, r.min_ ) = 0, _
+                                   (SemverCompare( v, r.min_ ) >= 0) andalso SemverSameClass( v, r.min_ ) )
+        return iif( fits, "", "version " & ctx.pkgNodeVersion[n] & " is not one '" & spec & "' allows" )
+    end if
+    dim as string kind, written, pin
+    SpecParts_( spec, kind, written, pin )
+    if kind = "url" then return iif( ctx.pkgNodeTree[n] = pin, "", "its tree is not the one '" & spec & "' pins" )
+    if left( pin, 4 ) = "rev=" then return iif( ctx.pkgNodeRev[n] = mid( pin, 5 ), "", "its rev is not the one '" & spec & "' pins" )
+    return iif( ctx.pkgNodeTag[n] = mid( pin, 5 ), "", "its tag is not the one '" & spec & "' names" )
+end function
+
+'' USE THE LOCK, HELD TO THE MANIFESTS: from the roots down, each package is what its declarer's
+'' manifest asks for -- its identity and pin, and where it is fetched from -- before it is fetched,
+'' and its own manifest is then read for the packages below it. A change to tiko.lock alone cannot
+'' send a dependency elsewhere (TKO1369); an index package's source is the index's (CheckIndex_).
+private function UseLock_ _
+    ( byref ctx as Tko.CompilerContext, byref root as string, byref roots as StrVec, byref bases as StrVec, _
+      byref lroots as StrVec, byref locked_ as boolean ) as boolean
+    dim as StrVec qName, qSpec, qBase
+    dim as containers.Array( of int32 ) qNode
+    dim as StrVec state                                 '' per node: "" unseen, "ok" in the store, else why not
+    for i as int32 = 0 to ctx.pkgNodeId.Count - 1
+        state.Push( "" )
+    next
+    for each r as string in lroots
+        dim as string decl = left( r, len( r ) - len( Field_( r, 3 ) ) - 1 )
+        for i as int32 = 0 to roots.Count - 1
+            if roots[i] <> decl then continue for
+            qName.Push( Field_( r, 1 ) ) : qSpec.Push( Field_( r, 2 ) ) : qBase.Push( bases[i] )
+            qNode.Push( NodeIndex_( ctx, Field_( r, 3 ) ) )
+            exit for
+        next
+    next
+    dim as int32 at = 0
+    while at < qSpec.Count
+        dim as string lname = qName[at], spec = qSpec[at], base_ = qBase[at]
+        dim as int32 n = qNode[at]
+        at += 1
+        dim as string why = PinWhy_( ctx, n, spec )
+        if len( why ) > 0 then return Tampered_( ctx, ctx.pkgNodeId[n], why )
+        if state[n] = "ok" then continue while
+        if ctx.pkgNodeKind[n] <> "index" then
+            dim as string kind, written, pin
+            SpecParts_( spec, kind, written, pin )
+            dim as string loc = SourceLocation( written, base_ )
+            if LocalLoc_( loc ) then
+                ctx.pkgNodeSource[n] = loc
+            elseif ctx.pkgNodeSource[n] <> loc then
+                '' Another of its declarers may write this location.
+                state[n] = "its source '" & ctx.pkgNodeSource[n] & "' is not the manifest's, '" & loc & "'"
+                continue while
+            end if
+            ctx.pkgNodeBase[n] = BaseOf_( loc )
+        end if
+        if Ensure_( ctx, root, n, lname, locked_ ) = false then return false
+        state[n] = "ok"
+        '' An index package's own dependencies are its index entry's (CheckIndex_).
+        if ctx.pkgNodeKind[n] = "index" then continue while
+        dim as Tko.Modules.Manifest pm
+        if Tko.Modules.LoadManifest( ctx, ctx.pkgNodeDir[n], pm ) = false then return false
+        for k as int32 = 0 to pm.depNames.Count - 1
+            if pm.depKinds[k] = "path" then continue for
+            dim as int32 dn = NodeOf( ctx, ctx.pkgNodeId[n], pm.depNames[k] )
+            if dn < 0 then continue for                 '' modresolve reports it where it is imported
+            qName.Push( pm.depNames[k] ) : qSpec.Push( pm.depSpecs[k] ) : qBase.Push( ctx.pkgNodeBase[n] )
+            qNode.Push( dn )
+        next
+    wend
+    for i as int32 = 0 to ctx.pkgNodeId.Count - 1
+        if state[i] = "ok" then continue for
+        if len( state[i] ) > 0 then return Tampered_( ctx, ctx.pkgNodeId[i], state[i] )
+        '' An index package below another one is asked for by the index. Nothing else is left over.
+        if ctx.pkgNodeKind[i] <> "index" then return Tampered_( ctx, ctx.pkgNodeId[i], "no manifest asks for it" )
+        if Ensure_( ctx, root, i, ctx.pkgNodeId[i], locked_ ) = false then return false
+    next
+    '' SOMETHING WAS FETCHED, so the index is there to ask: every index package's row, for what it
+    '' depends on too.
+    if locked_ then
+        for i as int32 = 0 to ctx.pkgNodeId.Count - 1
+            if (ctx.pkgNodeKind[i] = "index") andalso (CheckIndex_( ctx, root, i ) = false) then return false
+        next
+    end if
     return true
 end function
 
@@ -694,12 +880,16 @@ function LockStep _
     ctx.pkgStoreRoot = root
 
     '' IS THE LOCK CURRENT? Its [[root]] set, ids aside, against the manifests'.
-    dim as StrVec lroots, want, have, keep
+    dim as StrVec lroots, want, have, keep, keepTags
     dim as boolean current = false
     if haveLock then
         if ReadLock_( ctx, lockPath, text_, lroots ) = false then return false
         for i as int32 = 0 to ctx.pkgNodeId.Count - 1
             if ctx.pkgNodeKind[i] = "index" then keep.Push( ctx.pkgNodeId[i] & chr( 9 ) & ctx.pkgNodeVersion[i] )
+            if len( ctx.pkgNodeTag[i] ) > 0 then
+                keepTags.Push( ctx.pkgNodeId[i] & chr( 9 ) & ctx.pkgNodeSource[i] & chr( 9 ) & ctx.pkgNodeTag[i] & chr( 9 ) & _
+                               ctx.pkgNodeRev[i] & chr( 9 ) & ctx.pkgNodeTree[i] )
+            end if
         next
         for each r as string in roots
             want.Push( r )
@@ -745,15 +935,15 @@ function LockStep _
                 end if
             wend
         next
-        for i as int32 = 0 to nNodes - 1
-            dim as string n1, f1
-            FirstDecl_( ctx, i, n1, f1 )
-            if ok then ok = Ensure_( ctx, root, i, n1, locked_ )
-        next
+        if ok then ok = UseLock_( ctx, root, roots, bases, lroots, locked_ )
         '' A LOCKED VERSION SINCE YANKED (tiko fetch, tree, update ask the index; a build does not).
         if ok andalso ctx.options.pkgAskIndex andalso (ctx.options.pkgOffline = false) then
             for i as int32 = 0 to nNodes - 1
                 if ctx.pkgNodeKind[i] <> "index" then continue for
+                if CheckIndex_( ctx, root, i ) = false then
+                    ok = false
+                    continue for
+                end if
                 dim as StrVec vers
                 if IndexVersions( ctx, root, ctx.pkgNodeIndex[i], ctx.pkgNodeId[i], vers ) <> 1 then continue for
                 for each rec as string in vers
@@ -768,7 +958,7 @@ function LockStep _
             for i as int32 = 0 to nNodes - 1
                 dim as string n1, f1
                 FirstDecl_( ctx, i, n1, f1 )
-                if ok then ok = VerifyEntry( ctx, n1, ctx.pkgNodeDir[i] )
+                if ok then ok = VerifyEntry( ctx, n1, ctx.pkgNodeDir[i], ctx.pkgNodeTree[i], ctx.pkgNodeNatives[i] )
             next
         end if
     elseif ctx.options.pkgLocked then
@@ -779,8 +969,8 @@ function LockStep _
         '' MAKE IT: resolve, fetch, write.
         ClearNodes_( ctx )
         dim as StrVec rootsWithId
-        ok = Resolve_( ctx, root, roots, bases, rootsWithId, locked_, keep )
-        if ok then
+        ok = Resolve_( ctx, root, roots, bases, rootsWithId, locked_, keep, keepTags )
+        if ok andalso (ctx.options.pkgKeepLock = false) then
             SortStr_( rootsWithId )
             if Tko.DiskCache.Commit( lockPath, LockText_( ctx, rootsWithId ), 1 ) = false then
                 ctx.diags.ReportGlobal( Tko.TKO1365, m.name, "cannot write " & lockPath )

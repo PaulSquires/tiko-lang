@@ -15,6 +15,9 @@
 
 namespace Tko.Pkg
 
+'' A native sidecar's first line while its files are being copied: this, then the tree.
+const NATIVE_PENDING as string = "pending "
+
 
 function StoreRoot( byref fallback as string ) as string
     dim as string r = environ( "TIKO_PKGSTORE" )
@@ -124,6 +127,78 @@ private sub RemoveTree_( byref d as string )
     end if
 end sub
 
+'' The targets an entry has a native sidecar for, and the tree each says -- also one whose files
+'' were still being copied ("pending <tree>", FetchNative).
+private sub NativeSidecars_( byref entryDir as string, byref targets as StrVec, byref trees as StrVec )
+    dim as string parent = Tko.Modules.DirOfFile( entryDir )
+    dim as string pre = mid( entryDir, len( parent ) + 2 ) & ".native-"
+    dim as containers.Array( of fs.DirEntry ) es
+    if fs.ListDir( parent, es ).IsOk( ) = false then return
+    for k as int32 = 0 to es.Count - 1
+        dim as string nm = es[k].Name( )
+        if left( nm, len( pre ) ) <> pre then continue for
+        dim as string t = ""
+        Tko.DiskCache.ReadAll( parent & "/" & nm, t )
+        t = trim( left( t, instr( t & chr( 10 ), chr( 10 ) ) - 1 ), any chr( 9, 13, 32 ) )
+        if left( t, len( NATIVE_PENDING ) ) = NATIVE_PENDING then t = mid( t, len( NATIVE_PENDING ) + 1 )
+        targets.Push( mid( nm, len( pre ) + 1 ) )
+        trees.Push( t )
+    next
+end sub
+
+'' '<target>=<url>#<tree>' lines (tiko.lock's natives): the tree of target, "" when it has none.
+private function LockedNative_( byref natives as string, byref target as string ) as string
+    dim as int32 st = 1
+    while st <= len( natives )
+        dim as int32 e = instr( st, natives, chr( 10 ) )
+        if e = 0 then e = len( natives ) + 1
+        dim as string one = mid( natives, st, e - st )
+        st = e + 1
+        if left( one, len( target ) + 1 ) = target & "=" then return mid( one, instrrev( one, "#" ) + 1 )
+    wend
+    return ""
+end function
+
+'' Is the entry complete, of this tree, and with no target's natives but the lock's own?
+private function EntryFits_( byref entryDir as string, byref tree as string, byref natives as string ) as boolean
+    dim as string have
+    if EntryTree( entryDir, have ) = false then return false
+    if have <> tree then return false
+    dim as StrVec targets, trees
+    NativeSidecars_( entryDir, targets, trees )
+    for i as int32 = 0 to targets.Count - 1
+        if trees[i] <> LockedNative_( natives, targets[i] ) then return false
+    next
+    return true
+end function
+
+function IndexEntryDir _
+    ( byref root as string, byref id as string, byref version as string, byref tree as string, byref natives as string ) as string
+    dim as string plain = root & "/" & id & "/" & version
+    dim as string have
+    if EntryTree( plain, have ) = false then return plain
+    if EntryFits_( plain, tree, natives ) then return plain
+    dim as StrVec key
+    key.Push( tree & chr( 10 ) )
+    dim as int32 st = 1
+    while st <= len( natives )
+        dim as int32 e = instr( st, natives, chr( 10 ) )
+        if e = 0 then e = len( natives ) + 1
+        dim as string one = mid( natives, st, e - st )
+        st = e + 1
+        key.Push( left( one, instr( one, "=" ) ) & mid( one, instrrev( one, "#" ) + 1 ) & chr( 10 ) )
+    wend
+    '' In one order: the index lists the targets as it was written, tiko.lock sorts them.
+    for i as int32 = 1 to key.Count - 1
+        for k as int32 = i to 1 step -1
+            if key[k - 1] <= key[k] then exit for
+            swap key[k - 1], key[k]
+        next
+    next
+    '' '_' is in no version, so no version's own directory has this name.
+    return plain & "_" & mid( TreeHashOfLines( key ), len( TREEHASH_PREFIX ) + 1, 32 )
+end function
+
 '' Hash the extracted tree with its own manifest's excludes and, when it is the one expected
 '' (or expected is "", a first resolve), move it into entryDir and write the .tree last.
 '' A FETCH THAT MAY FALL BACK (the mirror, PACKAGES-0.2.1 §4.6) fails quietly: with
@@ -163,9 +238,22 @@ private function Settle_ _
         return false
     end if
     treeOut = id
-    '' ANOTHER PROCESS MAY HAVE FINISHED IT meanwhile (the lock was not taken): keep theirs.
+    '' ANOTHER PROCESS MAY HAVE FINISHED IT meanwhile (the lock was not taken): keep theirs, when
+    '' it is this tree. An entry of another tree is replaced, its .tree and natives with it.
     dim as string have
-    if EntryTree( entryDir, have ) then return true
+    if EntryTree( entryDir, have ) andalso (have = id) then return true
+    '' WHAT THE HASH DOES NOT COVER DOES NOT REACH THE STORE: the excluded files are not in the
+    '' tree's id, so nothing would notice another download's bytes in them.
+    if TreePrune( pkgDir, m.excludes, why ) = false then
+        Rep_( ctx, Tko.TKO1367, what, why )
+        return false
+    end if
+    TKO_DISCARD fs.RemoveFile( entryDir & ".tree" )
+    dim as StrVec targets, trees
+    NativeSidecars_( entryDir, targets, trees )
+    for each t as string in targets
+        TKO_DISCARD fs.RemoveFile( entryDir & ".native-" & t )
+    next
     RemoveTree_( entryDir )
     TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( entryDir ) )
     var mv = fs.MoveFile( pkgDir, entryDir )
@@ -215,8 +303,9 @@ function FetchUrl _
     ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, _
       byref loc as string, byref tree as string, byref entryDir as string ) as boolean
     if len( entryDir ) = 0 then entryDir = UrlEntryDir( root, tree )
+    '' An entry of ANOTHER tree is not this package, whatever its path says: it is fetched again.
     dim as string have
-    if EntryTree( entryDir, have ) then return true
+    if EntryTree( entryDir, have ) andalso ((len( tree ) = 0) orelse (have = tree)) then return true
     dim as string tmp = TmpDir_( ctx, root )
     dim as containers.Array( of ubyte ) gz, tarData
     dim as string why
@@ -430,28 +519,57 @@ function NativeHave( byref entryDir as string, byref target as string, byref tre
     return (len( have ) > 0) andalso ((len( tree ) = 0) orelse (have = tree))
 end function
 
+'' A sidecar's files, one per line after its first.
+private sub SidecarFiles_( byref entryDir as string, byref target as string, byref files as StrVec )
+    dim as string t
+    if Tko.DiskCache.ReadAll( entryDir & ".native-" & target, t ) = false then return
+    dim as int32 st = instr( t, chr( 10 ) ) + 1
+    while (st > 1) andalso (st <= len( t ))
+        dim as int32 e = instr( st, t, chr( 10 ) )
+        if e = 0 then e = len( t ) + 1
+        dim as string f = trim( mid( t, st, e - st ), any chr( 13, 32 ) )
+        if len( f ) > 0 then files.Push( f )
+        st = e + 1
+    wend
+end sub
+
 '' Every file the entry's native assets put in it, from their sidecars (any target).
 sub NativeFiles( byref entryDir as string, byref files as StrVec )
     files.Clear( )
-    dim as string parent = Tko.Modules.DirOfFile( entryDir )
-    dim as string base_ = mid( entryDir, len( parent ) + 2 )
-    dim as containers.Array( of fs.DirEntry ) es
-    if fs.ListDir( parent, es ).IsOk( ) = false then exit sub
-    for k as int32 = 0 to es.Count - 1
-        dim as string nm = es[k].Name( )
-        if left( nm, len( base_ ) + 8 ) <> base_ & ".native-" then continue for
-        dim as string t
-        if Tko.DiskCache.ReadAll( parent & "/" & nm, t ) = false then continue for
-        dim as int32 st = instr( t, chr( 10 ) ) + 1
-        while (st > 1) andalso (st <= len( t ))
-            dim as int32 e = instr( st, t, chr( 10 ) )
-            if e = 0 then e = len( t ) + 1
-            dim as string f = trim( mid( t, st, e - st ), any chr( 13, 32 ) )
-            if len( f ) > 0 then files.Push( f )
-            st = e + 1
-        wend
+    dim as StrVec targets, trees
+    NativeSidecars_( entryDir, targets, trees )
+    for each t as string in targets
+        SidecarFiles_( entryDir, t, files )
     next
 end sub
+
+'' The tree id a target's files in an entry have now ("missing" when one cannot be read). False
+'' when another target's asset holds a file of the same name: one of the two was overwritten.
+private function NativeRehash_( byref entryDir as string, byref target as string, byref id as string ) as boolean
+    dim as StrVec files, targets, trees, lines_
+    SidecarFiles_( entryDir, target, files )
+    NativeSidecars_( entryDir, targets, trees )
+    for each o as string in targets
+        if o = target then continue for
+        dim as StrVec theirs
+        SidecarFiles_( entryDir, o, theirs )
+        for each f as string in files
+            for each g as string in theirs
+                if lcase( f ) = lcase( g ) then return false
+            next
+        next
+    next
+    for each f as string in files                       '' in the tree's own order: the sidecar was made from it
+        dim as string one
+        if TreeLine( entryDir, f, one ) = false then
+            id = "missing"
+            return true
+        end if
+        lines_.Push( one )
+    next
+    id = TreeHashOfLines( lines_ )
+    return true
+end function
 
 '' FETCH A TARGET'S NATIVE ASSET into an entry: a .tar.gz of regular files under lib/ (no top
 '' directory), its tree checked, its files copied in beside the package's own -- where
@@ -502,7 +620,17 @@ function FetchNative _
         ok = false
     end if
     if ok then
+        '' SAID BEFORE THE FIRST FILE IS COPIED, as pending: a copy that is cut short leaves the
+        '' entry marked with whose files it holds (EntryFits_), never with some that nothing names.
         dim as string list_ = id & chr( 10 )
+        for each f as string in files
+            list_ &= f & chr( 10 )
+        next
+        if Tko.DiskCache.Commit( entryDir & ".native-" & target, NATIVE_PENDING & list_, ctx.pkgTmpSerial ) = false then
+            Rep_( ctx, Tko.TKO1365, what, "cannot write " & entryDir & ".native-" & target )
+            files.Clear( )
+            ok = false
+        end if
         for each f as string in files
             dim as string dst = entryDir & "/" & f
             TKO_DISCARD fs.CreateDirAll( Tko.Modules.DirOfFile( dst ) )
@@ -512,7 +640,6 @@ function FetchNative _
                 ok = false
                 exit for
             end if
-            list_ &= f & chr( 10 )
         next
         if ok andalso (Tko.DiskCache.Commit( entryDir & ".native-" & target, list_, ctx.pkgTmpSerial ) = false) then
             Rep_( ctx, Tko.TKO1365, what, "cannot write " & entryDir & ".native-" & target )
@@ -523,10 +650,17 @@ function FetchNative _
     return ok
 end function
 
-function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
+function VerifyEntry _
+    ( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string, _
+      byref tree as string, byref natives as string ) as boolean
     dim as string want
     if EntryTree( entryDir, want ) = false then
         ctx.diags.ReportGlobal( Tko.TKO1365, lname, "'" & entryDir & "' is not a complete store entry" )
+        return false
+    end if
+    '' THE LOCK'S HASH decides, not the entry's own note of it.
+    if want <> tree then
+        ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & entryDir & ")", want, tree )
         return false
     end if
     dim as Tko.Modules.Manifest m
@@ -548,6 +682,17 @@ function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, b
         ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & entryDir & ")", id, want )
         return false
     end if
+    '' THE NATIVES the entry has, each against the lock's tree for its target.
+    dim as StrVec targets, trees
+    NativeSidecars_( entryDir, targets, trees )
+    for each t as string in targets
+        if NativeHave( entryDir, t, "" ) = false then continue for          '' still being copied: not used
+        if NativeRehash_( entryDir, t, id ) = false then continue for
+        if id <> LockedNative_( natives, t ) then
+            ctx.diags.ReportGlobal( Tko.TKO1364, "'" & lname & "' (" & entryDir & ", its " & t & " natives)", id, LockedNative_( natives, t ) )
+            return false
+        end if
+    next
     return true
 end function
 

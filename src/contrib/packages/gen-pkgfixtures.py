@@ -13,6 +13,7 @@ fx/            the "remote" side: url archives and a git bundle
   evil.tar.gz            a member named ../evil.tiko
   scratch.bundle         git package 'scratch', module stuff: tag v0.1.0 (annotated) returns
                          42, the next commit (HEAD, untagged) returns 43
+fxmoved/scratch.bundle   the same repository after its tag v0.1.0 was moved to the next commit
 app1/ app2/    two projects with the same dependencies: greet by url, scratch by git tag
 twocore/       app with path deps lib1 and lib2, each with a dependency named 'core':
                lib1's is lexicon (url), lib2's is scratch (git)
@@ -137,6 +138,10 @@ try:
     git("bundle", "create", "-q", os.path.join(tmp, "scratch.bundle"), "--all", cwd=repo)
     with open(os.path.join(tmp, "scratch.bundle"), "rb") as f:
         put("fx/scratch.bundle", f.read())
+    git("tag", "-f", "-a", "v0.1.0", "-m", "v0.1.0", cwd=repo)
+    git("bundle", "create", "-q", os.path.join(tmp, "moved.bundle"), "--all", cwd=repo)
+    with open(os.path.join(tmp, "moved.bundle"), "rb") as f:
+        put("fxmoved/scratch.bundle", f.read())
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

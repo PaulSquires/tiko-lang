@@ -1,0 +1,17 @@
+'' vendor/tkControls/tkPdf: a font's character map may name a glyph the font has not got. The number
+'' indexed the font's tables as it stood, millions of bytes past them; now it is .notdef, and the
+'' page is written.
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/SDL3/lib/SDL3_ttf.dll
+'' NEEDS: pkg/vendor/tkControls/fonts/Inter-Regular.ttf
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.tkcontrols/mc
+'' ENV: SDL_VIDEO_DRIVER=dummy
+'' ENV: SDL_RENDER_DRIVER=software
+'' ARGS: -target windows-x86_64 tests/modules/src/tkcontrols/pdf-font-glyphs.tiko -o build/.tkcontrols/pdf-font-glyphs.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.tkcontrols/pdf-font-glyphs.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: written: yes

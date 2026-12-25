@@ -1,0 +1,27 @@
+'' THE STORE GIVES A PROJECT THE FILES ITS LOCK NAMES. 'other' was built first, from another index
+'' whose textutil 1.1.0 holds different files; 'app' then builds from its own index, and gets that
+'' one's files -- it took what the store had under the same name and version. Both stay, and
+'' --verify passes for each.
+'' TEST: cli
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_MODCACHE=build/.pkgt/soi/mc
+'' ENV: TIKO_PKGSTORE=build/.pkgt/soi/store
+'' CLEAN: build/.pkgt/soi
+'' COPY: tests/packages/src/index => build/.pkgt/soi/index
+'' COPY: tests/packages/src/index => build/.pkgt/soi/index2
+'' WRITE: build/.pkgt/soi/index2/packages/paulsquires/textutil.toml :: [package]\nname = "paulsquires/textutil"\n\n[[version]]\nv = "1.1.0"\nsource = "archives/paulsquires-textutil-2.0.0.tar.gz"\ntree = "sha256-tree1:edd6b396d7e01564205482d8d81b92cd2860dbf5340ffe12e85fc9046d66012c"\n
+'' WRITE: build/.pkgt/soi/other/tiko.toml :: [package]\nname = "app"\n\n[dependencies]\ntu = { pkg = "paulsquires/textutil", version = "1.1" }\n
+'' WRITE: build/.pkgt/soi/other/main.tiko :: #import "tu/text"\nprint text.Version( )\n
+'' WRITE: build/.pkgt/soi/app/tiko.toml :: [package]\nname = "app"\n\n[dependencies]\ntu = { pkg = "paulsquires/textutil", version = "1.1" }\n
+'' WRITE: build/.pkgt/soi/app/main.tiko :: #import "tu/text"\nprint text.Version( )\n
+'' STEP: fetch --index file:build/.pkgt/soi/index2 --manifest build/.pkgt/soi/other
+'' STEP-OUT: sha256-tree1:edd6b396d7e01564205482d8d81b92cd2860dbf5340ffe12e85fc9046d66012c
+'' STEP: fetch --index file:build/.pkgt/soi/index --manifest build/.pkgt/soi/app
+'' STEP-OUT: sha256-tree1:7021ea26b57be3f4b7273303660470a3000575ab18898486f634b9a43bb17a4f
+'' STEP: fetch --verify --offline --index file:build/.pkgt/soi/index --manifest build/.pkgt/soi/app
+'' STEP: fetch --verify --offline --index file:build/.pkgt/soi/index2 --manifest build/.pkgt/soi/other
+'' ARGS: --locked --offline --index file:build/.pkgt/soi/index -target windows-x86_64 build/.pkgt/soi/app/main.tiko -o build/.pkgt/soi/app.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.pkgt/soi/app.exe
+'' EXPECT-RUN-OUT: textutil 1.1.0
+'' EXPECT-FILE-HAS: build/.pkgt/soi/store/paulsquires/textutil/1.1.0/text/text.tiko :: textutil 2.0.0

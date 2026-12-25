@@ -1,0 +1,18 @@
+'' PREBUILT LIBRARIES ARE CHECKED LIKE SOURCE. Another index gives nat 1.0.0 the same source and a
+'' different windows-x86_64 asset; the project that uses the real index then gets the real one, in
+'' an entry of its own. A library changed in the store afterwards is what --verify reports.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/son/store
+'' CLEAN: build/.pkgt/son
+'' COPY: tests/packages/src/nidx => build/.pkgt/son/nidx
+'' COPY: tests/packages/src/nidx => build/.pkgt/son/nidx2
+'' WRITE: build/.pkgt/son/nidx2/packages/paulsquires/nat.toml :: [package]\nname = "paulsquires/nat"\n\n[[version]]\nv = "1.0.0"\nsource = "archives/paulsquires-nat-1.0.0.tar.gz"\ntree = "sha256-tree1:517f9ef44286d1290ebf5ddd28d8c13f94fcc9c1d6f1ac67592058718136f7dd"\nnative = true\nnatives = { windows-x86_64 = { url = "archives/nat-1.0.0-linux-x86_64.tar.gz", tree = "sha256-tree1:d81c79528c5f4ec8fd19128bee98c6f920d62024bf2e99ae8324ab4aba16085e" } }\nnative-licenses = ["MIT"]\n
+'' WRITE: build/.pkgt/son/other/tiko.toml :: [package]\nname = "natapp"\n\n[dependencies]\nnat = { pkg = "paulsquires/nat", version = "1.0" }\n
+'' WRITE: build/.pkgt/son/app/tiko.toml :: [package]\nname = "natapp"\n\n[dependencies]\nnat = { pkg = "paulsquires/nat", version = "1.0" }\n
+'' STEP: fetch -target windows-x86_64 --index file:build/.pkgt/son/nidx2 --manifest build/.pkgt/son/other
+'' STEP: fetch -target windows-x86_64 --index file:build/.pkgt/son/nidx --manifest build/.pkgt/son/app
+'' STEP: fetch --verify --offline -target windows-x86_64 --index file:build/.pkgt/son/nidx --manifest build/.pkgt/son/app
+'' WRITE: build/.pkgt/son/store/paulsquires/nat/1.0.0_da1379609a4b0606c5b98b0da73333c5/lib/nat_windows_x86_64.txt :: changed
+'' ARGS: fetch --verify --offline -target windows-x86_64 --index file:build/.pkgt/son/nidx --manifest build/.pkgt/son/app
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1364
