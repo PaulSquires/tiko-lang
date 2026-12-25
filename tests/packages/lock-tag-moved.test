@@ -1,0 +1,16 @@
+'' A TAG STAYS WHERE THE LOCK HAS IT. scratch's v0.1.0 is locked at one commit; its repository then
+'' moves the tag to the next. Adding a dependency resolves the project again, and keeps the commit:
+'' it took the new one without a word. 'tiko.lock' deleted is how it is taken.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/mov/store
+'' CLEAN: build/.pkgt/mov
+'' COPY: tests/packages/src/fx => build/.pkgt/mov/fx
+'' WRITE: build/.pkgt/mov/app/tiko.toml :: [package]\nname = "a"\n\n[dependencies]\nscratch = { git = "../fx/scratch.bundle", tag = "v0.1.0" }\n
+'' STEP: fetch --manifest build/.pkgt/mov/app
+'' COPY: tests/packages/src/fxmoved/scratch.bundle => build/.pkgt/mov/fx/scratch.bundle
+'' WRITE: build/.pkgt/mov/app/tiko.toml :: [package]\nname = "a"\n\n[dependencies]\nscratch = { git = "../fx/scratch.bundle", tag = "v0.1.0" }\nlex = { url = "file:../fx/lexicon-1.0.0.tar.gz", hash = "sha256-tree1:ba1f5acc1ba64ac014529e444213e54094b0e778c049597b4cb86bdcdf773be9" }\n
+'' ARGS: fetch --manifest build/.pkgt/mov/app
+'' EXPECT-EXIT: 0
+'' EXPECT-OUT: url:ba1f5acc1ba6
+'' EXPECT-FILE-HAS: build/.pkgt/mov/app/tiko.lock :: rev = "2903c43750015f65e59c621dce589fed2141b44f"
+'' EXPECT-FILE-NOT-HAS: build/.pkgt/mov/app/tiko.lock :: fccb8c2a768b4a2317e0ab4a903bee9345d996eb

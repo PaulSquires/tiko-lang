@@ -1,0 +1,32 @@
+'' tiko.lock CANNOT SEND A FETCH ELSEWHERE. What it says is checked against tiko.toml and the index
+'' before anything is asked for: another index, a tree that is not the index's, and a url that is not
+'' the manifest's are each TKO1369, and nothing reaches the store.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/redir/store
+'' ENV: TIKO_INDEX=file:build/.pkgt/redir/index
+'' CLEAN: build/.pkgt/redir
+'' COPY: tests/packages/src/index => build/.pkgt/redir/index
+'' COPY: tests/packages/src/fx => build/.pkgt/redir/fx
+'' WRITE: build/.pkgt/redir/app/tiko.toml :: [package]\nname = "app"\n\n[dependencies]\ntu = { pkg = "paulsquires/textutil", version = "1.1" }\n
+'' WRITE: build/.pkgt/redir/app/tiko.lock :: version = 1\n\n[[root]]\nfrom = "app"\nname = "tu"\nspec = "pkg+paulsquires/textutil@1.1"\nid = "paulsquires/textutil"\n\n[[package]]\nid = "paulsquires/textutil"\nkind = "index"\nindex = "https://127.0.0.1:1/x"\nversion = "1.1.0"\nsource = "archives/paulsquires-textutil-1.1.0.tar.gz"\ntree = "sha256-tree1:7021ea26b57be3f4b7273303660470a3000575ab18898486f634b9a43bb17a4f"\ndeps = []\n
+'' STEP-EXIT: 1
+'' STEP: fetch --manifest build/.pkgt/redir/app
+'' STEP-OUT: error TKO1369
+'' STEP-OUT: it is from the index 'https://127.0.0.1:1/x'
+'' STEP-NOT: TKO1365
+'' WRITE: build/.pkgt/redir/app/tiko.lock :: version = 1\n\n[[root]]\nfrom = "app"\nname = "tu"\nspec = "pkg+paulsquires/textutil@1.1"\nid = "paulsquires/textutil"\n\n[[package]]\nid = "paulsquires/textutil"\nkind = "index"\nindex = "file:build/.pkgt/redir/index"\nversion = "1.1.0"\nsource = "archives/paulsquires-textutil-2.0.0.tar.gz"\ntree = "sha256-tree1:edd6b396d7e01564205482d8d81b92cd2860dbf5340ffe12e85fc9046d66012c"\ndeps = []\n
+'' STEP-EXIT: 1
+'' STEP: fetch --manifest build/.pkgt/redir/app
+'' STEP-OUT: error TKO1369
+'' STEP-OUT: is not the index's
+'' WRITE: build/.pkgt/redir/url/tiko.toml :: [package]\nname = "app"\n\n[dependencies]\nlex = { url = "https://127.0.0.1:1/a/lexicon-1.0.0.tar.gz", hash = "sha256-tree1:ba1f5acc1ba64ac014529e444213e54094b0e778c049597b4cb86bdcdf773be9" }\n
+'' WRITE: build/.pkgt/redir/url/tiko.lock :: version = 1\n\n[[root]]\nfrom = "app"\nname = "lex"\nspec = "url+https://127.0.0.1:1/a/lexicon-1.0.0.tar.gz#sha256-tree1:ba1f5acc1ba64ac014529e444213e54094b0e778c049597b4cb86bdcdf773be9"\nid = "url:ba1f5acc1ba6"\n\n[[package]]\nid = "url:ba1f5acc1ba6"\nkind = "url"\nsource = "https://127.0.0.1:1/b/lexicon-1.0.0.tar.gz"\ntree = "sha256-tree1:ba1f5acc1ba64ac014529e444213e54094b0e778c049597b4cb86bdcdf773be9"\ndeps = []\n
+'' STEP-EXIT: 1
+'' STEP: fetch --manifest build/.pkgt/redir/url
+'' STEP-OUT: error TKO1369
+'' STEP-OUT: is not the manifest's
+'' STEP-NOT: TKO1365
+'' ARGS: fetch --manifest build/.pkgt/redir/url
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO1369
+'' EXPECT-NO-FILE: build/.pkgt/redir/store/paulsquires/textutil/1.1.0/text/text.tiko

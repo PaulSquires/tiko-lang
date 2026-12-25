@@ -3,6 +3,10 @@
 ''
 '' THE STORE is TIKO_PKGSTORE, else <the user's cache>/tiko/pkg (DiskCache.UserCacheDir). When
 '' neither can be made, TKO1368 and a store below the project (<manifest dir>/out/pkgstore).
+''     <owner>/<name>/<version>/ an index package. The name says neither the index nor the hash,
+''                               so an entry counts only for a lock that names its .tree and the
+''                               trees of the natives in it (IndexEntryDir); for any other lock
+''                               the package is <version>_<32 hex of its trees>/ beside it
 ''     _url/<64 hex>/            a url dependency, by its tree hash
 ''     _git/<id path>/<rev>/     a git dependency, by its identity and commit
 ''     <entry>.tree              the entry's verified tree id: written LAST, so an entry
@@ -13,7 +17,8 @@
 '' A FETCH extracts into _tmp, hashes the tree with the package's own [package] exclude
 '' (treehash.ti), and moves it into place only when the hash is the one expected: a planted
 '' byte never reaches the store. Errors are reported here, against the dependency's name:
-'' TKO1364 hash, TKO1365 fetch, TKO1366 no git, TKO1367 archive.
+'' TKO1364 hash, TKO1365 fetch, TKO1366 no git, TKO1367 archive. What the hash leaves out (the
+'' excluded paths, '.git*') is deleted first, so nothing unhashed is stored.
 
 #pragma once
 
@@ -29,6 +34,10 @@ declare function StoreRoot( byref fallback as string ) as string
 declare function UrlEntryDir( byref root as string, byref tree as string ) as string
 '' A git dependency's entry: <root>/_git/<the identity's path>/<rev>.
 declare function GitEntryDir( byref root as string, byref gitId as string, byref rev as string ) as string
+'' An index package's entry for this tree and these natives (the lock's "<target>=<url>#<tree>"
+'' lines): <root>/<id>/<version>, or the hashed name when that one holds something else.
+declare function IndexEntryDir _
+    ( byref root as string, byref id as string, byref version as string, byref tree as string, byref natives as string ) as string
 '' Is the entry complete -- its .tree written -- and what does that say?
 declare function EntryTree( byref entryDir as string, byref tree as string ) as boolean
 
@@ -60,7 +69,6 @@ declare function FetchGit _
       byref loc as string, byref gitId as string, byref rev as string, byref tree as string, _
       byref entryDir as string ) as boolean
 
-'' Re-hash an entry and compare it with its .tree (tiko fetch --verify): TKO1364 when not.
 '' PREBUILT NATIVES (K4): whether an entry has a target's asset (tree "" = any), the files
 '' every asset put in it, and the fetch of one asset into an entry (PACKAGES-0.2.1 §4.4).
 declare function NativeTarget( byref ctx as Tko.CompilerContext ) as string
@@ -74,6 +82,10 @@ declare function FetchNative _
     ( byref ctx as Tko.CompilerContext, byref root as string, byref lname as string, byref loc as string, _
       byref tree as string, byref entryDir as string, byref target as string ) as boolean
 
-declare function VerifyEntry( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string ) as boolean
+'' Re-hash an entry -- its source and each target's natives -- and compare it with the lock's tree
+'' and natives (tiko fetch --verify): TKO1364 when not.
+declare function VerifyEntry _
+    ( byref ctx as Tko.CompilerContext, byref lname as string, byref entryDir as string, _
+      byref tree as string, byref natives as string ) as boolean
 
 end namespace
