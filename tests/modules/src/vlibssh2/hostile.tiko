@@ -1,0 +1,38 @@
+'' A server made of bytes: libssh2's receive callback hands it a banner and one packet, sent before
+'' any key exchange -- SSH_MSG_EXT_INFO claiming 4,294,967,295 extensions and holding none.
+#import "vendor/libssh2"
+#include once "win/winsock2.bi"
+
+dim shared as string wire
+dim shared as int32 at = 0
+
+function Receive cdecl( byval sock as libssh2_socket_t, byval buffer as any ptr, byval length as uinteger, byval flags as int32, byval abstract_ as any ptr ptr ) as integer
+    dim as uint8 ptr p = buffer
+    dim as integer n = 0
+    while n < length andalso at < len( wire )
+        p[n] = wire[at] : n += 1 : at += 1
+    wend
+    return n                            '' 0 at the end: the server closed the connection
+end function
+
+function Send_ cdecl( byval sock as libssh2_socket_t, byval buffer as const any ptr, byval length as uinteger, byval flags as int32, byval abstract_ as any ptr ptr ) as integer
+    return length
+end function
+
+wire = !"SSH-2.0-test\r\n" & string( 3, 0 ) & chr( 12, 6, 7 ) & string( 4, 255 ) & string( 6, 0 )
+
+dim as WSADATA wsa
+WSAStartup( &h0202, @wsa )
+dim as int32 rc = libssh2_init( 0 )
+dim as libssh2_socket_t sock = socket_( AF_INET, SOCK_DGRAM, 0 )    '' never used: the callbacks are
+dim as LIBSSH2_SESSION ptr s = libssh2_session_init( )
+libssh2_session_callback_set2( s, LIBSSH2_CALLBACK_RECV, cast( any ptr, @Receive ) )
+libssh2_session_callback_set2( s, LIBSSH2_CALLBACK_SEND, cast( any ptr, @Send_ ) )
+dim as float64 t0 = timer
+rc = libssh2_session_handshake( s, sock )
+dim as zstring ptr msg
+libssh2_session_last_error( s, @msg, 0, 0 )
+print "handshake: " & rc & " " & *msg
+print "at once: " & iif( timer - t0 < 2, "yes", "no" )
+libssh2_session_free( s )
+closesocket( sock )
