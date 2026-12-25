@@ -924,7 +924,7 @@ private function TypeOfUncached_ _
 
         '' ...AND WITH NO USER OPERATOR, A UDT OPERAND IS ITS 'operator cast' -- see
         '' UdtOperandBinaryType_.
-        dim as Tko.TypeId ct = UdtOperandBinaryType_( c, op, lt, rt )
+        dim as Tko.TypeId ct = iif( (op = Tko.TK_MINUS) andalso PtrLessCast_( c, lt, rt ), c.types->Builtin( Tko.TY_INTEGER ), UdtOperandBinaryType_( c, op, lt, rt ) )
         if ct <> Tko.TYPE_NONE then
             c.info->SetType( id, ct )
             c.st->typed += 1
@@ -1155,7 +1155,9 @@ private function TypeOfUncached_ _
         else
             '' A conversion intrinsic is a KEYWORD, so nothing was ever bound and the
             '' callee lookup below finds nothing. Its result is a measured table.
-            t = IntrinsicCallType_( c, cp )
+            dim as boolean mathTied
+            t = UserMathOpType_( c, id, cp, mathTied )   '' 'abs( u )', the user's: unaryop.tiko
+            if (t = Tko.TYPE_NONE) andalso (mathTied = false) then t = IntrinsicCallType_( c, cp )
             '' The builtin kept beside a user overload: the CALL's copied binding goes too (lowering reads it first).
             if (t <> Tko.TYPE_NONE) andalso (c.info->RefOf( cp->target ) = Tko.SYMBOL_NONE) then c.info->SetRef( id, Tko.SYMBOL_NONE )
             if t = Tko.TYPE_NONE then

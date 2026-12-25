@@ -384,6 +384,7 @@ function CtorCallOnAddr_ _
     '' cbool( 5 )' and '= a( 1 )' were W1( 5 ) and W1( 1 ), where fbc converts the value.
     if CallOfType_( c, ut, init ) = false then return false
     if c.info->FilledCtorOf( init ) <> Tko.SYMBOL_NONE then return CtorInitVariadic_( c, c.info->FilledCtorOf( init ), -1, @addr, cp )   '' 'W( 1, , 9 )'
+    if c.info->constCopy.Contains( cast( uint32, init ) ) then return TypeCtorCopy_( c, ut, -1, cp, @addr )
     dim as containers.Array( of uint32 ) args
     for i as int32 = 0 to cp->count - 1
         args.Push( cast( uint32, c.ast->ChildSlot( cp->first + i ) ) )

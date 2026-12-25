@@ -171,7 +171,7 @@ private function CtorArgValue_ _
             '' never ran and the object stayed empty (scratchpad gx/dl.bas -- fbc prints
             '' 'ctor(wstring)' and 'x'). AfxNova's user Left builds its result that way.
             '' A NARROW ONE IS WIDENED: 'WS( n & "!" )' was not lowered at all.
-            if WideRefCtorArg_( c, argNode, u, outv ) then return true
+            if CharRefArg_( c, argNode, u, outv ) then return true
             dim as MirValue ra : if BareCallObject_( c, argNode, ra ) = false then ra = LowerAddr( c, argNode )
             if ra.kind <> cast( uint8, MV_NONE ) then
                 outv = ra
@@ -402,7 +402,7 @@ function LowerConvCtorInit_ _
     dim as boolean tookAddr = false
     '' A BYREF WSTRING OR USTRING FIRST. A wide argument is no IsStringType, so the scalar arm
     '' below gave 'dim as WS a = wstr( "Fevrier" )' a pointer temporary, read as an FBUSTRING.
-    if (fromArray = false) andalso ptByref then tookAddr = UdtRefArg_( c, init_, pt, av ) orelse UStrParamArgTemp_( c, init_, pt, av ) orelse WideRefCtorArg_( c, init_, pt, av )
+    if (fromArray = false) andalso ptByref then tookAddr = UdtRefArg_( c, init_, pt, av ) orelse UStrParamArgTemp_( c, init_, pt, av ) orelse CharRefArg_( c, init_, pt, av )
     '' ...AND AN ARGUMENT A 'byref as string' PARAMETER MUST CONVERT is left to
     '' CtorArgValue_ below, which builds the temporary. The address arm handed
     '' 'dim as DWS2 f = w' the 'wstring * 8' buffer as the FBSTRING* and the constructor
@@ -603,7 +603,7 @@ function LowerUserLetConv_ _
         '' and passed THAT, which clang refused ("defined with type 'i16' but expected
         '' 'ptr'"); 'wstring * N' is an ARRAY of the builtin and went in as all 32 bytes.
         '' Only for the SAME character type: a let taking 'byref as string' converts.
-        if (ulTook = false) andalso viaStrCast then ulTook = WideRefCtorArg_( c, value, pt, av )   '' a wide parameter
+        if ulTook = false then ulTook = CharRefArg_( c, value, pt, av )
         if ulTook = false then
             dim as Tko.TypeId pu = c.types->Unqualify( pt )
             dim as Tko.TypeId ve = vu
@@ -747,6 +747,7 @@ function LowerCtorInit _
 
     dim as Tko.SymbolId ctors = StructorOf( c, t, "__ctor" )
     if ctors = Tko.SYMBOL_NONE then return ImplicitCtorInit_( c, slot, t, init_, selfv )
+    if c.info->constCopy.Contains( cast( uint32, init_ ) ) then return TypeCtorCopy_( c, t, slot, cp, selfv )
     if c.info->FilledCtorOf( init_ ) <> Tko.SYMBOL_NONE then return CtorInitVariadic_( c, c.info->FilledCtorOf( init_ ), slot, selfv, cp )   '' 'W( 1, , 9 )'
 
     '' A BYREF UDT PARAMETER WHOSE ARGUMENT NEEDS CONVERTING is EmitTypeCtorInto_'s, and it
@@ -764,9 +765,7 @@ function LowerCtorInit _
         dim as Tko.SymbolId pre = PickCtor( c, ctors, preT )
         '' A TYPED VARIADIC CONSTRUCTOR packs its arguments -- CtorInitVariadic_ (lowercall.tiko).
         if pre <> Tko.SYMBOL_NONE then if ParamIsVariadic_( c, pre, ParamCountOf( c, pre ) - 1 ) then return CtorInitVariadic_( c, pre, slot, selfv, cp )
-        if pre = Tko.SYMBOL_NONE then
-            if ImplicitCopyCall_( c, slot, t, cp, selfv ) then return true
-        end if
+        if (pre = Tko.SYMBOL_NONE) andalso ImplicitCopyCall_( c, slot, t, cp, selfv ) then return true
         if pre <> Tko.SYMBOL_NONE then
             for i as int32 = 0 to cp->count - 1
                 if ParamIsByref( c, pre, i ) then
@@ -918,10 +917,10 @@ function LowerCtorInit _
                     continue for
                 end if
             end if
-            '' ...AND A BYREF WSTRING TAKES WIDE CHARACTERS -- WideRefCtorArg_. LowerAddr
+            '' ...AND A BYREF WSTRING TAKES WIDE CHARACTERS -- CharRefArg_. LowerAddr
             '' gave 'dim as WU f = WU( "Mars" )' the narrow text's own address.
             dim as MirValue wra
-            if WideRefCtorArg_( c, cast( Tko.NodeId, argNode[ai2] ), pty, wra ) then
+            if CharRefArg_( c, cast( Tko.NodeId, argNode[ai2] ), pty, wra ) then
                 argKind[ai2] = cast( uint32, wra.kind ) : argId[ai2] = cast( uint32, wra.id ) : argT[ai2] = cast( uint32, pty )
                 continue for
             end if

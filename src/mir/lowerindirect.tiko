@@ -7,8 +7,11 @@
 #import "std/containers"
 #include once "mir/lowerctx.ti"
 #include once "mir/lowercall.ti"
+#include once "mir/lowerctl.ti"
+#include once "mir/lowerexpr.ti"
 #include once "mir/lowerstruct.ti"
 #include once "mir/lowerstore.ti"
+#include once "mir/lowerstr.ti"
 
 namespace Tko.Mir
 
@@ -126,6 +129,59 @@ function ParamIsIndirectStr_ _
     if ParamIsByref( c, callee, idx ) then return false
     if ParamIsArray( c, callee, idx ) then return false
     return ByvalStrIndirect_( c, ParamTypeAt( c, callee, idx ) )
+end function
+
+'' A BYVAL STRING OR USTRING PARAMETER OF AN OPERATOR takes the caller's copy, as any call's does
+'' (ByvalStrCopyArg_): 'a + u' and 't[ s ]' over one passed the 24 loaded bytes of the descriptor,
+'' and clang refused the module (TKO0113). fbc 1.10.1 and 1.20 copy it, 2026-12-24.
+function ByvalStrOperand_ _
+    ( byref c as Ctx, byval e as Tko.NodeId, byval pt as Tko.TypeId, byref outv as MirValue ) as boolean
+    if ByvalStrIndirect_( c, pt ) = false then return false
+    pt = c.types->Unqualify( pt )
+    dim as int32 slot = -1
+    if ByvalStrTemp_( c, e, pt, outv, slot ) = false then return false
+    if slot >= 0 then
+        c.f->locals[slot].frontendType = pt
+        c.strTemps.Push( cast( uint32, slot ) )
+    end if
+    return true
+end function
+
+'' A 'byref as [const] zstring' PARAMETER TAKES CHARACTERS TOO, for a constructor, an operator
+'' and a property as for a call: a zstring's own, a string's data, and a converted copy of any
+'' other text -- 'T( s )' passed the descriptor and the body printed its bytes. False when the
+'' argument is no text.
+function ZRefArg_ _
+    ( byref c as Ctx, byval argNode as Tko.NodeId, byref outv as MirValue ) as boolean
+
+    argNode = UdtTextPlace_( c, TextPlace_( c, argNode ) )
+    if IsUdtValue_( c, Unparen_( c, argNode ) ) then
+        if (UdtCastIsUStr_( c, argNode ) = false) andalso ZstrDataOf_( c, argNode, outv ) then return true
+    else
+        dim as int32 k = PropPtrStrArg_( c, argNode, c.types->Pointer_( c.types->Builtin( Tko.TY_ZSTRING ) ), outv )
+        if k <> 0 then return cbool( k > 0 )
+        if c.info->TypeOf_( argNode ) <> Tko.TYPE_NONE then return false
+    end if
+    dim as MirValue zt
+    dim as int32 slot = -1
+    dim as Tko.TypeId st = c.types->Builtin( Tko.TY_STRING )
+    if ByvalStrTemp_( c, argNode, st, zt, slot ) = false then return false
+    if slot >= 0 then
+        c.f->locals[slot].frontendType = st
+        c.strTemps.Push( cast( uint32, slot ) )
+    end if
+    outv = LowerExprLoad( c, zt, MT_PTR )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' Does this cast yield a 'byref as string' or 'byref as ustring', a descriptor of the object's own?
+function CastIsByrefStr_( byref c as Ctx, byval sym as Tko.SymbolId ) as boolean
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sym )
+    if (s = nullptr) orelse (s->payload = 0) then return false
+    if (c.ast->Flags( cast( Tko.NodeId, s->payload ) ) and Tko.NF_BYREF) = 0 then return false
+    dim as Tko.TypeId t = c.types->Unqualify( s->type_ )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return IsStringType( c, t )
 end function
 
 end namespace

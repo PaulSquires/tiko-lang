@@ -1,0 +1,251 @@
+'' opstore.tiko -- WHAT 'x += v', 't.q = v' AND 't = v' STORE THROUGH: the user's operator or setter, and the
+'' stores none takes. Its own unit (build/sources.txt), called from checkwalk.tiko and check.tiko.
+
+#import "std/containers"
+#include once "support/text.ti"
+#include once "symbols/checkctx.ti"
+
+namespace Tko.Check
+
+'' 'q += w' OVER A UDT WITH NO 'operator +=' IS 'q = q + w' -- the BINARY operator, bound
+'' here on the statement node, which nothing else binds, for LowerCompoundUserOp_
+'' (mir/lowerswap.tiko). Measured on fbc-modern 1.20, 2026-09-25: with only a global
+'' 'operator +( Q, Q ) as Q', 'q1 += q2' calls it and assigns the result; so do
+'' 'q1 += 5' over '+( Q, long ) as Q', 'k += q1' over '+( long, Q ) as long' and 'q1 &= q2'.
+'' tiko dropped the first, second and fourth in silence and died in emission on the third.
+'' A member self-operator is lowering's first choice (SelfOpMemberCall_), so a type
+'' declaring one of the name is left to it; and the result has to go back into the target
+'' as lowering stores it -- a UDT target takes its own type, a scalar one a scalar.
+private function CompoundBinOp_( byval op as Tko.TokenKind, byref selfNm as string ) as Tko.TokenKind
+    select case op
+    case Tko.TK_PLUSEQ   : selfNm = "+=" : return Tko.TK_PLUS
+    case Tko.TK_MINUSEQ  : selfNm = "-=" : return Tko.TK_MINUS
+    case Tko.TK_STAREQ   : selfNm = "*=" : return Tko.TK_STAR
+    case Tko.TK_SLASHEQ  : selfNm = "/=" : return Tko.TK_SLASH
+    case Tko.TK_BSLASHEQ : selfNm = "\=" : return Tko.TK_BACKSLASH
+    case Tko.TK_CARETEQ  : selfNm = "^=" : return Tko.TK_CARET
+    case Tko.TK_AMPEQ    : selfNm = "&=" : return Tko.TK_AMP
+    case Tko.KW_AND, Tko.KW_OR, Tko.KW_XOR, Tko.KW_IMP, Tko.KW_EQV, _
+         Tko.KW_MOD, Tko.KW_SHL, Tko.KW_SHR
+        selfNm = lcase( Tko.TokenKindText( op ) ) & "="
+        return op
+    end select
+    return Tko.TK_EOF
+end function
+
+private function IsStrType_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    if FixedStringElem( t, *c.types ) <> Tko.TYPE_NONE then return true
+    if c.types->Kind( t ) <> Tko.TK_BUILTIN then return false
+    select case c.types->BuiltinOf( t )
+    case Tko.TY_STRING, Tko.TY_ZSTRING, Tko.TY_WSTRING, Tko.TY_USTRING, Tko.TY_FIXSTR, Tko.TY_FIXUSTR : return true
+    end select
+    return false
+end function
+
+'' Does a self-operator of the chain take the value? 'x += 1' over '+=( byval as E )' alone goes on to
+'' the binary one, and gives 100 where that answers 100.
+private function SelfOpTakes_( byref c as Ctx, byval cur as Tko.SymbolId, byval vt as Tko.TypeId ) as boolean
+    for guard as int32 = 0 to 4095
+        dim as Tko.Symbol ptr s = c.syms->SymbolAt( cur )
+        if s = nullptr then return false
+        dim as Tko.TypeId pt = ProcParamTypeAt_( c, cur, 0 )
+        if pt = Tko.TYPE_NONE then return true
+        if c.types->Kind( vt ) = Tko.TK_ARRAY then return true
+        if SetConvCost( vt, pt, *c.types ) < CONV_NONE then return true
+        if UserConvCost_( c, vt, pt, 0, true ) < CONV_NONE then return true
+        cur = s->nextOverload
+    next
+    return true
+end function
+
+sub CompoundUserOp_( byref c as Ctx, byval n as Tko.NodeId )
+    dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( n )
+    if (sp->a = Tko.NODE_NONE) orelse (sp->b = Tko.NODE_NONE) then return
+    dim as string selfNm = ""
+    dim as Tko.TokenKind bop = CompoundBinOp_( cast( Tko.TokenKind, sp->op ), selfNm )
+    if bop = Tko.TK_EOF then return
+    dim as Tko.TypeId lt = c.types->Unqualify( c.info->TypeOf_( sp->a ) )
+    dim as Tko.TypeId rt = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
+    if (lt = Tko.TYPE_NONE) orelse (rt = Tko.TYPE_NONE) then return
+    if c.types->Kind( lt ) = Tko.TK_REFERENCE then lt = c.types->Unqualify( c.types->Inner( lt ) )
+    if c.types->Kind( rt ) = Tko.TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
+    if (c.types->Kind( lt ) = Tko.TK_TUPLE) orelse (c.types->Kind( rt ) = Tko.TK_TUPLE) then return
+    dim as boolean lUdt = IsUdtOperand_( c, lt )
+    if (lUdt orelse IsUdtOperand_( c, rt )) = false then return
+    if lUdt then
+        if SelfOpTakes_( c, UdtOperatorNamed_( c, lt, selfNm ), rt ) then return
+    end if
+    dim as int32 uopSeen
+    dim as Tko.SymbolId uop = UserBinaryOp_( c, bop, lt, rt, uopSeen )
+    dim as Tko.Symbol ptr us = c.syms->SymbolAt( uop )
+    if us = nullptr then return
+    dim as Tko.TypeId ot = c.types->Unqualify( us->type_ )
+    if ot = Tko.TYPE_NONE then return
+    if c.types->Kind( ot ) = Tko.TK_REFERENCE then ot = c.types->Unqualify( c.types->Inner( ot ) )
+    if (lUdt andalso (ot = lt)) orelse ((lUdt = false) andalso (IsUdtOperand_( c, ot ) = false) andalso (IsStrType_( c, lt ) = false) andalso (IsStrType_( c, ot ) = false)) then
+        c.info->SetRef( n, uop )
+        return
+    end if
+    '' A RESULT OF ANOTHER TYPE IS ASSIGNED: 'x += i' over '+( T, long ) as long' and 'let( long )' is
+    '' 'x = x + i', x evaluated once; a constructor is no way back, 20 (fbc 1.10.1 and 1.20, 2026-12-24).
+    '' The sum is a node here, for LowerCompoundUserOp_ to assign.
+    if lUdt then
+        dim as containers.Array( of uint32 ) letT
+        letT.Push( cast( uint32, ot ) )
+        if PickStructor( *c.ast, *c.syms, *c.types, *c.names, *c.info, UdtMemberSym_( c, lt, "let" ), letT ) = Tko.SYMBOL_NONE then return
+        if SelfOpTakes_( c, UdtMemberSym_( c, lt, "let" ), ot ) = false then return
+    elseif IsUdtOperand_( c, ot ) then
+        if IsStrType_( c, lt ) orelse (NumericCastPick( *c.syms, *c.types, *c.names, ot, lt ) = Tko.SYMBOL_NONE) then return
+    elseif IsStrType_( c, lt ) <> IsStrType_( c, ot ) then
+        return
+    end if
+    dim as Tko.Symbol ptr ts = c.syms->SymbolAt( c.info->RefOf( sp->a ) )
+    if (ts <> nullptr) andalso (ts->kind = cast( uint8, Tko.SYM_PROC )) andalso (ts->payload <> 0) then
+        if c.ast->StmtOf( cast( Tko.NodeId, ts->payload ) )->op = cast( uint16, Tko.KW_PROPERTY ) then return
+    end if
+    dim as Tko.BinaryPayload bp
+    bp.op = cast( uint16, bop )
+    bp.lhs = sp->a
+    bp.rhs = sp->b
+    c.ast->PushBinary( bp )
+    dim as Tko.AstNode nn
+    nn.kind = cast( uint16, Tko.N_BINARY )
+    nn.loc = c.ast->Loc( n )
+    nn.data = c.ast->BinaryPoolCount( ) - 1
+    c.ast->PushNode( nn )
+    c.info->Resize( c.ast->NodePoolCount( ) )
+    dim as Tko.NodeId sum = cast( Tko.NodeId, c.ast->NodePoolCount( ) - 1 )
+    c.info->SetType( sum, us->type_ )
+    c.info->SetRef( sum, uop )
+    c.info->SetScope( sum, c.info->ScopeOf( n ) )
+    c.info->SetRef( n, uop )
+    c.info->SetDecision( n, cast( Tko.SymbolId, sum ) )
+end sub
+
+'' A PROPERTY STORE NO SETTER TAKES, 't.q = u' and 't.r( u ) = 1': fbc's 58, or 99 beside a getter.
+'' tiko found no setter either, and then stored through the getter's code. 'set' is a property with
+'' more than one accessor; an enum VALUE there is propaccess.tiko's.
+private function SetterMisfit_ _
+    ( byref c as Ctx, byval a as Tko.NodeId, byval prm as Tko.NodeId, byval set as boolean, byval isValue as boolean ) as boolean
+    dim as Tko.TypeId pt = c.info->TypeOf_( c.ast->StmtOf( prm )->a )
+    dim as Tko.TypeId au = c.types->Unqualify( c.info->TypeOf_( a ) ), pu = c.types->Unqualify( pt )
+    if (au = Tko.TYPE_NONE) orelse (pu = Tko.TYPE_NONE) orelse ((c.ast->Flags( prm ) and Tko.NF_ARRAY) <> 0) then return false
+    if c.types->Kind( au ) = Tko.TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
+    if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+    if IsUdtOperand_( c, au ) then
+        select case c.types->Kind( pu )
+        case Tko.TK_ENUM
+            if set then return (isValue = false)
+        case Tko.TK_BUILTIN, Tko.TK_POINTER
+            if set then return (UserConvCost_( c, au, pt, 0, true ) >= CONV_NONE)
+        case else
+            return false
+        end select
+        if AmNumeric_( c, pu ) andalso (AccessorCastCost( *c.ast, *c.syms, *c.types, *c.names, au, pu, true ) >= CONV_NONE) then return true
+        return AmBadPair_( c, au, pu, ((c.ast->Flags( prm ) and Tko.NF_BYREF) <> 0), a )
+    end if
+    dim as boolean text = AmText_( c, au ) orelse (c.ast->Kind( a ) = Tko.N_STRING_LIT)
+    if text andalso (c.types->Kind( pu ) = Tko.TK_ENUM) then return true
+    if set andalso text andalso (c.types->Kind( pu ) = Tko.TK_POINTER) then
+        dim as Tko.TypeId e = c.types->Unqualify( c.types->Inner( pu ) )
+        return AmNumeric_( c, e ) andalso (c.types->Layout( e ).size > 1)
+    end if
+    '' BESIDE A GETTER, a number or an enum for text, or a text that is no address for a pointer:
+    '' fbc's 99, and the store went through the getter's code.
+    if set andalso (AmNumeric_( c, au ) orelse (c.types->Kind( au ) = Tko.TK_ENUM)) then
+        if AmText_( c, pu ) then return true
+        if c.types->Kind( pu ) = Tko.TK_POINTER then return (c.types->Kind( au ) = Tko.TK_ENUM) orelse AmNotConst_( c, a )
+    end if
+    if (c.types->Kind( au ) <> Tko.TK_BUILTIN) orelse (c.types->Kind( pu ) <> Tko.TK_BUILTIN) then return false
+    if AmNumeric_( c, pu ) then return (c.types->BuiltinOf( au ) = Tko.TY_STRING) orelse (c.ast->Kind( a ) = Tko.N_STRING_LIT)
+    return AmNumeric_( c, au ) andalso (c.types->BuiltinOf( pu ) = Tko.TY_STRING)
+end function
+
+sub JudgeSetter_( byref c as Ctx, byval n as Tko.NodeId )
+    dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( n )
+    if (sp->op <> cast( uint16, Tko.TK_EQ )) orelse (sp->a = Tko.NODE_NONE) orelse (sp->b = Tko.NODE_NONE) then return
+    dim as Tko.NodeId mem = sp->a
+    dim as int32 nIdx = 0, first_ = 0
+    if c.ast->Kind( mem ) = Tko.N_CALL then
+        dim as Tko.ListPayload ptr lp = c.ast->ListOf( mem )
+        mem = lp->target : nIdx = lp->count : first_ = lp->first
+        if mem = Tko.NODE_NONE then return
+    end if
+    if (c.ast->Kind( mem ) <> Tko.N_MEMBER) andalso (c.ast->Kind( mem ) <> Tko.N_IDENT) then return
+    dim as Tko.Symbol ptr s0 = c.syms->SymbolAt( c.info->RefOf( mem ) )
+    if (s0 = nullptr) orelse (s0->kind <> cast( uint8, Tko.SYM_PROC )) then return
+    dim as Tko.SymbolId head = c.syms->LookupLocal( s0->parent, s0->name ), cur = head
+    dim as int32 accessors = 0
+    dim as boolean seen = false, fits = false
+    for pass as int32 = 0 to 1
+        cur = head
+        while cur <> Tko.SYMBOL_NONE
+            dim as Tko.Symbol ptr s = c.syms->SymbolAt( cur )
+            if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC )) orelse (s->payload = 0) then return
+            dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+            if c.ast->Kind( pn ) <> Tko.N_PROC then return
+            dim as Tko.StmtPayload ptr pp = c.ast->StmtOf( pn )
+            if pp->op <> cast( uint16, Tko.KW_PROPERTY ) then return
+            if pass = 0 then
+                accessors += 1
+            elseif (pp->a = Tko.NODE_NONE) andalso (ProcParamCount_( c, cur ) = nIdx + 1) then
+                seen = true
+                dim as int32 k = 0
+                dim as boolean ok = true
+                for i as int32 = 0 to pp->count - 1
+                    dim as Tko.NodeId prm = c.ast->ChildAt( pp->first, i )
+                    if c.ast->Kind( prm ) <> Tko.N_PARAM then continue for
+                    dim as Tko.NodeId a = iif( k < nIdx, c.ast->ChildAt( first_, k ), sp->b )
+                    if SetterMisfit_( c, a, prm, accessors > 1, k = nIdx ) then ok = false
+                    k += 1
+                next
+                if ok then fits = true
+            end if
+            cur = s->nextOverload
+        wend
+    next
+    if seen andalso (fits = false) then ReportNoFit_( c, n, c.names->Spelling( s0->name ) )
+end sub
+
+'' A POINTER LESS A TYPE THAT CASTS TO ONE OF THE SAME, either way round, counts elements: 'p - u' is
+'' 2, an integer (fbc 1.10.1 and 1.20, 2026-12-24); 'p - b', b casting to a 'byte ptr' or 'any ptr', is 20.
+function PtrLessCast_( byref c as Ctx, byval lt as Tko.TypeId, byval rt as Tko.TypeId ) as boolean
+    dim as Tko.TypeId l = c.types->Unqualify( lt ), r = c.types->Unqualify( rt )
+    if (l = Tko.TYPE_NONE) orelse (r = Tko.TYPE_NONE) then return false
+    if c.types->Kind( l ) = Tko.TK_REFERENCE then l = c.types->Unqualify( c.types->Inner( l ) )
+    if c.types->Kind( r ) = Tko.TK_REFERENCE then r = c.types->Unqualify( c.types->Inner( r ) )
+    if c.types->Kind( l ) = Tko.TK_UDT then swap l, r
+    if (c.types->Kind( l ) <> Tko.TK_POINTER) orelse (c.types->Kind( r ) <> Tko.TK_UDT) then return false
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( PtrCastPick( *c.syms, *c.types, *c.names, r, l ) )
+    if s = nullptr then return false
+    dim as Tko.TypeId ct = c.types->Unqualify( s->type_ )
+    if c.types->Kind( ct ) = Tko.TK_REFERENCE then ct = c.types->Unqualify( c.types->Inner( ct ) )
+    if c.types->Kind( ct ) <> Tko.TK_POINTER then return false
+    dim as Tko.TypeId e = c.types->Unqualify( c.types->Inner( l ) )
+    if (c.types->Kind( e ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( e ) = Tko.TY_ANY) then return false
+    return (c.types->Unqualify( c.types->Inner( ct ) ) = e)
+end function
+
+'' TEXT WITH A LENGTH OF ITS OWN, a 'zstring * 8' or a wstring, STORED IN A T with no 'let': fbc's 181, as
+'' 't = "ab"' is, whatever constructor T has (1.10.1 and 1.20, 2026-12-24). tiko refused only the second, and
+'' copied the characters over the object.
+sub JudgeTextStore_( byref c as Ctx, byval n as Tko.NodeId )
+    dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( n )
+    if (sp->op <> cast( uint16, Tko.TK_EQ )) orelse (sp->a = Tko.NODE_NONE) orelse (sp->b = Tko.NODE_NONE) then return
+    dim as Tko.TypeId lt = c.types->Unqualify( c.info->TypeOf_( sp->a ) ), vt = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
+    if (lt = Tko.TYPE_NONE) orelse (vt = Tko.TYPE_NONE) then return
+    if c.types->Kind( lt ) = Tko.TK_REFERENCE then lt = c.types->Unqualify( c.types->Inner( lt ) )
+    if (c.types->Kind( lt ) <> Tko.TK_UDT) orelse (c.types->BaseOf( lt ) <> Tko.TYPE_NONE) then return
+    dim as Tko.TypeId e = FixedStringElem( vt, *c.types )
+    if e = Tko.TYPE_NONE then
+        if c.types->Kind( vt ) <> Tko.TK_BUILTIN then return
+        if c.types->BuiltinOf( vt ) <> Tko.TY_WSTRING then return
+    elseif c.types->BuiltinOf( e ) = Tko.TY_FIXUSTR then
+        return
+    end if
+    if UdtMemberSym_( c, lt, "let" ) <> Tko.SYMBOL_NONE then return
+    if UdtMemberSym_( c, lt, "__ctor" ) = Tko.SYMBOL_NONE then return
+    c.diags->Report( Tko.TKO0738, Tko.PointRange( c.ast->Loc( n ) ) )
+end sub
+
+end namespace

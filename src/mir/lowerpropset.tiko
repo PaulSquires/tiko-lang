@@ -105,7 +105,7 @@ function LowerPropertySet_ _
     '' sys/win's CWindow.DefaultFontName and CRichEditCtx.Text. fbc-modern 1.20 prints the text
     '' for all three. FINDINGS 5.1.
     if (gotV = false) andalso (pt <> Tko.TYPE_NONE) then
-        if SetterWideArg_( c, value, pt, v ) then gotV = true
+        if SetterWideArg_( c, value, pt, v ) orelse (ptByref andalso CharRefArg_( c, value, pt, v )) then gotV = true
     end if
     if (gotV = false) andalso (pt <> Tko.TYPE_NONE) then
         if IsStringType( c, pt ) andalso IsUdtValue_( c, value ) then

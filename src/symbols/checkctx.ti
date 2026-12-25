@@ -40,10 +40,39 @@ declare function IifConst_( byref c as Ctx, byval ta as Tko.TypeId, byval tb as 
 declare function StrPtrTo_( byref c as Ctx, byval e as Tko.NodeId, byval t as Tko.TypeId, byval pointee as Tko.BuiltinType ) as Tko.TypeId
 declare function FurtherOut_ _                     '' operscope.tiko
     ( byref c as Ctx, byval best as Tko.SymbolId, byval cur as Tko.SymbolId ) as boolean
+declare function BareResult_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.TypeId
+declare function ThisArgType_( byref c as Ctx, byval a as Tko.NodeId, byval at as Tko.TypeId ) as Tko.TypeId
+declare function UnaryOpNamed_ _
+    ( byref c as Ctx, byval nm as string, byval ot as Tko.TypeId, byval exact as boolean ) as Tko.SymbolId
+'' 'abs( u )' and its kin over a UDT: the user's operator's result type -- unaryop.tiko.
+declare function UserMathOpType_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval cp as Tko.ListPayload ptr, byref tied as boolean ) as Tko.TypeId
 declare function UnaryOpOver_ _
     ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byval exact as boolean ) as Tko.SymbolId   '' overload.tiko
 declare function UserUnaryOp_ _
     ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byref tied as boolean ) as Tko.SymbolId    '' unaryop.tiko
+'' opstore.tiko, and what it asks of overload.tiko, argmismatch.tiko and checkdecide.tiko.
+declare sub CompoundUserOp_( byref c as Ctx, byval n as Tko.NodeId )
+declare sub JudgeSetter_( byref c as Ctx, byval n as Tko.NodeId )
+declare sub JudgeTextStore_( byref c as Ctx, byval n as Tko.NodeId )
+declare function PtrLessCast_( byref c as Ctx, byval lt as Tko.TypeId, byval rt as Tko.TypeId ) as boolean
+declare sub ReportNoFit_( byref c as Ctx, byval at as Tko.NodeId, byref nm as string )
+declare function IsUdtOperand_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+declare function UserConvCost_ _
+    ( byref c as Ctx, byval from_ as Tko.TypeId, byval to_ as Tko.TypeId, _
+      byval depth as int32 = 0, byval overloaded as boolean = false ) as int32
+declare function ProcParamCount_( byref c as Ctx, byval proc_ as Tko.SymbolId ) as int32
+declare function ProcParamTypeAt_( byref c as Ctx, byval proc_ as Tko.SymbolId, byval idx as int32 ) as Tko.TypeId
+declare function UdtOperatorNamed_( byref c as Ctx, byval t as Tko.TypeId, byref nm as string ) as Tko.SymbolId
+declare function UserBinaryOp_ _
+    ( byref c as Ctx, byval op as Tko.TokenKind, byval lt as Tko.TypeId, _
+      byval rt as Tko.TypeId, byref seen as int32 ) as Tko.SymbolId
+declare function AmBadPair_ _
+    ( byref c as Ctx, byval at as Tko.TypeId, byval pt as Tko.TypeId, _
+      byval byref_ as boolean, byval a as Tko.NodeId ) as boolean
+declare function AmText_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+declare function AmNumeric_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+declare function AmNotConst_( byref c as Ctx, byval a as Tko.NodeId ) as boolean
 '' checkasync.tiko (0022): 'await e' is Result( )'s type, through e's GetAwaiter( ).
 declare function AwaitType_( byref c as Ctx, byval id as Tko.NodeId ) as Tko.TypeId
 

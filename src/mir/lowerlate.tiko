@@ -427,6 +427,12 @@ function PinnedConv_( byref c as Ctx, byval n as Tko.NodeId, byref outv as MirVa
     return FindPin_( c, cast( uint32, n ) or PIN_CONV, outv )
 end function
 
+'' n's place, already taken as 'v'.
+sub PinPlace_( byref c as Ctx, byval n as Tko.NodeId, byref v as MirValue )
+    ResolveLate_( c, v )
+    PinKey_( c, cast( uint32, n ) or PIN_ADDR, v )
+end sub
+
 '' n's ADDRESS, taken now; its value is read when it is asked for.
 private sub PinAddr_( byref c as Ctx, byval n as Tko.NodeId )
     dim as MirValue v

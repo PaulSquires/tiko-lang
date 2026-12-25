@@ -1,0 +1,15 @@
+'' 'x += i' over a binary operator whose result x's 'let' takes, beside a '+=' that does not take i
+'' or none: 'x = x + i' with x's place taken once. It was TKO0994 and TKO0820. fbc's output.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/compound-op-let.bas -o tests/codegen/compoundoplet.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/compoundoplet.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 21 20 60 4 16
+'' EXPECT-RUN-OUT: 20 0 1
+'' EXPECT-RUN-OUT: 26 2
+'' EXPECT-RUN-OUT: 36 46
+'' EXPECT-RUN-OUT: 60
+'' EXPECT-RUN-OUT: 21 1002
+'' EXPECT-RUN-OUT: a+3+4

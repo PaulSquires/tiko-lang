@@ -1027,7 +1027,6 @@ sub CheckUdtCompound_ ( byref c as Ctx, byval id as NodeId )
         end if
         if Tko.Check.SkipGenericProcs( *c.ast, *c.syms, Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, lt, "let" ) ) <> SYMBOL_NONE then
             if StructorOf_( c, lt, "cast" ) <> nullptr then return
-            if ProcNamedAnywhere_( c, left( selfNm, len( selfNm ) - 1 ) ) then return
         end if
     elseif rUdt then
         if StructorOf_( c, rt, "cast" ) <> nullptr then return
@@ -1269,7 +1268,7 @@ private sub UdtCastOperands_ ( byref c as Ctx, byval id as NodeId, byval bp as B
         if (lU xor rU) andalso (OperandClass_( c, iif( lU, rt, lt ) ) = 1) then
             if (op = TK_PLUS) orelse (op = TK_MINUS) orelse (op = TK_STAR) orelse (op = TK_SLASH) then
                 dim as boolean nOk = iif( lU, lN orelse lC, rN orelse rC )
-                if nOk = false then bad = true
+                if (nOk = false) andalso ((op <> TK_MINUS) orelse (c.info->TypeOf_( id ) = TYPE_NONE)) then bad = true   '' 'p - u': PtrLessCast_
             end if
         end if
     end if
@@ -1304,18 +1303,18 @@ private function CmpOpMayApply_ _
         if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return true
         dim as StmtPayload ptr pp = c.ast->StmtOf( pn )
         if (pp->extra and PF_GENERIC_PROC) <> 0 then return true
-        dim as int32 np = 0
+        dim as int32 np = 0, hit = 0
         for k as int32 = 0 to pp->count - 1
             dim as NodeId prm = c.ast->ChildAt( pp->first, k )
             if c.ast->Kind( prm ) <> N_PARAM then continue for
             np += 1
-            dim as StmtPayload ptr qp = c.ast->StmtOf( prm )
-            dim as TypeId p = c.types->Unqualify( c.info->TypeOf_( qp->a ) )
+            dim as TypeId p = c.types->Unqualify( c.info->TypeOf_( c.ast->StmtOf( prm )->a ) )
             if c.types->Kind( p ) = TK_REFERENCE then p = c.types->Unqualify( c.types->Inner( p ) )
-            if c.types->Kind( p ) <> TK_UDT then return true
-            if IsOrExtends_( c, lt, p ) orelse IsOrExtends_( c, rt, p ) then return true
+            '' ...or a number, an enum or text stands where the pointer is: 't = @k' was TKO0993.
+            if (c.types->Kind( iif( np = 1, lt, rt ) ) = TK_POINTER) andalso ((c.types->Kind( p ) = TK_BUILTIN) orelse (c.types->Kind( p ) = TK_ENUM)) then hit = 2
+            if (hit = 0) andalso ((c.types->Kind( p ) <> TK_UDT) orelse IsOrExtends_( c, lt, p ) orelse IsOrExtends_( c, rt, p )) then hit = 1
         next
-        if np <> 2 then return true
+        if (np <> 2) orelse (hit = 1) then return true
     wend
     return false
 end function
