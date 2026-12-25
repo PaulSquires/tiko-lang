@@ -21,8 +21,13 @@ union mbstate_t__value
 end union
 
 type mbstate_t
-	__count as long
-	__value as mbstate_t__value
+	#ifdef __FB_DARWIN__
+		'' macOS's is 128 bytes, aligned as a long long (crt/wchar.bi includes this file there).
+		__opaque(0 to 16-1) as longint
+	#else
+		__count as long
+		__value as mbstate_t__value
+	#endif
 end type
 
 #ifndef WEOF

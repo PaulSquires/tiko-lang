@@ -90,10 +90,20 @@ declare function ferror (byval as FILE ptr) as long
 declare sub perror (byval as const zstring ptr)
 declare function fwprintf (byval as FILE ptr, byval as const wchar_t ptr, ...) as long
 declare function wprintf (byval as const wchar_t ptr, ...) as long
+'' WINDOWS' swprintf HAS NO SIZE; C's -- Linux's, macOS's -- takes it second. Declared without it
+'' there, the format went in as the size and the first value as the format.
+#ifdef __FB_WIN32__
 declare function swprintf (byval as wchar_t ptr, byval as const wchar_t ptr, ...) as long
+#else
+declare function swprintf (byval as wchar_t ptr, byval as size_t, byval as const wchar_t ptr, ...) as long
+#endif
 declare function vfwprintf (byval as FILE ptr, byval as const wchar_t ptr, byval as va_list) as long
 declare function vwprintf (byval as const wchar_t ptr, byval as va_list) as long
+#ifdef __FB_WIN32__
 declare function vswprintf (byval as wchar_t ptr, byval as const wchar_t ptr, byval as va_list) as long
+#else
+declare function vswprintf (byval as wchar_t ptr, byval as size_t, byval as const wchar_t ptr, byval as va_list) as long
+#endif
 declare function fwscanf (byval as FILE ptr, byval as const wchar_t ptr, ...) as long
 declare function wscanf (byval as const wchar_t ptr, ...) as long
 declare function swscanf (byval as const wchar_t ptr, byval as const wchar_t ptr, ...) as long
