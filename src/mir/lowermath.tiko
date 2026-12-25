@@ -129,6 +129,12 @@ function LowerMathCall_ _
         end if
         if pre.kind = cast( uint8, MV_NONE ) then return false
         havePre = true
+    elseif instr( " sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac ", " " & nm & " " ) > 0 then
+        '' 'abs( *zp )', 'sqr( zp[0] )': the character's code.
+        if CharArg_( c, a0, pre ) then
+            at = c.types->Builtin( Tko.TY_LONG )
+            havePre = true
+        end if
     end if
     dim as MirType amt = LowerType( at, *c.types )
     dim as boolean isFlt = (amt = MT_F32) orelse (amt = MT_F64)
@@ -144,7 +150,7 @@ function LowerMathCall_ _
         dim as MirValue v1     '' a UDT second argument converts through its numeric cast too (T40)
         dim as Tko.TypeId v1t = c.info->TypeOf_( a1 )
         if UserCastToNum_( c, a1, v1 ) = false then
-            if UserCastCharRef_( c, a1, v1 ) then v1t = c.types->Builtin( Tko.TY_LONG ) else v1 = LowerExpr( c, a1 )
+            if UserCastCharRef_( c, a1, v1 ) orelse CharArg_( c, a1, v1 ) then v1t = c.types->Builtin( Tko.TY_LONG ) else v1 = LowerExpr( c, a1 )
         end if
         if v1.kind = cast( uint8, MV_NONE ) then return false
         '' SINGLE IN, SINGLE OUT, THROUGH A DIFFERENT ENTRY POINT. Measured:

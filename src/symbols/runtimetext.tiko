@@ -37,9 +37,23 @@ private enum ArgClass
     AC_RECORD           '' a type with no 'operator cast' to text
 end enum
 
+'' Does a cast of the record 't' yield a text itself? One to a 'zstring ptr' is no text to fbc:
+'' 'dir( u )', 'run( u )', 'dylibload( u )', 'print using u' are 58 (1.10.1 and 1.20, 2026-12-25).
+private function CastsToText_( byref c as Ctx, byval t as TypeId ) as boolean
+    if UdtTextCast_( c, t ) = TY_NONE then return false
+    dim as Symbol ptr cs = StructorOf_( c, t, "cast" )
+    for guard as int32 = 0 to 63
+        if cs = nullptr then return false
+        dim as TypeId rt = ValueType_( c, cs->type_ )
+        if c.types->Kind( rt ) = TK_BUILTIN then if IsStringyType_( c, rt ) then return true
+        cs = c.syms->SymbolAt( cs->nextOverload )
+    next
+    return false
+end function
+
 '' A type's text: a cast to it, or 'extends wstring' somewhere up the chain.
 private function RecordClass_( byref c as Ctx, byval t as TypeId ) as ArgClass
-    if UdtTextCast_( c, t ) <> TY_NONE then return AC_TEXT
+    if CastsToText_( c, t ) then return AC_TEXT
     dim as TypeId b = t
     for depth as int32 = 0 to 31
         b = BaseOf_( c, b )
@@ -55,7 +69,7 @@ private function ArgClassOf_( byref c as Ctx, byval arg as NodeId ) as ArgClass
     if c.ast->Kind( arg ) = N_UNARY then
         if cast( TokenKind, c.ast->UnaryOf( arg )->op ) = KW_BYVAL then return AC_UNKNOWN
     end if
-    dim as TypeId t = c.info->TypeOf_( arg )
+    dim as TypeId t = ThisValueType_( c, Unparen3_( c, arg ), c.info->TypeOf_( arg ) )
     '' The comparison an '=' was folded into: 'run k = 1'.
     if t = TYPE_NONE then return iif( (c.ast->Kind( arg ) = N_BINARY) andalso ((c.ast->Flags( arg ) and NF_FOLDED_EQ) <> 0), AC_NUMBER, AC_UNKNOWN )
     t = c.types->Unqualify( t )
@@ -94,7 +108,16 @@ end function
 private function DirOutBad_( byref c as Ctx, byval arg as NodeId ) as boolean
     dim as ArgClass ac = ArgClassOf_( c, arg )
     select case ac
-    case AC_RECORD : return true
+    case AC_RECORD
+        '' One casting to such a number: fbc passes a temporary holding it.
+        dim as Symbol ptr ns = c.syms->SymbolAt( Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, ValueType_( c, c.info->TypeOf_( arg ) ), TYPE_NONE ) )
+        if ns = nullptr then return true
+        dim as TypeId nt = ValueType_( c, ns->type_ )
+        if c.types->Kind( nt ) <> TK_BUILTIN then return true
+        select case c.types->BuiltinOf( nt )
+        case TY_LONG, TY_ULONG, TY_INTEGER, TY_UINTEGER, TY_LONGINT, TY_ULONGINT : return false
+        end select
+        return true
     case AC_POINTER, AC_NUMBER
         dim as TypeId t = c.types->Unqualify( c.info->TypeOf_( arg ) )
         if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
@@ -117,7 +140,11 @@ end function
 '' NAME takes a pointer to the name too, which goes to the C library as it is.
 private function NameBad_( byref c as Ctx, byval arg as NodeId ) as boolean
     select case ArgClassOf_( c, arg )
-    case AC_NUMBER, AC_RECORD : return RefuseText_( c, arg )
+    case AC_NUMBER : return RefuseText_( c, arg )
+    case AC_RECORD
+        dim as TypeId t = ValueType_( c, c.info->TypeOf_( arg ) )
+        if Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) <> SYMBOL_NONE then return false
+        return RefuseText_( c, arg )
     end select
     return false
 end function
@@ -138,15 +165,18 @@ sub CheckRuntimeText_( byref c as Ctx, byref nm as string, byval first as uint32
     case "dylibsymbol"
         select case ArgClassOf_( c, a1 )
         case AC_POINTER : RefuseText_( c, a1 )
+        case AC_RECORD : if UdtTextCast_( c, ThisValueType_( c, a1, c.info->TypeOf_( a1 ) ) ) <> TY_NONE then RefuseText_( c, a1 )
         end select
     case "dir"
         if count = 1 then
             if DirOutBad_( c, a0 ) then RefuseText_( c, a0 )
         else
             NeedsText_( c, a0 )
+            NeedsNumber_( c, a1, false, false )
         end if
     case "trim", "ltrim", "rtrim"
-        if (a1 = NODE_NONE) orelse (c.ast->Kind( a1 ) <> N_UNARY) then return
+        if a1 = NODE_NONE then return
+        if c.ast->Kind( a1 ) <> N_UNARY then NeedsText_( c, a1 ) : return
         if cast( TokenKind, c.ast->UnaryOf( a1 )->op ) = KW_ANY then NeedsText_( c, c.ast->UnaryOf( a1 )->operand )
     end select
 end sub
@@ -155,6 +185,13 @@ end sub
 sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
     dim as StmtPayload ptr sp = c.ast->StmtOf( id )
     select case sp->op
+    case cast( uint16, KW_COLOR )
+        for i as int32 = 0 to sp->count - 1 : NeedsNumber_( c, c.ast->ChildAt( sp->first, i ), false, false ) : next
+        NeedsNumber_( c, sp->a, false, false ) : NeedsNumber_( c, sp->b, false, false )
+    case cast( uint16, KW_ERROR )
+        if sp->count = 1 then NeedsNumber_( c, c.ast->ChildAt( sp->first, 0 ), false, false )
+    case cast( uint16, KW_INPUT ), cast( uint16, KW_WINPUT )
+        if (sp->extra and 8) <> 0 then NeedsNumber_( c, sp->a, true, false ) : NeedsNumber_( c, sp->b, true, false )
     case cast( uint16, KW_NAME )
         '' 'name 5, "b"': fbc passes 5 as the address, under its warning 1.
         if NameBad_( c, sp->a ) = false then NameBad_( c, sp->b )
@@ -191,6 +228,7 @@ sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
                 end select
             end if
         end if
+        NeedsNumber_( c, sp->b, false, false )
         if NeedsText_( c, sp->a ) then return
         '' 'open( "I", 1, name )', QB's.
         if (sp->b = NODE_NONE) andalso (sp->count >= 1) andalso (hasEnc = false) then

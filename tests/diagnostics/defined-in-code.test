@@ -1,0 +1,11 @@
+'' 'defined( x )' IN CODE, where only '#if' and '#assert' take it: fbc's 3 or 9, 1.10.1 and 1.20 alike. It was an internal error, or
+'' 'not declared' of the name inside. The '#assert' lines below stay accepted.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/defined-in-code.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: defined-in-code.bas(2,7): error TKO0400
+'' EXPECT-OUT: defined-in-code.bas(3,7): error TKO0400
+'' EXPECT-OUT: defined-in-code.bas(4,5): error TKO0400
+'' EXPECT-OUT: defined-in-code.bas(5,4): error TKO0400
+'' EXPECT-OUT: defined-in-code.bas(6,11): error TKO0400
+'' EXPECT-MAX-DIAG: 5

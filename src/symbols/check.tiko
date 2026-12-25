@@ -819,6 +819,7 @@ private function TypeOfUncached_ _
         end if
 
         inner = ThisCastOperand_( c, up->operand, inner )   '' '-this' over a cast: checkbase.tiko
+        if (op = Tko.KW_NOT) orelse (op = Tko.TK_MINUS) orelse (op = Tko.TK_PLUS) then inner = AliasOperandType( *c.ast, *c.syms, *c.types, *c.names, *c.info, op, up->operand, inner, c.types->Builtin( Tko.TY_LONG ) )
         '' A UDT WITH NO UNARY OPERATOR BUT A NUMERIC 'operator cast' IS ITS CAST.
         '' Measured: '-v' emits '_ZN3UDTcvu7INTEGEREv( &V )' and negates the RESULT, and
         '' the type of the whole expression is the operator's return type. Without this,
@@ -904,6 +905,8 @@ private function TypeOfUncached_ _
             return t
         end if
         lt = ThisCastOperand_( c, bp->lhs, lt ) : rt = ThisCastOperand_( c, bp->rhs, rt )   '' checkbase.tiko
+        lt = AliasOperandType( *c.ast, *c.syms, *c.types, *c.names, *c.info, op, bp->lhs, lt, rt )   '' charalias.tiko
+        rt = AliasOperandType( *c.ast, *c.syms, *c.types, *c.names, *c.info, op, bp->rhs, rt, lt )
 
         '' A USER-DEFINED OPERATOR COMES FIRST WHEN AN OPERAND IS A UDT. Without it
         '' 'x - y' over two UDTs went down the builtin path -- and a UDT with an

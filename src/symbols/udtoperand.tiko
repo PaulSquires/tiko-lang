@@ -207,6 +207,14 @@ private sub UoCond_ ( byref c as Ctx, byval e as NodeId )
     if CastsOnlyToEnum_( c, UoType_( c, e ) ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( e ) ) )
 end sub
 
+'' No number, and no object giving one.
+private function CharOperandBad_ ( byref c as Ctx, byval t as TypeId ) as boolean
+    if c.types->Kind( t ) = TK_UDT then
+        return (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) = SYMBOL_NONE)   '' 'byref as zstring' is text here
+    end if
+    return ((UoKinds_( c, t ) and (UO_STR or UO_PTR)) <> 0)
+end function
+
 sub CheckCastOperand_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     select case k
     case N_BINARY
@@ -233,8 +241,26 @@ sub CheckCastOperand_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind 
         if (c.info->AmbiguousOf( id ) <> AMB_ASSIGN) orelse (c.info->RefOf( id ) <> SYMBOL_NONE) then return
         dim as StmtPayload ptr sp = c.ast->StmtOf( id )
         dim as string selfNm = CompoundSelfName_( cast( TokenKind, sp->op ) )
-        if (len( selfNm ) = 0) orelse (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
+        if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
         dim as TypeId tt = UoType_( c, sp->a ), vt = UoType_( c, sp->b )
+        if (tt = TYPE_NONE) orelse (vt = TYPE_NONE) then return
+        dim as TokenKind sop = cast( TokenKind, sp->op )
+        dim as boolean isShort = (sop = KW_ANDALSO) orelse (sop = KW_ORELSE)
+        if (len( selfNm ) = 0) andalso (isShort = false) then return
+        '' '*zp += u' and 'r andalso= u': a character meets a number, and u gives one by a cast. Text
+        '' has a meaning only beside '+=' and '&=': 'zp[ 1 ] -= u' over 'as string' is fbc's 20.
+        dim as boolean onChar = isShort
+        if c.types->Kind( vt ) = TK_UDT then
+            onChar = true
+            if sop = TK_AMPEQ then onChar = false
+            if (sop = TK_PLUSEQ) andalso ((UoKinds_( c, vt ) and UO_STR) <> 0) then onChar = false
+        end if
+        if onChar then onChar = CharTarget_( c, sp->a, tt )
+        if onChar then
+            if CharOperandBad_( c, vt ) then Report0820_( c, id, lcase( TokenKindText( sop ) ) ) : return
+            tt = c.types->Builtin( TY_UBYTE )
+        end if
+        if isShort then return
         if UoCompoundBad_( c, cast( TokenKind, sp->op ), tt, vt ) orelse UoOtherEnum_( c, vt, tt ) then
             Report0820_( c, id, left( selfNm, len( selfNm ) - 1 ) )
         end if

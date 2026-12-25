@@ -1,0 +1,10 @@
+'' A PREDEFINED MACRO'S BODY QUOTED WITH '#' KEEPS ITS SMALL LETTERS, though its tokens are placed at the use so an error in
+'' one is reported there. fbc's text, but for hiword's: fbc writes the mask '&hFFFF0000u'.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/pp/src/predef-body-spelling.bas -o tests/pp/predefspell.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/pp/predefspell.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: (cuint(i) and &h000000FF)
+'' EXPECT-RUN-OUT: ((cuint(i) and &hFFFF0000) shr 16)

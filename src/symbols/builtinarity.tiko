@@ -287,6 +287,7 @@ end sub
 private sub CheckRuntimeAddr_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     dim as NodeId o = NODE_NONE
     if k = N_INTRINSIC then CheckRestoreData_( c, id ) : CheckIntrinsicText_( c, id ) : return
+    if (k = N_VAR_ITEM) orelse (k = N_NEW) then CheckBounds_( c, id, k ) : return   '' builtinargs.tiko
     if k = N_MEMBER then
         CheckNoValueName_( c, id )
         if (c.ast->Flags( id ) and NF_ARROW) = 0 then c.dotLeft = c.ast->BinaryOf( id )->lhs

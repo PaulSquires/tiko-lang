@@ -176,6 +176,7 @@ function LowerConcatAssignStmt _
       byval op as Tko.TokenKind ) as boolean
 
     if (op <> Tko.TK_AMPEQ) andalso (op <> Tko.TK_PLUSEQ) then return false
+    if (op = Tko.TK_PLUSEQ) andalso (CharType_( c, target ) <> Tko.TYPE_NONE) andalso IsNumberArg_( c, value ) then return false   '' '*zp += 5': lowercompound.tiko
     dim as Tko.TypeId tt = c.info->TypeOf_( target )
     if tt = Tko.TYPE_NONE then return false
     if (op = Tko.TK_AMPEQ) andalso (c.types->Kind( c.types->Unqualify( tt ) ) = Tko.TK_UDT) then
