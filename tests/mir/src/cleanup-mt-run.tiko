@@ -1,7 +1,8 @@
 '' -fcleanup-on-error across goroutines: the chain is per thread, and a goroutine runs to
 '' completion on one scheduler worker, so a walk stays inside its own goroutine. Goroutine 3 raises
 '' under its own ON LOCAL ERROR; its two Guards are destroyed, one by the walk and one on the way
-'' out, and goroutines 1 and 2 are untouched. Each writes only its own slot.
+'' out, and goroutines 1 and 2 are untouched. Each writes only its own slot, and reports after both
+'' of its Guards are gone, so the counts are final when the last report arrives.
 #import "std/tasks"
 using tasks
 dim shared as int32 destroyed( 1 to 3 )
@@ -18,14 +19,17 @@ sub Fails( byval n as int32 )
     if n = 3 then error 5
 end sub
 
-sub Worker( byval n as int32, byval done as SendChan( of int32 ) )
+function Work( byval n as int32 ) as int32
     on local error goto wh
     dim as Guard g : g.n = n
     Fails( n )
-    done.Send( n )
-    exit sub
+    return n
 wh:
-    done.Send( -n )
+    return -n
+end function
+
+sub Worker( byval n as int32, byval done as SendChan( of int32 ) )
+    done.Send( Work( n ) )
 end sub
 
 dim done as Channel( of int32 ) = Channel( of int32 )( 4 )
