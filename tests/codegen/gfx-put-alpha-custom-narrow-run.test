@@ -1,0 +1,16 @@
+'' RUN: PUT with ALPHA, ALPHA n and CUSTOM draws the source's pixels, and only those, at 8 and 16
+'' bits a pixel. All of them used the 32-bit routines at 8 bits, and ALPHA and CUSTOM at 16.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-put-alpha-custom-narrow.bas -o tests/codegen/gfxputalphacustomnarrow.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxputalphacustomnarrow.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 8 0: 5 5 5 5 9 0 9 9 5 5 5 5 | 5 5 5 5 5 5 5 5 5 5 5 5
+'' EXPECT-RUN-OUT: 8 1: 5 5 5 5 9 5 9 9 5 5 5 5 | 5 5 5 5 5 5 5 5 5 5 5 5
+'' EXPECT-RUN-OUT: 8 2: 5 5 5 5 11 8 11 11 5 5 5 5 | 5 5 5 5 5 5 5 5 5 5 5 5
+'' EXPECT-RUN-OUT: 16 0: FF FF FF FF F800 F800 F800 F800 FF FF FF FF | FF FF FF FF FF FF FF FF FF FF FF FF
+'' EXPECT-RUN-OUT: 16 1: FF FF FF FF F8DF F8DF F8DF F8DF FF FF FF FF | FF FF FF FF FF FF FF FF FF FF FF FF
+'' EXPECT-RUN-OUT: 16 2: FF FF FF FF F8E0 F8E0 F8E0 F8E0 FF FF FF FF | FF FF FF FF FF FF FF FF FF FF FF FF
+'' EXPECT-RUN-OUT: whole73

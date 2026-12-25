@@ -506,6 +506,8 @@ function tkort_UStrRepeat alias "fb_UStrRepeat" _
 	hUStrArg( s, @sp, @sl )
 	if( count <= 0 ) then return TKORT_UNULLSTR( )
 	if( sl <= 0 ) then return TKORT_UNULLSTR( )
+	'' A length that does not fit in an integer: nothing, as an allocation that fails gives.
+	if( count > cast( integer, cuint( -1 ) shr 1 ) \ sl ) then return TKORT_UNULLSTR( )
 	dim as integer n = count * sl
 	dim as FBUSTRING ptr dst = hUTempAlloc( n, @outbuf )
 	if( outbuf <> nullptr ) then
@@ -1062,6 +1064,8 @@ function tkort_WStrRepeat alias "fb_WStrRepeat" _
 	dim as FBUSTRING ptr r = any
 	if( (count <= 0) orelse (sl <= 0) ) then
 		r = TKORT_UNULLSTR( )
+	elseif( count > cast( integer, cuint( -1 ) shr 1 ) \ sl ) then
+		r = TKORT_UNULLSTR( )		'' as in fb_UStrRepeat
 	else
 		dim as integer n = count * sl
 		r = hUTempAlloc( n, @ob )

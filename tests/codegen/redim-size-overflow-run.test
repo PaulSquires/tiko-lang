@@ -1,0 +1,17 @@
+'' RUN: REDIM and REDIM PRESERVE of an array whose size in bytes does not fit are refused with
+'' "out of memory" (4) and leave the array as it was. The product wrapped, so the block was tiny
+'' and the bounds were the full ones.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/redim-size-overflow.bas -o tests/codegen/redimsizeoverflow.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/redimsizeoverflow.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: product of the sides 4-1-1
+'' EXPECT-RUN-OUT: count times size 4-1
+'' EXPECT-RUN-OUT: preserve 4 333
+'' EXPECT-RUN-OUT: still usable 0 7440
+'' EXPECT-RUN-OUT: strings 4-1
+'' EXPECT-RUN-OUT: ustrings 4-1
+'' EXPECT-RUN-OUT: strings, preserve 4 1 one
+'' EXPECT-RUN-OUT: no such memory 4

@@ -74,6 +74,12 @@ private function TkoImageNew( _
     if (w <= 0) orelse (h <= 0) then return nullptr
     if (bpp <> 1) andalso (bpp <> 2) andalso (bpp <> 4) then return nullptr
 
+    '' A SIZE THAT DOES NOT FIT IS NO IMAGE. The header's pitch is 32 bits and so is the
+    '' size IMAGEINFO reports, so the whole block has to stay below 2 GB. Without this
+    '' the pitch of a very wide image wrapped, and a tiny block carried the full width.
+    dim as longint rowBytes = ((cast( longint, w ) * bpp) + 15) and (not 15ll)
+    if rowBytes > (&h7FFFFFFFll - IMAGE_HEADER_SIZE) \ h then return nullptr
+
     dim as long pitch = ImagePitch( w, bpp )
     dim as integer bytes = cast( integer, pitch ) * h
 
@@ -107,6 +113,35 @@ private sub TkoImageFree( byval img as TkoAbi.PUT_HEADER ptr )
     dim as any ptr raw = cptr( any ptr ptr, img )[-1]
     if raw <> nullptr then deallocate( raw )
 end sub
+
+'' The bytes an image MADE BY TkoImageNew holds, header included -- 0 for anything else, a
+'' buffer GET filled among them: its real size is only its owner's to know, and it may be
+'' larger than the picture in it. TkoImageNew's free pointer, right before the header, is
+'' what tells the two apart. It is not read where it could lie on another page; there the
+'' header alone decides.
+private function TkoImageCapacity( byval img as TkoAbi.PUT_HEADER ptr ) as longint
+    if img = nullptr then return 0
+    dim as uinteger at = cast( uinteger, img )
+    if (at and 15) <> 0 then return 0
+    if img->htype <> TkoAbi.PUT_HEADER_NEW then return 0
+    if (img->bpp <> 1) andalso (img->bpp <> 2) andalso (img->bpp <> 4) then return 0
+    if (img->width <= 0) orelse (img->height <= 0) then return 0
+    if img->pitch <> ImagePitch( img->width, img->bpp ) then return 0
+    if (at and 4095) <> 0 then
+        dim as uinteger gap = at - cast( uinteger, cptr( any ptr ptr, img )[-1] )
+        if (gap < sizeof( any ptr )) orelse (gap > sizeof( any ptr ) + 15) then return 0
+    end if
+    return cast( longint, img->pitch ) * img->height + IMAGE_HEADER_SIZE
+end function
+
+'' True when a header that came from outside describes an image inside 'cap' bytes.
+private function TkoImageFits( byval img as TkoAbi.PUT_HEADER ptr, byval cap as longint ) as boolean
+    if img->htype <> TkoAbi.PUT_HEADER_NEW then return false
+    if (img->bpp <> 1) andalso (img->bpp <> 2) andalso (img->bpp <> 4) then return false
+    if (img->width <= 0) orelse (img->height <= 0) then return false
+    if img->pitch < cast( longint, img->width ) * img->bpp then return false
+    return cast( longint, img->pitch ) * img->height + IMAGE_HEADER_SIZE <= cap
+end function
 
 '' First pixel byte. Always header + 32 for a new-style image.
 private function TkoImagePixels( byval img as TkoAbi.PUT_HEADER ptr ) as ubyte ptr

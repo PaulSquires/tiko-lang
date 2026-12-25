@@ -1,0 +1,12 @@
+'' RUN: a LINE to a point millions of pixels away stays inside the clip box and keeps its slope.
+'' Its running values were 32 bits, so the clipped line began beside the screen.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-line-far.bas -o tests/codegen/gfxlinefar.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxlinefar.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: outside 0 some inside -1
+'' EXPECT-RUN-OUT: diagonal 5 5 5 0
+'' EXPECT-RUN-OUT: flat 5 5 0

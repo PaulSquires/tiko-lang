@@ -149,6 +149,10 @@ private function hPatStr( byval buf as uint8 ptr, byval s as zstring ptr ) as in
 	return n
 end function
 
+'' The longest run of one letter a number is padded to. hPatNum's buffer is 24 and the
+'' output's headroom 64 a token; 'y', 'D' and 'Y' have no limit of their own.
+const DT_PAT_MAXRUN = 20
+
 '' Returns characters written, or DT_PAT_ERR on a pattern error.
 private function hPatFormatCore( byval ticks as int64, byval offMin as int32, _
                                  byval pat as uint8 ptr, byval patlen as int32, _
@@ -211,6 +215,7 @@ private function hPatFormatCore( byval ticks as int64, byval offMin as int32, _
 
 		nrun = hRun( p, pend )
 		p += nrun
+		if( nrun > DT_PAT_MAXRUN ) then return DT_PAT_ERR
 
 		select case c
 		case 121                                '' 'y'

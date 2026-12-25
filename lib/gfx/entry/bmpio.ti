@@ -474,8 +474,25 @@ private function BlLoad( byref fn as string, byval dest as any ptr, byval pal as
             end if
             WindowUnlock( TheScreen.wnd )
         else
-            if (fread( dest, size, 1, f ) = 0) andalso (feof( f ) = 0) then
-                result = TkoAbi.FB_RTERROR_FILEIO
+            '' INTO AN IMAGE THE BLOCK HAS TO FIT, and the header it brings has to describe
+            '' something that fits too: a later PUT believes it. gfxlib2 checks neither. A
+            '' buffer that is no IMAGECREATE image has no size to check against.
+            dim as TkoAbi.PUT_HEADER ptr img = cptr( TkoAbi.PUT_HEADER ptr, dest )
+            dim as longint cap = TkoImageCapacity( img )
+            if (cap > 0) andalso (size > cap) then
+                result = TkoAbi.FB_RTERROR_ILLEGALFUNCTIONCALL
+            else
+                dim as TkoAbi.PUT_HEADER before
+                if cap > 0 then before = *img
+                if (fread( dest, size, 1, f ) = 0) andalso (feof( f ) = 0) then
+                    result = TkoAbi.FB_RTERROR_FILEIO
+                end if
+                if cap > 0 then
+                    if TkoImageFits( img, cap ) = false then
+                        *img = before
+                        result = TkoAbi.FB_RTERROR_ILLEGALFUNCTIONCALL
+                    end if
+                end if
             end if
         end if
     end if

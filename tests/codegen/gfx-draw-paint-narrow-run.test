@@ -1,0 +1,11 @@
+'' RUN: DRAW "P" fills with the surface's own pixel size at 8 and 16 bits a pixel. It always used
+'' the 32-bit fill.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-draw-paint-narrow.bas -o tests/codegen/gfxdrawpaintnarrow.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxdrawpaintnarrow.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 8 bits 0 14 4 4 14 0
+'' EXPECT-RUN-OUT: 16 bits 0 FFFF F800 F800 0

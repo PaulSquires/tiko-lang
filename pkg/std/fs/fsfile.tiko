@@ -355,6 +355,7 @@ function File.Open( byref p as const ustring, byref opts as const OpenOptions ) 
         bad = TRUE
     end if
     if( bad ) then return FsFail( of boolean )( FS_INVALID_ARGUMENT, "Open", p )
+    if( FsPathHasNul( p ) ) then return FsFail( of boolean )( FS_INVALID_PATH, "Open", p )
 
     this.m_path = p
     this.m_read = opts.Read

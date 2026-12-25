@@ -26,23 +26,14 @@
 #include once "inc/descriptors.ti"
 #include once "inc/file.ti"
 #include once "inc/sysbind.ti"
+#include once "inc/utf8next.ti"
 
 const TKORT_UTF_GROW = 8
 const TKORT_UTF_SUBST = 63          '' '?'
 const UTF16_SUR_HIGH_START = &hD800u
 const UTF16_SUR_HIGH_END   = &hDBFFu
-
-type TKORT_UTF8_TRAILING
-	as int8 v( 0 to 255 )
-end type
-type TKORT_UTF8_OFFSETS
-	as uint32 v( 0 to 5 )
-end type
-
-extern "c"   '' NON-FBCALL: the tables live in utf/core.tiko; no FBCALL anywhere.
-	extern __fb_utf8_trailingTb alias "__fb_utf8_trailingTb" as TKORT_UTF8_TRAILING
-	extern __fb_utf8_offsetsTb alias "__fb_utf8_offsetsTb" as TKORT_UTF8_OFFSETS
-end extern
+const UTF16_SUR_LOW_START  = &hDC00u
+const UTF16_SUR_LOW_END    = &hDFFFu
 
 extern "c"   '' NON-FBCALL: none of these appear in a header with FBCALL.
 
@@ -50,7 +41,7 @@ function tkort_UTF8ToChar alias "fb_hUTF8ToChar" _
 	( byval src as uint8 ptr, byval dst as uint8 ptr, byval chars as integer ptr ) as uint8 ptr
 
 	dim as uint32 c = any
-	dim as integer extbytes = any, charsleft = any, dst_size = any, k = any
+	dim as integer charsleft = any, dst_size = any
 	dim as uint8 ptr buffer = dst
 	dim as uint8 ptr newbuffer = any
 
@@ -58,18 +49,7 @@ function tkort_UTF8ToChar alias "fb_hUTF8ToChar" _
 		dst_size = 0
 		charsleft = 0
 		do
-			extbytes = __fb_utf8_trailingTb.v(*src)
-			'' The lead byte and every continuation are added RAW and
-			'' shifted; the marker bits ride along in the total and are
-			'' removed in one subtraction below.
-			c = 0
-			for k = extbytes to 1 step -1
-				c += *src : src += 1
-				c shl= 6
-			next
-			c += *src : src += 1
-			c -= __fb_utf8_offsetsTb.v(extbytes)
-
+			c = hUtf8Next( src, TKORT_UTF_SUBST )
 			if( c > 255 ) then c = TKORT_UTF_SUBST
 
 			if( charsleft = 0 ) then
@@ -92,15 +72,7 @@ function tkort_UTF8ToChar alias "fb_hUTF8ToChar" _
 	else
 		charsleft = *chars
 		while( charsleft > 0 )
-			extbytes = __fb_utf8_trailingTb.v(*src)
-			c = 0
-			for k = extbytes to 1 step -1
-				c += *src : src += 1
-				c shl= 6
-			next
-			c += *src : src += 1
-			c -= __fb_utf8_offsetsTb.v(extbytes)
-
+			c = hUtf8Next( src, TKORT_UTF_SUBST )
 			if( c > 255 ) then c = TKORT_UTF_SUBST
 
 			*dst = c : dst += 1
@@ -118,7 +90,8 @@ end function
 '' the high half would leave the low half to be decoded as a separate
 '' character, so a single astral code point would produce TWO '?' instead of
 '' one and every subsequent count would be off by one. An unpaired LOW
-'' surrogate is not special-cased: it is simply > 255 and becomes '?'.
+'' surrogate is not special-cased: it is simply > 255 and becomes '?'. What follows a high
+'' half is skipped only when it IS a low one: at the end of a cut string it is the NUL.
 function tkort_UTF16ToChar alias "fb_hUTF16ToChar" _
 	( byval src as uint16 ptr, byval dst as uint8 ptr, byval chars as integer ptr ) as uint8 ptr
 
@@ -134,7 +107,7 @@ function tkort_UTF16ToChar alias "fb_hUTF16ToChar" _
 			c = *src : src += 1
 			if( c > 255 ) then
 				if( (c >= UTF16_SUR_HIGH_START) andalso (c <= UTF16_SUR_HIGH_END) ) then
-					src += 1
+					if( (*src >= UTF16_SUR_LOW_START) andalso (*src <= UTF16_SUR_LOW_END) ) then src += 1
 				end if
 				c = TKORT_UTF_SUBST
 			end if
@@ -162,7 +135,7 @@ function tkort_UTF16ToChar alias "fb_hUTF16ToChar" _
 			c = *src : src += 1
 			if( c > 255 ) then
 				if( (c >= UTF16_SUR_HIGH_START) andalso (c <= UTF16_SUR_HIGH_END) ) then
-					src += 1
+					if( (*src >= UTF16_SUR_LOW_START) andalso (*src <= UTF16_SUR_LOW_END) ) then src += 1
 				end if
 				c = TKORT_UTF_SUBST
 			end if

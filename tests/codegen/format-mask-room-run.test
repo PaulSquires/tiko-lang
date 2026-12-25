@@ -1,0 +1,16 @@
+'' RUN: FORMAT measures am/pm, a/p and the separators of a very large number before it writes them.
+'' It counted nothing for them and wrote past its buffer.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/format-mask-room.bas -o tests/codegen/formatmaskroom.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/formatmaskroom.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 10000 9 am 9 am  9 am
+'' EXPECT-RUN-OUT: 8000 9 a 9 a
+'' EXPECT-RUN-OUT: 9:00 am
+'' EXPECT-RUN-OUT: 401 1,000, ,000
+'' EXPECT-RUN-OUT: 85 ,000.00
+'' EXPECT-RUN-OUT: 1,234,567.89 0000012 50%
+'' EXPECT-RUN-OUT: 0%

@@ -1,0 +1,21 @@
+'' std/fs and std/hash in a thread with a 64 KB stack: their 64 KB buffers are on the heap.
+#import "std/fs"
+#import "std/hash"
+#import "std/containers"
+
+dim shared as ustring g_dir
+
+sub Work( byval p as any ptr )
+    dim as ustring a = fs.PathJoin( g_dir, "a" )
+    dim as containers.Array( of uint8 ) b
+    print "read:"; fs.ReadAllBytes( a, b, 1000000 ).ValueOr( -1 )
+    print "copy: "; fs.CopyFile( a, fs.PathJoin( g_dir, "b" ) ).IsOk( )
+    print "hash: "; hash.DigestFile( hash.HASH_SHA256, a ).IsOk( )
+end sub
+
+g_dir = fs.CreateTempDir( "stack" ).ValueOr( "" )
+if len( g_dir ) = 0 then print "no temp dir" : end 1
+discard fs.WriteAllText( fs.PathJoin( g_dir, "a" ), string( 100000, "s" ) )
+dim as any ptr t = threadcreate( @Work, 0, 65536 )
+threadwait( t )
+discard fs.RemoveDirAll( g_dir )

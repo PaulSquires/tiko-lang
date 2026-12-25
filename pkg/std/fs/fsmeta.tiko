@@ -121,6 +121,7 @@ public declare function SameFile overload ( byref a as const ustring, byref b as
 
 '' followLinks = FALSE identifies a symbolic link itself rather than what it points to.
 public function GetFileId( byref p as const ustring, byval followLinks as boolean ) as FsResultId
+    if( FsPathHasNul( p ) ) then return Fail( of FileId, FsError )( FsError( FS_INVALID_PATH, 0, "GetFileId", p ) )
     dim as FileId id
 #ifdef __FB_WIN32__
     dim as ulong flags = FBM_FLAG_BACKUP_SEMANTICS
@@ -191,6 +192,7 @@ public function Chown( byref p as const ustring, byval uid as long, byval gid as
 #ifdef __FB_WIN32__
     return FsFail( of boolean )( FS_UNSUPPORTED, "Chown", p )
 #elseif defined( __FB_UNIX__ )
+    if( FsPathHasNul( p ) ) then return Fail( of boolean, FsError )( FsError( FS_INVALID_PATH, 0, "Chown", p ) )
     dim as string narrow = p
     if( fbm_chown( strptr( narrow ), cast( uid_t, uid ), cast( gid_t, gid ) ) <> 0 ) then
         return Fail( of boolean, FsError )( hOsFail( "Chown", p ) )
@@ -206,6 +208,7 @@ public function LChown( byref p as const ustring, byval uid as long, byval gid a
 #ifdef __FB_WIN32__
     return FsFail( of boolean )( FS_UNSUPPORTED, "LChown", p )
 #elseif defined( __FB_UNIX__ )
+    if( FsPathHasNul( p ) ) then return Fail( of boolean, FsError )( FsError( FS_INVALID_PATH, 0, "LChown", p ) )
     dim as string narrow = p
     if( fbm_lchown( strptr( narrow ), cast( uid_t, uid ), cast( gid_t, gid ) ) <> 0 ) then
         return Fail( of boolean, FsError )( hOsFail( "LChown", p ) )
@@ -231,6 +234,7 @@ end function
 '' The times of a symbolic link ITSELF; on anything else, the same as SetTimes. Ticks of
 '' 100 ns since 0001-01-01 UTC; 0 leaves that time alone.
 public function SetTimesNoFollow( byref p as const ustring, byval mtimeUtc as longint, byval atimeUtc as longint ) as FsResultBool
+    if( FsPathHasNul( p ) ) then return Fail( of boolean, FsError )( FsError( FS_INVALID_PATH, 0, "SetTimesNoFollow", p ) )
 #ifdef __FB_WIN32__
     dim as any ptr h = fbm_CreateFileW( strptr( p ), FBM_FILE_WRITE_ATTRIBUTES, FBM_SHARE_ALL, nullptr, FBM_OPEN_EXISTING, _
         FBM_FLAG_BACKUP_SEMANTICS or FBM_FLAG_OPEN_REPARSE, nullptr )

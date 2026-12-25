@@ -41,6 +41,7 @@
 #include once "inc/file.ti"
 #include once "inc/wstr.ti"
 #include once "inc/sysbind.ti"
+#include once "inc/utf8next.ti"
 
 const TKORT_UTF_GROW = 8
 
@@ -48,22 +49,10 @@ const UTF16_MAX_BMP        = &h0000FFFFu
 const UTF16_SUR_HIGH_START = &h0000D800u
 const UTF16_SUR_HIGH_END   = &h0000DBFFu
 const UTF16_SUR_LOW_START  = &h0000DC00u
+const UTF16_SUR_LOW_END    = &h0000DFFFu
 const UTF16_HALFSHIFT      = 10
 const UTF16_HALFBASE       = &h00010000u
 const UTF16_HALFMASK       = &h000003FFu
-
-type TKORT_UTF8_TRAILING
-	as int8 v( 0 to 255 )
-end type
-type TKORT_UTF8_OFFSETS
-	as uint32 v( 0 to 5 )
-end type
-
-extern "c"   '' NON-FBCALL: the tables live in utf/core.tiko, and the three
-             '' narrow converters in utf/tochar.tiko.
-	extern __fb_utf8_trailingTb alias "__fb_utf8_trailingTb" as TKORT_UTF8_TRAILING
-	extern __fb_utf8_offsetsTb alias "__fb_utf8_offsetsTb" as TKORT_UTF8_OFFSETS
-end extern
 
 '' The width, resolved once. Everything below branches on this constant, and
 '' fbc-modern folds it exactly as C folds the switch.
@@ -77,35 +66,10 @@ end extern
 
 extern "c"   '' NON-FBCALL: fb_file.h declares fb_UTFToWChar plainly.
 
-'' ONE UTF-8 SEQUENCE, DECODED. The trailing-byte count comes from the table,
-'' the bytes are accumulated six bits at a time, and the offset table removes
-'' the lead-byte marker bits in one subtraction. src is advanced past the
-'' sequence.
-''
-'' NO VALIDATION, DELIBERATELY. A malformed sequence decodes to whatever the
-'' arithmetic gives -- fbc does not check, and a checking version here would
-'' reject input the C runtime accepts.
-#macro TKORT_UTF8_DECODE( src, c )
-	scope
-		dim as integer __eb = __fb_utf8_trailingTb.v( *src )
-		c = 0
-		select case as const __eb
-		case 5 : c += *src : src += 1 : c shl= 6 : c += *src : src += 1 : c shl= 6 : _
-		         c += *src : src += 1 : c shl= 6 : c += *src : src += 1 : c shl= 6 : _
-		         c += *src : src += 1 : c shl= 6 : c += *src : src += 1
-		case 4 : c += *src : src += 1 : c shl= 6 : c += *src : src += 1 : c shl= 6 : _
-		         c += *src : src += 1 : c shl= 6 : c += *src : src += 1 : c shl= 6 : _
-		         c += *src : src += 1
-		case 3 : c += *src : src += 1 : c shl= 6 : c += *src : src += 1 : c shl= 6 : _
-		         c += *src : src += 1 : c shl= 6 : c += *src : src += 1
-		case 2 : c += *src : src += 1 : c shl= 6 : c += *src : src += 1 : c shl= 6 : _
-		         c += *src : src += 1
-		case 1 : c += *src : src += 1 : c shl= 6 : c += *src : src += 1
-		case else : c += *src : src += 1
-		end select
-		c -= __fb_utf8_offsetsTb.v( __eb )
-	end scope
-#endmacro
+'' WHAT A SEQUENCE THAT IS NOT ONE BECOMES: a cut or malformed UTF-8 character, and a high
+'' surrogate with no low one behind it. fbc decodes those into whatever the arithmetic
+'' gives, and reads past the NUL doing it -- see inc/utf8next.ti.
+const UTF_REPLACEMENT = &h0000FFFDu
 
 #ifdef TKORT_WCHAR_IS_UTF16
 
@@ -122,7 +86,7 @@ private function hUTF8ToUTF16( byval src as uint8 ptr, byval dst as uint16 ptr, 
 		dim as integer dst_size = 0
 		charsleft = 0
 		do
-			TKORT_UTF8_DECODE( src, c )
+			c = hUtf8Next( src, UTF_REPLACEMENT )
 
 			'' ROOM FOR TWO, not one -- a surrogate pair is two units and the
 			'' pair must not be split across a realloc.
@@ -157,7 +121,7 @@ private function hUTF8ToUTF16( byval src as uint8 ptr, byval dst as uint16 ptr, 
 	else
 		charsleft = *chars
 		while( charsleft > 0 )
-			TKORT_UTF8_DECODE( src, c )
+			c = hUtf8Next( src, UTF_REPLACEMENT )
 
 			if( c <= UTF16_MAX_BMP ) then
 				*dst = cast( uint16, c ) : dst += 1
@@ -197,7 +161,7 @@ private function hUTF16ToUTF16( byval src as uint16 ptr, byval dst as uint16 ptr
 		if( dst = nullptr ) then return nullptr
 		memcpy( dst, src, (l + 1) * 2 )
 	else
-		while( (src[l] <> 0) andalso (l < *chars) )
+		while( (l < *chars) andalso (src[l] <> 0) )
 			l += 1
 		wend
 		memcpy( dst, src, l * 2 )
@@ -292,7 +256,7 @@ private function hUTF8ToUTF32( byval src as uint8 ptr, byval dst as uint32 ptr, 
 		dim as integer dst_size = 0
 		charsleft = 0
 		do
-			TKORT_UTF8_DECODE( src, c )
+			c = hUtf8Next( src, UTF_REPLACEMENT )
 
 			'' ROOM FOR ONE IS ENOUGH HERE -- UTF-32 has no pairs, which is why
 			'' this test is `= 0` and the UTF-16 one is `< 2`.
@@ -318,7 +282,7 @@ private function hUTF8ToUTF32( byval src as uint8 ptr, byval dst as uint32 ptr, 
 	else
 		charsleft = *chars
 		while( charsleft > 0 )
-			TKORT_UTF8_DECODE( src, c )
+			c = hUtf8Next( src, UTF_REPLACEMENT )
 			*dst = c : dst += 1
 			if( c = 0 ) then exit while
 			charsleft -= 1
@@ -345,9 +309,13 @@ private function hUTF16ToUTF32( byval src as uint16 ptr, byval dst as uint32 ptr
 		do
 			c = (*src) and &h0000FFFFu : src += 1
 			if( (c >= UTF16_SUR_HIGH_START) andalso (c <= UTF16_SUR_HIGH_END) ) then
-				c = ((c - UTF16_SUR_HIGH_START) shl UTF16_HALFSHIFT) + _
-				    (cast( uint32, *src ) - UTF16_SUR_LOW_START) + UTF16_HALFBASE
-				src += 1
+				if( (*src >= UTF16_SUR_LOW_START) andalso (*src <= UTF16_SUR_LOW_END) ) then
+					c = ((c - UTF16_SUR_HIGH_START) shl UTF16_HALFSHIFT) + _
+					    (cast( uint32, *src ) - UTF16_SUR_LOW_START) + UTF16_HALFBASE
+					src += 1
+				else
+					c = UTF_REPLACEMENT
+				end if
 			end if
 
 			if( charsleft = 0 ) then
@@ -374,9 +342,13 @@ private function hUTF16ToUTF32( byval src as uint16 ptr, byval dst as uint32 ptr
 		while( charsleft > 0 )
 			c = (*src) and &h0000FFFFu : src += 1
 			if( (c >= UTF16_SUR_HIGH_START) andalso (c <= UTF16_SUR_HIGH_END) ) then
-				c = ((c - UTF16_SUR_HIGH_START) shl UTF16_HALFSHIFT) + _
-				    (cast( uint32, *src ) - UTF16_SUR_LOW_START) + UTF16_HALFBASE
-				src += 1
+				if( (*src >= UTF16_SUR_LOW_START) andalso (*src <= UTF16_SUR_LOW_END) ) then
+					c = ((c - UTF16_SUR_HIGH_START) shl UTF16_HALFSHIFT) + _
+					    (cast( uint32, *src ) - UTF16_SUR_LOW_START) + UTF16_HALFBASE
+					src += 1
+				else
+					c = UTF_REPLACEMENT
+				end if
 			end if
 
 			*dst = c : dst += 1
@@ -404,7 +376,7 @@ private function hUTF32ToUTF32( byval src as uint32 ptr, byval dst as uint32 ptr
 		if( dst = 0 ) then return 0
 		memcpy( dst, src, (l + 1) * 4 )
 	else
-		while( (src[l] <> 0) andalso (l < *chars) )
+		while( (l < *chars) andalso (src[l] <> 0) )
 			l += 1
 		wend
 		memcpy( dst, src, l * 4 )

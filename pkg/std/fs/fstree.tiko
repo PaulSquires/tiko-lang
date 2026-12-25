@@ -258,6 +258,7 @@ private function hClear( byval dir as any ptr, byref path as const ustring, byre
 end function
 
 public function RemoveDirAll( byref p as const ustring ) as FsResultI64
+    if( FsPathHasNul( p ) ) then return Fail( of longint, FsError )( FsError( FS_INVALID_PATH, 0, "RemoveDirAll", p ) )
     dim as any ptr h = fbt_CreateFileW( strptr( p ), FBT_LIST_DIRECTORY or FBT_DELETE or FBT_SYNCHRONIZE or FBT_READ_ATTRIBUTES or FBT_WRITE_ATTRIBUTES, _
         FBT_SHARE_ALL, nullptr, FBT_OPEN_EXISTING, FBT_FLAG_BACKUP_SEMANTICS or FBT_FLAG_OPEN_REPARSE, nullptr )
     if( cast( integer, h ) = FBT_INVALID_HANDLE ) then return Fail( of longint, FsError )( hFail( "RemoveDirAll", p ) )
@@ -406,6 +407,7 @@ function hClear( byval fd as long, byref path as const ustring, byref removed as
 end function
 
 public function RemoveDirAll( byref p as const ustring ) as FsResultI64
+    if( FsPathHasNul( p ) ) then return Fail( of longint, FsError )( FsError( FS_INVALID_PATH, 0, "RemoveDirAll", p ) )
     dim as string narrow = p
     '' O_NOFOLLOW looks at the last name only: in "link/" and "link/." that is the directory behind the link
     do

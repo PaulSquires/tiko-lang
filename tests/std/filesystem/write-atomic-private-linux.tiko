@@ -1,0 +1,44 @@
+'' std/fs: WriteAtomic's temporary for a 0600 file is 0600 from the start. A second thread
+'' looks at the folder while large replacements are written.
+#import "std/fs"
+
+dim shared as ustring g_dir
+dim shared as boolean g_stop
+dim shared as int32 g_open, g_seen
+
+sub Watcher( byval p as any ptr )
+    while g_stop = FALSE
+        for each r in fs.ReadDir( g_dir )
+            if r.IsOk( ) then
+                dim as ustring q = r.Value( ).Path( )
+                if right( q, 4 ) = ".tmp" then
+                    var m = fs.GetPosixMode( q )
+                    if m.IsOk( ) then
+                        g_seen += 1
+                        if (m.Value( ) and &o077) <> 0 then g_open += 1
+                    end if
+                end if
+            end if
+        next
+    wend
+end sub
+
+g_dir = fs.CreateTempDir( "atomic" ).ValueOr( "" )
+if len( g_dir ) = 0 then print "no temp dir" : end 1
+dim as ustring p = fs.PathJoin( g_dir, "secret" ), big = string( 4000000, "s" )
+print fs.WriteAllText( p, "old" ).IsOk( ); " "; fs.SetPosixMode( p, &o600 ).IsOk( )
+dim as any ptr t = threadcreate( @Watcher )
+for i as int32 = 1 to 30
+    if fs.WriteAtomic( p, big ).IsOk( ) = FALSE then print "failed"
+next
+g_stop = TRUE
+threadwait( t )
+print "seen "; g_seen > 0; ", readable by others:"; g_open
+print "after: "; oct( fs.GetPosixMode( p ).ValueOr( 0 ) and &o777 )
+
+'' a group-readable file stays so, and a new one gets what the umask leaves, as a plain write does
+print fs.SetPosixMode( p, &o640 ).IsOk( ); " "; fs.WriteAtomic( p, "x" ).IsOk( ); " "; oct( fs.GetPosixMode( p ).ValueOr( 0 ) and &o777 )
+dim as ustring a = fs.PathJoin( g_dir, "a" ), b = fs.PathJoin( g_dir, "b" )
+print fs.WriteAtomic( a, "x" ).IsOk( ); " "; fs.WriteAllText( b, "x" ).IsOk( ); " "; _
+    fs.GetPosixMode( a ).ValueOr( 0 ) = fs.GetPosixMode( b ).ValueOr( 1 )
+discard fs.RemoveDirAll( g_dir )

@@ -1,0 +1,16 @@
+'' RUN: UTFToChar and UTFToWChar end at the NUL of text cut in the middle of a character. The NUL
+'' was taken as one of the character's bytes and reading went on behind the string.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/utf-cut-text.bas -o tests/codegen/utfcuttext.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/utfcuttext.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: whole: 3 61 E9 62 | 3 61 E9 62
+'' EXPECT-RUN-OUT: two bytes, one there: 2 61 3F | 2 61 FFFD
+'' EXPECT-RUN-OUT: three, two there: 2 61 3F | 2 61 FFFD
+'' EXPECT-RUN-OUT: four, one there: 2 61 3F | 2 61 FFFD
+'' EXPECT-RUN-OUT: cut inside: 3 3F 78 79 | 3 FFFD 78 79
+'' EXPECT-RUN-OUT: a pair: 2 3F 7A | 3 D83D DE00 7A
+'' EXPECT-RUN-OUT: half a pair: 2 a

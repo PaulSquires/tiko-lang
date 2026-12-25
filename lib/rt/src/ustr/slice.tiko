@@ -134,7 +134,8 @@ function tkort_UStrMid alias "fb_UStrMid" _
 	else
 		start_ -= 1
 		if( units < 0 ) then units = src_len
-		if( start_ + units > src_len ) then units = src_len - start_
+		'' Subtracted, not added: 'start_ + units' wraps for a huge count.
+		if( units > src_len - start_ ) then units = src_len - start_
 		dst = hTempFrom( @src_ptr[start_], units )
 	end if
 

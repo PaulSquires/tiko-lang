@@ -26,7 +26,7 @@ The `New Expression` operator dynamically allocates memory and constructs a spec
 
  The total memory, in bytes, to be allocated with `New datatype[count]` expression is calculated as `sizeof(datatype) * count`, plus `sizeof(uinteger)` if there is an implicit or explicit [`Destructor`](Destructor). The total memory requested in bytes to be allocated must not overflow the value that can be held by a [`UInteger`](Uinteger). The extra `uinteger`, if allocated, stores the number of elements as part of the allocation, so that [`Delete Statement`](Operator-Delete-Statement) can determine the count of destructors to call.
 
- If the memory allocation fails, a null pointer is returned and no constructors are called.
+ If the memory allocation fails, a null pointer is returned and no constructors are called. The same happens when `count` is negative or the total does not fit; a count too large never yields a smaller block.
 
  The dynamic memory allocation process part provided by the `New Expression` operator can be overloaded for user-defined types as a member operator [`New Overload`](Operator-New-Overload). The following process part for data construction can never be modified.
 

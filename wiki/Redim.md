@@ -34,6 +34,8 @@ ReDim [ Preserve ] [ ( ] expression [ ) ] ([subscript [, ...]]) [, ...]
 
  **NOTES**:
 
+If the memory is not there, or the size of the array in bytes does not fit an [`Integer`](Integer), `ReDim` fails with the runtime error *(`4`) Out of memory*.
+
 ## Remarks
 
 ### Differences from QB

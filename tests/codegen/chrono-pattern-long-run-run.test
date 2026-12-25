@@ -1,0 +1,10 @@
+'' RUN: a DateTime pattern with more than 20 of one letter is refused. The zeros it padded with ran
+'' past the end of a 24-byte array on the stack.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/chrono-pattern-long-run.tiko -o tests/codegen/chronopatternlongrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/chronopatternlongrun.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 20 true 00000000000000002025
+'' EXPECT-RUN-OUT: y false false Y false false D false false
