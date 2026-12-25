@@ -1078,7 +1078,7 @@ end sub
 sub WindowSuite( )
     dim as ustring head = "format = 1" & LF & LF & "[form]" & LF & "caption = ""W""" & LF & "width = 300" & LF & "height = 200" & LF
     dim as ustring win = "start_position = ""CenterScreen""" & LF & "window_state = ""Maximized""" & LF & "resizable = true" & LF _
-        & "min_width = 200" & LF & "min_height = 150" & LF & "max_width = 800" & LF & "max_height = 600" & LF _
+        & "borderless = true" & LF & "min_width = 200" & LF & "min_height = 150" & LF & "max_width = 800" & LF & "max_height = 600" & LF _
         & "always_on_top = true" & LF & "icon = ""app.png""" & LF
     dim as ustring evs = LF & "[form.events]" & LF & "Load = ""Form_Load""" & LF & "Close = ""Form_Close""" & LF _
         & "Resize = ""Form_Resize""" & LF & "KeyDown = ""Form_KeyDown""" & LF & "Paint = ""Form_Paint""" & LF _
@@ -1088,7 +1088,7 @@ sub WindowSuite( )
     Check( ReadForm( src, d ), "window: the form parses" )
     Check( (d.StartPosition = "CenterScreen") andalso (d.WindowState = "Maximized") andalso (d.Resizable = "true") _
         andalso (d.MinW = 200) andalso (d.MinH = 150) andalso (d.MaxW = 800) andalso (d.MaxH = 600) _
-        andalso d.AlwaysOnTop andalso (d.Icon = "app.png"), "window: every setting read" )
+        andalso d.Borderless andalso d.AlwaysOnTop andalso (d.Icon = "app.png"), "window: every setting read" )
     Check( formfile.Render( d ) = src, "window: canonical text comes back byte for byte", formfile.Render( d ) )
     Accepted( src, "window: every setting and event" )
     dim as FormDoc plain
@@ -1102,6 +1102,7 @@ sub WindowSuite( )
     Refused( head & "start_position = ""Middle""" & LF, "no start position" )
     Refused( head & "window_state = ""Huge""" & LF, "no window state" )
     Refused( head & "window_state = ""Maximized""" & LF & "resizable = false" & LF, "has to be resizable" )
+    Accepted( head & "window_state = ""Fullscreen""" & LF & "resizable = false" & LF, "window: fullscreen needs no resizable" )
     Refused( head & "min_width = -1" & LF, "can't be negative" )
     Refused( head & "min_width = 300" & LF & "max_width = 200" & LF, "below its minimum" )
     Accepted( head & "min_height = 300" & LF, "window: a minimum with no maximum" )
@@ -1113,6 +1114,10 @@ sub WindowSuite( )
     HasLine( g, "tkForm_SetMinSize( Handle, 200, 150 )", "window: minimum" )
     HasLine( g, "tkForm_SetMaxSize( Handle, 800, 600 )", "window: maximum" )
     HasLine( g, "tkForm_SetWindowState( Handle, TKFORM_STATE_MAXIMIZED )", "window: state" )
+    HasLine( g, "tkForm_SetBorderless( Handle, true )", "window: borderless" )
+    dim as FormDoc dFull
+    ReadForm( head & "window_state = ""Fullscreen""" & LF, dFull )
+    HasLine( codegen.Generate( dFull, "frmW", "frmW.tkform", formfile.Render( dFull ) ), "tkForm_SetWindowState( Handle, TKFORM_STATE_FULLSCREEN )", "window: fullscreen" )
     HasLine( g, "tkForm_SetAlwaysOnTop( Handle, true )", "window: on top" )
     HasLine( g, "tkForm_SetIcon( Handle, ""app.png"" )", "window: icon" )
     HasLine( g, "declare sub Form_Resize( byval cx as int32, byval cy as int32 )", "window: Resize declared" )
