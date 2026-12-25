@@ -1,4 +1,5 @@
 #module "containers"
+#include once "fberror.bi"
 '' std/containers: deque -- containers.Deque( of T ), a double-ended queue
 ''
 ''     dim d as containers.Deque( of long )
@@ -29,8 +30,8 @@
 
 public const DEQUE_MIN_CAPACITY as long = 8
 
-'' The largest power of two a long holds.  A push into a deque this full is
-'' dropped: there is no error channel, and the ring cannot grow past it.
+'' The largest power of two a long holds.  A push into a deque this full, or one for which there
+'' is no memory, is runtime error 4, as an Array's is.
 public const DEQUE_MAX_CAPACITY as long = &h40000000
 
 public type DequeIterator( of T )
@@ -116,11 +117,18 @@ sub Deque( of T ).Reserve( byval n as long )
         exit sub
     end if
 
+    '' WHAT THE DEQUE HOLDS, not what was asked for: a redim that finds no memory keeps the old
+    '' block and, without '-e', says nothing.
+    redim preserve this.items( 0 to newcap - 1 )
+    if( @this.items( 0 ) = nullptr ) then
+        exit sub
+    end if
+    if( ubound( this.items ) < newcap - 1 ) then
+        exit sub
+    end if
     if( cap = 0 ) then
-        redim this.items( 0 to newcap - 1 )
         this.head_ = 0
     else
-        redim preserve this.items( 0 to newcap - 1 )
         '' the ring ran head_ .. cap-1 and then 0 .. wrapped-1; newcap >= 2 * cap,
         '' so the wrapped part fits straight after the old end
         dim as long wrapped = this.head_ + this.num - cap
@@ -142,6 +150,7 @@ sub Deque( of T ).PushBack( byval v as T )
     if( this.num >= this.Capacity( ) ) then
         this.Reserve( this.num + 1 )
         if( this.num >= this.Capacity( ) ) then
+            error( FB.FB_RTERROR_OUTOFMEM )
             exit sub
         end if
     end if
@@ -154,6 +163,7 @@ sub Deque( of T ).PushFront( byval v as T )
     if( this.num >= this.Capacity( ) ) then
         this.Reserve( this.num + 1 )
         if( this.num >= this.Capacity( ) ) then
+            error( FB.FB_RTERROR_OUTOFMEM )
             exit sub
         end if
     end if
@@ -231,6 +241,9 @@ sub Deque( of T ).Clear( )
     end if
     this.head_ = 0
     this.num = 0
+    if( cap > 0 ) then
+        if( @this.items( 0 ) = nullptr ) then cap = 0       '' no memory: the old block is gone
+    end if
     this.cap_ = cap
 end sub
 

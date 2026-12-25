@@ -8,17 +8,20 @@ Returns the hash Map and Set use for a key: any built-in, derive hash or Hashabl
 
 ```freebasic
 declare function hashvalue( byref k as any_type ) as ulongint
+declare function hashvalue( byref k as any_type, byval key as ulongint ) as ulongint
 ```
 
 ## Usage
 
 ```freebasic
 result = hashvalue( k )
+result = hashvalue( k, key )
 ```
 
 ## Parameters
 
 - `k`: the value to hash.
+- `key`: an integer that the hash of text depends on.
 
 ## Return Value
 
@@ -60,6 +63,16 @@ error TKO1266: hashvalue( ) cannot hash 'cell': it is not a built-in type, has n
 The values are the ones `containers.HashOf` gives for the same value, and they are the same on every target, except that a `wstring` is 4 bytes on Linux and 2 on Windows.
 
 A `string` hashes every byte, an embedded `Chr( 0 )` included, as `=` compares them, so `chr( 0 ) & "x"` and `""` hash differently. A `ustring` hashes all of its code units. A `zstring ptr` or a literal stops at its terminating NUL, as its `Len` does.
+
+### Under a key
+
+The hash of a string is public, so somebody who chooses the strings can choose many with hashes that collide. `hashvalue( k, key )` makes it depend on a number that they do not know:
+
+- a string, `ustring`, `zstring` or `wstring` is hashed with SipHash-1-3 under `key`;
+- a type with `derive equal, hash` starts its fold from `key` and hashes each field under it;
+- every other type hashes as `hashvalue( k )` does, and so does a type with its own `HashOf( )`.
+
+A `key` that is not an integer is an error (TKO1438). A Map or a Set hashes this way once it is large; see [Map](Category-Map#the-hash-contract).
 
 ## Examples
 
@@ -107,7 +120,7 @@ true
 
 - **A key type of your own** needs `derive equal, hash`, or extends `containers.Hashable` and overrides `HashOf( )` (with an `operator =` of its own). Either way, equal keys hash equal; with `derive` that holds by construction.
 - **Not a reserved word.** A procedure, variable or other symbol of your own named `hashvalue` wins in your own code, and the built-in is then out of reach there. Map and Set are unaffected: their bodies belong to `std/containers`, and inside a module's code the name is the built-in unless the module declares its own.
-- `__TIKO_HASHVALUE__` is defined when the compiler has `hashvalue`; see [`__TIKO_COMPILER__`](Category-Tiko-Compiler-Define).
+- `__TIKO_HASHVALUE__` is defined when the compiler has `hashvalue`, and is 2 or more when it takes a key; see [`__TIKO_COMPILER__`](Category-Tiko-Compiler-Define).
 - `hashvalue` is a tiko addition.
 
 ### See also

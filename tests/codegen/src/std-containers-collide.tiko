@@ -1,0 +1,107 @@
+'' Keys chosen to share one home slot of a Map or a Set, as whoever writes a JSON object can choose
+'' its names. See tests/codegen/std-containers-collide-run.test.
+#import "std/containers"
+using containers
+
+const KEYS = 3000                   '' a table of 4096 slots, 73% full
+dim shared as string ks( 0 to KEYS - 1 )
+
+'' Names whose published hash starts with twelve 0 bits under the Fibonacci multiplier: home slot
+'' 0 in every table of up to 4096 slots.
+sub Choose( )
+    dim as uint64 n = 0
+    dim as int32 got = 0
+    while got < KEYS
+        dim as string s = "k" & hex( n )
+        if ( hashvalue( s ) * 11400714819323198485ull ) shr 52 = 0 then
+            ks( got ) = s
+            got += 1
+        end if
+        n += 1
+    wend
+end sub
+
+'' The longest run of used slots: what the worst probe walks.
+function LongestRun( byref m as Map( of string, int32 ) ) as int32
+    dim as int32 best = 0, run_ = 0
+    for i as int32 = 0 to m.Capacity( ) - 1
+        run_ = iif( m.SlotUsed( i ), run_ + 1, 0 )
+        if run_ > best then best = run_
+    next
+    return best
+end function
+
+Choose( )
+
+dim as Map( of string, int32 ) m
+for i as int32 = 0 to KEYS - 1
+    m.Put( ks( i ), i )
+next
+print "chosen names spread: "; iif( LongestRun( m ) < KEYS \ 4, "yes", "no" )
+
+dim as boolean allOk = ( m.Count( ) = KEYS )
+for i as int32 = 0 to KEYS - 1
+    dim as int32 v
+    if ( m.TryGet( ks( i ), v ) = false ) orelse ( v <> i ) then allOk = false
+next
+print "all found: "; allOk
+
+'' A COPY KEEPS THE ORIGINAL'S KEY, and both go on growing on their own.
+dim as Map( of string, int32 ) c = m
+for i as int32 = 0 to 9999
+    c[ "more" & i ] = i
+next
+allOk = ( c.Count( ) = KEYS + 10000 ) andalso ( m.Count( ) = KEYS )
+for i as int32 = 0 to KEYS - 1
+    if ( c.Contains( ks( i ) ) = false ) orelse ( m.Contains( ks( i ) ) = false ) then allOk = false
+next
+for i as int32 = 0 to 9999
+    if c[ "more" & i ] <> i then allOk = false
+next
+print "a copy: "; allOk
+
+for i as int32 = 0 to KEYS - 1 step 2
+    if m.Remove( ks( i ) ) = false then allOk = false
+next
+for i as int32 = 0 to KEYS - 1
+    if m.Contains( ks( i ) ) <> ( ( i and 1 ) = 1 ) then allOk = false
+next
+print "after removing half: "; allOk; m.Count( )
+
+'' whole numbers still spread
+dim as Map( of string, int32 ) unused
+dim as Map( of int32, int32 ) nums
+for i as int32 = 0 to 99999
+    nums[ i ] += i
+next
+dim as int32 best = 0, run_ = 0
+for i as int32 = 0 to nums.Capacity( ) - 1
+    run_ = iif( nums.SlotUsed( i ), run_ + 1, 0 )
+    if run_ > best then best = run_
+next
+print "a dense run of numbers spreads: "; iif( best < 200, "yes", "no" )
+
+'' a small map keeps one order in every run
+dim as Map( of string, int32 ) small
+for i as int32 = 1 to 8
+    small[ "n" & i ] = i
+next
+for each kv in small
+    print kv.key; " ";
+next
+print
+
+'' A SET, whose slots are its own: equal members still meet.
+dim as Set( of ustring ) st
+for i as int32 = 0 to KEYS - 1
+    dim as ustring u = ks( i )
+    st.Add( u )
+    st.Add( u )
+next
+allOk = ( st.Count( ) = KEYS )
+for i as int32 = 0 to KEYS - 1
+    dim as ustring u = ks( i )
+    if st.Contains( u ) = false then allOk = false
+next
+dim as ustring absent = "absent"
+print "a set: "; allOk; " "; st.Contains( absent )

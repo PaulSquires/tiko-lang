@@ -1,0 +1,14 @@
+'' RUN: 3000 keys chosen to share one home slot spread over a Map all the same, which hashes them
+'' under a secret key from 256 slots up. A small map keeps its order.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-containers-collide.tiko -o tests/codegen/stdcontainerscollide.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdcontainerscollide.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: chosen names spread: yes
+'' EXPECT-RUN-OUT: all found: true
+'' EXPECT-RUN-OUT: a copy: true
+'' EXPECT-RUN-OUT: after removing half: true 1500
+'' EXPECT-RUN-OUT: a dense run of numbers spreads: yes
+'' EXPECT-RUN-OUT: a set: true false

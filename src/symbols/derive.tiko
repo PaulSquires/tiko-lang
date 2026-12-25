@@ -105,11 +105,11 @@ function DerivedCompareJudged_ _
     return true
 end function
 
-'' 'hashvalue( k )', unbound (the program's own hashvalue is left alone). Called from
+'' 'hashvalue( k )' and 'hashvalue( k, key )', unbound (the program's own hashvalue is left alone). Called from
 '' CheckArgConversions_ (assigncheck.tiko) as TryCastJudged_ is: true when this is that call.
 function HashValueJudged_( byref c as Ctx, byval id as NodeId ) as boolean
     dim as ListPayload ptr lp = c.ast->ListOf( id )
-    if (lp->count <> 1) orelse (c.ast->Kind( lp->target ) <> N_IDENT) then return false
+    if (lp->count < 1) orelse (lp->count > 2) orelse (c.ast->Kind( lp->target ) <> N_IDENT) then return false
     if c.names->Spelling( c.names->Fold( c.ast->IdentOf( lp->target )->name ) ) <> "hashvalue" then return false
     if c.info->RefOf( lp->target ) <> SYMBOL_NONE then return false
     dim as NodeId an = c.ast->ChildAt( lp->first, 0 )
@@ -126,6 +126,15 @@ function HashValueJudged_( byref c as Ctx, byval id as NodeId ) as boolean
             Tko.Check.DeriveMaskOf( *c.ast, *c.syms, *c.types, ut, ln )
             ReportGap_( c, ut, GAP_HASH, c.ast->Loc( an ), ln, true )
         end if
+    end if
+    if lp->count = 2 then
+        an = c.ast->ChildAt( lp->first, 1 )
+        at = c.info->TypeOf_( an )
+        if at = TYPE_NONE then return true
+        select case Tko.Check.HashKindOf( *c.ast, *c.syms, *c.types, *c.names, at )
+        case Tko.Check.HK_U8, Tko.Check.HK_U16, Tko.Check.HK_U32, Tko.Check.HK_U64, Tko.Check.HK_UPTR
+        case else : c.diags->Report( TKO1438, PointRange( c.ast->Loc( an ) ), c.types->Name( c.types->Unqualify( at ) ) )
+        end select
     end if
     return true
 end function

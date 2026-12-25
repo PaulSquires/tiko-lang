@@ -121,6 +121,8 @@ end operator
 
 Hash only the fields '=' compares.
 
+Like a [Map](Category-Map#the-hash-contract), a set of 256 slots or more hashes under a random key, so that keys from outside cannot be chosen to collide. Its iteration order then differs from run to run.
+
 An element type that is none of these fails when Set is instantiated, inside the module, with a note naming the instantiation:
 
 ```freebasic

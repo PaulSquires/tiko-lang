@@ -1,0 +1,12 @@
+'' RUN: a Map, a Set or a Deque whose Reserve found no memory stays as it was. Each recorded the
+'' capacity it had asked for, and the next insert wrote past the old block.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-containers-nomem.tiko -o tests/codegen/stdcontainersnomem.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdcontainersnomem.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: map keeps its capacity: -1 4
+'' EXPECT-RUN-OUT: map still works: true
+'' EXPECT-RUN-OUT: set still works: true
+'' EXPECT-RUN-OUT: deque still works:  202120

@@ -149,6 +149,8 @@ sheet.tiko(5,8): note: in instantiation of 'map( of cell, ustring )'
 
 Why a compiler intrinsic rather than an overloaded HashOf: a member cannot be added to 'long' or 'string', and a generic body cannot branch on its type parameter -- 'typeof( T )' inside a generic sees the parameter, not what it is bound to. Nor can a program add a HashOf overload for its own type: a module's namespace cannot be re-opened, and an overload declared in the importing program is invisible to Map's body, which belongs to the module. `hashvalue( k )` is resolved by the compiler for the real key type at each instantiation, so it reaches a type's derived hash or its HashOf( ) member wherever the type was declared.
 
+KEYS FROM OUTSIDE. Whoever chooses the keys -- the names in a JSON object, say -- could choose many that land in one slot, and make every insert slow. So a map of 256 slots or more hashes with [`hashvalue( k, key )`](Hashvalue#under-a-key) under a random key, drawn once per process, and picks slots with a random multiplier. A hand-written HashOf( ) takes no key: if its keys come from outside, use 'derive equal, hash' instead, or combine the fields with hashvalue( field, key ) under a random key of your own.
+
 Source: pkg/std/containers/hash.tiko
 
 ## Iteration
@@ -179,13 +181,15 @@ The view BORROWS the map. It does not own it, must not outlive it, and is invali
 
 Cost: the tuple copies the key and the value a second time, on top of the copy the KeyValuePair already makes. For a Map( of string, ... ) that is two string copies per iteration rather than one.
 
-ITERATION ORDER IS UNSPECIFIED and changes across insertions. It is not randomised per process -- that is a hash-flooding defence tiko has no threat model for, and stability within one unmodified map is more useful when debugging.
+ITERATION ORDER IS UNSPECIFIED and changes across insertions. In a map of 256 slots or more (192 entries) it also differs from one run of the program to the next, because such a map hashes under a random key; see [The Hash Contract](#the-hash-contract). It stays the same within one unmodified map.
 
 If you need the keys in order, containers.OrderedMap is the same interface over a red-black tree -- O(log n) instead of O(1), always sorted, and needing only '<' rather than a hash. See [OrderedMap](Category-OrderedMap).
 
 Keys( ) and Values( ) are SNAPSHOTS, returned as Array( of K ) and Array( of V ). Changing them does not change the map.
 
 ## Implementation
+
+When there is no memory for a larger table, Reserve leaves the map as it was, and an insert that needs the room is runtime error 4.
 
 Open addressing with linear probing, power-of-two capacity, tombstones on removal, load factor 0.75, rehash doubles.
 

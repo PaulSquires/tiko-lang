@@ -1,0 +1,43 @@
+'' hashvalue( k, key ): text and derived types hash under the key; the rest as without one.
+type Part
+    derive equal, hash
+    as string s
+    as int32 n
+end type
+type Whole
+    derive equal, hash
+    as Part p
+    as ustring u
+end type
+
+dim as uint64 k1 = 1, k2 = 2
+dim as string s = "abc", t = "ab"
+t &= "c"
+dim as ustring u = "abc"
+dim as zstring * 8 z = "abc"
+dim as wstring * 8 w = wstr( "abc" )
+#macro SHOW( what, e )
+    print what; ": "; iif( e, "yes", "no" )
+#endmacro
+SHOW( "equal strings", hashvalue( s, k1 ) = hashvalue( t, k1 ) )
+SHOW( "a string and a zstring", hashvalue( s, k1 ) = hashvalue( z, k1 ) )
+SHOW( "two keys, a string", hashvalue( s, k1 ) = hashvalue( s, k2 ) )
+SHOW( "two keys, a ustring", hashvalue( u, k1 ) = hashvalue( u, k2 ) )
+SHOW( "two keys, a wstring", hashvalue( w, k1 ) = hashvalue( w, k2 ) )
+SHOW( "an integer keeps its hash", hashvalue( 5, k1 ) = hashvalue( 5 ) )
+dim as Whole a, b
+a.p.s = "x" : a.p.n = 3 : a.u = "y"
+b = a
+SHOW( "equal derived", hashvalue( a, k1 ) = hashvalue( b, k1 ) )
+SHOW( "two keys, derived", hashvalue( a, k1 ) = hashvalue( a, k2 ) )
+b.p.n = 4
+SHOW( "different derived", hashvalue( a, k1 ) = hashvalue( b, k1 ) )
+'' every length up to three words, each byte counting
+dim as string x
+dim as boolean same = false
+for i as int32 = 0 to 24
+    dim as string y = x & "a", y2 = x & "b"
+    if ( hashvalue( y, k1 ) = hashvalue( y2, k1 ) ) orelse ( hashvalue( x, k1 ) = hashvalue( y, k1 ) ) then same = true
+    x &= "a"
+next
+SHOW( "a last byte lost", same )
