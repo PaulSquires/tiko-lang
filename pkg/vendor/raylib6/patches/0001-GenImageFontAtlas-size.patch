@@ -1,0 +1,58 @@
+vendor/raylib6: CVE-2026-145773, which no raylib release or commit fixes (upstream issue 6406).
+
+GenImageFontAtlas took the atlas's size from the font: 65536 x 65536 wraps to 0 in an int, so the
+bitmap was allocated with no bytes, and the glyphs, checked against the width and height alone,
+were written past it. Upstream's pull request 6407 (closed, not merged) refuses such a size. This
+does too, and also: the area is not computed in an int first; the atlas, when it grows, stops at
+the same limit; and a refused atlas comes back with empty rectangles, not none, since LoadFontEx
+and the other callers read them.
+
+--- a/src/rtext.c
++++ b/src/rtext.c
+@@ -823,7 +823,7 @@
+     glyphCount = (glyphCount > 0)? glyphCount : 95;
+ 
+     // NOTE: Rectangles memory is loaded here!
+-    Rectangle *recs = (Rectangle *)RL_MALLOC(glyphCount*sizeof(Rectangle));
++    Rectangle *recs = (Rectangle *)RL_CALLOC(glyphCount, sizeof(Rectangle));
+ 
+     // Calculate image size based on total glyph width and glyph row count
+     int totalWidth = 0;
+@@ -840,7 +840,7 @@
+     // Estimate image atlas size from available data
+     // NOTE: Multiplying total expected area by 1.2f scale factor but in case
+     // some glyphs do not fit, the atlas height is scaled x2 to fit them
+-    float totalArea = totalWidth*paddedFontSize*1.2f;
++    float totalArea = (float)totalWidth*paddedFontSize*1.2f;
+     float imageMinSize = sqrtf(totalArea);
+     int imageSize = (int)powf(2, ceilf(logf(imageMinSize)/logf(2)));
+ 
+@@ -855,6 +855,15 @@
+         atlas.height = imageSize;  // Atlas bitmap height
+     }
+ 
++    // Security: a font can ask for an atlas whose size does not fit an int (65536x65536 wraps to 0):
++    // no atlas then, and empty rectangles, so callers that read them stay in bounds
++    if ((atlas.width <= 0) || (atlas.height <= 0) || ((long long)atlas.width*atlas.height > 0x3FFFFFFF))
++    {
++        TRACELOG(LOG_WARNING, "FONT: Invalid atlas size (%i x %i), no atlas generated", atlas.width, atlas.height);
++        *glyphRecs = recs;
++        return (Image){ 0 };
++    }
++
+     int atlasDataSize = atlas.width*atlas.height; // Save total size for bounds checking
+     atlas.data = (unsigned char *)RL_CALLOC(atlasDataSize, 1); // Create a bitmap to store characters (8 bpp)
+     atlas.format = PIXELFORMAT_UNCOMPRESSED_GRAYSCALE;
+@@ -881,6 +890,12 @@
+                 // height is bigger than fontSize, it could be up to (fontSize + 8)
+                 offsetY += (fontSize + 2*padding);
+ 
++                if ((offsetY > (atlas.height - fontSize - padding)) && ((long long)atlas.width*atlas.height*2 > 0x3FFFFFFF))
++                {
++                    TRACELOG(LOG_WARNING, "FONT: Atlas size limit reached, some characters do not fit");
++                    break;
++                }
++
+                 if (offsetY > (atlas.height - fontSize - padding))
+                 {
+                     TRACELOG(LOG_WARNING, "FONT: Updating atlas size to fit all characters");
