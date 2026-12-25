@@ -52,6 +52,7 @@ public type TlsStream
     declare const function IsOpen( ) as boolean
     declare const function Protocol( ) as ustring                 '' "TLSv1.2" / "TLSv1.3"; "" when not open
     declare const function ServerName( ) as ustring               '' the name verified (a client), or ""
+    declare const function EndedCleanly( ) as boolean             '' the peer's close_notify arrived: Read's Count 0 is the true end
 
     '' The connection: Connect's and Accept's handle, or the one ConnectHost made.
     as TcpStream Tcp
@@ -84,6 +85,10 @@ end function
 
 const function TlsStream.ServerName( ) as ustring
     return this.hCore.hName
+end function
+
+const function TlsStream.EndedCleanly( ) as boolean
+    return tls.TlsCoreEndedCleanly( this.hCore )
 end function
 
 private function TlsNetFail_( byval c as net.NetErrorCode, byval osc as long, byref what as const ustring, _

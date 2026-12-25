@@ -74,7 +74,7 @@ const AREDIRECT_BODY_MAX = 65536        '' a redirect's body read to reuse its c
 type AConn_
     as aio.TcpStream tcp
     as aio.TlsStream ptr tlsS           '' https
-    as ustring key                      '' "https://host:port": what may reuse it
+    as ustring key                      '' "https://host:port": what may reuse it, with the same TLS options
     as Array( of ubyte ) buf            '' received; buf[pos ..) not yet consumed
     as int32 pos
 end type
@@ -88,6 +88,13 @@ sub AConnFree_( byval c as AConn_ ptr )
     c->tcp.Close( )
     delete c
 end sub
+
+'' A body that only the close ends, at that close: over TLS it is whole when the peer said so
+'' (its close_notify), and may have been cut by anybody on the network when it did not.
+function AWhole_( byval c as AConn_ ptr ) as boolean
+    if c->tlsS = 0 then return true
+    return c->tlsS->EndedCleanly( )
+end function
 
 sub AAppend_( byref dst as Array( of ubyte ), byval p as const ubyte ptr, byval n as int64 )
     if n <= 0 then return
@@ -271,10 +278,11 @@ private async function ADial_( byval cl as AsyncClient ptr, byval host as ustrin
     return Ok( of any ptr, HttpError )( done_ )
 end function
 
+'' As the Client's hTakeIdle: over TLS, one made under the options the client has now.
 private function ATakeIdle_( byval cl as AsyncClient ptr, byref key as const ustring ) as AConn_ ptr
     for i as int32 = cl->hIdle.Count( ) - 1 to 0 step -1
         dim as AConn_ ptr c = cptr( AConn_ ptr, cl->hIdle.Data( )[ i ] )
-        if c->key = key then
+        if ( c->key = key ) andalso ( ( c->tlsS = 0 ) orelse tls.TlsConfigSame( c->tlsS->hCore.hCfg, cl->TlsOptions ) ) then
             cl->hIdle.Remove( i )
             return c
         end if
@@ -371,7 +379,11 @@ private async function ABody_( byval c as AConn_ ptr, byval ms as int32, byval b
             c->pos += k
             dim as net.NetResultI64 g = await ARecv_( c, ms )
             if g.IsOk( ) = false then *fail_ = ANetFail_( of Response )( g.Failure( ), "Send", res->Url ) : return -1
-            if g.Value( ) = 0 then return 0
+            if g.Value( ) = 0 then
+                if AWhole_( c ) then return 0
+                *fail_ = HttpFail( of Response )( HTTP_BAD_RESPONSE, 0, "Send", res->Url, eofMsg )
+                return -1
+            end if
         loop
     end select
     return 0
@@ -727,7 +739,12 @@ private async generator function ABodyWalk_( byval r as AsyncResponse ) as HttpR
                 yield ANetFail_( of Array( of ubyte ) )( g.Failure( ), "Body", o->url )
                 return
             end if
-            if g.Value( ) = 0 then exit do
+            if g.Value( ) = 0 then
+                if AWhole_( c ) then exit do
+                ADrop_( o )
+                yield HttpFail( of Array( of ubyte ) )( HTTP_BAD_RESPONSE, 0, "Body", o->url, eofMsg )
+                return
+            end if
         loop
     end select
     '' THE END, read whole: the connection carries the next request, or closes.

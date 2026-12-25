@@ -279,7 +279,8 @@ private function hContext( byref c as TlsCore, byval e as TkoEng ptr, byref cfg 
     end if
     '' SSL_CTX_set_min_proto_version; TLS1_2_VERSION / TLS1_3_VERSION
     tko_SSL_CTX_ctrl( e->ctx, 123, iif( cfg.MinVersion = TLS_VERSION_1_3, &h304, &h303 ), nullptr )
-    '' SSL_OP_IGNORE_UNEXPECTED_EOF: a peer closing without close_notify reads as the end
+    '' SSL_OP_IGNORE_UNEXPECTED_EOF: a peer closing without close_notify reads as the end, and
+    '' TlsCoreEndedCleanly tells the two apart
     tko_SSL_CTX_set_options( e->ctx, 1ull shl 7 )
     if( c.hServer ) then
         dim as Array( of any ptr ) certs, keys
@@ -421,6 +422,7 @@ function TlsEngDecrypt( byref c as TlsCore, byval buf as ubyte ptr, byval n as l
             c.hEof = TRUE                                     '' closed without close_notify: the end too
         case TKO_SSL_ERROR_ZERO_RETURN
             c.hEof = TRUE                                     '' close_notify
+            c.hNotified = TRUE
         case TKO_SSL_ERROR_WANT_WRITE
         case else
             dim as long code

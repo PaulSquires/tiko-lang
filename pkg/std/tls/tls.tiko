@@ -347,6 +347,7 @@ public type TlsCore
     as boolean hServer
     as boolean hInEof                        '' the transport has ended (TlsCoreFeed with n = 0)
     as boolean hEof                          '' the stream has ended: close_notify, or the transport's end
+    as boolean hNotified                     '' ...by the peer's close_notify
     as ustring hName, hProto, hOp
     as TlsConfig hCfg                        '' a copy, for the checks the handshake makes
     as Array( of ubyte ) hOut                '' ciphertext to send, in order
@@ -404,6 +405,7 @@ public function TlsCoreOpen( byref c as TlsCore, byref cfg as const TlsConfig, b
     c.hServer = server
     c.hInEof = FALSE
     c.hEof = FALSE
+    c.hNotified = FALSE
     c.hName = nm
     c.hProto = ""
     c.hOp = op
@@ -471,6 +473,24 @@ public sub TlsCoreFree( byref c as TlsCore )
     c.hOut.SetCount( 0 )
 end sub
 
+'' TRUE once the peer's close_notify arrived. Decrypt gives 0 bytes at the end of the transport too,
+'' and there a FALSE here says that anybody on the network may have cut the stream short.
+public function TlsCoreEndedCleanly( byref c as const TlsCore ) as boolean
+    return c.hNotified
+end function
+
+'' TRUE when a connection made under one is as good as one made under the other: the same minimum
+'' version, checks, roots and identity.
+public function TlsConfigSame( byref a as const TlsConfig, byref b as const TlsConfig ) as boolean
+    if( ( a.MinVersion <> b.MinVersion ) orelse ( a.InsecureSkipVerify <> b.InsecureSkipVerify ) ) then return FALSE
+    if( ( a.hCertPem <> b.hCertPem ) orelse ( a.hKeyPem <> b.hKeyPem ) ) then return FALSE
+    if( a.hRoots.Count( ) <> b.hRoots.Count( ) ) then return FALSE
+    for i as long = 0 to a.hRoots.Count( ) - 1
+        if( a.hRoots.Item( i ) <> b.hRoots.Item( i ) ) then return FALSE
+    next
+    return TRUE
+end function
+
 public function TlsCoreIsOpen( byref c as const TlsCore ) as boolean
     return ( c.hEng <> nullptr )
 end function
@@ -504,6 +524,7 @@ public type TlsStream extends fs.Stream
     declare const function IsOpen( ) as boolean
     declare const function Protocol( ) as ustring         '' "TLSv1.2" / "TLSv1.3"; "" when not open
     declare const function ServerName( ) as ustring       '' the name verified (a client), or ""
+    declare const function EndedCleanly( ) as boolean     '' the peer's close_notify arrived: Read's 0 is the true end
     declare const function CanRead ( ) as boolean override
     declare const function CanWrite( ) as boolean override
     declare const function CanSeek ( ) as boolean override
@@ -542,6 +563,10 @@ end function
 
 const function TlsStream.ServerName( ) as ustring
     return this.hCore.hName
+end function
+
+const function TlsStream.EndedCleanly( ) as boolean
+    return TlsCoreEndedCleanly( this.hCore )
 end function
 
 const function TlsStream.CanRead( ) as boolean

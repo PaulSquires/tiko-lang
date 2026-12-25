@@ -47,7 +47,12 @@
 '' ends or SLINGER_MS have passed.
 ''
 '' TIMEOUTS. IdleTimeoutMs bounds the wait for a request to begin (the first on a connection
-'' too); TimeoutMs bounds the TLS handshake and each read and write once it has.
+'' too); TimeoutMs bounds the TLS handshake and each read and write once it has. A client sending a
+'' byte at a time never meets that one, so two more bound the whole: HeadTimeoutMs a request's head
+'' from its first byte, BodyTimeoutMs its body. Any of them ends the connection.
+''
+'' MAXCONNECTIONS bounds how many are open at once. At the limit nothing more is accepted until
+'' one ends; clients wait in the listener's backlog. Several loops may each go one over.
 ''
 '' LOOPS (P6): Loops > 1 serves on that many loops, each its own thread -- Serve's caller's and
 '' Loops - 1 more it starts; 0 is one per hardware thread. Needs -mt (without it, Loops > 1 is
@@ -113,6 +118,9 @@ public type Server
     as int64 MaxBodyBytes               '' 8 MiB (413 beyond)
     as int32 TimeoutMs                  '' 30000: the handshake, each read and write; <= 0 none
     as int32 IdleTimeoutMs              '' 30000: waiting for a request to begin; <= 0 none
+    as int32 HeadTimeoutMs              '' 30000: a request's head, all of it; <= 0 none
+    as int32 BodyTimeoutMs              '' 300000: its body, all of it; <= 0 none
+    as int32 MaxConnections             '' 10000: open at once, on every loop together; <= 0 no limit
     as int32 Loops                      '' 1; 0: one per hardware thread; > 1 needs -mt (LOOPS above)
     declare function Listen( byref addr as const ustring ) as HttpResultBool
     declare const function Port( ) as int32                '' the port bound: Listen( "...:0" ) picks one
@@ -153,6 +161,11 @@ const function ServerRequest.Text( ) as ustring
 end function
 
 '' -------------------------------------------------------------- one connection
+
+extern "C"
+    declare function tkh_MonoTimestamp alias "fb_DtMonoTimestamp" ( ) as int64
+    declare function tkh_MonoFrequency alias "fb_DtMonoFrequency" ( ) as int64
+end extern
 
 const SLINGER_MS = 5000                 '' reading on after a refusal; TimeoutMs when that is less
 
@@ -214,11 +227,37 @@ private async function SRefuse_( byval srv as Server ptr, byval c as AConn_ ptr,
     return 0
 end function
 
+'' A TIME LIMIT OVER SEVERAL READS: the monotonic time it ends, or 0 for none.
+private function SEnd_( byval ms as int32 ) as float64
+    if ms <= 0 then return 0
+    return tkh_MonoTimestamp( ) / tkh_MonoFrequency( ) + ms / 1000
+end function
+
+'' What the next read may take, `ms` (<= 0: no limit of its own) or less when endAt is nearer.
+'' FALSE: endAt has passed.
+private function SLeft_( byval endAt as float64, byref ms as int32 ) as boolean
+    if endAt = 0 then return true
+    dim as float64 left_ = ( endAt - tkh_MonoTimestamp( ) / tkh_MonoFrequency( ) ) * 1000
+    if left_ <= 0 then return false
+    if ( ms <= 0 ) orelse ( left_ < ms ) then ms = int( left_ ) + 1
+    return true
+end function
+
+'' The next bytes of a body whose time ends at endAt: how many, or 0 when the connection ended,
+'' failed or ran out of time.
+private async function SMore_( byval c as AConn_ ptr, byval ms as int32, byval endAt as float64 ) as int32
+    if SLeft_( endAt, ms ) = false then return 0
+    dim as net.NetResultI64 g = await ARecv_( c, ms )
+    if g.IsOk( ) = false then return 0
+    return g.Value( )
+end function
+
 '' A request's body onto `body`: 0, or the status to refuse it with (413), or -1 when the
 '' connection failed or ended.
 private async function SBody_( byval srv as Server ptr, byval c as AConn_ ptr, byval wb as WireBody, _
                                byval body as Array( of ubyte ) ptr ) as int32
     dim as int32 ms = srv->TimeoutMs
+    dim as float64 endAt = SEnd_( srv->BodyTimeoutMs )
     select case wb.Mode
     case WIRE_BODY_LENGTH
         if wb.Length > srv->MaxBodyBytes then return 413
@@ -231,8 +270,8 @@ private async function SBody_( byval srv as Server ptr, byval c as AConn_ ptr, b
             c->pos += k
             left_ -= k
             if left_ = 0 then return 0
-            dim as net.NetResultI64 g = await ARecv_( c, ms )
-            if g.IsOk( ) = false orelse g.Value( ) = 0 then return -1
+            dim as int32 got = await SMore_( c, ms, endAt )
+            if got = 0 then return -1
         loop
     case WIRE_BODY_CHUNKED
         dim as WireChunks ch
@@ -253,8 +292,8 @@ private async function SBody_( byval srv as Server ptr, byval c as AConn_ ptr, b
                 end if
                 continue do
             end if
-            dim as net.NetResultI64 g = await ARecv_( c, ms )
-            if g.IsOk( ) = false orelse g.Value( ) = 0 then return -1
+            dim as int32 got = await SMore_( c, ms, endAt )
+            if got = 0 then return -1
         loop
     end select
     return 0
@@ -272,7 +311,6 @@ private sub SConnEnd_( byval srv as Server ptr, byval c as AConn_ ptr )
 end sub
 
 private async function SConn_( byval srv as Server ptr, byval c as AConn_ ptr ) as int32
-    discard __tko_atomic_fetchadd( @srv->hOpen, 1, 3 )
     defer SConnEnd_( srv, c )
     dim as ustring peer
     dim as net.NetResultAddr pa = c->tcp.PeerAddress( )
@@ -294,10 +332,16 @@ private async function SConn_( byval srv as Server ptr, byval c as AConn_ ptr ) 
         dim as WireHead h
         dim as int64 used
         dim as WireStatus st
+        dim as float64 headEnd = 0              '' set at the head's first byte
         do
             st = WireParseHead( h, c->buf.Data( ) + c->pos, c->buf.Count( ) - c->pos, true, srv->MaxHeadBytes, used )
             if st <> WIRE_NEED_MORE then exit do
-            dim as int32 ms = iif( c->buf.Count( ) = c->pos, srv->IdleTimeoutMs, srv->TimeoutMs )
+            dim as int32 ms = srv->IdleTimeoutMs
+            if c->buf.Count( ) > c->pos then
+                if headEnd = 0 then headEnd = SEnd_( srv->HeadTimeoutMs )
+                ms = srv->TimeoutMs
+                if SLeft_( headEnd, ms ) = false then return 0
+            end if
             dim as net.NetResultI64 g = await ARecv_( c, ms )
             if g.IsOk( ) = false orelse g.Value( ) = 0 then return 0
         loop
@@ -365,6 +409,9 @@ constructor Server( )
     this.MaxBodyBytes = 8 * 1024 * 1024
     this.TimeoutMs = 30000
     this.IdleTimeoutMs = 30000
+    this.HeadTimeoutMs = 30000
+    this.BodyTimeoutMs = 300000
+    this.MaxConnections = 10000
     this.Loops = 1
     this.hMain.srv = @this
 end constructor
@@ -482,16 +529,22 @@ private sub SAdoptOn_( byval arg as any ptr )
     delete a
     dim as Server ptr srv = sl->srv
     if ( __tko_atomic_load( @sl->state, 1 ) = 2 ) orelse SClosing_( srv ) then
-        AConnFree_( c )
+        SConnEnd_( srv, c )
         return
     end if
     SPrune_( sl )
     sl->conns.Push( async.Start( SConn_( srv, c ) ) )
 end sub
 
+'' Whether a connection more may be served. hOpen counts one from its accepting (SDispatch_).
+private function SFull_( byval srv as Server ptr ) as boolean
+    return ( srv->MaxConnections > 0 ) andalso ( __tko_atomic_load( @srv->hOpen, 1 ) >= srv->MaxConnections )
+end function
+
 '' Serves c on this loop -- or, on Serve's loop when it hands connections round, on the next
 '' loop in turn.
 private sub SDispatch_( byval srv as Server ptr, byval sl as SLoop_ ptr, byval c as AConn_ ptr )
+    discard __tko_atomic_fetchadd( @srv->hOpen, 1, 3 )
     if srv->hSpread andalso ( sl->index = 0 ) then
         dim as int32 k = srv->hNext mod ( srv->hWorkers.Count + 1 )
         srv->hNext = k + 1
@@ -510,6 +563,10 @@ end sub
 '' A loop's accepting, until Close.
 private async sub SAcceptLoop_( byval srv as Server ptr, byval sl as SLoop_ ptr )
     do while SClosing_( srv ) = false
+        if SFull_( srv ) then
+            await async.Delay( 10 )     '' until one ends
+            continue do
+        end if
         sl->accept = async.Start( SAccept_( sl->lis ) )
         dim as Optional( of any ptr ) o = await async.Outcome( sl->accept )
         if o.HasValue( ) = false then exit do
@@ -608,6 +665,7 @@ private sub SStop_( byval srv as Server ptr )
     next
 #endif
     SWorkersFree_( srv )
+    __tko_atomic_store( @srv->hOpen, 0, 2 )      '' one cancelled before it began never counted itself off
     dim as SCloser_ ptr cl = __tko_atomic_xchg( @srv->hCloser, cast( any ptr, 0 ), 3 )
     if cl <> 0 then
         cl->srv = 0                             '' Posts run on this thread: none is running now

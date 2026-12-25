@@ -161,7 +161,8 @@ private function wRequestLine( byref h as WireHead, byref ln as const string ) a
 end function
 
 '' Parses one head from p[0 .. n): a request's when isRequest, else a response's. maxBytes
-'' bounds the head, its blank line included. On WIRE_OK, `used` is its length.
+'' bounds the head, its blank line included. On WIRE_OK, `used` is its length. A request with two
+'' Host headers, or an HTTP/1.1 one with none, is WIRE_BAD.
 public function WireParseHead( byref h as WireHead, byval p as const ubyte ptr, byval n as int64, _
                                byval isRequest as boolean, byval maxBytes as int32, byref used as int64 ) as WireStatus
     used = 0
@@ -245,6 +246,16 @@ public function WireParseHead( byref h as WireHead, byval p as const ubyte ptr, 
         dim as ustring uv = v                            '' UTF-8; anything else becomes U+FFFD
         h.Header.Add( nm, uv )
     wend
+    if( isRequest ) then
+        '' RFC 9112 section 3.2: one Host in every HTTP/1.1 request, and never two. Which site a
+        '' request is for must not be a guess that a proxy in front may make otherwise.
+        dim as Array( of ustring ) hosts = h.Header.GetAll( "Host" )
+        if( ( hosts.Count( ) > 1 ) orelse ( ( hosts.Count( ) = 0 ) andalso ( h.Proto = "HTTP/1.1" ) ) ) then return wBad( h, "Host" )
+        if( hosts.Count( ) = 1 ) then
+            dim as ustring hv = hosts.Data( )[ 0 ]
+            if( ( WireValidWire( hv, false ) = false ) orelse ( instr( hv, any "/?#@\" ) > 0 ) ) then return wBad( h, "Host" )
+        end if
+    end if
     used = endAt
     return WIRE_OK
 end function
@@ -291,6 +302,7 @@ public function WireResponseBody( byref h as WireHead, byref method_ as const us
         return true
     end if
     if( h.Header.Has( "Transfer-Encoding" ) ) then
+        if( h.Header.Has( "Content-Length" ) ) then b.Reuse = false   '' two lengths: the coding wins, and nothing after it is trusted
         if( WireLastCoding( h.Header ) = "chunked" ) then
             b.Mode = WIRE_BODY_CHUNKED
         else
@@ -315,7 +327,7 @@ public function WireResponseBody( byref h as WireHead, byref method_ as const us
 end function
 
 '' A request's body (RFC 9112 section 6.3): 0, or the status to refuse it with -- 400 for a bad
-'' or ambiguous length, 501 for a transfer coding other than chunked alone.
+'' or ambiguous length, or a transfer coding in HTTP/1.0, 501 for a transfer coding other than chunked alone.
 public function WireRequestBody( byref h as WireHead, byref b as WireBody ) as int32
     if( h.Proto = "HTTP/1.1" ) then
         b.Reuse = ( WireHasToken( h.Header, "Connection", "close" ) = false )
@@ -327,6 +339,9 @@ public function WireRequestBody( byref h as WireHead, byref b as WireBody ) as i
     if( h.Header.Has( "Transfer-Encoding" ) ) then
         '' BOTH IS A SMUGGLING ATTEMPT more often than not: refused, and the connection with it.
         if( h.Header.Has( "Content-Length" ) ) then h.Detail = "Content-Length with Transfer-Encoding" : return 400
+        '' HTTP/1.0 has no transfer codings: a server or proxy that knows that reads no body here
+        '' (RFC 9112 section 6.1).
+        if( h.Proto = "HTTP/1.0" ) then h.Detail = "Transfer-Encoding in HTTP/1.0" : return 400
         dim as Array( of ustring ) te = h.Header.GetAll( "Transfer-Encoding" )
         if( ( te.Count( ) <> 1 ) orelse ( lcase( WireTrim( te.Data( )[ 0 ] ) ) <> "chunked" ) ) then
             h.Detail = "Transfer-Encoding"
@@ -371,12 +386,13 @@ public type WireChunks
     as int32 St                         '' WIRE_CH_*
     as int64 Left                       '' DATA: bytes of this chunk still to come
     as string hLine
-    as boolean hCR
+    as boolean hCR                      '' a CR was read: LF comes next
     as int32 hTrail
 end type
 
 private function wChunkSize( byref ln as const string ) as int64
     dim as int32 semi = instr( ln, ";" )
+    if( ( len( ln ) > 0 ) andalso ( ( ln[0] = 32 ) orelse ( ln[0] = 9 ) ) ) then return -1
     dim as string hx = WireTrim( iif( semi > 0, left( ln, semi - 1 ), ln ) )
     if( ( len( hx ) = 0 ) orelse ( len( hx ) > 15 ) ) then return -1
     dim as int64 n = 0
@@ -395,6 +411,9 @@ end function
 
 '' Consumes framing bytes from p[0 .. n) up to the next data or the end; gives how many. bad:
 '' a malformed chunk line or line end, or a line or the trailers over their limits.
+'' EVERY LINE ENDS IN CR LF, and a CR stands nowhere else (RFC 9112 section 7.1). A bare LF, or a CR
+'' inside a chunk extension, is a line end to one server and not to the next, and what lies
+'' between the two readings is a second request that only one of them sees.
 public function WireChunksFeed( byref c as WireChunks, byval p as const ubyte ptr, byval n as int64, byref bad as boolean ) as int64
     bad = false
     dim as int64 i = 0
@@ -407,7 +426,7 @@ public function WireChunksFeed( byref c as WireChunks, byval p as const ubyte pt
             i += 1
             if( ( ch = 13 ) andalso ( c.hCR = false ) ) then
                 c.hCR = true
-            elseif( ch = 10 ) then
+            elseif( ( ch = 10 ) andalso c.hCR ) then
                 c.hCR = false
                 c.St = WIRE_CH_SIZE
             else
@@ -417,13 +436,14 @@ public function WireChunksFeed( byref c as WireChunks, byval p as const ubyte pt
         case else
             i += 1
             if( ch <> 10 ) then
-                if( len( c.hLine ) >= WIRE_LINE_MAX ) then bad = true : return i
-                c.hLine &= chr( ch )
+                if( c.hCR orelse ( ch = 0 ) orelse ( len( c.hLine ) >= WIRE_LINE_MAX ) ) then bad = true : return i
+                if( ch = 13 ) then c.hCR = true else c.hLine &= chr( ch )
                 continue while
             end if
+            if( c.hCR = false ) then bad = true : return i
+            c.hCR = false
             dim as string ln = c.hLine
             c.hLine = ""
-            if( ( len( ln ) > 0 ) andalso ( ln[len( ln ) - 1] = 13 ) ) then ln = left( ln, len( ln ) - 1 )
             if( c.St = WIRE_CH_SIZE ) then
                 dim as int64 sz = wChunkSize( ln )
                 if( sz < 0 ) then bad = true : return i
