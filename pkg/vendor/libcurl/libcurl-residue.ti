@@ -19,6 +19,8 @@
 ''   curl_getinfo_long / _off / _str / _float64 ( h, CURLINFO_xxx, v ) -- the same for reads:
 ''                       CURLINFO_RESPONSE_CODE writes a C long, which is not an int64 on Windows
 ''   curl_multi_setopt_long / _ptr, curl_share_setopt_long / _ptr -- the multi and share options
+'' curl_setopt_str passes "" as an empty string, which an option can refuse or read its own way;
+'' curl_setopt_ptr( h, CURLOPT_xxx, nullptr ) clears a string option, back to curl's default.
 '' Each returns curl's code. curl_easy_setopt stays declared, for those who know the width.
 ''
 '' WINDOWS ONLY (c2t refused them: curl_socket_t is SOCKET, a system header's type):
@@ -73,6 +75,10 @@ private function curl_setopt_off( byval h as CURL ptr, byval opt as CURLoption, 
     return curl_easy_setopt( h, opt, v )
 end function
 private function curl_setopt_str( byval h as CURL ptr, byval opt as CURLoption, byref s as const string ) as CURLcode
+    '' "" IS AN EMPTY C STRING, not NULL, which strptr gives for one: to curl NULL means "as if never
+    '' set", and for CURLOPT_SSH_KNOWNHOSTS that is "accept any server".
+    static as zstring * 1 empty_
+    if len( s ) = 0 then return curl_easy_setopt( h, opt, cast( const zstring ptr, @empty_ ) )
     return curl_easy_setopt( h, opt, cast( const zstring ptr, strptr( s ) ) )
 end function
 private function curl_setopt_ptr( byval h as CURL ptr, byval opt as CURLoption, byval p as const any ptr ) as CURLcode

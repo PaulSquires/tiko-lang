@@ -72,6 +72,10 @@ end if
 gBase = host & iif( len( port ), ":" & port, "" )
 gUser = environ( "TIKO_SSH_USER" ) : gKey = environ( "TIKO_SSH_KEY" )
 gPass = environ( "TIKO_SSH_PASSWORD" ) : gKnown = environ( "TIKO_SSH_KNOWN_HOSTS" )
+if len( gKnown ) = 0 then
+    print "set TIKO_SSH_KNOWN_HOSTS to a known_hosts file: without one the server cannot be checked"
+    end 1
+end if
 curl_global_init( CURL_GLOBAL_DEFAULT )
 dim as boolean ok = true
 dim as string file_ = "tiko-curl-example.bin", sink

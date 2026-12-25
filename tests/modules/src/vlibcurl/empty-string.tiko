@@ -1,0 +1,10 @@
+'' An empty string reaches curl as one; NULL, which clears an option, is curl_setopt_ptr's.
+#import "vendor/libcurl"
+using libcurl
+
+var h = curl_easy_init( )
+if h = nullptr then print "no handle" : end 1
+print "empty: " & clng( curl_setopt_str( h, CURLOPT_PROTOCOLS_STR, "" ) )
+print "cleared: " & clng( curl_setopt_ptr( h, CURLOPT_PROTOCOLS_STR, nullptr ) )
+print "https: " & clng( curl_setopt_str( h, CURLOPT_PROTOCOLS_STR, "https" ) )
+curl_easy_cleanup( h )

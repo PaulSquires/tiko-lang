@@ -145,7 +145,7 @@ delete:   No error
 | --- | --- | --- |
 | `curl_setopt_long( h, opt, v )` | `long` | `CURLOPT_UPLOAD`, `CURLOPT_USE_SSL`, `CURLOPT_TIMEOUT` |
 | `curl_setopt_off( h, opt, v )` | `curl_off_t` | `CURLOPT_INFILESIZE_LARGE`, `CURLOPT_RESUME_FROM_LARGE` |
-| `curl_setopt_str( h, opt, s )` | `char *` -- curl copies the string | `CURLOPT_URL`, `CURLOPT_USERNAME`, `CURLOPT_CAINFO` |
+| `curl_setopt_str( h, opt, s )` | `char *` -- curl copies the string; `""` is an empty string, and `curl_setopt_ptr( h, opt, nullptr )` clears the option | `CURLOPT_URL`, `CURLOPT_USERNAME`, `CURLOPT_CAINFO` |
 | `curl_setopt_ptr( h, opt, p )` | other pointers: data, lists | `CURLOPT_WRITEDATA`, `CURLOPT_QUOTE` |
 | `curl_setopt_fn( h, opt, procptr( f ) )` | callbacks | `CURLOPT_WRITEFUNCTION`, `CURLOPT_XFERINFOFUNCTION` |
 
@@ -252,6 +252,10 @@ end function
 
 gBase = command( 1 ) : gUser = command( 2 )
 gKey = command( 3 ) : gKnown = command( 4 )
+if len( gKnown ) = 0 then
+    print "usage: sftpcurl host:port user keyfile known_hosts"
+    end 1
+end if
 curl_global_init( CURL_GLOBAL_DEFAULT )
 dim as string got
 dim as CURLcode rc
