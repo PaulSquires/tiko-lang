@@ -1,0 +1,46 @@
+'' A delegate cleared, or given another value, by its own body, and what it captured used after.
+type Act as delegate sub( )
+type TextFn as delegate function( byval k as int32 ) as string
+
+type Noisy
+    as string s
+    declare constructor( byref t as const string )
+    declare constructor( byref o as const Noisy )
+    declare destructor( )
+end type
+
+dim shared as int32 live
+constructor Noisy( byref t as const string ) : s = t : live += 1 : end constructor
+constructor Noisy( byref o as const Noisy ) : s = o.s : live += 1 : end constructor
+destructor Noisy( ) : s = "freed" : live -= 1 : end destructor
+
+dim shared as Act handler
+dim shared as TextFn fn
+
+sub SetClear( )
+    dim as Noisy n = Noisy( "captured text one" )
+    handler = sub[ byval n ]( )
+        handler = nullptr
+        print "live in body"; live
+        print n.s
+    end sub
+end sub
+
+sub SetReplace( )
+    dim as Noisy n = Noisy( "captured text two" )
+    fn = function[ byval n ]( byval k as int32 ) as string
+        fn = nullptr
+        SetClear( )
+        return n.s & " " & k
+    end function
+end sub
+
+SetClear( )
+handler( )
+print "live after"; live
+print iif( handler = nullptr, "cleared", "still set" )
+SetReplace( )
+print fn( 7 )
+print "live after"; live
+handler( )
+print "live after"; live

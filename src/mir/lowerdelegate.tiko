@@ -336,8 +336,18 @@ function LowerDelegateCall_ _
     if res.kind <> cast( uint8, MV_NONE ) then StoreThrough( c, res, r1 )
     Terminate( c, MTERM_BR, bJoin, -1, NoVal( ) )
     c.curBlock = bEnv
+    '' THE CLOSURE IS HELD WHILE IT RUNS: its own body may clear or assign the delegate it was called
+    '' through, and the last reference gone frees the captures it is still using
+    '' (GHSA-pv8g-v6mp-2fj6). A copy shares the count; one that owns nothing costs only the calls.
+    dim as MirValue held = DlgVal_( MV_LOCAL, MT_PTR, NewTempLocal( c, MT_AGG, Tko.Delegates.DLG_SIZE ) )
+    dim as containers.Array( of uint32 ) ha
+    ha.Push( cast( uint32, held.kind ) ) : ha.Push( cast( uint32, held.id ) )
+    ha.Push( cast( uint32, addr.kind ) ) : ha.Push( cast( uint32, addr.id ) )
+    EmitRtl( c, RTL_DLG_COPY, ha )
     dim as MirValue r2 = Emit( c, ie )
     if res.kind <> cast( uint8, MV_NONE ) then StoreThrough( c, res, r2 )
+    ha.Pop( ) : ha.Pop( )
+    EmitRtl( c, RTL_DLG_RELEASE, ha )
     Terminate( c, MTERM_BR, bJoin, -1, NoVal( ) )
     c.curBlock = bJoin
     if res.kind = cast( uint8, MV_NONE ) then return r1

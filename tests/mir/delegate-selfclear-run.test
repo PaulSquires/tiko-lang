@@ -1,0 +1,18 @@
+'' A DELEGATE THAT CLEARS ITSELF WHILE IT RUNS (GHSA-pv8g-v6mp-2fj6): 'handler = nullptr' in the
+'' handler dropped the last reference and freed the captures its body was still using -- 'live in
+'' body' was 0 and the text 'freed' or garbage. The call holds the closure until it returns; after
+'' it, everything is destroyed.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/delegate-selfclear-run.tiko -o tests/mir/delegateselfclearrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/mir/delegateselfclearrun.exe
+'' EXPECT-RUN-OUT: live in body 1
+'' EXPECT-RUN-OUT: captured text one
+'' EXPECT-RUN-OUT: live after 0
+'' EXPECT-RUN-OUT: cleared
+'' EXPECT-RUN-OUT: captured text two 7
+'' EXPECT-RUN-OUT: live after 1
+'' EXPECT-RUN-OUT: live in body 1
+'' EXPECT-RUN-OUT: captured text one
+'' EXPECT-RUN-OUT: live after 0
