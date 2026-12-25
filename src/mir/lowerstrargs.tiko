@@ -235,6 +235,13 @@ function StrArgOwnDescriptor_ _
     '' A STRING SLICE HAS NO DESCRIPTOR OF ITS OWN: its cast is a temporary, the hazard above.
     if SliceUnitBytes( c, at ) > 0 then return false
     if IsStringType( c, at ) = false then
+        '' A UDT'S CAST BY VALUE is a runtime temporary too: 'T( u )' read its text once, then a
+        '' length of 0. Only a cast 'byref as string' names a descriptor that lasts.
+        if c.types->Kind( at ) = Tko.TK_UDT then
+            dim as Tko.SymbolId ucs
+            dim as int32 uk = ScoredStrTerm_( c, at, ucs )
+            return (uk = 0) orelse ((uk = 1) andalso CastIsByrefStr_( c, ucs ))
+        end if
         '' A FIXED NARROW STRING is copied; anything that is not a string at all is
         '' NOT THIS RULE'S BUSINESS. 'takesS( 0 )' is an error the checker already
         '' reports, and building it a temporary out of fb_LongintToStr would lower a

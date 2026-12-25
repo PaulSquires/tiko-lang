@@ -525,6 +525,16 @@ function HasImplicitCopy_ ( byref c as Ctx, byval t as TypeId ) as boolean
     return false
 end function
 
+'' 'T( c )', 'new T( c )' AND 'type<T>( c )' OF A CONST c, where T's only copy constructor is 'byref as
+'' T': fbc's implicit one is the only one that takes c, so T's is not run (1.10.1 and 1.20 over 90
+'' shapes, 2026-12-24) -- as in 'dim as T x = c' (mir/lowerconstcopy.tiko). It was TKO0699. Over a T
+'' that has no implicit one, plain fields, it still is, fbc's 99; and over one that writes a
+'' destructor, whose copy without the constructor would be an owner nobody counted.
+private function ConstCtorCopy_ ( byref c as Ctx, byval t as TypeId, byval at as TypeId, byval arg as NodeId ) as boolean
+    if (c.types->BaseDistance( at, t ) < 0) orelse (HasCopyCtor_( c, t, false ) = false) orelse HasCopyCtor_( c, t ) then return false
+    return HasImplicitCopy_( c, t ) andalso ConstPlace_( c, arg ) andalso (DeclaresAnywhere_( c, t, "__dtor" ) = false)
+end function
+
 '' ONE UDT VALUE THAT NONE OF T's CONSTRUCTORS TAKES: 'new T( x )', 'type<T>( x )' and 'T( x )' are
 '' calls of them, and x a T, or derived from it, is no exception -- where T has a constructor, but no
 '' copy constructor of its own or implicit (HasImplicitCopy_). fbc's 7 or 58 over one constructor, 99
@@ -543,6 +553,11 @@ private function CtorUdtArgBad_ _
     dim as TypeId at = ValueType_( c, ThisValueType_( c, arg, c.info->TypeOf_( arg ) ) )
     if (at = TYPE_NONE) orelse (c.types->Kind( at ) <> TK_UDT) then return false
     if JudgedUdtName_( c, at, true ) = 0 then return false
+    if ConstCtorCopy_( c, t, at, arg ) then
+        c.info->SetDecision( id, SYMBOL_NONE )
+        c.info->constCopy.Put( cast( uint32, id ), 1 )
+        return false
+    end if
     '' NONE WRITTEN, but one implied by a base or a field: it takes no value, so an object of T's own
     '' base is refused too -- a plain T takes it as its base part.
     if ct = nullptr then

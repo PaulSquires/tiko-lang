@@ -771,7 +771,7 @@ end function
 '' each took an ADDRESS instead -- of a pointer temporary for 'wstr( "Fevrier" )', of
 '' the text or the descriptor for a narrow argument -- and the body read garbage.
 '' Here rather than in lowerctor.tiko, which is at its size limit.
-function WideRefCtorArg_ _
+function CharRefArg_ _
     ( byref c as Ctx, byval argNode as Tko.NodeId, byval pt as Tko.TypeId, _
       byref outv as MirValue ) as boolean
 
@@ -779,7 +779,14 @@ function WideRefCtorArg_ _
     dim as Tko.TypeId u = c.types->Unqualify( pt )
     if c.types->Kind( u ) = Tko.TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
     if c.types->Kind( u ) <> Tko.TK_BUILTIN then return false
+    if c.types->BuiltinOf( u ) = Tko.TY_ZSTRING then return ZRefArg_( c, argNode, outv )
     if c.types->BuiltinOf( u ) <> Tko.TY_WSTRING then return false
+    if IsUdtValue_( c, Unparen_( c, argNode ) ) then
+        '' A UDT THROUGH ITS TEXT CAST, a ustring one converted whole: read as narrow text it
+        '' stopped at the first NUL.
+        dim as containers.Array( of uint32 ) tt
+        if UdtWideArg_( c, argNode, outv, c.strTemps, tt ) then return true
+    end if
     if WideOperand_( c, argNode, outv ) then return true
     '' ...OR A UDT WITH A NARROW STRING CAST, widened like any narrow string: fbc's [cast][ctor]
     '' chain over 'constructor( byref as wstring )' (StructorCastCost).
@@ -790,7 +797,7 @@ end function
 
 
 '' A STRING LITERAL BOUND FOR A 'byref as [const] wstring' CONSTRUCTOR PARAMETER is left out
-'' when the arguments are lowered ahead of the overload pick: WideRefCtorArg_ lowers it WIDE
+'' when the arguments are lowered ahead of the overload pick: CharRefArg_ lowers it WIDE
 '' once the pick is made, and lowering it narrow first as well left a dead narrow global
 '' beside the wide one -- 'base( "Sept" )', 'WU( "Mars" )'. fbc emits only 'L"Sept"'. A
 '' literal has no side effect, so leaving it out reorders nothing. The pick is made here

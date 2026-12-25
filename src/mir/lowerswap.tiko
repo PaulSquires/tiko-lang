@@ -451,15 +451,10 @@ function LowerUdtIndexOp_ _
         '' wantedName as ustring )': fbc builds 'fb_UStrAssign( &TMP, -1, (uint16[]){...} )',
         '' calls with &TMP and deletes it after the statement. Passing the literal's NARROW
         '' descriptor found no column: fbsqlite's 'row[ "name" ]' read NULL every time.
-        gotDesc = UStrParamArgTemp_( c, ie, ipt, iv )
+        gotDesc = UStrParamArgTemp_( c, ie, ipt, iv ) orelse CharRefArg_( c, ie, ipt, iv )
         '' ...A NARROW KEY NOT OWNING ITS DESCRIPTOR IS COPIED, as an ordinary call's is (fbc: a TMP):
         '' its temporary went across, 'names( n ) = k' took the buffer the statement then freed.
-        if (gotDesc = false) andalso IsStringType( c, ipt ) andalso (IsUStringType( c, ipt ) = false) _
-           andalso (StrArgOwnDescriptor_( c, ie, ipt ) = false) then
-            dim as int32 kslot = -1
-            gotDesc = ByvalStrTemp_( c, ie, ipt, iv, kslot )
-            if gotDesc andalso (kslot >= 0) then c.f->locals[kslot].frontendType = ipt : c.strTemps.Push( cast( uint32, kslot ) )
-        end if
+        if gotDesc = false then gotDesc = NarrowParamArgTemp_( c, ie, ipt, iv )
         if (gotDesc = false) andalso IsStringType( c, ipt ) then gotDesc = StrDescriptorOf_( c, ie, iv )
         if gotDesc = false then iv = LowerAddr( c, ie )
         '' AND A TEMPORARY FOR ANYTHING WITH NO ADDRESS, which is most subscripts:
@@ -468,7 +463,7 @@ function LowerUdtIndexOp_ _
         '' a literal to it. overload/op-ptrindex.bas writes exactly that and is nothing
         '' but subscripts. The same temporary an ordinary call's byref argument gets.
         if iv.kind = cast( uint8, MV_NONE ) then iv = ByrefTemp_( c, ie, ipt )
-    else
+    elseif ByvalStrOperand_( c, ie, ipt, iv ) = false then
         iv = LowerExpr( c, ie )
         '' TO THE PARAMETER'S WIDTH, not the subscript's. 'byval i as integer' is an i64
         '' on win64 -- fbc emits '_ZN1VixEu7INTEGER( &X$0, 3ll )' -- and this coerced to
@@ -629,6 +624,7 @@ private function PushPropIndexArgs_ _
         '' while the integer-indexed one lowered; and handing over the literal's own
         '' bytes instead would be a wild read, not a decline.
         if UdtCastArg_( c, a, pt, byref_, av ) then
+        elseif byref_ andalso (CharRefArg_( c, a, pt, av ) orelse UStrParamArgTemp_( c, a, pt, av ) orelse NarrowParamArgTemp_( c, a, pt, av )) then
         elseif byref_ andalso IsStringType( c, pt ) then
             if StrDescriptorOf_( c, a, av ) = false then return false
         elseif byref_ then
@@ -668,7 +664,7 @@ end function
 '' candidates tied on every call and the whole statement declined as ambiguous.
 private function PropIndexCost_ _
     ( byref c as Ctx, byval prop as Tko.SymbolId, byval idxFirst as int32, _
-      byval idxCount as int32, byval valNode as Tko.NodeId = Tko.NODE_NONE ) as int32
+      byval idxCount as int32, byval valNode as Tko.NodeId, byval lone as boolean ) as int32
 
     if (idxCount = 0) andalso (valNode = Tko.NODE_NONE) then return Tko.Check.CONV_EXACT
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( prop )
@@ -692,7 +688,7 @@ private function PropIndexCost_ _
             pu = c.types->Unqualify( c.types->Inner( pu ) )
         end if
         dim as int32 cst = Tko.Check.ConversionCost( c.types->Unqualify( at ), pu, *c.types )
-        if cst >= Tko.Check.CONV_NONE then cst = Tko.Check.StructorCastCost( *c.ast, *c.syms, *c.types, *c.names, at, pu )
+        if cst >= Tko.Check.CONV_NONE then cst = Tko.Check.AccessorCastCost( *c.ast, *c.syms, *c.types, *c.names, at, pu, lone )
         if cst >= Tko.Check.CONV_NONE then return Tko.Check.CONV_NONE
         total += cst
         seen += 1
@@ -731,7 +727,7 @@ private function PropIndexCost_ _
         end if
         '' ...AND ANY UDT THROUGH ITS STRING OR NUMERIC CAST (structpick.tiko StructorCastCost): 'b.T2 = s'
         '' over 'byref v as string' found no setter and became a string store over the getter.
-        if vc >= Tko.Check.CONV_NONE then vc = Tko.Check.StructorCastCost( *c.ast, *c.syms, *c.types, *c.names, vat, vpt )
+        if vc >= Tko.Check.CONV_NONE then vc = Tko.Check.AccessorCastCost( *c.ast, *c.syms, *c.types, *c.names, vat, vpt, lone )
         '' ...AND A CONVERSION CONSTRUCTOR ON A UDT PARAMETER, as a call's argument has: 'pDisp.Put( "Pattern" )
         '' = ".is"' over 'byref dv as DVARIANT' found no setter and the statement was not compiled (TKO0994).
         if vc >= Tko.Check.CONV_NONE then vc = CtorUserConvCost_( c, vat, vpt )
@@ -829,6 +825,8 @@ function PropertyAt_ _
     end if
     dim as int32 bestCost = Tko.Check.CONV_NONE
     dim as int32 ties = 0
+    dim as Tko.Symbol ptr hs = c.syms->SymbolAt( head )
+    dim as boolean lone = (hs <> nullptr) andalso (hs->nextOverload = Tko.SYMBOL_NONE)
     while cur <> Tko.SYMBOL_NONE
         dim as Tko.Symbol ptr s = c.syms->SymbolAt( cur )
         if s = nullptr then exit while
@@ -854,7 +852,7 @@ function PropertyAt_ _
                         '' several -- obj_property_idx.bas overloads on the index type
                         '' AND the value type. A tie picks nothing.
                         dim as int32 cost = PropIndexCost_( _
-                            c, cur, idxFirst, idxCount, valNode )
+                            c, cur, idxFirst, idxCount, valNode, lone )
                         if cost < bestCost then
                             bestCost = cost
                             want_ = cur
@@ -1287,6 +1285,10 @@ private function OperandValue_ _
     '' the cost model refused it, declined outright.
     dim as int32 ucSlot = -1
     dim as Tko.TypeId ucType = Tko.TYPE_NONE
+    if (byref_ = false) andalso ByvalStrOperand_( c, e, pt, v ) then
+        args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
+        return true
+    end if
     if UdtCastArg_( c, e, pt, byref_, v ) orelse UserConvOperand_( c, e, pt, v, ucSlot, ucType ) then
         '' A statement temporary -- see ByvalUdtCopyArg_.
         if ucSlot >= 0 then
@@ -1333,7 +1335,7 @@ private function OperandValue_ _
         end if
         '' ...AND THE USTRING TWIN, UStrRefArg_: 'a & uf' over 'operator &( byref as T, byref as
         '' ustring )' handed the operator the 'ustring * N' buffer as an FBUSTRING* and crashed.
-        if UStrParamArgTemp_( c, e, pt, v ) then
+        if UStrParamArgTemp_( c, e, pt, v ) orelse CharRefArg_( c, e, pt, v ) then
             args.Push( cast( uint32, v.kind ) ) : args.Push( cast( uint32, v.id ) )
             return true
         end if

@@ -962,8 +962,13 @@ function LowerExprIn_ _
         dim as MirValue l
         dim as MirValue r
         '' Each UDT side takes the cast closest to the OTHER side's type -- NumericCastPick.
-        dim as boolean lCast = UserCastToNum_( c, bp->lhs, l, c.info->TypeOf_( bp->rhs ) )
-        dim as boolean rCast = UserCastToNum_( c, bp->rhs, r, c.info->TypeOf_( bp->lhs ) )
+        '' A POINTER LESS AN OBJECT, typed a number by Check, is by the object's pointer cast (PtrLessCast_).
+        dim as boolean lCast = false, rCast = false
+        dim as boolean ptrLess = (tk = Tko.TK_MINUS) andalso (c.types->Kind( ft ) <> Tko.TK_POINTER) andalso (PtrArithElem_( c, c.info->TypeOf_( bp->lhs ) ) + PtrArithElem_( c, c.info->TypeOf_( bp->rhs ) ) > 0)
+        if ptrLess = false then
+            lCast = UserCastToNum_( c, bp->lhs, l, c.info->TypeOf_( bp->rhs ) )
+            rCast = UserCastToNum_( c, bp->rhs, r, c.info->TypeOf_( bp->lhs ) )
+        end if
         '' ...AND A UDT AGAINST A POINTER compares by its POINTER cast, the one fbc picks for that
         '' pointer (PtrCastPick): measured on fbc-modern 1.20, 2026-11-13, over [long ptr, double
         '' ptr] 'x = pl' and 'pd <> x' take the exact one, over [long ptr, any ptr] 'x = pb' (a
@@ -973,7 +978,7 @@ function LowerExprIn_ _
         dim as Tko.TypeId rPtrT = Tko.TYPE_NONE
         dim as boolean ptrCmp = (tk = Tko.TK_EQ) orelse (tk = Tko.TK_NE) orelse (tk = Tko.TK_LT) orelse _
                                (tk = Tko.TK_GT) orelse (tk = Tko.TK_LE) orelse (tk = Tko.TK_GE)
-        if ptrCmp andalso (lCast = false) andalso (rCast = false) then
+        if (ptrCmp orelse ptrLess) andalso (lCast = false) andalso (rCast = false) then
             lPtrT = UdtPtrCmpCast_( c, bp->lhs, bp->rhs, l )
             if lPtrT <> Tko.TYPE_NONE then
                 lCast = true

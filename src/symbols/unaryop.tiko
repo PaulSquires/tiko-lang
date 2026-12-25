@@ -8,21 +8,30 @@
 '' a V reached in two casts, is 20; two operators reached are 98, and 'tied'.
 
 #import "std/containers"
+#include once "support/text.ti"
 #include once "symbols/checkctx.ti"
 
 namespace Tko.Check
+
+declare function PickByName_ _
+    ( byref c as Ctx, byval nm as string, byval ot as Tko.TypeId, byref tied as boolean ) as Tko.SymbolId
 
 function UserUnaryOp_ _
     ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byref tied as boolean ) as Tko.SymbolId
 
     tied = false
-    dim as Tko.SymbolId own = UnaryOpOver_( c, op, ot, false )
-    if own <> Tko.SYMBOL_NONE then return own
     select case op
     case Tko.TK_MINUS, Tko.TK_PLUS, Tko.KW_NOT
-    case else
-        return Tko.SYMBOL_NONE
+        return PickByName_( c, Tko.TokenKindText( op ), ot, tied )
     end select
+    return UnaryOpOver_( c, op, ot, false )
+end function
+
+private function PickByName_ _
+    ( byref c as Ctx, byval nm as string, byval ot as Tko.TypeId, byref tied as boolean ) as Tko.SymbolId
+
+    dim as Tko.SymbolId own = UnaryOpNamed_( c, nm, ot, false )
+    if own <> Tko.SYMBOL_NONE then return own
     if ot = Tko.TYPE_NONE then return Tko.SYMBOL_NONE
     dim as Tko.TypeId u = c.types->Unqualify( ot )
     if c.types->Kind( u ) = Tko.TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
@@ -34,7 +43,7 @@ function UserUnaryOp_ _
         dim as Tko.TypeId rt = iif( cs->type_ = Tko.TYPE_NONE, Tko.TYPE_NONE, c.types->Unqualify( cs->type_ ) )
         if rt <> Tko.TYPE_NONE then
             if c.types->Kind( rt ) = Tko.TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
-            dim as Tko.SymbolId via = UnaryOpOver_( c, op, rt, true )
+            dim as Tko.SymbolId via = UnaryOpNamed_( c, nm, rt, true )
             if via <> Tko.SYMBOL_NONE then
                 if (found <> Tko.SYMBOL_NONE) andalso (found <> via) then tied = true : return Tko.SYMBOL_NONE
                 found = via
@@ -43,6 +52,38 @@ function UserUnaryOp_ _
         cur = cs->nextOverload
     next
     return found
+end function
+
+'' 'abs( u )', 'sgn', 'sqr', 'exp' ... OVER A UDT: the user's operator, found as '-u' finds one, and
+'' ahead of a numeric cast: over a W casting to V and to double, 'operator abs( byref a as V )' is
+'' the call. The builtin ran on the number, or refused W. The call is bound to it and lowered as any
+'' other; the decision on the node says so to staticdef.tiko and lowermath.tiko. A name that is a
+'' procedure of the program's own is left alone.
+function UserMathOpType_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval cp as Tko.ListPayload ptr, byref tied as boolean ) as Tko.TypeId
+
+    tied = false
+    if (cp->count <> 1) orelse (cp->target = Tko.NODE_NONE) then return Tko.TYPE_NONE
+    if c.ast->Kind( cp->target ) <> Tko.N_IDENT then return Tko.TYPE_NONE
+    dim as string nm = Tko.Text.LowerAscii( c.names->Spelling( c.ast->IdentOf( cp->target )->name ) )
+    select case nm
+    case "abs", "sgn", "fix", "frac", "int", "exp", "log", "sin", "asin", "cos", "acos", "tan", "atn", "sqr"
+    case else
+        return Tko.TYPE_NONE
+    end select
+    dim as Tko.Symbol ptr bound = c.syms->SymbolAt( c.info->RefOf( cp->target ) )
+    if bound <> nullptr then
+        if bound->kind <> cast( uint8, Tko.SYM_PROC ) then return Tko.TYPE_NONE
+        if bound->payload = 0 then return Tko.TYPE_NONE
+        if c.ast->StmtOf( cast( Tko.NodeId, bound->payload ) )->op <> cast( uint16, Tko.KW_OPERATOR ) then return Tko.TYPE_NONE
+    end if
+    dim as Tko.NodeId a = c.ast->ChildAt( cp->first, 0 )
+    dim as Tko.SymbolId op = PickByName_( c, nm, ThisArgType_( c, a, TypeOf_( c, a ) ), tied )
+    if op = Tko.SYMBOL_NONE then return Tko.TYPE_NONE
+    c.info->SetRef( cp->target, op )
+    c.info->SetRef( id, op )
+    c.info->SetDecision( id, op )
+    return c.syms->SymbolAt( op )->type_
 end function
 
 end namespace

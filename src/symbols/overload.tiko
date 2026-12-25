@@ -15,7 +15,7 @@
 '' since Check has no source manager to fold constants with.
 '' ONE PARAMETER'S TYPE, off a procedure symbol. The same walk the lowering's
 '' ParamTypeAt does; Check needs it to look at a constructor it did not itself call.
-private function ProcParamTypeAt_ _
+function ProcParamTypeAt_ _
     ( byref c as Ctx, byval proc_ as Tko.SymbolId, byval idx as int32 ) as Tko.TypeId
 
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( proc_ )
@@ -40,7 +40,7 @@ private function ProcParamTypeAt_ _
 end function
 
 '' How many parameters a procedure symbol was declared with.
-private function ProcParamCount_ _
+function ProcParamCount_ _
     ( byref c as Ctx, byval proc_ as Tko.SymbolId ) as int32
 
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( proc_ )
@@ -75,7 +75,7 @@ end function
 '' the standard conversion that follows it, because that one still ranks: measured,
 '' offered 'h( integer )' and 'h( double )' against a UDT casting to integer, fbc picks
 '' the DOUBLE overload. Saturating instead would have made the two tie.
-private function UserConvCost_ _
+function UserConvCost_ _
     ( byref c as Ctx, byval from_ as Tko.TypeId, byval to_ as Tko.TypeId, _
       byval depth as int32 = 0, byval overloaded as boolean = false ) as int32
 
@@ -330,7 +330,7 @@ end function
 
 '' A UDT's operator by its SPELLING -- '[]', '+', 'cast'. Operators are declared under
 '' the punctuation itself, folded, which is what makes this a plain member lookup.
-private function UdtOperatorNamed_ _
+function UdtOperatorNamed_ _
     ( byref c as Ctx, byval t as Tko.TypeId, byref nm as string ) as Tko.SymbolId
 
     if t = Tko.TYPE_NONE then return Tko.SYMBOL_NONE
@@ -347,7 +347,7 @@ private function UdtOperatorNamed_ _
     return SkipGenericProcs( *c.ast, *c.syms, c.syms->LookupLocal( sy->inner, c.names->Fold( c.names->GetString( nm ) ) ) )
 end function
 
-private function IsUdtOperand_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+function IsUdtOperand_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if t = Tko.TYPE_NONE then return false
     return (c.types->Kind( c.types->Unqualify( t ) ) = Tko.TK_UDT)
 end function
@@ -402,8 +402,14 @@ private sub RankOffer_ _
     end if
 end sub
 
+private function EnumParam_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return (c.types->Kind( t ) = Tko.TK_ENUM)
+end function
+
 '' 'seen': 0 nothing, 1 an ordinary candidate none of which fits (TKO0820 at the caller), 2 a fit.
-private function UserBinaryOp_ _
+function UserBinaryOp_ _
     ( byref c as Ctx, byval op as Tko.TokenKind, byval lt as Tko.TypeId, _
       byval rt as Tko.TypeId, byref seen as int32 ) as Tko.SymbolId
 
@@ -567,10 +573,15 @@ private function UserBinaryOp_ _
                     if np = 2 then
                         dim as int32 c0 = SetConvCost( lt, p0, *c.types )
                         dim as boolean u0 = (c0 >= CONV_NONE)
-                        if u0 then c0 = UserConvCost_( c, lt, p0 )
+                        '' OPERATORS ARE A SET, whose number parameter takes no cast to its own type:
+                        '' 'tt * u' over '*( T, long )' and a cast to long is fbc's 20. THE LEFT one
+                        '' does: 'u - tt' over '-( long, T )' runs it. An enum takes no cast on either
+                        '' side (fbc 1.10.1 and 1.20, 2026-12-24).
+                        if u0 then c0 = UserConvCost_( c, lt, p0, 0, true )
+                        if (c0 >= CONV_NONE) andalso (EnumParam_( c, p0 ) = false) then c0 = UserConvCost_( c, lt, p0 )
                         dim as int32 c1 = SetConvCost( rt, p1, *c.types )
                         dim as boolean u1 = (c1 >= CONV_NONE)
-                        if u1 then c1 = UserConvCost_( c, rt, p1 )
+                        if u1 then c1 = UserConvCost_( c, rt, p1, 0, true )
                         '' ONE OPERAND HAS TO BE THE OPERATOR'S OWN TYPE ALREADY. A global
                         '' operator is NOT reached by user-converting BOTH operands into
                         '' the type it is written over -- measured, and the pair is what
@@ -608,7 +619,7 @@ private function UserBinaryOp_ _
                                 '' The receiver is the LEFT operand and is not costed:
                                 '' fbc only considers a member operator for its own type.
                                 dim as int32 c1 = SetConvCost( rt, p0, *c.types )
-                                if c1 >= CONV_NONE then c1 = UserConvCost_( c, rt, p0 )
+                                if c1 >= CONV_NONE then c1 = UserConvCost_( c, rt, p0, 0, true )
                                 if c1 < CONV_NONE then total = c1
                             end if
                         end if
@@ -632,9 +643,14 @@ end function
 '' declared in rather than by counting.
 function UnaryOpOver_ _
     ( byref c as Ctx, byval op as Tko.TokenKind, byval ot as Tko.TypeId, byval exact as boolean ) as Tko.SymbolId
+    return UnaryOpNamed_( c, Tko.TokenKindText( op ), ot, exact )
+end function
+
+'' ...BY ITS SPELLING: 'operator abs' and its kin have no token of their own.
+function UnaryOpNamed_ _
+    ( byref c as Ctx, byval nm as string, byval ot as Tko.TypeId, byval exact as boolean ) as Tko.SymbolId
 
     if IsUdtOperand_( c, ot ) = false then return Tko.SYMBOL_NONE
-    dim as string nm = Tko.TokenKindText( op )
     if len( nm ) = 0 then return Tko.SYMBOL_NONE
     dim as Tko.InternId fold = c.names->Fold( c.names->GetString( nm ) )
 
@@ -680,7 +696,7 @@ function UnaryOpOver_ _
                     elseif (np = 0) andalso member_ then
                         total = CONV_EXACT
                     end if
-                    if exact andalso (total <> CONV_EXACT) then total = CONV_NONE
+                    if exact andalso (total < CONV_NONE) then total = iif( (member_ andalso (np = 0)) orelse (BareResult_( c, p0 ) = BareResult_( c, ot )), CONV_EXACT, CONV_NONE )   '' 'byref as const V' too
                     if (total = bestCost) andalso FurtherOut_( c, best, cur ) then total = CONV_NONE
                     if total < CONV_NONE then RankOffer_( c, best, bestCost, ties, cur, total )
                 end if

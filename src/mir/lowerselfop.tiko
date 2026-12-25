@@ -191,7 +191,7 @@ function SelfOpMemberCall_ _
                 if pu = vt then
                     cost = Tko.Check.CONV_EXACT
                 elseif vt <> Tko.TYPE_NONE then
-                    cost = Tko.Check.ConversionCost( vt, pu, *c.types )
+                    cost = Tko.Check.SetConvCost( vt, pt, *c.types )
                     '' A FIXED-LENGTH STRING IS COSTED AS THE STRING IT HOLDS: 'a += z' over a 'zstring * 4'
                     '' reaches '+=( byref s as string )', measured -- the array type converted to
                     '' nothing and the statement was not compiled (TKO0994).
@@ -206,6 +206,7 @@ function SelfOpMemberCall_ _
                     '' the converting constructor and passes it.
                     if (cost >= Tko.Check.CONV_NONE) andalso (c.types->Kind( pu ) = Tko.TK_UDT) then
                         cost = Tko.Check.StructorUserConvCost( *c.ast, *c.syms, *c.types, *c.names, *c.info, vt, pu )
+                        if cost >= Tko.Check.CONV_NONE then cost = Tko.Check.UdtCastCtorCost( *c.syms, *c.types, *c.names, vt, pu )
                     elseif cost >= Tko.Check.CONV_NONE then
                         cost = Tko.Check.StructorCastCost( *c.ast, *c.syms, *c.types, *c.names, vt, pu )   '' ...or its cast to a number or text
                     end if
@@ -270,14 +271,14 @@ function SelfOpMemberCall_ _
         ''
         '' -- the arms an ordinary constructor argument takes in lowercallarg.tiko.
         dim as Tko.TypeId bpt = ParamTypeAt( c, want, 0 )
-        if UStrParamArgTemp_( c, value, bpt, av ) = false then
+        if (CharRefArg_( c, value, bpt, av ) = false) andalso (UStrParamArgTemp_( c, value, bpt, av ) = false) then
             '' A FIXED STRING'S TEMPORARY IS COPIED BACK (LOW-13): measured, an operator that writes its
             '' 'byref s as string' changes the 'zstring * 8' it was given -- NarrowRefStrArg_.
             if NarrowParamArgTemp_( c, value, bpt, av ) = false then
                 if NumByrefArg_( c, value, bpt, av ) = false then av = LowerAddr( c, value )   '' 't += 5' has none
             end if
         end if
-    else
+    elseif ByvalStrOperand_( c, value, ParamTypeAt( c, want, 0 ), av ) = false then
         av = LowerExpr( c, value )
         '' TO THE PARAMETER'S WIDTH, not the operand's -- the same rule an ordinary
         '' call's arguments follow.

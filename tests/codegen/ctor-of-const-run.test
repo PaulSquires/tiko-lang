@@ -1,0 +1,13 @@
+'' 'T( c )' of a const c where the only copy constructor is 'byref as T' runs fbc's implicit copy;
+'' it was TKO0699. fbc 1.10.1 and 1.20's output.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/ctor-of-const.bas -o tests/codegen/ctorofconst.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ctorofconst.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 1 x 1 1 1 1 1 1
+'' EXPECT-RUN-OUT: 1
+'' EXPECT-RUN-OUT: 1 1
+'' EXPECT-RUN-OUT: 1 x
+'' EXPECT-RUN-OUT: 101 xk 1001 xl 11 99

@@ -5,6 +5,14 @@
 '' the node -- RefOf, or SemanticInfo.decision for a choice the node implies without
 '' naming it -- and lowering reads it (TIKO_PICK_AUDIT=1 reports where the two differ).
 
+sub ReportNoFit_( byref c as Ctx, byval at as Tko.NodeId, byref nm as string )
+    for i as int32 = 0 to c.diags->pending.Count - 1
+        if (c.diags->pending[i].id = Tko.TKO0632) andalso (c.diags->pending[i].range.first = c.ast->Loc( at )) andalso _
+           (c.diags->pending[i].instFrame = c.diags->ActiveInst( )) then return
+    next
+    c.diags->Report( Tko.TKO0632, Tko.PointRange( c.ast->Loc( at ) ), nm )
+end sub
+
 '' 'x[ i ]' OVER A UDT: WHICH 'operator []'. By conversion cost over the written index,
 '' uniquely; on a tie, or with nothing viable or no typed index, the chain HEAD. That is the
 '' rule LowerUdtIndexOp_ applied, while Check typed the node by the HEAD: with 'operator []'
@@ -19,6 +27,7 @@ private function IndexOperatorFor_ _
     if at0 = Tko.TYPE_NONE then return ixs
     dim as Tko.SymbolId best = Tko.SYMBOL_NONE
     dim as int32 bestCost = CONV_NONE, ties = 0
+    dim as boolean judged = (Tko.Check.SkipGenericProcs( *c.ast, *c.syms, ixs ) = ixs), allUdt = true
     dim as Tko.SymbolId cur = ixs
     dim as int32 guard = 0
     while (cur <> Tko.SYMBOL_NONE) andalso (guard < 4096)
@@ -29,7 +38,13 @@ private function IndexOperatorFor_ _
         if cpt <> Tko.TYPE_NONE then
             dim as Tko.TypeId cpu = c.types->Unqualify( cpt )
             if c.types->Kind( cpu ) = Tko.TK_REFERENCE then cpu = c.types->Unqualify( c.types->Inner( cpu ) )
-            dim as int32 cst = ConversionCost( at0, cpu, *c.types )
+            dim as int32 cst = SetConvCost( at0, cpt, *c.types )
+            if (cst >= CONV_NONE) andalso IsUdtOperand_( c, at0 ) then cst = UserConvCost_( c, at0, cpt, 0, true )
+            if c.types->Kind( cpu ) <> Tko.TK_UDT then
+                allUdt = false
+            elseif Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, cpu, "__ctor" ) <> Tko.SYMBOL_NONE then
+                judged = false                       '' built from the subscript, perhaps
+            end if
             if cst < CONV_NONE then
                 if cst < bestCost then
                     bestCost = cst : best = cur : ties = 0
@@ -41,6 +56,9 @@ private function IndexOperatorFor_ _
         cur = SkipGenericProcs( *c.ast, *c.syms, cs->nextOverload )
     wend
     if (best <> Tko.SYMBOL_NONE) andalso (ties = 0) then return best
+    '' NO 'operator []' TAKES THE OBJECT: fbc's 28. 't[ u ]' over a string parameter, u with no cast to
+    '' text, passed u's own address as the string's (fbc 1.10.1 and 1.20, 2026-12-24).
+    if (best = Tko.SYMBOL_NONE) andalso judged andalso (allUdt orelse IsUdtOperand_( c, at0 )) then ReportNoFit_( c, ie0, "[]" )
     return ixs
 end function
 
@@ -109,7 +127,7 @@ private function ProcHasReceiver_( byref c as Ctx, byval sid as Tko.SymbolId ) a
 end function
 
 declare sub DecideListAddrs_( byref c as Ctx, byval v as Tko.NodeId, byval t as Tko.TypeId )
-declare function FirstDeclared_( byref c as Ctx, byval head as Tko.SymbolId ) as Tko.SymbolId : declare function BareResult_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.TypeId
+declare function FirstDeclared_( byref c as Ctx, byval head as Tko.SymbolId ) as Tko.SymbolId
 
 '' The overload in 'head''s chain that takes exactly the parameters of the procedure type 'w'. 'cast( )
 '' as single' and 'as string' differ in nothing but their result, and it alone picks one; of a property's

@@ -195,7 +195,7 @@ private function UoCompoundBad_ ( byref c as Ctx, byval op as TokenKind, byval l
     end if
     if (r = 0) orelse (op = TK_AMPEQ) then return false
     dim as boolean rU = ((r and UO_UDT) <> 0)
-    if rU andalso ((r and (UO_NUM or UO_BOOL or UO_ENUM or UO_CHAR)) = 0) then return (l <> UO_PTR)
+    if rU andalso ((r and (UO_NUM or UO_BOOL or UO_ENUM or UO_CHAR)) = 0) then return (l <> UO_PTR) orelse (op = TK_PLUSEQ)
     if UoOnlyEnum_( r ) then return (l <> UO_ENUM)
     if (UoArith_( op ) = false) orelse (l = UO_PTR) orelse (r = UO_STR) then return false
     return (l = UO_BOOL) orelse UoOnlyBool_( r )

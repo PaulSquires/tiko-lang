@@ -203,6 +203,7 @@ private sub CheckMathIntrinsic_ _
     ( byref c as Ctx, byval id as NodeId, byval lp as ListPayload ptr, byref nm as string )
 
     if instr( " sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac ", " " & nm & " " ) = 0 then return
+    if c.info->DecisionOf( id ) <> SYMBOL_NONE then return      '' the user's operator (unaryop.tiko)
     dim as int32 want = iif( nm = "atan2", 2, 1 )
     if lp->count <> want then return
     for i as int32 = 0 to want - 1

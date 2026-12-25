@@ -336,7 +336,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
             '' assignment where an append belongs. So is '+=' over a string.
             if aop = Tko.TK_EQ then
                 LowerAssign( c, sp->a, sp->b )
-            elseif LowerConcatAssignStmt( c, sp->a, sp->b, aop ) then
+            elseif LowerCompoundSum_( c, cast( Tko.NodeId, c.stmt.curStmtNode ) ) orelse LowerConcatAssignStmt( c, sp->a, sp->b, aop ) then
             elseif LowerCompoundAssign( c, sp->a, sp->b, aop ) = false then
                 SkipHere( c )
             end if

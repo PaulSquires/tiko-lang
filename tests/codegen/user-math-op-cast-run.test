@@ -1,0 +1,14 @@
+'' A user 'operator abs', sgn, fix, frac, int, exp, log, sin, asin, cos, acos, tan, atn, unary '-', '+'
+'' and 'not' reached through the operand's cast: tiko ignored it or stopped (TKO0928). fbc's output.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/user-math-op-cast.bas -o tests/codegen/usermathopcast.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/usermathopcast.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 1004 2004 14004
+'' EXPECT-RUN-OUT: 1008 2008 3008 4008 5008 6008 7008
+'' EXPECT-RUN-OUT: 8008 9008 10008 11008 12008 13008
+'' EXPECT-RUN-OUT: 14008 15008 16008
+'' EXPECT-RUN-OUT: 1009 2009 5009 14009
+'' EXPECT-RUN-OUT: 5 2

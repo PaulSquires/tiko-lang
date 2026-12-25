@@ -303,13 +303,12 @@ function StructorCastCost _
     if StrKind_( types, p ) = 0 then
         if types.Kind( p ) = Tko.TK_POINTER then return PtrCastCtorCost_( syms, types, names, a, p )
         if NumericCastRank( types, p ) = 0 then return CONV_NONE
-        dim as Tko.SymbolId nc = NumericCastPick( syms, types, names, a, p )
-        '' A boolean cast is the pick for a boolean, whatever stands beside it.
-        if (types.Kind( p ) = Tko.TK_BUILTIN) andalso (types.BuiltinOf( p ) = Tko.TY_BOOLEAN) then
-            dim as int32 bt
-            nc = NumCastArgPick( ast, syms, types, names, a, p, bt )
-        end if
-        if nc = Tko.SYMBOL_NONE then return CONV_NONE
+        '' The pick of an overload set's argument: no cast to an enum for a number, and nothing for an
+        '' enum (fbc 1.10.1 and 1.20, 2026-12-24).
+        if types.Kind( p ) = Tko.TK_ENUM then return CONV_NONE
+        dim as int32 nties
+        dim as Tko.SymbolId nc = NumCastArgPick( ast, syms, types, names, a, p, nties )
+        if (nc = Tko.SYMBOL_NONE) orelse (nties > 1) then return CONV_NONE
         dim as int32 sc = ConversionCost( types.Unqualify( syms.SymbolAt( nc )->type_ ), p, types )
         if sc >= CONV_NONE then return CONV_NONE
         if sc = 0 then return CONV_NONE    '' IDENTICAL types: fbc's refusal, above
@@ -1343,6 +1342,22 @@ function NumericCastPick _
         cur = cs->nextOverload
     wend
     return best
+end function
+
+'' A PROPERTY'S VALUE OR INDEX THROUGH ITS CAST, as StructorCastCost, but for a property with ONE
+'' accessor: that is one procedure, whose number or enum parameter takes a cast to its own type too.
+'' With a getter beside the setter the two are a set (fbc 1.10.1 and 1.20, 2026-12-24).
+function AccessorCastCost _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byval at as Tko.TypeId, byval pt as Tko.TypeId, byval lone as boolean ) as int32
+    if types.Kind( types.Unqualify( pt ) ) = Tko.TK_UDT then return UdtCastCtorCost( syms, types, names, at, pt )
+    if lone andalso NumCastParam( types, pt ) then
+        dim as int32 nties
+        dim as Tko.SymbolId nc = NumCastArgPick( ast, syms, types, names, at, pt, nties )
+        if (nc = Tko.SYMBOL_NONE) orelse (nties > 1) then return CONV_NONE
+        return CONV_USERDEF + CONV_NUMERIC + 2
+    end if
+    return StructorCastCost( ast, syms, types, names, at, pt )
 end function
 
 '' THE COPY CONSTRUCTOR of a UDT, or NONE: a constructor whose FIRST parameter is the type itself

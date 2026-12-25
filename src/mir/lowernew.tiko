@@ -531,6 +531,7 @@ function LowerNew_ _
             selfArg = (c.types->BaseDistance( cat_, el ) >= 0)
         end if
     end if
+    if c.info->constCopy.Contains( cast( uint32, id ) ) then ctor = Tko.SYMBOL_NONE : selfArg = true
     if c.info->FilledCtorOf( id ) <> Tko.SYMBOL_NONE then ctor = c.info->FilledCtorOf( id )   '' 'new W( 1, , 9 )'
     if (ctor = Tko.SYMBOL_NONE) andalso (selfArg = false) then ctor = CtorOf_( c, el, argCount )
     if noInit then ctor = Tko.SYMBOL_NONE
@@ -775,8 +776,9 @@ end function
 '' constructor, run on the call's own object (1.10.1 and 1.20, 2026-12-23). Check refuses a T without
 '' one (ctorargs.tiko CtorUdtArgBad_). It was TKO0994.
 function TypeCtorCopy_ _
-    ( byref c as Ctx, byval t as Tko.TypeId, byval slot as int32, byval cp as Tko.ListPayload ptr ) as boolean
-    if (cp->count <> 1) orelse (slot < 0) then return false
+    ( byref c as Ctx, byval t as Tko.TypeId, byval slot as int32, byval cp as Tko.ListPayload ptr, _
+      byval selfv as MirValue ptr ) as boolean
+    if (cp->count <> 1) orelse ((slot < 0) andalso (selfv = nullptr)) then return false
     t = c.types->Unqualify( t )
     dim as Tko.NodeId a = cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) )
     dim as Tko.TypeId at = c.types->Unqualify( c.info->TypeOf_( a ) )
@@ -789,6 +791,7 @@ function TypeCtorCopy_ _
     dst.kind = cast( uint8, MV_LOCAL )
     dst.ty = cast( uint8, MT_PTR )
     dst.id = slot
+    if selfv <> nullptr then dst = *selfv
     if ConstCopyInto_( c, t, dst, src, a, CCOPY_INIT ) = false then CallImplicitCopy_( c, t, dst, src )
     return true
 end function

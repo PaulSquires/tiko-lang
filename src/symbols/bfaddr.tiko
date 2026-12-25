@@ -144,7 +144,7 @@ private sub JudgeArgs_ _
       byval first_ as int32, byval count as int32, byval extra_ as NodeId = NODE_NONE )
 
     dim as NodeId decl = CalleeDecl_( c, sid )
-    if decl = NODE_NONE then return
+    if (decl = NODE_NONE) orelse c.info->constCopy.Contains( cast( uint32, call_ ) ) then return
     dim as StmtPayload ptr pp = c.ast->StmtOf( decl )
     dim as int32 ai = 0
     for i as int32 = 0 to pp->count - 1

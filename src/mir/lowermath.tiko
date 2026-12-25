@@ -105,7 +105,7 @@ function LowerMathCall_ _
             else
                 dim as Tko.TypeId p0 = c.types->Unqualify( ParamTypeAt( c, uop, 0 ) )
                 if c.types->Kind( p0 ) = Tko.TK_REFERENCE then p0 = c.types->Unqualify( c.types->Inner( p0 ) )
-                if p0 <> c.types->Unqualify( at ) then uop = Tko.SYMBOL_NONE
+                if (p0 <> c.types->Unqualify( at )) andalso (c.info->DecisionOf( id ) = Tko.SYMBOL_NONE) then uop = Tko.SYMBOL_NONE
             end if
         end if
         if uop = Tko.SYMBOL_NONE then uop = c.syms->Lookup( _

@@ -38,7 +38,7 @@ private function AmPtrLike_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     return (c.types->Kind( t ) = Tko.TK_POINTER)
 end function
 
-private function AmNumeric_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+function AmNumeric_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if c.types->Kind( t ) <> Tko.TK_BUILTIN then return false
     select case c.types->BuiltinOf( t )
     case Tko.TY_BYTE, Tko.TY_UBYTE, Tko.TY_SHORT, Tko.TY_USHORT, Tko.TY_LONG, Tko.TY_ULONG, _
@@ -64,7 +64,7 @@ end function
 '' Each is fbc's 58 into a UDT that no constructor builds from it (fbc-modern 1.20, byref and byval,
 '' into a plain type and one with only an 'operator let'); judged by AmString_ alone, all but
 '' 'string' came out untyped and lowering stopped on TKO0994.
-private function AmText_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+function AmText_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     if AmString_( c, t ) then return true
     if FixedStringElem( t, *c.types ) <> Tko.TYPE_NONE then return true
     if c.types->Kind( t ) <> Tko.TK_BUILTIN then return false
@@ -255,7 +255,13 @@ end function
 
 '' Is (argument at, parameter pt) one of the measured refusals? 'byref_' is the
 '' parameter's mode; 'a' the argument node.
-private function AmBadPair_ _
+'' Not a number known here: an address made of it is no constant.
+function AmNotConst_( byref c as Ctx, byval a as Tko.NodeId ) as boolean
+    dim as int64 fv
+    return (AmFold_( c, a, fv, 0 ) = AM_NONCONST)
+end function
+
+function AmBadPair_ _
     ( byref c as Ctx, byval at as Tko.TypeId, byval pt as Tko.TypeId, _
       byval byref_ as boolean, byval a as Tko.NodeId ) as boolean
 
@@ -308,6 +314,11 @@ private function AmBadPair_ _
                 if Tko.Check.UdtStrCastFit( *c.ast, *c.syms, *c.types, *c.names, at, wideT ) > 0 then return true
             end if
         end if
+        '' ...AND A 'byref as zstring', which took the address of a UDT casting to a number as its text
+        '' (fbc 1.10.1 and 1.20, 2026-12-24).
+        if byref_ andalso (c.types->Kind( pt ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( pt ) = Tko.TY_ZSTRING) then
+            if Tko.Check.UdtHasStrCast( *c.syms, *c.types, *c.names, at ) = false then return true
+        end if
         if AmPlainUdt_( c, at, "cast", "" ) = false then return false
         if AmPtrLike_( c, pt ) then return true
         if AmString_( c, pt ) then
@@ -356,9 +367,6 @@ end function
 
 declare function PackedArgCost_( byref c as Ctx, byval an as Tko.NodeId, byval prm as Tko.NodeId, byval at as Tko.TypeId, byval pt as Tko.TypeId, byval overloaded as boolean ) as int32   '' overloadvar.tiko
 declare function TypedVariadicSpread_( byref c as Ctx, byval nFixed as int32, byval argFirst as int32, byval argCount as int32 ) as boolean
-declare function UserConvCost_ _
-    ( byref c as Ctx, byval from_ as Tko.TypeId, byval to_ as Tko.TypeId, _
-      byval depth as int32 = 0, byval overloaded as boolean = false ) as int32
 
 '' A UDT PARAMETER THAT NO CONSTRUCTOR BUILDS FROM THE ARGUMENT -- fbc's 58, whatever else
 '' the type declares. Measured against fbc-modern 1.20, byref and byval alike: a string, a
