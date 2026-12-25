@@ -49,11 +49,8 @@ value is a `single`, such as `IDWriteTextFormat.GetFontSize` or
 `IDWriteRenderingParams.GetGamma`, gives neither: its result is an unrelated number and the
 parameter is not written. Keep the size you passed to `CreateTextFormat` instead.
 
-**True or false answers.** A parameter in which Windows writes a `BOOL` (four bytes) is
-declared in several methods as `byref ... as boolean` (one byte): `FindFamilyName`,
-`IDWriteFont.HasCharacter`, `IDWriteTextLayout.HitTestPoint` and others. Windows still writes
-four bytes, over whatever follows the variable. Dim a `BOOL` and pass
-`*cast( boolean ptr, @b )`, as the example does.
+**True or false answers.** Where Windows writes a `BOOL` (four bytes) the parameter is declared
+`byref ... as BOOL`: pass a `BOOL` variable, not a `boolean`, which has one byte.
 
 **Text.** Methods that return a string fill a `wstring` buffer you supply with its size;
 assign the buffer to a `ustring` to print it or keep it.
@@ -90,7 +87,7 @@ function main() as long
 
     ' Find one family and read its first name. "found" is a BOOL: Windows writes four bytes.
     dim idx as UINT32, found as BOOL
-    pFonts->FindFamilyName( "Segoe UI", @idx, *cast( boolean ptr, @found ) )
+    pFonts->FindFamilyName( "Segoe UI", @idx, found )
     if found then
         dim pFamily as IDWriteFontFamily ptr
         pFonts->GetFontFamily( idx, pFamily )
@@ -395,7 +392,7 @@ print "weight:"; pFmt->GetFontWeight( unused )      ' weight: 700
 pFmt->Release() : pF->Release()
 ```
 
-A `BOOL` answer through a `boolean` parameter:
+A true or false answer:
 
 **Example**
 
@@ -404,7 +401,7 @@ dim pF as IDWriteFactory ptr, pFonts as IDWriteFontCollection ptr
 DWriteCreateFactory( DWRITE_FACTORY_TYPE_SHARED, IID_IDWriteFactory, pF )
 pF->GetSystemFontCollection( pFonts )
 dim idx as UINT32, found as BOOL
-pFonts->FindFamilyName( "Arial", @idx, *cast( boolean ptr, @found ) )
+pFonts->FindFamilyName( "Arial", @idx, found )
 pFonts->Release() : pF->Release()
 ```
 

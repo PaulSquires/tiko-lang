@@ -368,7 +368,10 @@ FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL st
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYREF worldTransform AS const D2D1_MATRIX_3X2_F, _
    BYVAL flatteningTolerance AS FLOAT, BYREF contains AS BOOLEAN) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, flatteningTolerance, contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, flatteningTolerance, fContains)
+   contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -376,7 +379,10 @@ FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL st
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR, _
    BYVAL flatteningTolerance AS FLOAT, BYVAL contains AS BOOLEAN PTR) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, flatteningTolerance, BYVAL contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, flatteningTolerance, fContains)
+   IF contains THEN *contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -384,9 +390,9 @@ FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL st
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYREF worldTransform AS const D2D1_MATRIX_3X2_F, _
    BYVAL flatteningTolerance AS FLOAT) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, flatteningTolerance, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, flatteningTolerance, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
@@ -394,9 +400,9 @@ FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL st
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR, _
    BYVAL flatteningTolerance AS FLOAT) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, flatteningTolerance, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, flatteningTolerance, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 
@@ -404,14 +410,20 @@ END FUNCTION
 FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL strokeWidth AS FLOAT, _
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYREF worldTransform AS const D2D1_MATRIX_3X2_F, BYREF contains AS BOOLEAN) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains)
+   contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL strokeWidth AS FLOAT, _
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR, BYVAL contains AS BOOLEAN PTR) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, BYVAL contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains)
+   IF contains THEN *contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 
@@ -419,18 +431,18 @@ END FUNCTION
 FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL strokeWidth AS FLOAT, _
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYREF worldTransform AS const D2D1_MATRIX_3X2_F) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.StrokeContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL strokeWidth AS FLOAT, _
    BYVAL strokeStyle AS ID2D1StrokeStyle PTR, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->StrokeContainsPoint(pt, strokeWidth, strokeStyle, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 
@@ -440,32 +452,38 @@ END FUNCTION
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYREF worldTransform AS const D2D1_MATRIX_3X2_F, _
    BYVAL flatteningTolerance AS FLOAT, BYREF contains AS BOOLEAN) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->FillContainsPoint(pt, worldTransform, flatteningTolerance, contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->FillContainsPoint(pt, worldTransform, flatteningTolerance, fContains)
+   contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR, _
    BYVAL flatteningTolerance AS FLOAT, BYVAL contains AS BOOLEAN PTR) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, flatteningTolerance, BYVAL contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, flatteningTolerance, fContains)
+   IF contains THEN *contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYREF worldTransform AS const D2D1_MATRIX_3X2_F, _
    BYVAL flatteningTolerance AS FLOAT) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->FillContainsPoint(pt, worldTransform, flatteningTolerance, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->FillContainsPoint(pt, worldTransform, flatteningTolerance, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR, _
    BYVAL flatteningTolerance AS FLOAT) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, flatteningTolerance, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, flatteningTolerance, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 
@@ -473,30 +491,36 @@ END FUNCTION
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYREF worldTransform AS const D2D1_MATRIX_3X2_F, _
    BYREF contains AS BOOLEAN) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->FillContainsPoint(pt, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->FillContainsPoint(pt, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains)
+   contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR, _
    BYVAL contains AS BOOLEAN PTR) AS HRESULT
    IF m_pGeometry = NULL THEN RETURN E_POINTER
-   RETURN m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, BYVAL contains)
+   DIM fContains AS BOOL
+   DIM hr AS HRESULT = m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains)
+   IF contains THEN *contains = (fContains <> 0)
+   RETURN hr
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYREF worldTransform AS const D2D1_MATRIX_3X2_F) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->FillContainsPoint(pt, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->FillContainsPoint(pt, worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 ' ========================================================================================
 FUNCTION CID2D1Geometry.FillContainsPoint (BYVAL pt AS D2D1_POINT_2F, BYVAL worldTransform AS const D2D1_MATRIX_3X2_F PTR) AS BOOLEAN
    IF m_pGeometry = NULL THEN EXIT FUNCTION
-   DIM contains AS BOOLEAN
-   SetLastError(m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, contains))
-   RETURN contains
+   DIM fContains AS BOOL
+   SetLastError(m_pGeometry->FillContainsPoint(pt, BYVAL worldTransform, D2D1_DEFAULT_FLATTENING_TOLERANCE, fContains))
+   RETURN (fContains <> 0)
 END FUNCTION
 ' ========================================================================================
 
