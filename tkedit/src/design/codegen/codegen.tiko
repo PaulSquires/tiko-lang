@@ -641,11 +641,13 @@ private sub WindowCode_( byref doc as FormDoc, byref o as ustring )
     case "CenterOwner"  : o &= "    tkForm_SetStartPosition( Handle, TKFORM_POS_CENTER_OWNER )" & NL
     end select
     if len( doc.Resizable ) then o &= "    tkForm_SetResizable( Handle, " & doc.Resizable & " )" & NL
+    if doc.Borderless then o &= "    tkForm_SetBorderless( Handle, true )" & NL
     if (doc.MinW <> 0) orelse (doc.MinH <> 0) then o &= "    tkForm_SetMinSize( Handle, " & doc.MinW & ", " & doc.MinH & " )" & NL
     if (doc.MaxW <> 0) orelse (doc.MaxH <> 0) then o &= "    tkForm_SetMaxSize( Handle, " & doc.MaxW & ", " & doc.MaxH & " )" & NL
     select case doc.WindowState
     case "Maximized" : o &= "    tkForm_SetWindowState( Handle, TKFORM_STATE_MAXIMIZED )" & NL
     case "Minimized" : o &= "    tkForm_SetWindowState( Handle, TKFORM_STATE_MINIMIZED )" & NL
+    case "Fullscreen" : o &= "    tkForm_SetWindowState( Handle, TKFORM_STATE_FULLSCREEN )" & NL
     end select
     if doc.AlwaysOnTop then o &= "    tkForm_SetAlwaysOnTop( Handle, true )" & NL
     if len( doc.Icon ) then o &= "    tkForm_SetIcon( Handle, " & Literal_( doc.Icon ) & " )" & NL

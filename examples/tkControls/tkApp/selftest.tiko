@@ -281,9 +281,63 @@ sub RunPass( byval fScale as single )
     tkForm_SetWindowState( wf, TKFORM_STATE_NORMAL )
     tkTest_PumpFor( wh, 200 )
     tkTest_Check( "and is restored", tkForm_GetWindowState( wf ) = TKFORM_STATE_NORMAL )
+    ' no border: the client keeps its size
+    dim as int32 cw0, ch0, cw1, ch1
+    SDL_GetWindowSize( wh->win, @cw0, @ch0 )
+    tkTest_Check( "a form starts with a border", tkForm_GetBorderless( wf ) = false )
+    tkForm_SetBorderless( wf, true )
+    tkTest_PumpFor( wh, 200 )
+    SDL_GetWindowSize( wh->win, @cw1, @ch1 )
+    tkTest_Check( "Borderless", tkForm_GetBorderless( wf ) )
+    if (drv = "windows") orelse (drv = "cocoa") then
+        dim as int32 bt, bl, bb, br
+        SDL_GetWindowBordersSize( wh->win, @bt, @bl, @bb, @br )
+        tkTest_Check( "it has no title bar and no frame", (bt = 0) andalso (bl = 0) andalso (bb = 0) andalso (br = 0), bt & "," & bl & "," & bb & "," & br )
+        tkTest_Check( "its client keeps its size", (cw1 = cw0) andalso (ch1 = ch0), cw1 & "x" & ch1 & " was " & cw0 & "x" & ch0 )
+    end if
+    ' fullscreen, from a form with a size limit and no resizing; Normal gives the old size back
+    tkForm_SetResizable( wf, false )
+    tkForm_SetMaxSize( wf, 400, 300 )
+    tkForm_SetWindowState( wf, TKFORM_STATE_FULLSCREEN )
+    tkTest_PumpFor( wh, 1200 )
+    tkTest_Check( "Fullscreen", tkForm_GetWindowState( wf ) = TKFORM_STATE_FULLSCREEN )
+    if drv = "windows" then
+        dim as SDL_Rect full
+        SDL_GetDisplayBounds( SDL_GetDisplayForWindow( wh->win ), @full )
+        SDL_GetWindowSize( wh->win, @cw1, @ch1 )
+        tkTest_Check( "it covers the whole display", (cw1 = full.w) andalso (ch1 = full.h), cw1 & "x" & ch1 & " of " & full.w & "x" & full.h )
+        tkForm_SetWindowState( wf, TKFORM_STATE_MINIMIZED )
+        tkTest_PumpFor( wh, 200 )
+        tkTest_Check( "minimized from fullscreen", tkForm_GetWindowState( wf ) = TKFORM_STATE_MINIMIZED )
+        tkForm_SetWindowState( wf, TKFORM_STATE_FULLSCREEN )
+        tkTest_PumpFor( wh, 200 )
+        tkTest_Check( "and fullscreen again", tkForm_GetWindowState( wf ) = TKFORM_STATE_FULLSCREEN )
+    end if
+    tkForm_SetWindowState( wf, TKFORM_STATE_NORMAL )
+    tkTest_PumpFor( wh, 1200 )
+    SDL_GetWindowSize( wh->win, @cw1, @ch1 )
+    tkTest_Check( "Normal ends fullscreen", tkForm_GetWindowState( wf ) = TKFORM_STATE_NORMAL )
+    if drv = "windows" then
+        tkTest_Check( "with the size it had", (cw1 = cw0) andalso (ch1 = ch0), cw1 & "x" & ch1 & " was " & cw0 & "x" & ch0 )
+        tkForm_SetMaxSize( wf, 0, 0 )
+        tkForm_SetResizable( wf, true )
+        tkForm_SetWindowState( wf, TKFORM_STATE_FULLSCREEN )
+        tkTest_PumpFor( wh, 200 )
+        tkForm_SetWindowState( wf, TKFORM_STATE_MAXIMIZED )
+        tkTest_PumpFor( wh, 200 )
+        tkTest_Check( "from fullscreen to maximized", tkForm_GetWindowState( wf ) = TKFORM_STATE_MAXIMIZED )
+    end if
+    tkForm_SetBorderless( wf, false )
+    tkTest_Check( "the border is back", tkForm_GetBorderless( wf ) = false )
     tkForm_Destroy( wf )
     ' where a form starts: on Linux the window manager has the last word (WSLg's ignores it), so
     ' only where SDL places the window itself
+    dim as TK_FORM ptr ff = tkApp_NewForm( "Full", 300, 200, 0, fScale )
+    tkForm_SetWindowState( ff, TKFORM_STATE_FULLSCREEN )
+    tkForm_Show( ff )
+    tkTest_PumpFor( tkForm_Host( ff ), 1200 )
+    tkTest_Check( "a form can first show fullscreen", tkForm_GetWindowState( ff ) = TKFORM_STATE_FULLSCREEN )
+    tkForm_Destroy( ff )
     if (drv = "windows") orelse (drv = "cocoa") then
         dim as TK_FORM ptr cf = tkApp_NewForm( "Centred", 300, 200, 0, fScale )
         tkForm_SetStartPosition( cf, TKFORM_POS_CENTER_OWNER )

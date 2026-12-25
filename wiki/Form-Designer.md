@@ -320,14 +320,16 @@ and each control's **Colors** row gives it a style or its own colours. The
 
 ## The form's own properties and events
 
-Click the empty form and the Properties panel shows the window's settings. **StartPosition** is where
-it first appears (Default, CenterScreen, CenterOwner), **WindowState** how (Normal, Maximized,
-Minimized; a maximized window must be resizable), **Resizable** blank for the default (a top-level
-form resizes, an owned one doesn't), true or false. **MinWidth**, **MinHeight**, **MaxWidth** and
-**MaxHeight** limit the client the user can size it to, in design units; blank is no limit.
-**AlwaysOnTop** keeps it above other windows, and **Icon** is an image for its title bar (its **...**
-picks one from the Resource Center). On Windows the taskbar and Alt+Tab keep showing the program's
-**Application icon**; only a program without one shows the form's Icon there.
+Click the empty form and the Properties panel shows the window's settings. **StartPosition** is
+where it first appears (Default, CenterScreen, CenterOwner), **WindowState** how (Normal, Maximized,
+Minimized, Fullscreen; a maximized window must be resizable, and Fullscreen covers the whole
+display, taskbar included), **Resizable** blank for the default (a top-level form resizes, an owned
+one doesn't), true or false. **Borderless** takes the title bar and the frame away, for a splash
+screen: give such a form a way to close. **MinWidth**, **MinHeight**, **MaxWidth** and **MaxHeight**
+limit the client the user can size it to, in design units; blank is no limit. **AlwaysOnTop** keeps
+it above other windows, and **Icon** is an image for its title bar (its **...** picks one from the
+Resource Center). On Windows the taskbar and Alt+Tab keep showing the program's **Application
+icon**; only a program without one shows the form's Icon there.
 
 Its events:
 

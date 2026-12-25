@@ -202,6 +202,17 @@ public sub PanelsPass( byref t as Tally, byval sc as single )
     t.Check( d->Text( ) = text0, P( sc, "one undo, byte for byte" ) )
     t.Check( tkTextBox_GetText( EditOf( *ps, "@Caption" ) ) = "T", P( sc, "and the inspector shows it" ) )
 
+    dim as TK_WIDGET ptr eBorder = EditOf( *ps, "@Borderless" )
+    tkScrollPanel_SetPos( ps->Scroll, eBorder->y - tkHost_Scale( h, 8 ) )
+    tkTest_PumpFor( h, 20 )
+    ClickOn( h, eBorder )
+    t.Check( c->Doc.Borderless andalso (instr( d->Text( ), "borderless = true" ) > 0), P( sc, "ticking Borderless puts it in the file" ) )
+    ClickOn( h, eBorder )
+    t.Check( (c->Doc.Borderless = false) andalso (d->Text( ) = text0), P( sc, "unticking it takes the line out" ) )
+    tkScrollPanel_SetPos( ps->Scroll, 0 )
+    tkHost_SetFocus( h, c->Glass )
+    tkTest_PumpFor( h, 20 )
+
     ' ---- the inspector: a control
     ClickOn( h, c->WidgetOf( "btnA" ) )
     tkTest_PumpFor( h, 50 )
