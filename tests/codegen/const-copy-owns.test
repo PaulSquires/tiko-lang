@@ -1,0 +1,16 @@
+'' RUN: a type that owns a buffer, copied from a const and from one that is not -- a local, a static, a shared,
+'' a field, an element, an argument, a result, an IIF with one const arm -- frees each buffer once. The IIF
+'' copied the bytes and freed it twice. And a const keeps its value, and its destructor's, where the copy takes
+'' 'byref as T' and clears it. fbc 1.10.1 and 1.20 print this.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/const-copy-owns.bas -o tests/codegen/constcopyowns.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/constcopyowns.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 7 7 7 7 7 7 7 7 7 7 7
+'' EXPECT-RUN-OUT: 7 7 7 7 7 7 7 7 7 7 7
+'' EXPECT-RUN-OUT: 7 7
+'' EXPECT-RUN-OUT: live 2
+'' EXPECT-RUN-OUT: f 7d 7 7 7 7d 7d 7d 7
+'' EXPECT-RUN-OUT: cast 5

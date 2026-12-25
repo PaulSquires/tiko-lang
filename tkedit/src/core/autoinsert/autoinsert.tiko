@@ -180,7 +180,7 @@ public function NeedsEnd( byref lines as const Array( of ustring ), byval openLi
     dim as Array( of long ) stack
     for i as long = openLine + 1 to lines.Count( ) - 1
         dim as long b
-        dim as LineKind k = Classify( lines[i], b )
+        dim as LineKind k = Classify( lines.Item( i ), b )
         if k = LineKind.Opener then
             stack.Push( b )
         elseif k = LineKind.Closer then
@@ -229,7 +229,7 @@ public function InInterface( byref lines as const Array( of ustring ), byval ln 
     dim as Array( of long ) stack
     for i as long = 0 to ln - 1
         dim as long b
-        dim as LineKind k = Classify( lines[i], b )
+        dim as LineKind k = Classify( lines.Item( i ), b )
         if k = LineKind.Opener then
             if (stack.Count( ) > 0) andalso (stack[stack.Count( ) - 1] = iface) andalso IsProcedureBlock( b ) then continue for
             stack.Push( b )
@@ -268,9 +268,9 @@ public function Plan( byref lines as const Array( of ustring ), byval ln as long
                       byval autoIndent as boolean, byval autoEnd as boolean ) as EnterPlan
     dim as EnterPlan p
     if (ln < 0) orelse (ln >= lines.Count( )) then return p
-    dim as ustring outer = IndentOf( lines[ln] )
+    dim as ustring outer = IndentOf( lines.Item( ln ) )
     dim as long b
-    dim as LineKind k = Classify( lines[ln], b )
+    dim as LineKind k = Classify( lines.Item( ln ), b )
     if (k = LineKind.Opener) andalso IsProcedureBlock( b ) andalso InInterface( lines, ln ) then k = LineKind.Plain
     if autoIndent then
         p.NewIndent = outer

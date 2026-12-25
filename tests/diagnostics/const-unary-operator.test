@@ -1,0 +1,16 @@
+'' TKO0699, fbc's 20 and 28: a global '-', 'not', '*' or '->' whose parameter is 'byref a as T' over a const T,
+'' or a const of a type that extends it. tiko ran the operator, which changed the const. One that takes
+'' 'byref as const T' is fine, and so is any over an object that is not const. Lines identical to fbc's.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/const-unary-operator.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: const-unary-operator.bas(20,6): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(21,6): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(22,9): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(23,6): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(24,5): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(25,1): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(26,6): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(27,6): error TKO0699
+'' EXPECT-OUT: const-unary-operator.bas(28,8): error TKO0699
+'' EXPECT-MAX-DIAG: 9

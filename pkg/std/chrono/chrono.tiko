@@ -278,7 +278,7 @@ public type TimeSpan
     declare property IsZero    ( ) as boolean
     declare property IsNegative( ) as boolean
 
-    declare function Negate   ( ) as TimeSpan
+    declare const function Negate( ) as TimeSpan
     declare function Duration ( ) as TimeSpan
     declare function Add      ( byref o as TimeSpan ) as TimeSpan
     declare function Subtract ( byref o as TimeSpan ) as TimeSpan
@@ -298,7 +298,7 @@ end type
 
 public declare operator + ( byref a as TimeSpan, byref b as TimeSpan ) as TimeSpan
 public declare operator - ( byref a as TimeSpan, byref b as TimeSpan ) as TimeSpan
-public declare operator - ( byref a as TimeSpan ) as TimeSpan
+public declare operator - ( byref a as const TimeSpan ) as TimeSpan
 public declare operator * ( byref a as TimeSpan, byval f as double ) as TimeSpan
 public declare operator * ( byval f as double, byref a as TimeSpan ) as TimeSpan
 public declare operator / ( byref a as TimeSpan, byval f as double ) as TimeSpan
@@ -490,7 +490,7 @@ end operator
 public operator - ( byref a as TimeSpan, byref b as TimeSpan ) as TimeSpan
     return a.Subtract( b )
 end operator
-public operator - ( byref a as TimeSpan ) as TimeSpan
+public operator - ( byref a as const TimeSpan ) as TimeSpan
     return a.Negate( )
 end operator
 public operator * ( byref a as TimeSpan, byval f as double ) as TimeSpan

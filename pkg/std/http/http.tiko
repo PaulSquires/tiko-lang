@@ -233,7 +233,7 @@ end function
 
 const function Headers.Get( byref nm as const ustring ) as Optional( of ustring )
     for i as long = 0 to this.hNames.Count( ) - 1
-        if( hSameName( this.hNames.Data( )[ i ], nm ) ) then return Some( of ustring )( this.hVals.Data( )[ i ] )
+        if( hSameName( this.hNames.Item( i ), nm ) ) then return Some( of ustring )( this.ValueAt( i ) )
     next
     return None( of ustring )( )
 end function
@@ -241,14 +241,14 @@ end function
 const function Headers.GetAll( byref nm as const ustring ) as Array( of ustring )
     dim as Array( of ustring ) r
     for i as long = 0 to this.hNames.Count( ) - 1
-        if( hSameName( this.hNames.Data( )[ i ], nm ) ) then r.Push( this.hVals.Data( )[ i ] )
+        if( hSameName( this.hNames.Item( i ), nm ) ) then r.Push( this.hVals.Item( i ) )
     next
     return r
 end function
 
 const function Headers.Has( byref nm as const ustring ) as boolean
     for i as long = 0 to this.hNames.Count( ) - 1
-        if( hSameName( this.hNames.Data( )[ i ], nm ) ) then return TRUE
+        if( hSameName( this.hNames.Item( i ), nm ) ) then return TRUE
     next
     return FALSE
 end function
@@ -263,7 +263,7 @@ sub Headers.SetValue( byref nm as const ustring, byref v as const ustring )
     dim as long at_ = -1
     dim as long i = 0
     while( i < this.hNames.Count( ) )
-        if( hSameName( this.hNames.Data( )[ i ], nm ) ) then
+        if( hSameName( this.hNames.Item( i ), nm ) ) then
             if( at_ < 0 ) then
                 at_ = i
                 this.hVals.Data( )[ i ] = v
@@ -282,7 +282,7 @@ end sub
 sub Headers.Remove( byref nm as const ustring )
     dim as long i = 0
     while( i < this.hNames.Count( ) )
-        if( hSameName( this.hNames.Data( )[ i ], nm ) ) then
+        if( hSameName( this.hNames.Item( i ), nm ) ) then
             this.hNames.Remove( i )
             this.hVals.Remove( i )
         else
@@ -302,12 +302,12 @@ end function
 
 const function Headers.NameAt( byval i as long ) as ustring
     if( ( i < 0 ) orelse ( i >= this.hNames.Count( ) ) ) then return ""
-    return this.hNames.Data( )[ i ]
+    return this.hNames.Item( i )
 end function
 
 const function Headers.ValueAt( byval i as long ) as ustring
     if( ( i < 0 ) orelse ( i >= this.hVals.Count( ) ) ) then return ""
-    return this.hVals.Data( )[ i ]
+    return this.hVals.Item( i )
 end function
 
 '' -------------------------------------------------------------- request and response
@@ -393,7 +393,7 @@ const function Response.Text( ) as ustring
     if( this.Body.Count( ) = 0 ) then return ""
     dim as string b = space( this.Body.Count( ) )
     for i as long = 0 to this.Body.Count( ) - 1
-        b[i] = this.Body.Data( )[ i ]
+        b[i] = this.Body.Item( i )
     next
     dim as ustring u = b
     return u

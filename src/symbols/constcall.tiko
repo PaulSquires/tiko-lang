@@ -17,7 +17,7 @@
 '' pattern's name writes to is the copy, as it is when the pattern reads a plain type's fields.
 
 '' The member procedure a reference binds to, when it needs a non-const THIS.
-private function NonConstMethod_ ( byref c as Ctx, byval sid as SymbolId ) as boolean
+function NonConstMethod_ ( byref c as Ctx, byval sid as SymbolId ) as boolean
     dim as Symbol ptr s = c.syms->SymbolAt( sid )
     if s = nullptr then return false
     if s->kind <> cast( uint8, SYM_PROC ) then return false
@@ -50,7 +50,28 @@ private function ConstObject_ ( byref c as Ctx, byval m as NodeId ) as boolean
         if c.types->Kind( t ) <> TK_POINTER then return false
         t = c.types->Inner( t )
     end if
-    return c.types->IsConst( t )
+    if c.types->IsConst( t ) then return true
+    '' 'h.f.Set( )' over a const h, and 'f.Set( )' in a const method: the field is const with its object.
+    if (c.ast->Flags( m ) and NF_ARROW) <> 0 then return false
+    if Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, b ) then return true
+    return Tko.MemberConst.PlaceOfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, b )
+end function
+
+'' A property with a const accessor: which one a use calls is lowering's (mir/lowerconstself.tiko).
+private function HasConstAccessor_ ( byref c as Ctx, byval sid as SymbolId ) as boolean
+    dim as Symbol ptr s = c.syms->SymbolAt( sid )
+    if c.ast->StmtOf( cast( NodeId, s->payload ) )->op <> cast( uint16, KW_PROPERTY ) then return false
+    dim as SymbolId cur = c.syms->LookupLocal( s->parent, s->name )
+    for guard as int32 = 0 to 4095
+        dim as Symbol ptr ps = c.syms->SymbolAt( cur )
+        if ps = nullptr then exit for
+        dim as NodeId pn = cast( NodeId, ps->payload )
+        if (pn <> NODE_NONE) andalso (c.ast->Kind( pn ) = N_PROC) then
+            if (c.ast->StmtOf( pn )->extra and PF_CONST) <> 0 then return true
+        end if
+        cur = ps->nextOverload
+    next
+    return false
 end function
 
 '' IS THE PROCEDURE 'id' A CONST METHOD? The 'const' is on the declaration, not on the body:
@@ -119,7 +140,7 @@ sub CheckConstObjectCalls_ ( byref c as Ctx )
         end if
         if sid = SYMBOL_NONE then continue for
         if NonConstMethod_( c, sid ) = false then continue for
-        if ConstObject_( c, id ) = false then continue for
+        if (ConstObject_( c, id ) = false) orelse HasConstAccessor_( c, sid ) then continue for
         c.diags->Report( TKO0935, PointRange( c.ast->Loc( id ) ), c.names->Spelling( c.syms->SymbolAt( sid )->name ) )
     next
 end sub

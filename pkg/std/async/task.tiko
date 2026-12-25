@@ -532,8 +532,8 @@ end sub
 public type Task( of T ) mustuse
     as TaskHeader ptr h
     declare constructor( )
-    declare constructor( byref rhs as Task( of T ) )
-    declare operator let( byref rhs as Task( of T ) )
+    declare constructor( byref rhs as const Task( of T ) )
+    declare operator let( byref rhs as const Task( of T ) )
     declare destructor( )
     declare function GetAwaiter( ) as TaskAwaiter( of T )
     declare sub Cancel( )
@@ -546,12 +546,12 @@ constructor Task( of T )( )
     this.h = 0
 end constructor
 
-constructor Task( of T )( byref rhs as Task( of T ) )
+constructor Task( of T )( byref rhs as const Task( of T ) )
     this.h = rhs.h
     if this.h <> 0 then this.h->refs += 1
 end constructor
 
-operator Task( of T ).let( byref rhs as Task( of T ) )
+operator Task( of T ).let( byref rhs as const Task( of T ) )
     if rhs.h <> 0 then rhs.h->refs += 1
     TaskRelease( this.h )
     this.h = rhs.h
@@ -600,8 +600,8 @@ end function
 public type Task mustuse
     as TaskHeader ptr h
     declare constructor( )
-    declare constructor( byref rhs as Task )
-    declare operator let( byref rhs as Task )
+    declare constructor( byref rhs as const Task )
+    declare operator let( byref rhs as const Task )
     declare destructor( )
     declare function GetAwaiter( ) as TaskAwaiter
     declare sub Cancel( )
@@ -613,12 +613,12 @@ constructor Task( )
     this.h = 0
 end constructor
 
-constructor Task( byref rhs as Task )
+constructor Task( byref rhs as const Task )
     this.h = rhs.h
     if this.h <> 0 then this.h->refs += 1
 end constructor
 
-operator Task.let( byref rhs as Task )
+operator Task.let( byref rhs as const Task )
     if rhs.h <> 0 then rhs.h->refs += 1
     TaskRelease( this.h )
     this.h = rhs.h

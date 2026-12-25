@@ -41,7 +41,7 @@ Public:
 
    ' === Constructores and destructor ===
    DECLARE CONSTRUCTOR
-   DECLARE CONSTRUCTOR (BYREF cSrc AS CInt96)
+   DECLARE CONSTRUCTOR (BYREF cSrc AS CONST CInt96)
    DECLARE CONSTRUCTOR (BYREF decSrc AS DECIMAL)
    DECLARE CONSTRUCTOR (BYVAL nInteger AS LONGINT)
    DECLARE CONSTRUCTOR (BYVAL nUInteger AS ULONGINT)
@@ -49,7 +49,7 @@ Public:
    DECLARE DESTRUCTOR
 
    ' === Assigment operators ===
-   DECLARE OPERATOR LET (BYREF cSrc AS CInt96)
+   DECLARE OPERATOR LET (BYREF cSrc AS CONST CInt96)
    DECLARE OPERATOR LET (BYREF decSrc AS DECIMAL)
    DECLARE OPERATOR LET (BYVAL n AS LONGINT)
    DECLARE OPERATOR LET (BYVAL u AS ULONGINT)
@@ -57,8 +57,8 @@ Public:
 
    ' === Cast operators ===
    DECLARE OPERATOR CAST () AS CURRENCY
-   DECLARE OPERATOR CAST () AS VARIANT
-   DECLARE OPERATOR CAST () AS STRING
+   DECLARE CONST OPERATOR CAST () AS VARIANT
+   DECLARE CONST OPERATOR CAST () AS STRING
 
    ' === Arithmetic operators ===
    DECLARE OPERATOR += (BYREF int96 AS CInt96)
@@ -131,7 +131,7 @@ CONSTRUCTOR CInt96
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
-CONSTRUCTOR CInt96 (BYREF cSrc AS CInt96)
+CONSTRUCTOR CInt96 (BYREF cSrc AS CONST CInt96)
    m_int96 = cSrc.m_int96
 END CONSTRUCTOR
 ' ========================================================================================
@@ -176,7 +176,7 @@ END DESTRUCTOR
 ' ========================================================================================
 ' Assignment operators
 ' ========================================================================================
-OPERATOR CInt96.LET (BYREF cSrc AS CInt96)
+OPERATOR CInt96.LET (BYREF cSrc AS CONST CInt96)
    m_int96 = cSrc.m_int96
 END OPERATOR
 ' ========================================================================================
@@ -226,7 +226,7 @@ END OPERATOR
 ' ========================================================================================
 OPERATOR CInt96.CAST () AS STRING
    DIM bstrOut AS BSTR
-   VarBstrFromDec(@m_int96, 0, 0, @bstrOut)
+   VarBstrFromDec(CPTR(DECIMAL PTR, @m_int96), 0, 0, @bstrOut)
    DIM s AS STRING = *cast(WSTRING PTR, bstrOut)
    SysFreeString(bstrOut)
    OPERATOR = s

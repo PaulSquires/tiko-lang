@@ -1,0 +1,21 @@
+'' TKO0935, fbc's 276: a cast, an index operator or a property setter that is not CONST on a const object --
+'' a const variable, a 'byref ... as const' parameter, '*pc', a member in a const method, 'this' itself --
+'' wherever the value is used. tiko ran each, and the operator changed the const. A const cast, a const
+'' getter and the same uses of an object that is not const are fine. Lines identical to fbc's (it stops
+'' with a crash of its own after some, so one at a time). See mir/lowerconstself.tiko.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/const-object-operator.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: const-object-operator.bas(25,7): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(26,7): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(29,19): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(33,7): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(34,7): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(35,7): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(36,11): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(37,10): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(38,6): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(39,7): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(41,4): error TKO0935
+'' EXPECT-OUT: const-object-operator.bas(48,18): error TKO0935
+'' EXPECT-MAX-DIAG: 12

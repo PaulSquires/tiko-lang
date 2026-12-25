@@ -216,6 +216,10 @@ type Ctx
     '' THE DRIVER'S DiagnosticEngine, or 0 (tools call Lower without one). Lowering reports
     '' almost nothing; see CountUnlowredCall for the one error it does.
     as any ptr              diags
+    '' THE ADDRESSES OF CONST OBJECTS in the function being lowered: value kind, value id, the
+    '' expression's location. See lowerconstself.tiko.
+    as containers.Array( of uint32 )  constSelf
+    as MirFunction ptr      constSelfIn
     '' THE UNIT'S '#embed's (LowerInput's, lowerembed.tiko); nullptr when none were passed.
     as containers.Array( of uint32 ) ptr  embedLocs
     as containers.Array( of string ) ptr  embedPaths
@@ -752,6 +756,13 @@ declare function EmitRtl _
     declare function ConstCopyInto_ _
         ( byref c as Ctx, byval t as Tko.TypeId, byref dst as MirValue, byref src as MirValue, _
           byval e as Tko.NodeId, byval how as int32 ) as boolean
+    '' A const object's address, and an operator that may change it (lowerconstself.tiko).
+    declare function LowerAddrOf_( byref c as Ctx, byval id as Tko.NodeId ) as MirValue
+    declare function OwnerType_( byref c as Ctx, byval sym as Tko.SymbolId ) as Tko.TypeId   '' lowerslice.tiko
+    declare sub RefuseConstProp_( byref c as Ctx, byval sym as Tko.SymbolId, byval member as Tko.NodeId )
+    declare sub NoteConstSelf_( byref c as Ctx, byval e as Tko.NodeId, byref v as MirValue )
+    declare sub RefuseConstSelf_ _
+        ( byref c as Ctx, byval sym as Tko.SymbolId, byval pn as Tko.NodeId, byref self_ as MirValue )
     declare sub CopyOverloads_ _
         ( byref c as Ctx, byval t as Tko.TypeId, byref which as string, byval defaulted as boolean, _
           byref forConst as Tko.SymbolId, byref forVar as Tko.SymbolId )

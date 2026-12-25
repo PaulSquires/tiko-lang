@@ -34,9 +34,9 @@ const TKF_AOT      = 4          '' an array made by [[header]]
 
 public type TomlValue
     declare constructor( )
-    declare constructor( byref rhs as TomlValue )
+    declare constructor( byref rhs as const TomlValue )
     declare destructor( )
-    declare operator let( byref rhs as TomlValue )
+    declare operator let( byref rhs as const TomlValue )
 
     declare static function FromString( byref s as const ustring ) as TomlValue
     declare static function FromInt( byval n as longint ) as TomlValue
@@ -92,7 +92,7 @@ public type TomlValue
     declare function AddKid_( byref k as const ustring, byref v as TomlValue ) as TomlValue ptr
 end type
 
-sub TvCopy_( byref d as TomlValue, byref r as TomlValue )
+sub TvCopy_( byref d as TomlValue, byref r as const TomlValue )
     d.hKind = r.hKind
     d.hKey = r.hKey
     d.hStr = r.hStr
@@ -132,7 +132,7 @@ constructor TomlValue( )
     this.hKids = 0
 end constructor
 
-constructor TomlValue( byref rhs as TomlValue )
+constructor TomlValue( byref rhs as const TomlValue )
     TvCopy_( this, rhs )
 end constructor
 
@@ -140,7 +140,7 @@ destructor TomlValue( )
     TvFree_( this )
 end destructor
 
-operator TomlValue.let( byref rhs as TomlValue )
+operator TomlValue.let( byref rhs as const TomlValue )
     if( @this = @rhs ) then exit operator
     '' rhs may live inside this tree (v = v[0]): copy it out before freeing.
     dim as TomlValue tmp = rhs

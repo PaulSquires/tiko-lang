@@ -313,7 +313,7 @@ private function hContext( byref c as TlsCore, byval e as TkoEng ptr, byref cfg 
             dim as any ptr st = tko_SSL_CTX_get_cert_store( e->ctx )
             for i as long = 0 to cfg.hRoots.Count( ) - 1
                 dim as Array( of any ptr ) certs
-                hPemObjects( cfg.hRoots.Data( )[ i ], tko_PEM_read_bio_X509, certs )
+                hPemObjects( cfg.hRoots.Item( i ), tko_PEM_read_bio_X509, certs )
                 for j as long = 0 to certs.Count( ) - 1
                     tko_X509_STORE_add_cert( st, certs.Data( )[ j ] )    '' takes a reference
                     tko_X509_free( certs.Data( )[ j ] )

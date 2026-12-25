@@ -120,10 +120,10 @@ public function EnsureControlImports( byref text as const ustring, byref doc as 
     for i as long = 0 to doc.Controls.Count( ) - 1
         dim as boolean wanted = (names.Count( ) = 0)
         for k as long = 0 to names.Count( ) - 1
-            if lcase( names[k] ) = lcase( doc.Controls[i].Name ) then wanted = true
+            if lcase( names.Item( k ) ) = lcase( doc.Controls.Item( i ).Name ) then wanted = true
         next
         if wanted = false then continue for
-        dim as TKMETA_CONTROL ptr m = catalog.Find( doc.Controls[i].TypeName )
+        dim as TKMETA_CONTROL ptr m = catalog.Find( doc.Controls.Item( i ).TypeName )
         if m = 0 then continue for
         if len( m->Module_ ) then o = EnsureImport( o, m->Module_ )
     next

@@ -44,9 +44,9 @@ public type LinkedList( of T )
 
     public:
     declare constructor( )
-    declare constructor( byref rhs as LinkedList( of T ) )
+    declare constructor( byref rhs as const LinkedList( of T ) )
     declare destructor( )
-    declare operator let( byref rhs as LinkedList( of T ) )
+    declare operator let( byref rhs as const LinkedList( of T ) )
 
     declare function Count( ) as long
     declare function IsEmpty( ) as boolean
@@ -65,7 +65,7 @@ public type LinkedList( of T )
     declare function Back( ) byref as T
 
     declare sub Clear( )
-    declare sub CopyFrom( byref rhs as LinkedList( of T ) )
+    declare sub CopyFrom( byref rhs as const LinkedList( of T ) )
 
     declare function GetIterator( ) as LinkedListIterator( of T )
 end type
@@ -77,7 +77,7 @@ constructor LinkedList( of T )( )
 end constructor
 
 '' Deep copy.  Without this the compiler-supplied copy would share the chain.
-constructor LinkedList( of T )( byref rhs as LinkedList( of T ) )
+constructor LinkedList( of T )( byref rhs as const LinkedList( of T ) )
     this.head = nullptr
     this.tail = nullptr
     this.num = 0
@@ -88,7 +88,7 @@ destructor LinkedList( of T )( )
     this.Clear( )
 end destructor
 
-operator LinkedList( of T ).let( byref rhs as LinkedList( of T ) )
+operator LinkedList( of T ).let( byref rhs as const LinkedList( of T ) )
     '' Self-assignment would otherwise free the chain and then walk it.
     if( @rhs = @this ) then
         exit operator
@@ -97,7 +97,7 @@ operator LinkedList( of T ).let( byref rhs as LinkedList( of T ) )
     this.CopyFrom( rhs )
 end operator
 
-sub LinkedList( of T ).CopyFrom( byref rhs as LinkedList( of T ) )
+sub LinkedList( of T ).CopyFrom( byref rhs as const LinkedList( of T ) )
     dim as LinkedNode( of T ) ptr p = rhs.head
     while( p )
         this.PushBack( p->value )

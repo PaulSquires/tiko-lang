@@ -1,0 +1,45 @@
+'' RUN: std's copyable types -- SharedPtr, WeakPtr, LinkedList, OrderedMap, OrderedSet, GenIter, Channel, Context,
+'' Task, JsonValue, TomlValue -- copied from a const and from one that is not, in every place a copy is made:
+'' the objects they hold are each released once ('0' left after each).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -mt tests/codegen/src/std-const-copies.tiko -o tests/codegen/stdconstcopies.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdconstcopies.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 555555555
+'' EXPECT-RUN-OUT: 555555555
+'' EXPECT-RUN-OUT: shared 0
+'' EXPECT-RUN-OUT: wwwwwwwww
+'' EXPECT-RUN-OUT: wwwwwwwww
+'' EXPECT-RUN-OUT: weak 0
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: list 0
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: map 0
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: set 0
+'' EXPECT-RUN-OUT: yyyyyyyyy
+'' EXPECT-RUN-OUT: yyyyyyyyy
+'' EXPECT-RUN-OUT: iter 0
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: 222222222
+'' EXPECT-RUN-OUT: chan 0
+'' EXPECT-RUN-OUT: rrrrrrrrr
+'' EXPECT-RUN-OUT: rrrrrrrrr
+'' EXPECT-RUN-OUT: ctx 0
+'' EXPECT-RUN-OUT: ttttttttt
+'' EXPECT-RUN-OUT: ttttttttt
+'' EXPECT-RUN-OUT: task 0
+'' EXPECT-RUN-OUT: ttttttttt
+'' EXPECT-RUN-OUT: ttttttttt
+'' EXPECT-RUN-OUT: plain 0
+'' EXPECT-RUN-OUT: [1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}]
+'' EXPECT-RUN-OUT: [1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}][1,{"a":"b"}]
+'' EXPECT-RUN-OUT: json 0
+'' EXPECT-RUN-OUT: 111111111
+'' EXPECT-RUN-OUT: 111111111
+'' EXPECT-RUN-OUT: toml 0

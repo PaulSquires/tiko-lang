@@ -170,9 +170,9 @@ public type Channel( of T )
     public:
     declare constructor( )
     declare constructor( byval bufcap as long )
-    declare constructor( byref rhs as Channel( of T ) )
+    declare constructor( byref rhs as const Channel( of T ) )
     declare destructor( )
-    declare operator let( byref rhs as Channel( of T ) )
+    declare operator let( byref rhs as const Channel( of T ) )
 
     declare function Send      ( byval v   as T ) as boolean   '' v is the channel's own: see Send
     declare function Receive   ( byref out as T ) as boolean
@@ -398,7 +398,7 @@ constructor Channel( of T )( byval bufcap as long )
     this.st = s
 end constructor
 
-constructor Channel( of T )( byref rhs as Channel( of T ) )
+constructor Channel( of T )( byref rhs as const Channel( of T ) )
     this.st = rhs.st
     if( this.st ) then
         dim as ChanState( of T ) ptr s = cptr( ChanState( of T ) ptr, this.st )
@@ -427,7 +427,7 @@ destructor Channel( of T )( )
     this.st = nullptr
 end destructor
 
-operator Channel( of T ).let( byref rhs as Channel( of T ) )
+operator Channel( of T ).let( byref rhs as const Channel( of T ) )
     if( this.st = rhs.st ) then exit operator
 
     '' release the old handle first, then take the new one

@@ -41,15 +41,15 @@ Public:
    m_bstr AS BSTR   ' // The BSTR handle
 
    DECLARE CONSTRUCTOR
-   DECLARE CONSTRUCTOR (BYREF bs AS BSTRING)
+   DECLARE CONSTRUCTOR (BYREF bs AS CONST BSTRING)
    DECLARE CONSTRUCTOR (BYREF ustr AS USTRING)
    DECLARE DESTRUCTOR
    DECLARE SUB Append (BYREF ustr AS USTRING)
    DECLARE SUB Clear
    DECLARE OPERATOR [] (BYVAL nIndex AS UINT) BYREF AS USHORT
-   DECLARE OPERATOR CAST () BYREF AS CONST WSTRING
-   DECLARE OPERATOR CAST () AS ANY PTR
-   DECLARE OPERATOR LET (BYREF bs AS BSTRING)
+   DECLARE CONST OPERATOR CAST () BYREF AS CONST WSTRING
+   DECLARE CONST OPERATOR CAST () AS ANY PTR
+   DECLARE OPERATOR LET (BYREF bs AS CONST BSTRING)
    DECLARE OPERATOR LET (BYREF ustr AS USTRING)
    DECLARE OPERATOR @ () AS BSTR PTR
    DECLARE PROPERTY Utf8 () AS STRING
@@ -70,7 +70,7 @@ CONSTRUCTOR BSTRING
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
-CONSTRUCTOR BSTRING (BYREF bs AS BSTRING)
+CONSTRUCTOR BSTRING (BYREF bs AS CONST BSTRING)
    m_bstr = SysAllocString(bs)
 END CONSTRUCTOR
 ' ========================================================================================
@@ -143,7 +143,7 @@ END OPERATOR
 ' ========================================================================================
 ' Assigns new text to the BSTRING.
 ' ========================================================================================
-OPERATOR BSTRING.LET (BYREF bs AS BSTRING)
+OPERATOR BSTRING.LET (BYREF bs AS CONST BSTRING)
    IF m_bstr = bs.m_bstr THEN  EXIT OPERATOR  ' // If the user has done cbs = cbs, ignore it
    IF m_bstr THEN SysFreeString(m_bstr)
    m_bstr = SysAllocString(bs)
@@ -255,7 +255,7 @@ END OPERATOR
 ' One * returns the BSTR handle. Same as STRPTR.
 ' Two ** deferences the string data. Same AS *STRPTR.
 ' ========================================================================================
-PUBLIC OPERATOR * (BYREF bs AS BSTRING) AS WSTRING PTR
+PUBLIC OPERATOR * (BYREF bs AS CONST BSTRING) AS WSTRING PTR
    OPERATOR = bs.m_bstr
 END OPERATOR
 ' ========================================================================================

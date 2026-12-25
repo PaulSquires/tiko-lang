@@ -153,7 +153,7 @@ public function ApplyLineEdits( byref text as const ustring, byref edits as cons
     applied = 0 : skipped = 0
     dim as Map( of long, long ) at                ' line -> edit index
     for i as long = 0 to edits.Count( ) - 1
-        dim as long ln = edits[i].Line
+        dim as long ln = edits.Item( i ).Line
         if at.Contains( ln ) then
             skipped += 1                          ' one line edited twice: the first edit stands
         else
@@ -176,8 +176,8 @@ public function ApplyLineEdits( byref text as const ustring, byref edits as cons
         dim as long k
         dim as ustring body = mid( text, start + 1, e - start )
         if at.TryGet( ln, k ) then
-            if body = edits[k].Before then
-                o &= edits[k].After
+            if body = edits.Item( k ).Before then
+                o &= edits.Item( k ).After
                 applied += 1
             else
                 o &= body

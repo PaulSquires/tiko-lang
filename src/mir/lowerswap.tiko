@@ -873,6 +873,7 @@ function PropertyAt_ _
     '' THE ACCESSOR ALONE, receiver not lowered: a compound assignment lowers it once,
     '' for the setter, and hands the same value to the getter (PropertyCompound_).
     if noSelf then return want_
+    RefuseConstProp_( c, want_, member )   '' lowerconstself.tiko
     '' A STATIC ACCESSOR HAS NO RECEIVER: 'T.Count', 'obj.Count' and a bare 'Count' alike -- nor does
     '' a namespace's, 'Cfg.Level' or 'Level' (R11).
     if ProcHasNoReceiver_( c, want_ ) then

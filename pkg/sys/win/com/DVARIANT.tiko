@@ -45,7 +45,7 @@ Public:
    ' ================================= CONSTRUCTORS ======================================
    DECLARE CONSTRUCTOR
    DECLARE DESTRUCTOR
-   DECLARE CONSTRUCTOR (BYREF dv AS DVARIANT)
+   DECLARE CONSTRUCTOR (BYREF dv AS CONST DVARIANT)
    DECLARE CONSTRUCTOR (BYVAL v AS VARIANT)
    DECLARE CONSTRUCTOR (BYVAL pwsz AS WSTRING PTR)
    DECLARE CONSTRUCTOR (BYREF ustr AS USTRING)
@@ -71,7 +71,7 @@ Public:
    ' =====================================================================================
 
    ' =================================== CASTING =========================================
-   DECLARE OPERATOR CAST () AS VARIANT
+   DECLARE CONST OPERATOR CAST () AS VARIANT
    DECLARE OPERATOR CAST () AS ANY PTR
 '   DECLARE OPERATOR CAST () BYREF AS CONST WSTRING
    DECLARE OPERATOR CAST () AS USTRING
@@ -79,7 +79,7 @@ Public:
    ' =====================================================================================
 
    ' ================================== LET OPERATOR =====================================
-   DECLARE OPERATOR LET (BYREF dv AS DVARIANT)
+   DECLARE OPERATOR LET (BYREF dv AS CONST DVARIANT)
    DECLARE OPERATOR LET (BYVAL v AS VARIANT)
    DECLARE OPERATOR LET (BYVAL pvar AS VARIANT PTR)
    DECLARE OPERATOR LET (BYVAL pwszStr AS WSTRING PTR)
@@ -254,8 +254,8 @@ END DESTRUCTOR
 ' ========================================================================================
 ' Initializes the DVARIANT from another DVARIANT.
 ' ========================================================================================
-CONSTRUCTOR DVARIANT (BYREF dv AS DVARIANT)
-   m_Result = VariantCopy(@vd, @dv.vd)
+CONSTRUCTOR DVARIANT (BYREF dv AS CONST DVARIANT)
+   m_Result = VariantCopy(@vd, CPTR(VARIANT PTR, @dv.vd))
 END CONSTRUCTOR
 ' ========================================================================================
 ' ========================================================================================
@@ -516,9 +516,9 @@ END FUNCTION
 ' ========================================================================================
 ' Assigns another DVARIANT.
 ' ========================================================================================
-OPERATOR DVARIANT.LET (BYREF dv AS DVARIANT)
+OPERATOR DVARIANT.LET (BYREF dv AS CONST DVARIANT)
    ' // No need to clear the variant because VariantCopy clears the destination variant
-   m_Result = VariantCopy(@vd, @dv.vd)
+   m_Result = VariantCopy(@vd, CPTR(VARIANT PTR, @dv.vd))
 END OPERATOR
 ' ========================================================================================
 ' ========================================================================================
