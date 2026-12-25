@@ -17,7 +17,11 @@ sub Show( byref what as string, byref bytes as string )
     dim as wstring ptr w = UTFToWChar( UTF_ENCOD_UTF8, strptr( b ), 0, @n )
     print " |"; n;
     for i as integer = 0 to n - 1
-        print " "; hex( cptr( ushort ptr, w )[i] );
+        #ifdef TIKO_OS_WINDOWS
+            print " "; hex( cptr( ushort ptr, w )[i] );
+        #else
+            print " "; hex( cptr( ulong ptr, w )[i] );       '' UTF-32
+        #endif
     next
     print
     deallocate( w )

@@ -39,6 +39,7 @@ function Compile( byref dir_ as const ustring, byref fetch as const ustring ) as
     c.Arg( "check" ).Arg( "main.tiko" ).Cwd( fs.AbsolutePath( dir_ ).Value( ) )
     c.Env( "TIKO_PKGSTORE", fs.AbsolutePath( ROOT_ & "/store" ).Value( ) )
     c.Env( "GIT_TERMINAL_PROMPT", "0" ).Env( "TIKO_FETCH", fetch )
+    c.Env( "TIKO_INDEX", "https://127.0.0.1:1" )              '' the lock's own, or it is refused unfetched
     '' Set, it takes the current directory out of CreateProcess's search and hides the fault.
     c.EnvRemove( "NoDefaultCurrentDirectoryInExePath" )
     c.StderrToStdout( )

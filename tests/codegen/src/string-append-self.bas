@@ -29,7 +29,11 @@ print t
 t = *cptr( zstring ptr, strptr( t ) + 3 )
 print t
 dim as ustring q = "abcdefghij"
-q = *cptr( wstring ptr, strptr( q ) + 4 )
+#ifdef TIKO_OS_WINDOWS
+    q = *cptr( wstring ptr, strptr( q ) + 4 )
+#else
+    q = mid( q, 5 )                 '' a wstring is UTF-32 there, and no ustring's text is one
+#endif
 print q
 print "done"
 
