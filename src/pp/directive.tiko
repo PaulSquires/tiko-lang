@@ -292,6 +292,14 @@ private sub PpExpandRestOfLine _
                 if Tk( t ) = TK_IDENT then PpModConsult( e, cast( InternId, t.literal ) )
                 expanded.Push( t )
                 Advance( e )
+                '' ...'..X' AND 'N.X' WHOLE: a macro is in no namespace, 'defined( ..mac )' is no.
+                dim as boolean dotted = (Tk( t ) = TK_DOT)
+                while PeekTok( e, t ) andalso (e.frames.Count > baseDepth)
+                    if (Tk( t ) <> TK_DOT) andalso ((dotted = false) orelse (Tk( t ) <> TK_IDENT)) then exit while
+                    dotted = (Tk( t ) = TK_DOT)
+                    expanded.Push( t )
+                    Advance( e )
+                wend
             end if
             continue do
         end if
@@ -448,17 +456,31 @@ function IsDirectiveWord( byval w as string ) as boolean
 end function
 
 '' THE NAME AN '#ifdef' LINE OPENS WITH: a macro, a declared name or a keyword.
-private function LineNameDefined_( byref e as PpEngine ) as boolean
+private function LineNameDefined_( byref e as PpEngine, byref word as string ) as boolean
     dim as Token t, nx
     if PeekOnLine( e, t ) = false then return false
     '' '#ifdef NS.nv', '#ifdef ..v': what the namespace or type declares (PpQualDefined_). What names
     '' neither is answered by its first name, as it was.
     dim as boolean isGlobal = (Tk( t ) = TK_DOT)
-    if (isGlobal orelse (Tk( t ) = TK_IDENT)) andalso PeekTokAhead( e, nx ) andalso (Tk( nx ) = TK_DOT) then
+    '' '#ifdef .v' is '..v', '#ifdef .len' the keyword, and '#ifdef long.v' fbc's error 3.
+    dim as boolean more = PeekTokAhead( e, nx )
+    if more andalso IsKeywordKind( Tk( t ) ) andalso (Tk( nx ) = TK_DOT) then
+        if Emitting( e ) then Report( e, TKO0308, t.loc, word )
+        return false
+    end if
+    if more andalso isGlobal andalso IsKeywordKind( Tk( nx ) ) then return true
+    if more andalso (isGlobal orelse ((Tk( t ) = TK_IDENT) andalso (Tk( nx ) = TK_DOT))) then
         dim as TokenVec rest
         CollectLine( e, rest )
         dim as int32 last = 0
         dim as int32 q = PpQualDefined_( e, rest, 0, last )
+        '' '#ifdef r.c' over a variable, a macro or no name at all: error 3 as well.
+        '' 'T.+=' and 'T.[]' are answered by T, as they were.
+        dim as boolean named = (rest.Count > 2) andalso ((Tk( rest[2] ) = TK_IDENT) orelse IsKeywordKind( Tk( rest[2] ) ))
+        if (q < 0) andalso (isGlobal = false) andalso named andalso (e.cfg->sizeFn <> nullptr) then
+            if Emitting( e ) then Report( e, TKO0308, t.loc, word )
+            return false
+        end if
         if q = 1 then return true
         if q = 0 then return false
         '' '#ifdef ..loc' is the function; a macro is in no namespace, and no.
@@ -506,7 +528,7 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
         '' ppexpr.tiko. '#ifndef D3DCOLORVALUE' guarding 'type D3DCOLORVALUE' is the
         '' shape that needs it, and AfxD2D1.bi writes it twice, 737 lines apart.
         e.modst.pendingUser = PpModFirstUserIdent( e )
-        dim as boolean defined_ = LineNameDefined_( e )
+        dim as boolean defined_ = LineNameDefined_( e, word )
         SkipToEol( e )
         if word = "ifndef" then defined_ = (defined_ = false)
         PushCond( e, defined_, at )
@@ -537,7 +559,7 @@ private sub PpDirective( byref e as PpEngine, byref hashTok as Token )
         case else
             '' ...and the same question here, so '#elseifndef' agrees with '#ifndef' about
             '' what counts as defined.
-            dim as boolean d = LineNameDefined_( e )
+            dim as boolean d = LineNameDefined_( e, word )
             SkipToEol( e )
             if word = "elseifndef" then d = (d = false)
             want = d

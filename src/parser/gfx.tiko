@@ -118,6 +118,7 @@ private function GfxTarget _
     ( byref p as Tko.ParserState, byval needPoint as boolean = true, byval isLine as boolean = false ) as Tko.NodeId
 
     if AtGfxPoint( p ) orelse (isLine andalso (Peek( p ) = Tko.TK_MINUS)) then return Tko.NODE_NONE
+    if Peek( p ) = Tko.KW_BYVAL then return Tko.NODE_NONE     '' 'line byval im, ( 1, 2 )-( 3, 4 )': fbc's 15, 6 and 9
     if (Peek( p ) = Tko.TK_EOL) orelse AtEnd( p ) then return Tko.NODE_NONE
     dim as int32 save = p.pos
     dim as Tko.NodeId e = Expression( p )
@@ -292,6 +293,9 @@ function ParseGfxStmt _
         items.Push( cast( uint32, GfxNone( p ) ) )
         items.Push( cast( uint32, GfxNone( p ) ) )
     else
+        '' 'view step( 1, 1 )-( 5, 5 )', 'view ( 1, 1 )-step( 5, 5 )' and WINDOW's: a corner is where it is, fbc's 3 and 6.
+        dim as boolean noStep = (k = Tko.KW_VIEW) orelse (k = Tko.KW_WINDOW)
+        if noStep andalso (Peek( p ) = Tko.KW_STEP) then ErrorNode( p, Tko.TKO0401, "(" )
         if GfxPoint( p, items, s1 ) = false then
             '' No coordinates at all: 'view' and 'window' on their own are legal and
             '' mean "reset", and every slot is elided. The others need a point: fbc's 6, and 15 for LINE.
@@ -306,6 +310,7 @@ function ParseGfxStmt _
 
     if twoPoints then
         if Accept( p, Tko.TK_MINUS ) then
+            if (k <> Tko.KW_LINE) andalso (Peek( p ) = Tko.KW_STEP) then ErrorNode( p, Tko.TKO0401, "(" )
             if GfxPoint( p, items, s2 ) then
                 if s2 then sp.extra or= GFX_STEP2
             else

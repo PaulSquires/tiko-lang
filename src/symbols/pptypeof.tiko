@@ -107,6 +107,15 @@ function FbTypeText_( byref c as Ctx, byval t as TypeId, byval depth as int32 ) 
         dim as string s = FbTypeText_( c, inn, depth + 1 )
         if IsProcPtr_( c, inn ) then s = "TYPEOF(" & s & ")"
         dim as TypeId iu = c.types->Unqualify( inn )
+        '' ...AND SO DOES THE ADDRESS OF ONE WITH A LENGTH: '@z' over a 'zstring * 20' is 'ZSTRING * 8 PTR'.
+        dim as TypeId fe = Tko.Check.FixedStringElem( iu, *c.types )
+        if fe <> TYPE_NONE then
+            fe = c.types->Unqualify( fe )
+            select case c.types->BuiltinOf( fe )
+            case TY_ZSTRING, TY_WSTRING : s = iif( c.types->IsConst( inn ) orelse c.types->IsConst( c.types->Inner( iu ) ), "CONST ", "" ) & Tko.Text.UpperAscii( BuiltinName( c.types->BuiltinOf( fe ) ) ) : iu = fe
+            case TY_FIXSTR : s = "STRING * " & (c.types->target.pointerBits \ 8)
+            end select
+        end if
         if c.types->Kind( iu ) = TK_BUILTIN then
             dim as int32 pb = c.types->target.pointerBits \ 8
             if c.types->BuiltinOf( iu ) = TY_ZSTRING then s &= " * " & pb
@@ -153,6 +162,24 @@ private function PpOperandType_( byref c as Ctx, byval tr as NodeId, byval t as 
     return ot
 end function
 
+'' 'strptr( s )' OVER A VAR-LEN STRING is 'ZSTRING * 8 CONST PTR' to fbc, and over any other text plain.
+private function IsStrPtrOfString_( byref c as Ctx, byval e as NodeId ) as boolean
+    e = Unparen3_( c, e )
+    if (e = NODE_NONE) orelse (c.ast->Kind( e ) <> N_CALL) then return false
+    dim as ListPayload ptr lp = c.ast->ListOf( e )
+    if (lp->count <> 1) orelse (lp->target = NODE_NONE) then return false
+    if (c.ast->Kind( lp->target ) <> N_IDENT) orelse (c.info->RefOf( lp->target ) <> SYMBOL_NONE) then return false
+    select case lcase( SpellOf_( c, lp->target ) )
+    case "strptr", "sadd"
+    case else : return false
+    end select
+    dim as TypeId t = c.info->TypeOf_( c.ast->ChildAt( lp->first, 0 ) )
+    if t = TYPE_NONE then return false
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return (c.types->Kind( t ) = TK_BUILTIN) andalso (c.types->BuiltinOf( t ) = TY_STRING)
+end function
+
 private function TyperefText_( byref c as Ctx, byval tr as NodeId ) as string
     dim as TypeId t = c.info->TypeOf_( tr )
     '' A 'var' is typed after Resolve bound the TYPEREF, so its own symbol has the type by now.
@@ -163,6 +190,9 @@ private function TyperefText_( byref c as Ctx, byval tr as NodeId ) as string
         if (t <> TYPE_NONE) andalso (c.types->Kind( t ) = TK_REFERENCE) then t = c.types->Inner( t )
     end if
     if t = TYPE_NONE then return ""
+    if (tp->b <> NODE_NONE) andalso (tp->op = cast( uint16, KW_TYPEOF )) then
+        if IsStrPtrOfString_( c, tp->b ) then t = c.types->Qualify( t, TF_CONST )
+    end if
     '' 'const k as long = 5' is a LONG to fbc, and 'dim c as const long' a CONST LONG.
     if (tp->rawName <> 0) andalso (c.info->RefOf( tr ) <> SYMBOL_NONE) then
         dim as Symbol ptr ks = c.syms->SymbolAt( c.info->RefOf( tr ) )

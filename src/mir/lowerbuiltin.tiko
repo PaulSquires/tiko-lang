@@ -160,6 +160,11 @@ function LowerBuiltinProc _
     dim as MirType retTy = MT_VOID
     dim as RtlId r = BuiltinProcRtl( nm, argc, retTy, unboundOnly )
     if r = RTL_NONE then return false
+    '' 'dylibsymbol( lib, 5 )' IS THE ORDINAL FORM, fb_DylibSymbolByOrd( lib, (int16)n ); a number went
+    '' to fb_DylibSymbol as if it were the name's descriptor.
+    if (r = RTL_DYLIB_SYMBOL) andalso (argCount = 2) then
+        if IsNumberArg_( c, cast( Tko.NodeId, c.ast->ChildSlot( argFirst + 1 ) ) ) then r = RTL_DYLIB_SYMBOL_ORD
+    end if
     '' 'width( "lpt1:" [, w] )' IS THE DEVICE FORM, fb_WidthDev( dev, w or -1 ) -- measured; it went to
     '' fb_Width with a descriptor for a column count and answered 0 where fbc answers 80 (fbc #517).
     if (r = RTL_WIDTH) andalso (argCount >= 1) andalso (argCount <= 2) then
@@ -468,9 +473,15 @@ function LowerBuiltinProc _
             end if
         end if
 
-        dim as MirValue av = LowerExpr( c, a )
+        dim as MirType pmt = RtlParamType( r, i, (c.types->target.pointerBits = 32) )
+        dim as MirValue av
+        if IsUdtValue_( c, a ) then
+            av = LowerNumArg_( c, a, pmt )        '' its cast to a pointer or a number
+        else
+            av = LowerExpr( c, a )
+            if av.kind <> cast( uint8, MV_NONE ) then av = CoerceTy( c, av, pmt, c.info->TypeOf_( a ) )
+        end if
         if av.kind = cast( uint8, MV_NONE ) then return false
-        av = CoerceTy( c, av, RtlParamType( r, i, (c.types->target.pointerBits = 32) ), c.info->TypeOf_( a ) )
         args.Push( cast( uint32, av.kind ) ) : args.Push( cast( uint32, av.id ) )
     next
     '' 'callocate( n )' -- fbc supplies the element size itself.

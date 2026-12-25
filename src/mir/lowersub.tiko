@@ -165,7 +165,7 @@ function LowerStrRvalueB_ _
     dim as MirValue v1
     if a1 <> Tko.NODE_NONE then
         if secondIsStr then
-            if StrDescriptorOf_( c, a1, v1 ) = false then return false
+            if NarrowOperandAny_( c, a1, v1 ) = false then return false   '' 'trim( s, any w )', w a wstring
         else
             dim as MirType nw = MT_I64
             if secondIsMode then nw = MT_I32
@@ -1105,6 +1105,7 @@ function LowerExprN_( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
     if IsUdtValue_( c, e ) then
         dim as MirValue v
         if UserCastToNum_( c, e, v ) then return v
+        if UserCastCharRef_( c, e, v ) then return v      '' 'poke double, p, z': its first character
     end if
     return LowerExpr( c, e )
 end function
@@ -1115,6 +1116,8 @@ function NumSrcType_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.TypeId
         if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
         dim as Tko.SymbolId nc = UserCastNumOverload_( c, t, Tko.TYPE_NONE )
         if nc <> Tko.SYMBOL_NONE then return c.syms->SymbolAt( nc )->type_
+        dim as Tko.TypeId chT
+        if Tko.Check.CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, t, chT ) <> Tko.SYMBOL_NONE then return c.types->Builtin( Tko.TY_LONG )
     end if
     return c.info->TypeOf_( e )
 end function
@@ -1139,7 +1142,7 @@ function LowerNumArg_ _
     if c.types->Kind( t ) = Tko.TK_UDT then
         dim as Tko.TypeId want = c.types->Builtin( iif( IsFloatTy( mt ), Tko.TY_DOUBLE, Tko.TY_INTEGER ) )   '' the number it meets
         dim as Tko.SymbolId nc = Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, want )
-        if nc = Tko.SYMBOL_NONE then return v
+        if nc = Tko.SYMBOL_NONE then return UdtNumRest_( c, e, mt )   '' lowerargval.tiko
         if UserCastToNum_( c, e, v, want ) = false then return v
         if bitDst <> Tko.TYPE_NONE then return BitVal_( c, v, c.syms->SymbolAt( nc )->type_, bitDst )
         return CoerceTy( c, v, mt, c.syms->SymbolAt( nc )->type_ )

@@ -82,7 +82,7 @@ private function RefuseText_( byref c as Ctx, byval arg as NodeId ) as boolean
     return true
 end function
 
-private function NeedsText_( byref c as Ctx, byval arg as NodeId ) as boolean
+function NeedsText_( byref c as Ctx, byval arg as NodeId ) as boolean
     select case ArgClassOf_( c, arg )
     case AC_NUMBER, AC_POINTER, AC_RECORD : return RefuseText_( c, arg )
     end select
@@ -125,6 +125,7 @@ end function
 '' The built-in 'nm' over 'count' arguments from 'first': the first that is no text where some is read.
 sub CheckRuntimeText_( byref c as Ctx, byref nm as string, byval first as uint32, byval count as int32 )
     if count < 1 then return
+    CheckBuiltinNumbers_( c, nm, first, count )   '' builtinargs.tiko
     dim as NodeId a0 = c.ast->ChildAt( first, 0 )
     dim as NodeId a1 = iif( count > 1, c.ast->ChildAt( first, 1 ), NODE_NONE )
     select case nm
@@ -192,7 +193,14 @@ sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
         end if
         if NeedsText_( c, sp->a ) then return
         '' 'open( "I", 1, name )', QB's.
-        if (sp->b = NODE_NONE) andalso (sp->count >= 2) then NeedsText_( c, c.ast->ChildAt( sp->first, 1 ) )
+        if (sp->b = NODE_NONE) andalso (sp->count >= 1) andalso (hasEnc = false) then
+            CheckOpenShort_( c, sp )
+            if sp->count >= 2 then NeedsText_( c, c.ast->ChildAt( sp->first, 1 ) )
+        end if
+    case cast( uint16, KW_DRAW )
+        '' 'draw 5', 'draw p, k', 'draw string ( 1, 1 ), r': fbc's 58. Bit 12 is DRAW STRING (parser/gfx.tiko).
+        dim as int32 ti = iif( (sp->extra and &h1000) <> 0, 2, 0 )
+        if sp->count > ti then NeedsText_( c, c.ast->ChildAt( sp->first, ti ) )
     end select
 end sub
 

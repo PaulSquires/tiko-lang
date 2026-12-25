@@ -1,0 +1,9 @@
+'' '#ifdef r.c' over a variable, no name or a keyword is fbc's error 3; over a type, or in a skipped block, it is none.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --dump-ir tests/pp/src/ifdef-member-bad.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: ifdef-member-bad.bas(3,8): error TKO0308: invalid expression in '#ifdef'
+'' EXPECT-OUT: ifdef-member-bad.bas(5,9): error TKO0308: invalid expression in '#ifndef'
+'' EXPECT-OUT: ifdef-member-bad.bas(7,8): error TKO0308: invalid expression in '#ifdef'
+'' EXPECT-OUT: ifdef-member-bad.bas(11,8): error TKO0308: invalid expression in '#ifdef'
+'' EXPECT-MAX-DIAG: 4

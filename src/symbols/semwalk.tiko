@@ -1303,6 +1303,18 @@ sub Walk_ _
             return
         end select
     case NCAT_TYPE
+        '' 'typeof( -r )', 'typeof( r + 1 )' OVER A RECORD are the expression's own error, fbc's 20: walked
+        '' where Check could not type it, and only there.
+        dim as NodeId tb = NODE_NONE
+        if k = N_TYPEREF then
+            if (c.ast->Flags( id ) and NF_PTR) <> 0 then
+                tb = c.ast->StmtOf( id )->a
+            elseif c.ast->StmtOf( id )->op = cast( uint16, KW_TYPEOF ) then
+                tb = Unparen3_( c, c.ast->StmtOf( id )->b )
+                if (tb <> NODE_NONE) andalso (((c.ast->Kind( tb ) <> N_UNARY) andalso (c.ast->Kind( tb ) <> N_BINARY)) orelse (c.info->TypeOf_( tb ) <> TYPE_NONE)) then tb = NODE_NONE
+            end if
+        end if
+        Walk_( c, tb, inner, innerByref, innerConst, innerWith, innerResult )
         return
     end select
 

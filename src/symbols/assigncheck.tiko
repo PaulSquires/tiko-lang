@@ -833,12 +833,42 @@ end sub
 ''
 '' A UDT ON EITHER SIDE IS NOT THIS QUESTION -- a conversion operator may exist -- and
 '' neither is a pointer: 'p = s' is a different mismatch.
+'' ...AND SO IS WHAT A 'byref as zstring' PARAMETER, VARIABLE OR RESULT NAMES: 'sub f( byref z as
+'' zstring ) : z = 5' stores one byte, and 'l = z' reads one (fbc 1.10.1 and 1.20, 2026-12-24). Its type is
+'' the bare zstring or wstring, where a 'zstring * N' has its length and stays text alone (181).
+private function ByrefChar_( byref c as Ctx, byval n as NodeId ) as boolean
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
+    if s = nullptr then return false
+    select case s->kind
+    case cast( uint8, SYM_VARIABLE ), cast( uint8, SYM_PARAMETER )
+        if c.ast->Kind( n ) <> N_IDENT then return false
+    case cast( uint8, SYM_PROC )
+        if c.ast->Kind( n ) <> N_CALL then return false
+    case else
+        return false
+    end select
+    dim as TypeId t = c.info->TypeOf_( n )
+    if t = TYPE_NONE then return false
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->Kind( t ) <> TK_BUILTIN then return false
+    return (c.types->BuiltinOf( t ) = TY_ZSTRING) orelse (c.types->BuiltinOf( t ) = TY_WSTRING)
+end function
+
 function CharAccess_ _
     ( byref c as Ctx, byval n as NodeId, byval u as TypeId ) as boolean
     if n = NODE_NONE then return false
+    n = Unparen3_( c, n )                      '' '( *zp ) = 5' as '*zp = 5'
     dim as NodeKind k = c.ast->Kind( n )
-    if (k <> N_DEREF) andalso (k <> N_INDEX) then return false
     if c.types->Kind( u ) <> TK_BUILTIN then return false
+    if (k = N_IDENT) orelse (k = N_CALL) then return ByrefChar_( c, n )
+    if (k <> N_DEREF) andalso (k <> N_INDEX) then return false
+    if k = N_DEREF then                        '' '*@z' over a 'zstring * N' is z, and no character
+        dim as TypeId pt = c.types->Unqualify( c.info->TypeOf_( c.ast->UnaryOf( n )->operand ) )
+        if (pt <> TYPE_NONE) andalso (c.types->Kind( pt ) = TK_POINTER) then
+            if Tko.Check.FixedStringElem( c.types->Unqualify( c.types->Inner( pt ) ), *c.types ) <> TYPE_NONE then return false
+        end if
+    end if
     select case c.types->BuiltinOf( u )
     case TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR
         return true
@@ -962,6 +992,7 @@ sub CheckStringNumberAssign_ _
         return
     end if
     if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
+    if MidValueBad_( c, sp->a, sp->b ) then c.diags->Report( TKO0702, PointRange( c.ast->Loc( id ) ) ) : return   '' builtinargs.tiko
     '' A PROPERTY ON THE LEFT IS A CALL, and its setter may be OVERLOADED: structs/
     '' obj_property.bas declares 'property v( byval as integer )' and 'property v( byval
     '' as zstring ptr )' side by side, so 'b1.v = "2"' picks the second one while the
@@ -1010,6 +1041,9 @@ function StrNumMismatch_ _
     '' A FIXED STRING is an array of a character builtin: look through it to the element.
     if c.types->Kind( lu ) = TK_ARRAY then lu = c.types->Unqualify( c.types->Inner( lu ) )
     if c.types->Kind( ru ) = TK_ARRAY then ru = c.types->Unqualify( c.types->Inner( ru ) )
+    '' AN ENUM IS A NUMBER HERE: 's = en' and 'en = s' are 181 too (fbc 1.10.1 and 1.20, 2026-12-24).
+    if c.types->Kind( lu ) = TK_ENUM then lu = c.types->Builtin( TY_INTEGER )
+    if c.types->Kind( ru ) = TK_ENUM then ru = c.types->Builtin( TY_INTEGER )
     if (c.types->Kind( lu ) <> TK_BUILTIN) orelse (c.types->Kind( ru ) <> TK_BUILTIN) then return false
     dim as boolean lStr = IsStringyType_( c, lu )
     dim as boolean rStr = IsStringyType_( c, ru )

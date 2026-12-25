@@ -411,7 +411,7 @@ end function
 '' refuses. 'last' is the name's last token. Measured, fbc 1.10.1 and 1.20.
 private function PpQualDefined_( byref e as PpEngine, byref toks as TokenVec, byval first as int32, byref last as int32 ) as int32
     dim as int32 at = first
-    if (at + 1 < toks.Count) andalso (Tk( toks[at] ) = TK_DOT) andalso (Tk( toks[at + 1] ) = TK_DOT) then at += 2
+    if (at + 1 < toks.Count) andalso (Tk( toks[at] ) = TK_DOT) then at += iif( Tk( toks[at + 1] ) = TK_DOT, 2, 1 )
     if (at >= toks.Count) orelse (Tk( toks[at] ) <> TK_IDENT) then return -1
     last = at
     while (last + 2 < toks.Count) andalso (Tk( toks[last + 1] ) = TK_DOT) andalso ((Tk( toks[last + 2] ) = TK_IDENT) orelse IsKeywordKind( Tk( toks[last + 2] ) ))
@@ -895,7 +895,11 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
             elseif PxPeek( x ) = TK_IDENT then
                 dim as InternId want = cast( InternId, PxTok( x ).literal )
                 PxNext( x )
-                if MacroFor( *x.e, want ) <> nullptr then
+                if (x.pos > qAt + 1) andalso (x.decided = false) andalso (DeclaredKind_( *x.e, want ) = 2) andalso (PpFlagOf_( x.e->ix.reserveAcc, cast( uint32, want ) ) = 0) then
+                    '' 'defined( .v )', 'defined( ..v )': a SHARED variable only. A local, a parameter and
+                    '' the main procedure's own are not global (fbc 1.10.1 and 1.20, 2026-12-24).
+                    r = PxNum( iif( PpQualDefined_( *x.e, *x.toks, qAt, qLast ) = 0, 0, -1 ) )
+                elseif (x.pos = qAt + 1) andalso (MacroFor( *x.e, want ) <> nullptr) then
                     r = PxNum( -1 )
                 elseif IsDefinedBuiltin_( *x.e, want ) then
                     r = PxNum( -1 )

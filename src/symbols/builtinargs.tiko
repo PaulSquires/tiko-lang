@@ -1,0 +1,334 @@
+'' builtinargs.tiko -- WHAT IS NO NUMBER, WHERE A BUILT-IN OR A SUBSCRIPT READS ONE, and the shapes
+'' beside it: CheckBuiltinNumbers_, asked by runtimetext.tiko of every call of a built-in,
+'' CheckSubscript_, by peekcheck.tiko, CheckValueMember_, SwapTextBad_, MidValueBad_ and
+'' CheckExtTextCases_. Its own unit (build/sources.txt).
+''
+'' Measured on fbc 1.10.1 and 1.20, 2026-12-24, over a string, a zstring * N, '*zp', a pointer, a record
+'' with no cast, one casting to a number, to a string and byref to a zstring:
+''
+''     left( "abc", s )   right( "abc", r )                     99; a pointer too
+''     mid( "abc", s )   space( r )   string( s, "a" )          58; a pointer is a warning
+''     instr( s, "a", "b" )   instrrev( "a", "b", s )           58
+''     bit( s, 1 )   bitset( r, 1 )   bitreset( 1, p )          20, a record with a numeric cast too
+''     allocate( s )   callocate( 4, r )                        58
+''     deallocate( s )   reallocate( r, 5 )                     58: a record wants a pointer cast
+''     deallocate( l )   deallocate( d )   deallocate( 5& )     24; a 64-bit integer and an enum pass
+''     string( 2, p )                                           24
+''     p[ s ]   s[ p ]   a( r )                                 151; '*zp' is its character's code
+''     peek( long, u )   poke long, s, 5                        24 for any record, whatever it casts to
+''
+'' Every record with a numeric cast is a number, but for BIT's three and PEEK's address. A 'byref as
+'' zstring' cast is none here, though arithmetic reads the first character through it.
+'' tiko stopped on TKO0994 for most and read an address as the number for the rest.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' The type 'arg' is judged by, or TYPE_NONE: untyped, left out, 'byval x', or 'this'.
+private function ArgType_( byref c as Ctx, byval arg as NodeId ) as TypeId
+    if arg = NODE_NONE then return TYPE_NONE
+    if c.ast->Kind( arg ) = N_ELIDED then return TYPE_NONE
+    if c.ast->Kind( arg ) = N_UNARY then
+        if cast( TokenKind, c.ast->UnaryOf( arg )->op ) = KW_BYVAL then return TYPE_NONE
+    end if
+    if IsThisBase_( c, arg ) then return TYPE_NONE
+    dim as TypeId t = c.info->TypeOf_( arg )
+    if t = TYPE_NONE then return TYPE_NONE
+    return ValueType_( c, t )
+end function
+
+private function IsFixedText_( byref c as Ctx, byval t as TypeId ) as boolean
+    return (Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE)
+end function
+
+'' A text's type below its length: TY_NONE for no text. A record is none.
+private function TextType_( byref c as Ctx, byval t as TypeId ) as BuiltinType
+    if t = TYPE_NONE then return TY_NONE
+    if IsFixedText_( c, t ) then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->Kind( t ) <> TK_BUILTIN then return TY_NONE
+    select case c.types->BuiltinOf( t )
+    case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR : return c.types->BuiltinOf( t )
+    end select
+    return TY_NONE
+end function
+
+'' Is 'arg' no number? 'ptrOk': a pointer passes. 'charOk': so does the character '*zp' names.
+private function NoNumber_ _
+    ( byref c as Ctx, byval arg as NodeId, byval ptrOk as boolean, byval charOk as boolean = false ) as boolean
+    dim as TypeId t = ArgType_( c, arg )
+    if t = TYPE_NONE then return false
+    select case c.types->Kind( t )
+    case TK_POINTER
+        return (ptrOk = false)
+    case TK_UDT
+        if CuPlain_( c, t ) = false then return false
+        return (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) = SYMBOL_NONE)
+    end select
+    dim as BuiltinType bt = TextType_( c, t )
+    if bt = TY_NONE then return false
+    if charOk andalso (IsFixedText_( c, t ) = false) then return (bt <> TY_ZSTRING) andalso (bt <> TY_WSTRING)
+    return true
+end function
+
+'' ...no pointer, where memory is given back.
+private function NoPointer_( byref c as Ctx, byval arg as NodeId ) as boolean
+    dim as TypeId t = ArgType_( c, arg )
+    if t = TYPE_NONE then return false
+    select case c.types->Kind( t )
+    case TK_UDT
+        if CuPlain_( c, t ) = false then return false
+        return (Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) = SYMBOL_NONE)
+    case TK_BUILTIN
+        select case c.types->BuiltinOf( t )
+        case TY_BOOLEAN, TY_BYTE, TY_UBYTE, TY_SHORT, TY_USHORT, TY_LONG, TY_ULONG, TY_SINGLE, TY_DOUBLE : return true
+        end select
+    end select
+    return (TextType_( c, t ) <> TY_NONE)
+end function
+
+'' ...no bits. A boolean has none either.
+private function NoBits_( byref c as Ctx, byval arg as NodeId ) as boolean
+    dim as TypeId t = ArgType_( c, arg )
+    if t = TYPE_NONE then return false
+    select case c.types->Kind( t )
+    case TK_POINTER : return true
+    case TK_UDT : return CuPlain_( c, t )
+    case TK_BUILTIN
+        if c.types->BuiltinOf( t ) = TY_BOOLEAN then return true
+    end select
+    return (TextType_( c, t ) <> TY_NONE)
+end function
+
+private sub Refuse_( byref c as Ctx, byval arg as NodeId, byval bad as boolean )
+    if bad = false then return
+    dim as SourceLoc at = c.ast->Loc( arg )
+    if Reported_( c, at, TKO0698 ) = false then c.diags->Report( TKO0698, PointRange( at ) )
+end sub
+
+'' '[any] x' of an INSTR, and what is no text there. A string slice is one.
+private sub NeedsSearchText_( byref c as Ctx, byval arg as NodeId )
+    if arg = NODE_NONE then return
+    if c.ast->Kind( arg ) = N_UNARY then
+        if cast( TokenKind, c.ast->UnaryOf( arg )->op ) = KW_ANY then arg = c.ast->UnaryOf( arg )->operand
+    end if
+    dim as TypeId t = ArgType_( c, arg )
+    if t = TYPE_NONE then return
+    if (c.types->Kind( t ) = TK_UDT) andalso (CuPlain_( c, t ) = false) then return
+    NeedsText_( c, arg )
+end sub
+
+'' A record whose only number is the first character of a 'byref as zstring' cast.
+private function CharCastOnly_( byref c as Ctx, byval arg as NodeId ) as boolean
+    dim as TypeId t = ArgType_( c, arg )
+    if t = TYPE_NONE then return false
+    if c.types->Kind( t ) <> TK_UDT then return false
+    dim as TypeId ch
+    return (Tko.Check.CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, t, ch ) <> SYMBOL_NONE)
+end function
+
+'' The built-in 'nm' over 'count' arguments from 'first'.
+sub CheckBuiltinNumbers_( byref c as Ctx, byref nm as string, byval first as uint32, byval count as int32 )
+    if count < 1 then return
+    dim as NodeId a0 = c.ast->ChildAt( first, 0 )
+    dim as NodeId a1 = iif( count > 1, c.ast->ChildAt( first, 1 ), NODE_NONE )
+    dim as NodeId a2 = iif( count > 2, c.ast->ChildAt( first, 2 ), NODE_NONE )
+    select case nm
+    case "left", "right"
+        Refuse_( c, a1, NoNumber_( c, a1, false ) )
+    case "mid"
+        Refuse_( c, a1, NoNumber_( c, a1, true ) )
+        Refuse_( c, a2, NoNumber_( c, a2, true ) )
+    case "space", "wspace", "allocate", "mki", "mkd", "mks", "mkl", "mklongint", "mkshort"
+        Refuse_( c, a0, NoNumber_( c, a0, true ) )
+    case "callocate"
+        Refuse_( c, a0, NoNumber_( c, a0, true ) )
+        Refuse_( c, a1, NoNumber_( c, a1, true ) )
+    case "string", "wstring"
+        Refuse_( c, a0, NoNumber_( c, a0, true ) )
+        dim as TypeId ft = ArgType_( c, a1 )
+        if ft <> TYPE_NONE then Refuse_( c, a1, c.types->Kind( ft ) = TK_POINTER )
+    case "deallocate"
+        Refuse_( c, a0, NoPointer_( c, a0 ) )
+    case "reallocate"
+        Refuse_( c, a0, NoPointer_( c, a0 ) )
+        Refuse_( c, a1, NoNumber_( c, a1, true ) )
+    case "peek"                                '' 'peek( long, p )'; over a record type it is a DEREF, peekcheck.tiko
+        CheckPeekAddr_( c, iif( count = 2, a1, a0 ) )
+    case "bit", "bitset", "bitreset"
+        Refuse_( c, a0, NoBits_( c, a0 ) )
+        Refuse_( c, a1, NoBits_( c, a1 ) )
+    case "instr"
+        if count = 3 then
+            Refuse_( c, a0, NoNumber_( c, a0, true ) )
+            NeedsSearchText_( c, a1 )
+            NeedsSearchText_( c, a2 )
+        else
+            NeedsSearchText_( c, a0 )
+            NeedsSearchText_( c, a1 )
+        end if
+    case "instrrev"
+        NeedsSearchText_( c, a0 )
+        NeedsSearchText_( c, a1 )
+        Refuse_( c, a2, NoNumber_( c, a2, true ) )
+    case "dylibsymbol"
+        dim as TypeId st = ArgType_( c, a1 )
+        if st = TYPE_NONE then return
+        if c.types->Kind( st ) <> TK_UDT then return
+        if (UdtTextCast_( c, st ) <> TY_NONE) orelse ExtendsText_( c, st ) then return
+        Refuse_( c, a1, NoNumber_( c, a1, true ) )
+    case "atan2"
+        '' One such operand is read as its character; of two, fbc finds no number to start from.
+        if CharCastOnly_( c, a0 ) andalso CharCastOnly_( c, a1 ) then
+            c.diags->Report( TKO0928, PointRange( c.ast->Loc( a0 ) ), nm, c.types->Name( ArgType_( c, a0 ) ) )
+        end if
+    end select
+end sub
+
+'' QB's 'open "R", 1, name [, length [, access [, lock]]]': the number, the length and the two words.
+sub CheckOpenShort_( byref c as Ctx, byval sp as StmtPayload ptr )
+    if (sp->count < 2) orelse (sp->count > 5) then
+        c.diags->Report( TKO0801, PointRange( c.ast->Loc( sp->a ) ), "open" )
+        return
+    end if
+    dim as uint32 first = sp->first
+    dim as int32 n = sp->count
+    Refuse_( c, c.ast->ChildAt( first, 0 ), NoNumber_( c, c.ast->ChildAt( first, 0 ), true ) )
+    if n > 2 then Refuse_( c, c.ast->ChildAt( first, 2 ), NoNumber_( c, c.ast->ChildAt( first, 2 ), true ) )
+    if n > 3 then NeedsSearchText_( c, c.ast->ChildAt( first, 3 ) )
+    if n > 4 then NeedsSearchText_( c, c.ast->ChildAt( first, 4 ) )
+end sub
+
+'' 'peek( T, p )', 'poke T, p, v': the address is a number or a pointer, never a record's cast.
+sub CheckPeekAddr_( byref c as Ctx, byval arg as NodeId )
+    dim as TypeId t = ArgType_( c, arg )
+    if t = TYPE_NONE then return
+    dim as boolean bad = (TextType_( c, t ) <> TY_NONE)
+    if c.types->Kind( t ) = TK_UDT then bad = true
+    Refuse_( c, arg, bad )
+end sub
+
+'' 'p[ x ]', 's[ x ]' and an array's 'a( x )'. A record's own 'operator []' takes what it declares.
+sub CheckSubscript_( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
+    dim as ListPayload ptr lp = c.ast->ListOf( id )
+    if lp->target = NODE_NONE then return
+    dim as TypeId t = c.info->TypeOf_( lp->target )
+    if t = TYPE_NONE then return
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    dim as string what
+    if k = N_INDEX then
+        if (c.types->Kind( t ) <> TK_POINTER) andalso (TextType_( c, t ) = TY_NONE) then return
+        what = "[ ]"
+    else
+        if c.types->Kind( t ) <> TK_ARRAY then return
+        if IsFixedText_( c, t ) then return
+        what = "( )"
+        if c.ast->Kind( lp->target ) = N_IDENT then what = SpellOf_( c, lp->target ) & what
+    end if
+    for i as int32 = 0 to lp->count - 1
+        dim as NodeId a = c.ast->ChildAt( lp->first, i )
+        if NoNumber_( c, a, false, true ) = false then continue for
+        c.diags->Report( TKO0928, PointRange( c.ast->Loc( a ) ), what, c.types->Name( ArgType_( c, a ) ) )
+    next
+end sub
+
+'' '( -x ).y', '( 5 ).y', '( s & "a" ).y': a value in parentheses with no members, fbc's 3. One a name
+'' is bound to is CheckMemberExists_'s.
+sub CheckValueMember_( byref c as Ctx, byval id as NodeId )
+    dim as BinaryPayload ptr mp = c.ast->BinaryOf( id )
+    if cast( TokenKind, mp->op ) <> TK_DOT then return
+    if (mp->lhs = NODE_NONE) orelse (mp->rhs = NODE_NONE) then return
+    if (c.ast->Kind( mp->lhs ) <> N_PAREN) orelse (c.ast->Kind( mp->rhs ) <> N_IDENT) then return
+    if (c.info->RefOf( id ) <> SYMBOL_NONE) orelse (c.info->RefOf( mp->rhs ) <> SYMBOL_NONE) then return
+    dim as TypeId t = ArgType_( c, mp->lhs )
+    if t = TYPE_NONE then return
+    if (c.types->Kind( t ) <> TK_BUILTIN) andalso (IsFixedText_( c, t ) = false) then return
+    dim as SourceLoc at = c.ast->Loc( mp->rhs )
+    if Reported_( c, at, TKO0972 ) then return
+    c.diags->Report( TKO0972, PointRange( at ), c.types->Name( t ), SpellOf_( c, mp->rhs ), c.types->Name( t ) )
+end sub
+
+'' 'str( zz1 )', 'wstr( ww1 )': the text of a type extending one, named.
+private function NamesOtherText_( byref c as Ctx, byval e as NodeId ) as boolean
+    e = Unparen3_( c, e )
+    if (e = NODE_NONE) orelse (c.ast->Kind( e ) <> N_CALL) then return false
+    dim as NodeId f = c.ast->ListOf( e )->target
+    if (f = NODE_NONE) orelse (c.ast->Kind( f ) <> N_IDENT) then return false
+    select case lcase( SpellOf_( c, f ) )
+    case "str", "wstr" : return true
+    end select
+    return false
+end function
+
+'' SWAP EXCHANGES THE BYTES, so a wide text and a narrow one are fbc's 20, and so is a type extending
+'' zstring beside anything narrow but 'str( )' of another: 'swap s, w', 'swap z, w', 'swap zz1, s'.
+function SwapTextBad_( byref c as Ctx, byval a as NodeId, byval b as NodeId ) as boolean
+    dim as TypeId t( 1 ) = { ArgType_( c, a ), ArgType_( c, b ) }
+    if (t( 0 ) = TYPE_NONE) orelse (t( 1 ) = TYPE_NONE) then return false
+    dim as boolean wide( 1 ), record( 1 )
+    for i as int32 = 0 to 1
+        dim as BuiltinType bt = TextType_( c, t( i ) )
+        if c.types->Kind( t( i ) ) = TK_UDT then
+            record( i ) = true
+            dim as TypeId b_ = t( i )
+            for depth as int32 = 0 to 31
+                b_ = BaseOf_( c, b_ )
+                if b_ = TYPE_NONE then return false
+                b_ = c.types->Unqualify( b_ )
+                if c.types->Kind( b_ ) <> TK_UDT then exit for
+            next
+            bt = TextType_( c, b_ )
+        end if
+        select case bt
+        case TY_STRING, TY_ZSTRING, TY_FIXSTR
+        case TY_WSTRING : wide( i ) = true
+        case else : return false
+        end select
+    next
+    if wide( 0 ) <> wide( 1 ) then return true
+    if NamesOtherText_( c, a ) orelse NamesOtherText_( c, b ) then return false
+    return (wide( 0 ) = false) andalso (record( 0 ) <> record( 1 ))
+end function
+
+'' 'mid( s, 1 ) = e', e an enum: a number, as 5 is there.
+function MidValueBad_( byref c as Ctx, byval tg as NodeId, byval v as NodeId ) as boolean
+    if (tg = NODE_NONE) orelse (c.ast->Kind( tg ) <> N_CALL) then return false
+    dim as NodeId cn = c.ast->ListOf( tg )->target
+    if (cn = NODE_NONE) orelse (c.ast->Kind( cn ) <> N_IDENT) then return false
+    if (c.info->RefOf( cn ) <> SYMBOL_NONE) orelse (lcase( SpellOf_( c, cn ) ) <> "mid") then return false
+    dim as TypeId t = ArgType_( c, v )
+    return (t <> TYPE_NONE) andalso (c.types->Kind( t ) = TK_ENUM)
+end function
+
+'' 'select case w : case 1', w of a type extending wstring or zstring: text, so a number is fbc's 24.
+sub CheckExtTextCases_( byref c as Ctx, byval sp as StmtPayload ptr )
+    dim as ListPayload ptr lp = c.ast->ListOf( sp->b )
+    for i as int32 = 0 to lp->count - 1
+        dim as NodeId cs = c.ast->ChildAt( lp->first, i )
+        if c.ast->Kind( cs ) <> N_CASE then continue for
+        dim as StmtPayload ptr csp = c.ast->StmtOf( cs )
+        for j as int32 = 0 to csp->count - 1
+            dim as NodeId v = c.ast->ChildAt( csp->first, j )
+            if v = NODE_NONE then continue for
+            dim as NodeId e( 1 ) = { v, NODE_NONE }
+            if c.ast->Kind( v ) = N_CASE_RANGE then e( 0 ) = c.ast->StmtOf( v )->a : e( 1 ) = c.ast->StmtOf( v )->b
+            for n as int32 = 0 to 1
+                dim as TypeId t = ArgType_( c, e( n ) )
+                if t = TYPE_NONE then continue for
+                dim as boolean num = (c.types->Kind( t ) = TK_ENUM)
+                if c.types->Kind( t ) = TK_BUILTIN then num = (TextType_( c, t ) = TY_NONE) andalso (c.types->BuiltinOf( t ) <> TY_VOID)
+                if num then c.diags->Report( TKO0714, PointRange( c.ast->Loc( e( n ) ) ) )
+            next
+        next
+    next
+end sub
+
+end namespace

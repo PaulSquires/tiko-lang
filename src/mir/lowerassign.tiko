@@ -483,8 +483,9 @@ private sub LowerAssign _
     '' 'pz[1] = i' IS THE SAME RULE INDEXED. The subscript form and the deref form are
     '' one thing in FreeBASIC -- 'pz[1]' is '*(pz + 1)' -- and both name a single
     '' character of the pointee.
-    dim as boolean derefShape = (c.ast->Kind( target ) = Tko.N_DEREF)
-    derefShape = derefShape orelse (c.ast->Kind( target ) = Tko.N_INDEX)
+    '' So is what a 'byref as zstring' names. In parentheses each is the same place.
+    dim as Tko.NodeKind dsk = c.ast->Kind( Unparen_( c, target ) )
+    dim as boolean derefShape = (dsk = Tko.N_DEREF) orelse (dsk = Tko.N_INDEX) orelse (dsk = Tko.N_IDENT) orelse (dsk = Tko.N_CALL)
     if derefShape then
         dim as Tko.TypeId dtt = c.types->Unqualify( c.info->TypeOf_( target ) )
         if c.types->Kind( dtt ) = Tko.TK_BUILTIN then
@@ -531,6 +532,7 @@ private sub LowerAssign _
                     return
                 end if
             end if
+            if IsBooleanType( c, nvt ) then nv = BoolNumber_( c, nv )     '' 'true' is -1: 255
             nv = CoerceTy( c, nv, elemTy, nvt)
             if nv.kind = cast( uint8, MV_NONE ) then
                 SkipHere( c )

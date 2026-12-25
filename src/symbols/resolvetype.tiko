@@ -762,7 +762,7 @@ function ResolveTypeRefAt_ _
         '' A more complicated operand was discarded by the parser and stays unresolved
         '' here, which is what it was before.
         if sp->rawName <> 0 then
-            dim as Tko.SymbolId tsid2 = TypeofNamed_( c, id, c.syms->Lookup( scope_, sp->rawName ), sp->rawName, scope_ )   '' twomeanings.tiko
+            dim as Tko.SymbolId tsid2 = TypeofNamed_( c, id, OperandSym_( c, sp->rawName, scope_ ), sp->rawName, scope_ )   '' typeofmember.tiko, twomeanings.tiko
             '' RECORDED ON THE TYPEREF, because Check may have to ask again. A
             '' 'var' has no type yet HERE, and Check's repair pass cannot repeat the
             '' lookup: an expression node inside a procedure has no recorded scope
@@ -997,6 +997,7 @@ function ResolveTypeRefAt_ _
                 if sid = Tko.SYMBOL_NONE then sid = c.syms->LookupLocalTyped( sc, rkey, true )
                 if sid = Tko.SYMBOL_NONE then sid = c.syms->LookupInNamespaceTyped( sc, rkey, true )
                 if sid = Tko.SYMBOL_NONE then sid = ArityFamilyIn_( c, sc, sp->name, sp->count, true )
+                if (sid = Tko.SYMBOL_NONE) andalso (id = c.typeofOpnd) then sid = InheritedOperand_( c, sc, rkey )
             end if
         end if
         '' NEVER FOR A QUALIFIED NAME. 'type Q as NS.Foo' with no NS.Foo fell back to the

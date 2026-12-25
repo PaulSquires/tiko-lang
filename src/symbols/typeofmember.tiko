@@ -87,6 +87,35 @@ function WithDotOperand_( byref c as Ctx, byval tr as Tko.NodeId ) as boolean
     return (mark <> 0) andalso (c.names->Spelling( mark ) = ".")
 end function
 
+'' 'typeof( D.x )' WITH x IN THE BASE: the member 'nm' of the type 'sc' opens, up its base chain, or
+'' SYMBOL_NONE. A name in D itself is found before this is asked. Measured on fbc 1.10.1 and 1.20,
+'' 2026-12-24: two levels up, a method, an array field (its element) and a field D declares again.
+function InheritedOperand_( byref c as Ctx, byval sc as Tko.ScopeId, byval nm as Tko.InternId ) as Tko.SymbolId
+    dim as Tko.InternId baseNm = c.names->Fold( c.names->GetString( "base" ) )
+    if nm = baseNm then return Tko.SYMBOL_NONE
+    for depth as int32 = 0 to 31
+        dim as Tko.Symbol ptr b = c.syms->SymbolAt( c.syms->LookupLocal( sc, baseNm ) )
+        if (b = nullptr) orelse (b->kind <> cast( uint8, Tko.SYM_FIELD )) orelse (b->type_ = Tko.TYPE_NONE) then exit for
+        dim as Tko.TypeId bt = c.types->Unqualify( b->type_ )
+        if c.types->Kind( bt ) <> Tko.TK_UDT then exit for
+        dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.syms->LookupLocalTyped( cast( Tko.ScopeId, c.types->DeclScopeOf( bt ) ), c.types->NameOf( bt ), true ) )
+        if (s = nullptr) orelse (s->inner = Tko.SCOPE_NONE) orelse (s->inner = sc) then exit for
+        sc = s->inner
+        dim as Tko.SymbolId f = c.syms->LookupLocal( sc, nm )
+        if f <> Tko.SYMBOL_NONE then return f
+    next
+    return Tko.SYMBOL_NONE
+end function
+
+'' The symbol of a bare 'typeof( x )': in a method, the base's x hides the module's.
+function OperandSym_( byref c as Ctx, byval nm as Tko.InternId, byval scope_ as Tko.ScopeId ) as Tko.SymbolId
+    dim as Tko.SymbolId sid = c.syms->Lookup( scope_, nm ), inh
+    if (sid = Tko.SYMBOL_NONE) orelse SymbolIsOuterName_( c, sid ) then
+        if InheritedMember_( c, scope_, nm, inh ) then return inh
+    end if
+    return sid
+end function
+
 '' 'tr', the operand's TYPEREF, as the member access it spells -- or NODE_NONE when its
 '' qualifier names no value, and the name is an unknown type's. The TREE GROWS here, so the
 '' caller refetches every payload pointer it holds.
