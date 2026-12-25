@@ -958,7 +958,7 @@ function tkort_UStrFsCopyFile alias "fb_UStrFsCopyFile" _
 
 	dim as zstring ptr sp = any, dp = any
 	dim as struct_stat st = any, dst = any
-	dim as uint8 buf( 0 to COPY_CHUNK_ - 1 ) = any
+	dim as uint8 ptr buf = any
 	dim as int32 sfd = any, dfd = any, flags = any, r = FB_FS_OK
 	dim as mode_t mode_ = any
 	dim as integer n = any, w = any, k = any
@@ -1016,20 +1016,24 @@ function tkort_UStrFsCopyFile alias "fb_UStrFsCopyFile" _
 		return r
 	end if
 
-	do
-		n = u_read( sfd, @buf(0), COPY_CHUNK_ )
+	'' On the heap: a thread's stack may be no bigger than the chunk (musl's default is 128 KB).
+	buf = malloc( COPY_CHUNK_ )
+	if( buf = nullptr ) then r = FB_FS_UNKNOWN
+
+	while( buf <> nullptr )
+		n = u_read( sfd, buf, COPY_CHUNK_ )
 
 		if( n < 0 ) then
-			if( errno = EINTR ) then continue do
+			if( errno = EINTR ) then continue while
 			r = tkrt_FsMapOsError( )
-			exit do
+			exit while
 		end if
 
-		if( n = 0 ) then exit do
+		if( n = 0 ) then exit while
 
 		w = 0
 		while( w < n )
-			k = u_write( dfd, @buf(w), cast( uinteger, n - w ) )
+			k = u_write( dfd, buf + w, cast( uinteger, n - w ) )
 			if( k < 0 ) then
 				if( errno = EINTR ) then continue while
 				r = tkrt_FsMapOsError( )
@@ -1038,8 +1042,9 @@ function tkort_UStrFsCopyFile alias "fb_UStrFsCopyFile" _
 			w += k
 		wend
 
-		if( r <> FB_FS_OK ) then exit do
-	loop
+		if( r <> FB_FS_OK ) then exit while
+	wend
+	free( buf )
 
 	u_close( sfd )
 	if( (u_close( dfd ) <> 0) andalso (r = FB_FS_OK) ) then r = tkrt_FsMapOsError( )

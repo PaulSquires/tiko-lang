@@ -230,20 +230,24 @@ end function
 
 '' Reads the stream from its current position to its end into h.
 public function HashStream( byref h as Hasher, byref s as fs.Stream ) as fs.FsResultI64
-    dim as ubyte buf( 0 to 65535 )
+    '' on the heap: a thread's stack may be no bigger than the buffer
+    dim as ubyte ptr buf = callocate( 65536, 1 )
+    if( buf = nullptr ) then return fs.FsFail( of longint )( fs.FS_NO_SPACE, "HashStream", "" )
     dim as longint total = 0
     do
-        dim as fs.FsResultI64 r = s.Read( @buf( 0 ), 65536 )
+        dim as fs.FsResultI64 r = s.Read( buf, 65536 )
         if( r.IsOk( ) = FALSE ) then
+            deallocate( buf )
             return r
         end if
         dim as longint got = r.Value( )
         if( got = 0 ) then
             exit do
         end if
-        h.Update( @buf( 0 ), got )
+        h.Update( buf, got )
         total += got
     loop
+    deallocate( buf )
     return Ok( of longint, fs.FsError )( total )
 end function
 
