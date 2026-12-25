@@ -44,6 +44,8 @@ QB-like data files and BMP files are converted to an FB-compatible image format 
 
 *Note: When you use `BLoad` to load a BMP file into an image buffer, the original dimensions of the image are not changed. If you want the image buffer to have the same dimensions as the BMP file, you have to find out the dimensions beforehand, and create an image of the right size yourself. See the example below for an example of how to do this.*
 
+A file in one of the non-BMP formats is loaded into an image made with [`ImageCreate`](Imagecreate) only if it fits: a block longer than the image, or one whose image header describes a larger image than there is room for, is an illegal function call and leaves the image's header as it was. Other memory given as `dest` is not checked; it must be large enough for the file.
+
 ## Return Value
 
 Returns zero (`0`) if successful, or a non-zero error code to indicate a failure. *[(throws a runtime error)](Error-Handling)*

@@ -93,13 +93,17 @@ private sub DrawLine##suffix( _
     if (y1 > ymax) andalso (y2 > ymax) then exit sub
 
     '' Gradient is taken from the UNCLIPPED endpoints.
-    dim as long dx = x2 - x1
-    dim as long dy = y2 - y1
+    ''
+    '' THE RUNNING VALUES ARE 64 BITS. gfxlib2's are 32, and with an endpoint a few
+    '' million pixels away they wrap: the clipped line then starts beside the surface
+    '' and PutPixel, which has no check of its own, writes there.
+    dim as longint dx = cast( longint, x2 ) - x1
+    dim as longint dy = cast( longint, y2 ) - y1
 
     x2 = LineMid( xmin, x2, xmax )
     y2 = LineMid( ymin, y2, ymax )
 
-    dim as long x, y, d, ax, ay, skip
+    dim as longint x, y, d, ax, ay, skip
 
     if dx = 0 then
         '' ---- vertical ----
@@ -203,6 +207,8 @@ private sub DrawLine##suffix( _
             bit_ = &h8000 shr (rot and &hF)
             dim as long fromy = y
             while (x <> x2) andalso (y <> y2)
+                '' Once outside, a line does not come back.
+                if (x < xmin) orelse (x > xmax) orelse (y < ymin) orelse (y > ymax) then exit while
                 if (style and bit_) <> 0 then PutPixel##suffix( s, x, y, col )
                 bit_ = LineRorW( bit_, 1 )
                 if d >= 0 then
@@ -231,6 +237,8 @@ private sub DrawLine##suffix( _
             bit_ = &h8000 shr (rot and &hF)
             dim as long fromy = y
             while (x <> x2) andalso (y <> y2)
+                '' Once outside, a line does not come back.
+                if (x < xmin) orelse (x > xmax) orelse (y < ymin) orelse (y > ymax) then exit while
                 if (style and bit_) <> 0 then PutPixel##suffix( s, x, y, col )
                 bit_ = LineRorW( bit_, 1 )
                 if d <= 0 then
