@@ -510,9 +510,15 @@ private sub LowerAssign _
             end if
             if c.types->Kind( nvb ) = Tko.TK_ENUM then nvIsNum = true
         end if
-        if nvIsNum then
+        dim as boolean nvUdt = (nvIsNum = false) andalso NumberOnlyUdt_( c, value )   '' 'r = u', u casting to a double
+        if nvIsNum orelse nvUdt then
             dim as MirValue nda = LowerAddr( c, target )
-            dim as MirValue nv = LowerExpr( c, value )
+            dim as MirValue nv
+            if nvUdt then
+                if UserCastToNum_( c, value, nv ) then nvt = NumSrcType_( c, value )
+            else
+                nv = LowerExpr( c, value )
+            end if
             if (nda.kind = cast( uint8, MV_NONE )) orelse _
                (nv.kind = cast( uint8, MV_NONE )) then
                 SkipHere( c )

@@ -10,16 +10,7 @@ private function IsDefinedBuiltin_( byref e as PpEngine, byval id as InternId ) 
     dim as int32 ix = cast( int32, e.names->Fold( id ) )
     if ix < e.topDeclared.Count then if e.topDeclared[ix] = 2 then return false
     dim as string s = Text.LowerAscii( e.names->Spelling( id ) )
-    select case s
-    case "__function__", "__function_nq__", "__fb_query_symbol__" : return true
-    case "allocate", "callocate", "reallocate", "deallocate", "assert", "assertwarn", "object", "offsetof", _
-         "left", "right", "space", "wspace", "hex", "oct", "bin", "whex", "woct", "wbin", _
-         "val", "valint", "vallng", "valuint", "valulng", "bit", "bitset", "bitreset", "rgb", "rgba", _
-         "dir", "run", "chain", "system", "stop", "reset", "clear", "wait", "out", "getkey", "setdate", "settime", _
-         "bload", "bsave", "pcopy", "pmap", "pointcoord", "screenlist", "dylibload", "dylibsymbol", "dylibfree", _
-         "fb_memcopy", "fb_memmove", "fb_memcopyclear"
-        return true                            '' tiko's own names, in no table of the preprocessor's
-    end select
+    if BuiltinWord_( s ) then return true      '' cmdwords.tiko
     if len( e.cfg->preludeProcs ) = 0 then return false
     return (instr( e.cfg->preludeProcs, "|" & s & "|" ) > 0)
 end function
@@ -90,6 +81,12 @@ private function IsMemberHere_( byref e as PpEngine, byval id as InternId ) as b
     next
     return false
 end function
+
+sub PpWithDepth( byval stream as any ptr, byval n as int32 )
+    if stream = nullptr then return
+    dim as PpStream ptr st = cast( PpStream ptr, stream )
+    if st->engine <> nullptr then cast( PpEngine ptr, st->engine )->withDepth = n
+end sub
 
 sub PpProcEnter( byref st as PpStream )
     if st.engine = nullptr then return

@@ -434,10 +434,23 @@ declare sub CheckRuntimeText_( byref c as Ctx, byref nm as string, byval first a
 declare sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
 declare function NeedsText_( byref c as Ctx, byval arg as NodeId ) as boolean
 declare function CuPlain_ ( byref c as Ctx, byval t as TypeId ) as boolean   '' castuse.tiko
-declare sub CheckBuiltinNumbers_( byref c as Ctx, byref nm as string, byval first as uint32, byval count as int32 )   '' builtinargs.tiko, and the next seven
+declare sub CheckBuiltinNumbers_( byref c as Ctx, byref nm as string, byval first as uint32, byval count as int32 )   '' builtinargs.tiko, and the next nine
+declare function NoWidth_( byref c as Ctx, byval arg as NodeId ) as boolean
 declare sub CheckOpenShort_( byref c as Ctx, byval sp as StmtPayload ptr )
 declare sub CheckPeekAddr_( byref c as Ctx, byval arg as NodeId )
 declare function CharTarget_( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as boolean
+declare function CharRead_( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as boolean   '' charudt.tiko, and the next seven
+declare function TextUdtBad_( byref c as Ctx, byval op as TokenKind, byval n as NodeId, byval t as TypeId, byval num as boolean, byval txt as boolean ) as boolean
+declare function CharTextOperandBad_( byref c as Ctx, byval bp as BinaryPayload ptr, byval lt as TypeId, byval rt as TypeId ) as boolean
+declare function ExprIsConstStr_ ( byref c as Ctx, byval id as NodeId ) as boolean   '' latesweeps4.tiko
+declare function ExprIsConstNum_ ( byref c as Ctx, byval id as NodeId ) as boolean
+declare sub CheckCastAwayUnary_( byref c as Ctx, byval id as NodeId )
+declare function OperandClass_( byref c as Ctx, byval t as TypeId ) as int32   '' proccheck.tiko
+declare function CastAwayChar_( byref c as Ctx, byval n as NodeId ) as boolean
+declare function FloatIntoChar_( byref c as Ctx, byval at as NodeId, byval udt as TypeId ) as boolean
+declare sub CheckAddrOperand_( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
+declare sub CheckTypeofAddr_( byref c as Ctx, byval n as NodeId, byval depth as int32 )
+declare sub JudgeListValue_( byref c as Ctx, byval v as NodeId, byval t as TypeId )   '' initwarn.tiko
 declare function CharCompound_( byref c as Ctx, byval op as TokenKind, byval a as NodeId, byval at as TypeId, byval b as NodeId, byval bt as TypeId ) as boolean
 declare sub NeedsNumber_( byref c as Ctx, byval arg as NodeId, byval ptrOk as boolean, byval charOk as boolean )
 declare sub CheckBounds_( byref c as Ctx, byval id as NodeId, byval k as NodeKind )

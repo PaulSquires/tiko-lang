@@ -114,7 +114,7 @@ private function UdtOperandBinaryType_ _
         '' '+' BESIDE A STRING TAKES THE STRING CAST: measured, '"<" + n + ">"' over a type casting to
         '' long, double and string calls the string one -- the numeric pick left it untyped and
         '' PRINT dropped it.
-        dim as Tko.TypeId oth = c.types->Unqualify( iif( side = 0, rt, lt ) )
+        dim as Tko.TypeId oth = StrFlavourOf_( *c.types, c.types->Unqualify( iif( side = 0, rt, lt ) ) )   '' a 'zstring * N' too
         dim as Tko.TypeId sc = Tko.TYPE_NONE
         if ((op = Tko.TK_PLUS) orelse IsComparison_( op )) andalso (c.types->Kind( oth ) = Tko.TK_BUILTIN) then   '' ...and a COMPARISON with one: 'x = "B"' (virtual.bas)
             if IsStringy_( c.types->BuiltinOf( oth ) ) then sc = UdtStringCastType_( c, st )
@@ -349,7 +349,7 @@ private function ExprIntrinsicType_ _
 
     dim as Tko.TypeId a0 = Tko.TYPE_NONE
     if cp->count > 0 then
-        a0 = TypeOf_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ) )
+        a0 = AliasMathArg( *c.ast, *c.syms, *c.types, *c.info, nm, cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ), TypeOf_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ) ) )
     end if
     dim as Tko.BuiltinType ab = Tko.TY_NONE
     '' A CONCATENATION WITH A USTRING TERM IS A USTRING ARGUMENT, though '&' itself types
@@ -650,11 +650,10 @@ private function ExprIntrinsicType_ _
     '' and the lowering has emitted the libc call since it was written: 'dim as double
     '' r = atan2( d, d )' is typed by its DESTINATION and lowered, while
     '' 'print atan2( d, d )' declined for want of a type. It takes TWO arguments, so
-    '' it cannot share the row above, whose callers assume one.
+    '' it cannot share the row above, whose callers assume one: BOTH decide, 'atan2( f, 1 )' is DOUBLE.
     case "atan2"
-        if isPtr then return Tko.TYPE_NONE
-        if isNum = false then return Tko.TYPE_NONE
-        if ab = Tko.TY_SINGLE then return c.types->Builtin( Tko.TY_SINGLE )
+        if isPtr orelse (isNum = false) then return Tko.TYPE_NONE
+        if (ab = Tko.TY_SINGLE) andalso (cp->count = 2) andalso Atan2Single( *c.syms, *c.types, *c.names, TypeOf_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 1 ) ) ) ) then return c.types->Builtin( Tko.TY_SINGLE )
         return c.types->Builtin( Tko.TY_DOUBLE )
 
     '' The argument's PROMOTED type, measured for all four ('frac' too, though it is 0 over an

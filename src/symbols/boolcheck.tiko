@@ -54,6 +54,9 @@ function ScalarCompareBad_ ( byref c as Ctx, byval bp as BinaryPayload ptr, byva
     end select
     if StrNumMismatch_( c, lt, rt, bp->lhs, bp->rhs ) then return true
     dim as TypeKind lk = c.types->Kind( lt ), rk = c.types->Kind( rt )
+    '' '*zp = e' compares the character's code with the enum's (fbc 1.10.1 and 1.20, 2026-12-25).
+    if (lk = TK_ENUM) andalso CharRead_( c, bp->rhs, rt ) then return false
+    if (rk = TK_ENUM) andalso CharRead_( c, bp->lhs, lt ) then return false
     if (lk = TK_POINTER) orelse (lk = TK_ENUM) then return BcIsString_( c, rt )
     if (rk = TK_POINTER) orelse (rk = TK_ENUM) then return BcIsString_( c, lt )
     return false

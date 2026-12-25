@@ -207,7 +207,7 @@ private sub CheckMathIntrinsic_ _
     dim as int32 want = iif( nm = "atan2", 2, 1 )
     if lp->count <> want then return
     for i as int32 = 0 to want - 1
-        dim as TypeId at = c.info->TypeOf_( c.ast->ChildAt( lp->first, i ) )
+        dim as TypeId at = Tko.Check.AliasMathArg( *c.ast, *c.syms, *c.types, *c.info, nm, c.ast->ChildAt( lp->first, i ), c.info->TypeOf_( c.ast->ChildAt( lp->first, i ) ) )
         if at <> TYPE_NONE then if CharAccess_( c, c.ast->ChildAt( lp->first, i ), ValueType_( c, at ) ) then continue for   '' one character's code
         if MathArgIsNumber_( c, c.info->RefOf( lp->target ), c.info->ScopeOf( id ), nm, at ) = false then
             c.diags->Report( TKO0928, PointRange( c.ast->Loc( id ) ), nm, c.types->Name( c.types->Unqualify( at ) ) )
@@ -227,7 +227,7 @@ private sub CheckChrText_ ( byref c as Ctx, byval lp as ListPayload ptr )
         dim as NodeId a = cast( NodeId, c.ast->ChildSlot( lp->first + i ) )
         dim as TypeId t = ValueType_( c, c.info->TypeOf_( a ) )
         if t = TYPE_NONE then continue for
-        dim as boolean text_ = (Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE)
+        dim as boolean text_ = (Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE) orelse ((lp->count > 1) andalso CuPlain_( c, t ))   '' 'chr( 65, u )' is 58, whatever u casts to
         if c.types->Kind( t ) = TK_BUILTIN then text_ = IsStringyType_( c, t )
         if text_ then c.diags->Report( TKO0698, PointRange( c.ast->Loc( a ) ) ) : return
     next
@@ -307,10 +307,11 @@ end sub
 '' 'operator cast' yielding exactly that type, TKO0890 otherwise. The same test the conversion
 '' intrinsics' UDT arm makes below; a tuple, a generic instance and a derived type are not judged.
 private sub CheckUdtExactCast_ _
-    ( byref c as Ctx, byval id as NodeId, byval arg as NodeId, byval want as BuiltinType, byref nm as string )
+    ( byref c as Ctx, byval id as NodeId, byval arg as NodeId, byval want as BuiltinType, byref nm as string, byval enumT as TypeId = TYPE_NONE )
 
-    if (c.info->RefOf( id ) <> SYMBOL_NONE) then return
-    dim as TypeId at = c.info->TypeOf_( arg )
+    '' In a type with an 'operator cast' the word names that operator, and is the built-in still.
+    if (nm <> "cast") andalso (c.info->RefOf( id ) <> SYMBOL_NONE) then return
+    dim as TypeId at = ThisValueType_( c, arg, c.info->TypeOf_( arg ) )   '' 'cast( long, this )'
     if at = TYPE_NONE then return
     at = c.types->Unqualify( at )
     if c.types->Kind( at ) = TK_REFERENCE then at = c.types->Unqualify( c.types->Inner( at ) )
@@ -336,6 +337,7 @@ private sub CheckUdtExactCast_ _
         dim as TypeId rt = c.types->Unqualify( cs->type_ )
         if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
         if (c.types->Kind( rt ) = TK_BUILTIN) andalso (c.types->BuiltinOf( rt ) = want) then return
+        if (enumT <> TYPE_NONE) andalso (rt = enumT) then return
         cs = c.syms->SymbolAt( cs->nextOverload )
     next
     c.diags->Report( TKO0890, PointRange( c.ast->Loc( id ) ), nm, c.types->Name( at ) )
@@ -409,6 +411,7 @@ sub CheckConvIntrinsic_ ( byref c as Ctx, byval id as NodeId )
         if ct <> TYPE_NONE then
             ct = c.types->Unqualify( ct )
             if c.types->Kind( ct ) = TK_BUILTIN then want = c.types->BuiltinOf( ct )
+            if c.types->Kind( ct ) = TK_ENUM then CheckUdtExactCast_( c, id, cast( NodeId, c.ast->ChildSlot( lp->first + 1 ) ), TY_NONE, nm, ct ) : return
         end if
         if want = TY_NONE then return
         CheckUdtExactCast_( c, id, cast( NodeId, c.ast->ChildSlot( lp->first + 1 ) ), want, nm )

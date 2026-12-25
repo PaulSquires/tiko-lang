@@ -1045,7 +1045,7 @@ sub CheckConstDeclTypes_( byref c as Ctx )
         if c.types->Kind( c.types->Unqualify( dt ) ) = TK_UDT then continue for
         if c.types->Kind( c.types->Unqualify( vt ) ) = TK_UDT then continue for
         if IsStringyType_( c, dt ) = IsStringyType_( c, vt ) then continue for
-        if PointerCharRef_( c, ip->b ) orelse CharAccess_( c, ip->b, ValueType_( c, vt ) ) then continue for   '' a 'byref as zstring' too
+        if (PointerCharRef_( c, ip->b ) andalso (CastAwayChar_( c, ip->b ) = false)) orelse CharAccess_( c, ip->b, ValueType_( c, vt ) ) then continue for   '' a 'byref as zstring' too
         if Tko.Check.AliasAsChar( *c.ast, *c.syms, *c.types, *c.info, ip->b ) <> TYPE_NONE then continue for
         c.diags->Report( TKO0653, PointRange( c.ast->Loc( item ) ), _
                          c.names->Spelling( s->name ) )

@@ -67,6 +67,7 @@ function JudgeStrCast_ _
         case TY_ZSTRING, TY_WSTRING
             if TupleLike_( c, udt ) orelse (instr( c.names->Spelling( c.types->NameOf( udt ) ), "<" ) > 0) then return false
             if BaseOf_( c, udt ) <> TYPE_NONE then return false
+            if byAssign andalso FloatIntoChar_( c, at, udt ) then return true   '' 'r = d' stores the character: charudt.tiko
             dim as Symbol ptr zs = StructorOf_( c, udt, "cast" )
             if (byAssign = false) andalso (zs <> nullptr) then
                 if zs->nextOverload <> SYMBOL_NONE then return false

@@ -1248,10 +1248,11 @@ sub Walk_ _
     if k = N_VAR_ITEM then CheckMatchItem_( c, id )   '' semmatch.tiko
     if k = N_WITH then CheckWithSubject_( c, id )
     if (k = N_DEREF) orelse (k = N_ADDROF) then CheckDerefAddrOperand_( c, id, k )
+    if k = N_CALL then CheckAddrOperand_( c, id, k )   '' 'varptr( 5 )': charudt.tiko
     if k = N_DEREF then CheckProcPtrDeref_( c, id )
     if k = N_INDEX then CheckIndexNeedsPointer_( c, id )
     if k = N_NEW then CheckNewString_( c, id )
-    if k = N_UNARY then CheckNotPointer_( c, id ) : CheckUdtUnary_( c, id )
+    if k = N_UNARY then CheckNotPointer_( c, id ) : CheckUdtUnary_( c, id ) : CheckCastAwayUnary_( c, id )
     if k = N_AMBIGUOUS then CheckProcPtrCompound_( c, id ) : CheckUdtCompound_( c, id ) : CheckPtrCompound_( c, id ) : CheckStrCompound_( c, id )
     CheckCastOperand_( c, id, k )
 
@@ -1311,6 +1312,7 @@ sub Walk_ _
                 tb = c.ast->StmtOf( id )->a
             elseif c.ast->StmtOf( id )->op = cast( uint16, KW_TYPEOF ) then
                 tb = Unparen3_( c, c.ast->StmtOf( id )->b )
+                CheckTypeofAddr_( c, tb, 0 )   '' charudt.tiko
                 if (tb <> NODE_NONE) andalso (((c.ast->Kind( tb ) <> N_UNARY) andalso (c.ast->Kind( tb ) <> N_BINARY)) orelse (c.info->TypeOf_( tb ) <> TYPE_NONE)) then tb = NODE_NONE
             end if
         end if

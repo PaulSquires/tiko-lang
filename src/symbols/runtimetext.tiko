@@ -74,6 +74,7 @@ private function ArgClassOf_( byref c as Ctx, byval arg as NodeId ) as ArgClass
     if t = TYPE_NONE then return iif( (c.ast->Kind( arg ) = N_BINARY) andalso ((c.ast->Flags( arg ) and NF_FOLDED_EQ) <> 0), AC_NUMBER, AC_UNKNOWN )
     t = c.types->Unqualify( t )
     if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE then return AC_TEXT
     select case c.types->Kind( t )
     case TK_ENUM : return AC_NUMBER
     case TK_POINTER : return AC_POINTER
@@ -114,8 +115,10 @@ private function DirOutBad_( byref c as Ctx, byval arg as NodeId ) as boolean
         if ns = nullptr then return true
         dim as TypeId nt = ValueType_( c, ns->type_ )
         if c.types->Kind( nt ) <> TK_BUILTIN then return true
+        '' ...but one casting to a character pointer too: fbc cannot choose, 98.
         select case c.types->BuiltinOf( nt )
-        case TY_LONG, TY_ULONG, TY_INTEGER, TY_UINTEGER, TY_LONGINT, TY_ULONGINT : return false
+        case TY_LONG, TY_ULONG, TY_INTEGER, TY_UINTEGER, TY_LONGINT, TY_ULONGINT
+            return (Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, ValueType_( c, c.info->TypeOf_( arg ) ), TYPE_NONE ) <> SYMBOL_NONE)
         end select
         return true
     case AC_POINTER, AC_NUMBER
@@ -137,13 +140,27 @@ private function DirOutBad_( byref c as Ctx, byval arg as NodeId ) as boolean
     return false
 end function
 
+'' 'dir( "a", 16, x )': x is written, so it is a variable as wide as a LONG or an INTEGER, or a record
+'' casting to one, or a pointer to one; a text and a 'byval' are none.
+private function DirThirdBad_( byref c as Ctx, byval arg as NodeId ) as boolean
+    if arg = NODE_NONE then return false
+    if c.ast->Kind( arg ) = N_UNARY then if cast( TokenKind, c.ast->UnaryOf( arg )->op ) = KW_BYVAL then return true
+    if ArgClassOf_( c, arg ) = AC_TEXT then return true
+    return DirOutBad_( c, arg )
+end function
+
 '' NAME takes a pointer to the name too, which goes to the C library as it is.
 private function NameBad_( byref c as Ctx, byval arg as NodeId ) as boolean
     select case ArgClassOf_( c, arg )
     case AC_NUMBER : return RefuseText_( c, arg )
+    case AC_TEXT        '' ...and a record that casts to a text, not to that pointer, is fbc's 58
+        dim as TypeId tt = ValueType_( c, c.info->TypeOf_( arg ) )
+        if (c.types->Kind( tt ) <> TK_UDT) orelse ExtendsText_( c, tt ) then return false
+        if Tko.Check.PtrCastFit( *c.ast, *c.syms, *c.types, *c.names, tt, c.types->Pointer_( c.types->Builtin( TY_ZSTRING ) ) ) = 0 then return false
+        return RefuseText_( c, arg )
     case AC_RECORD
         dim as TypeId t = ValueType_( c, c.info->TypeOf_( arg ) )
-        if Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) <> SYMBOL_NONE then return false
+        if Tko.Check.PtrCastFit( *c.ast, *c.syms, *c.types, *c.names, t, c.types->Pointer_( c.types->Builtin( TY_ZSTRING ) ) ) = 0 then return false
         return RefuseText_( c, arg )
     end select
     return false
@@ -169,10 +186,16 @@ sub CheckRuntimeText_( byref c as Ctx, byref nm as string, byval first as uint32
         end select
     case "dir"
         if count = 1 then
-            if DirOutBad_( c, a0 ) then RefuseText_( c, a0 )
+            '' 'dir( byval n )': 98, the pattern or the place for the attributes.
+            dim as boolean byv = false
+            if c.ast->Kind( a0 ) = N_UNARY then if cast( TokenKind, c.ast->UnaryOf( a0 )->op ) = KW_BYVAL then byv = (OperandClass_( c, ValueType_( c, c.info->TypeOf_( c.ast->UnaryOf( a0 )->operand ) ) ) = 1)
+            if byv orelse DirOutBad_( c, a0 ) then RefuseText_( c, a0 )
         else
+            '' 'dir( , 16 )': the attribute is read, and nothing for it to go with.
+            if c.ast->Kind( a0 ) = N_ELIDED then RefuseText_( c, a1 ) : return
             NeedsText_( c, a0 )
-            NeedsNumber_( c, a1, false, false )
+            if NoWidth_( c, a1 ) then RefuseText_( c, a1 )
+            if count > 2 then if DirThirdBad_( c, c.ast->ChildAt( first, 2 ) ) then RefuseText_( c, c.ast->ChildAt( first, 2 ) )
         end if
     case "trim", "ltrim", "rtrim"
         if a1 = NODE_NONE then return
@@ -188,6 +211,13 @@ sub CheckIntrinsicText_( byref c as Ctx, byval id as NodeId )
     case cast( uint16, KW_COLOR )
         for i as int32 = 0 to sp->count - 1 : NeedsNumber_( c, c.ast->ChildAt( sp->first, i ), false, false ) : next
         NeedsNumber_( c, sp->a, false, false ) : NeedsNumber_( c, sp->b, false, false )
+    case cast( uint16, KW_WIDTH )           '' a device's name, or numbers: a record giving neither is 58, a pointer 24
+        for i as int32 = 0 to sp->count - 1
+            dim as NodeId w = c.ast->ChildAt( sp->first, i )
+            dim as TypeId wt = ValueType_( c, c.info->TypeOf_( w ) )
+            if wt = TYPE_NONE then continue for
+            if (c.types->Kind( wt ) = TK_POINTER) orelse CuPlain_( c, wt ) then NeedsNumber_( c, w, false, false )
+        next
     case cast( uint16, KW_ERROR )
         if sp->count = 1 then NeedsNumber_( c, c.ast->ChildAt( sp->first, 0 ), false, false )
     case cast( uint16, KW_INPUT ), cast( uint16, KW_WINPUT )

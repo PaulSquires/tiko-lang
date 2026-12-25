@@ -946,10 +946,9 @@ private sub CheckCastStringSize_ ( byref c as Ctx, byval id as NodeId )
         c.ast->ListOf( id )
     if lp->target = NODE_NONE then return
     if c.ast->Kind( lp->target ) <> N_IDENT then return
-    if c.info->RefOf( lp->target ) <> SYMBOL_NONE then return
     dim as string cn = lcase( c.names->Spelling( _
         c.ast->IdentOf( lp->target )->name ) )
-    if (cn <> "cast") andalso (cn <> "cptr") then return
+    if (cn <> "cast") andalso ((cn <> "cptr") orelse (c.info->RefOf( lp->target ) <> SYMBOL_NONE)) then return
     if lp->count < 1 then return
     dim as NodeId tref = cast( NodeId, c.ast->ChildSlot( lp->first ) )
     if tref = NODE_NONE then return

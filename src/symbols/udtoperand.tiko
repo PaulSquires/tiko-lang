@@ -156,6 +156,13 @@ private function UoArith_ ( byval op as TokenKind ) as boolean
     return false
 end function
 
+private function UoCompare_ ( byval op as TokenKind ) as boolean
+    select case op
+    case TK_EQ, TK_NE, TK_LT, TK_GT, TK_LE, TK_GE : return true
+    end select
+    return false
+end function
+
 private function UoBinaryBad_ ( byval op as TokenKind, byval l as int32, byval r as int32 ) as boolean
     dim as boolean lU = ((l and UO_UDT) <> 0), rU = ((r and UO_UDT) <> 0)
     dim as boolean lP = (l = UO_PTR), rP = (r = UO_PTR)
@@ -222,7 +229,12 @@ sub CheckCastOperand_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind 
         dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
         dim as TokenKind op = cast( TokenKind, bp->op )
         dim as TypeId lt = UoType_( c, bp->lhs ), rt = UoType_( c, bp->rhs )
-        if UoBinaryBad_( op, UoKinds_( c, lt ), UoKinds_( c, rt ) ) orelse UoOtherEnum_( c, lt, rt ) orelse UoOtherEnum_( c, rt, lt ) then
+        dim as int32 lk = UoKinds_( c, lt ), rk = UoKinds_( c, rt )
+        '' ONE CHARACTER BESIDE A RECORD IS A NUMBER, where no text is what they share.
+        dim as boolean textOp = (op = TK_PLUS) orelse (op = TK_AMP) orelse UoCompare_( op )
+        if (lk = UO_STR) andalso ((rk and UO_UDT) <> 0) andalso ((textOp andalso ((rk and UO_STR) <> 0)) = false) then if CharRead_( c, bp->lhs, lt ) then lk = UO_CHAR
+        if (rk = UO_STR) andalso ((lk and UO_UDT) <> 0) andalso ((textOp andalso ((lk and UO_STR) <> 0)) = false) then if CharRead_( c, bp->rhs, rt ) then rk = UO_CHAR
+        if UoBinaryBad_( op, lk, rk ) orelse UoOtherEnum_( c, lt, rt ) orelse UoOtherEnum_( c, rt, lt ) then
             Report0820_( c, id, lcase( TokenKindText( op ) ) )
         end if
     case N_UNARY

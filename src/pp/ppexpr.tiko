@@ -406,6 +406,21 @@ private function PxSizeQuery_( byref x as PpExprState, byval ask as int32 ) as P
     return r
 end function
 
+'' 'defined( .K )', '#ifdef ..K' (cmdwords.tiko's GlobalKeyword_).
+'' 1 or 0, or -1 for a name this does not answer.
+private function DottedDefined_( byref e as PpEngine, byval t as Token ) as int32
+    if IsKeywordKind( Tk( t ) ) then return iif( GlobalKeyword_( Text.LowerAscii( TokenKindText( Tk( t ) ) ) ), 1, 0 )
+    if Tk( t ) <> TK_IDENT then return -1
+    dim as InternId id = cast( InternId, t.literal )
+    select case Text.LowerAscii( e.names->Spelling( id ) )
+    case "__function__", "__function_nq__", "__fb_argc__", "__fb_argv__" : return 0
+    case "nullptr", "slice" : if IsDeclaredVisible_( e, id ) = false then return 0
+    end select
+    dim as PpMacro ptr m = MacroFor( e, id )
+    if m = nullptr then return iif( (IsDeclaredVisible_( e, id ) = false) andalso IsDefinedBuiltin_( e, id ), 1, -1 )
+    return iif( m->isFunc orelse (m->builtin = PPB_SELF), 1, -1 )
+end function
+
 '' 'defined( N.x )', '#ifdef N.x' and '#ifdef ..x': 1 when the namespace, type or enum N declares x, 0 when it does
 '' not, -1 when the tokens at 'first' name nothing of the kind -- 'r.x' over a variable, which fbc
 '' refuses. 'last' is the name's last token. Measured, fbc 1.10.1 and 1.20.
@@ -886,7 +901,14 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
             '' after its procedure ends, a TYPE's FIELD is never visible, and a
             '' declaration BELOW the directive is not visible either.
             dim as PpValue r = PxNum( 0 )
-            if (PxPeek( x ) = TK_IDENT) andalso (x.pos + 1 < x.toks->Count) andalso (Tk( (*x.toks)[x.pos + 1] ) = TK_DOT) then
+            '' '.x' inside a WITH is its subject's, no name: fbc's error 7.
+            if (x.pos = qAt + 1) andalso (x.e->withDepth > 0) then x.bad = true : return r
+            dim as int32 dk = -1
+            if x.pos > qAt then dk = DottedDefined_( *x.e, PxTok( x ) )
+            if dk >= 0 then
+                PxNext( x )
+                r = PxNum( iif( dk = 1, -1, 0 ) )
+            elseif (PxPeek( x ) = TK_IDENT) andalso (x.pos + 1 < x.toks->Count) andalso (Tk( (*x.toks)[x.pos + 1] ) = TK_DOT) then
                 '' 'defined( NS.nv )', 'defined( T.fld )'.
                 dim as int32 q = PpQualDefined_( *x.e, *x.toks, qAt, qLast )
                 if q < 0 then x.bad = true : return r

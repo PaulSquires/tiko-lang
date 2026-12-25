@@ -131,8 +131,19 @@ sub CheckUdtPrintUsing_ ( byref c as Ctx, byval id as NodeId )
     for i as int32 = 0 to sp->count - 1
         dim as NodeId it = c.ast->ChildAt( sp->first, i )
         if c.ast->Kind( it ) = N_PRINT_SEP then continue for
-        dim as TypeId at = c.info->TypeOf_( it )
+        dim as TypeId at = ThisValueType_( c, it, c.info->TypeOf_( it ) )
         if at = TYPE_NONE then continue for
+        '' A POINTER is no value to format, nor a record with no number: fbc's 24 and 58. One casting 'byref
+        '' as zstring' fbc prints as a text under '&' and as rubbish under '#'.
+        dim as TypeId au = ValueType_( c, at )
+        dim as boolean none = (c.types->Kind( au ) = TK_POINTER) andalso (IsThisBase_( c, it ) = false)
+        if CuPlain_( c, au ) andalso (ExtendsText_( c, au ) = false) then
+            none = (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, au, TYPE_NONE ) = SYMBOL_NONE) orelse CastsOnlyToEnum_( c, au )
+        end if
+        if none then
+            c.diags->Report( TKO0938, PointRange( c.ast->Loc( it ) ), "print using", c.types->Name( c.types->Unqualify( at ) ) )
+            return
+        end if
         dim as BuiltinType k = UdtTextCast_( c, at )
         dim as boolean textOnly = (k = TY_STRING) orelse (k = TY_USTRING)
         if textOnly then textOnly = (UdtHasNumericCast_( c, at ) = false)

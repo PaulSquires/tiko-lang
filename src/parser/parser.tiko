@@ -676,7 +676,7 @@ private function ParseWith( byref p as Tko.ParserState ) as Tko.NodeId
     Advance( p )
     dim as Tko.StmtPayload sp
     sp.a = Expression( p )
-    p.withDepth += 1 : sp.b = Block( p ) : p.withDepth -= 1
+    p.withDepth += 1 : Tko.PpWithDepth( p.stream, p.withDepth ) : sp.b = Block( p ) : p.withDepth -= 1 : Tko.PpWithDepth( p.stream, p.withDepth )
     ExpectEnd( p, Tko.KW_WITH )
     return MakeStmt( p, Tko.N_WITH, t.loc, sp )
 end function

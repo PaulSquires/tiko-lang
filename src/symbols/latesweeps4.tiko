@@ -57,12 +57,10 @@ private function ExprIsWide_ ( byref c as Ctx, byval id as NodeId ) as boolean
     return ExprHasStrKind_( c, id, true )
 end function
 
-declare function ExprIsConstStr_ ( byref c as Ctx, byval id as NodeId ) as boolean
-
 '' IS THIS A NUMERIC CONSTANT, as fbc's folder sees one? A literal, a named constant that is
 '' not a string, 'true', and unary and binary arithmetic over them -- and 'asc' or 'len' of
 '' a constant string, which fbc folds to a number: 'asc( "a" ) & ""' is a folded literal.
-private function ExprIsConstNum_ ( byref c as Ctx, byval id as NodeId ) as boolean
+function ExprIsConstNum_ ( byref c as Ctx, byval id as NodeId ) as boolean
     id = Unparen3_( c, id )
     if id = NODE_NONE then return false
     select case c.ast->Kind( id )
@@ -294,6 +292,9 @@ function CheckCastPtrPair_ _
         dim as InternId tnm = c.names->Fold( c.names->GetString( "this" ) )
         if c.ast->IdentOf( op )->name = tnm then
             if c.types->Kind( ot ) = TK_POINTER then ot = c.types->Unqualify( c.types->Inner( ot ) )
+            if (c.types->Kind( tgt ) = TK_POINTER) andalso PlainUdtOperand_( c, ot ) then   '' ...and to a pointer by a cast to one alone
+                if Tko.Check.PtrCastPick( *c.syms, *c.types, *c.names, ot, tgt ) = SYMBOL_NONE then c.diags->Report( TKO0804, PointRange( c.ast->Loc( id ) ), cn, DescribeNonPtr_( c, ot ) ) : return true
+            end if
         end if
     end if
     dim as boolean tgtPtr = (c.types->Kind( tgt ) = TK_POINTER)

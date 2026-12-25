@@ -938,6 +938,9 @@ function LowerExprIn_ _
         if cmpStr then
             if (lChT <> Tko.TYPE_NONE) andalso NumericTerm_( c, bp->rhs ) then cmpStr = false
             if (rChT <> Tko.TYPE_NONE) andalso NumericTerm_( c, bp->lhs ) then cmpStr = false
+            '' ...and an object whose casts give a number and no text: '*zp = u'.
+            if (lChT <> Tko.TYPE_NONE) andalso NumberOnlyUdt_( c, bp->rhs ) then cmpStr = false
+            if (rChT <> Tko.TYPE_NONE) andalso NumberOnlyUdt_( c, bp->lhs ) then cmpStr = false
             if ((lChT <> Tko.TYPE_NONE) orelse (rChT <> Tko.TYPE_NONE)) andalso (IsCmpTk_( tk ) = false) andalso (mt <> MT_AGG) andalso (mt <> MT_VOID) andalso (mt <> MT_PTR) then cmpStr = false
         end if
         if cmpStr then

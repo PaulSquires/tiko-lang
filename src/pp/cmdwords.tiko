@@ -71,4 +71,88 @@ sub SplitCmdlineWords_( byref s as string, byref outv as StrVec )
     wend
 end sub
 
+'' The inverse of Stringised_: the VALUE of a text that is ONE string literal.
+''
+'' What was here read the first quote and the last quote and took what lay between, so
+'' a literal carrying a DOUBLED quote came back with the doubling still in it. That is
+'' not a decline -- it is a WRONG STRING, silently:
+''
+''     __FB_UNQUOTE__( "dim s as string = ""freebasic""" )
+''
+'' relexed to 'dim s as string = "" freebasic ""' and tiko-lang initialised s to the
+'' EMPTY string, where fbc prints 'freebasic'. Measured, both.
+''
+'' A '$' or '!' prefix belongs to the literal and is not part of its value. Escapes are
+'' NOT processed: in -lang fb a plain literal does not have them, and a '!' one is left
+'' to whatever relexes the result -- returning ok=false for it would decline where the
+'' old code at least produced the text.
+''
+'' ok is false when the text is not exactly one literal (adjacent literals, a trailing
+'' token, a lone quote inside), and the caller keeps its previous, cruder strip.
+function Unstringised_( byref t as string, byref ok as boolean ) as string
+    ok = false
+    dim as string src = trim( t )
+    dim as int32 i = 0
+    if len( src ) = 0 then return ""
+    if (src[0] = 36) orelse (src[0] = 33) then i = 1   '' '$' or '!'
+    if i >= len( src ) then return ""
+    if src[i] <> 34 then return ""
+    i += 1
+    dim as string r = ""
+    do while i < len( src )
+        if src[i] <> 34 then
+            r += chr( src[i] )
+            i += 1
+            continue do
+        end if
+        '' A quote: doubled it is one quote of the value, alone it closes the literal
+        '' and anything after it means this was never a single literal.
+        dim as boolean doubled = (i + 1 < len( src )) andalso (src[i + 1] = 34)
+        if doubled then
+            r += chr( 34 )
+            i += 2
+            continue do
+        end if
+        if i <> len( src ) - 1 then return ""
+        ok = true
+        return r
+    loop
+    return ""
+end function
+
+'' 'defined( .K )', '#ifdef ..K': fbc looks K up among the global names and not in its table of
+'' keywords, so a word that is only syntax or a type is not there -- '.abs', '.if', '.long' -- while a
+'' built-in procedure or statement is: '.sin', '.print', '.len'. TRUE, FALSE and any macro taking
+'' arguments, 'lobyte' among them, are too; a plain '#define' is not. All 247 keywords, fbc 1.10.1 and
+'' 1.20, 2026-12-25; PEEK, POKE and SWAP are 1.20's (1.10.1: not defined).
+function GlobalKeyword_( byref w as string ) as boolean
+    return (instr( " " & _
+        "__fastcall __thiscall abs abstract alias and andalso any as asm base boolean byref byte " & _
+        "byval call case cast cbool cbyte cdbl cdecl cint class clng clngint common const constructor " & _
+        "continue cptr cshort csign csng cubyte cuint culng culngint cunsg cushort cva_arg cva_copy " & _
+        "cva_end cva_start declare delete destructor dim do double else elseif end endif enum eqv " & _
+        "exit export extends extern fix for frac function goto if iif imp implements import int " & _
+        "integer is let lib long longint loop mod namespace new next not operator or orelse overload " & _
+        "pascal pointer private procptr property protected ptr public rem return scope select sgn " & _
+        "shared shl short shr single static stdcall step string sub then to type typeof ubyte " & _
+        "uinteger ulong ulongint union unsigned until ushort using ustring va_first var virtual wend " & _
+        "while with wstring xor zstring ", _
+        " " & w & " " ) = 0)
+end function
+
+'' tiko's own built-in names, in no table of the preprocessor's, and fbc's three for variable arguments.
+function BuiltinWord_( byref s as string ) as boolean
+    select case s
+    case "__function__", "__function_nq__", "__fb_query_symbol__", "va_arg", "va_next", "cva_list" : return true
+    case "allocate", "callocate", "reallocate", "deallocate", "assert", "assertwarn", "object", "offsetof", _
+         "left", "right", "space", "wspace", "hex", "oct", "bin", "whex", "woct", "wbin", _
+         "val", "valint", "vallng", "valuint", "valulng", "bit", "bitset", "bitreset", "rgb", "rgba", _
+         "dir", "run", "chain", "system", "stop", "reset", "clear", "wait", "out", "getkey", "setdate", "settime", _
+         "bload", "bsave", "pcopy", "pmap", "pointcoord", "screenlist", "dylibload", "dylibsymbol", "dylibfree", _
+         "fb_memcopy", "fb_memmove", "fb_memcopyclear"
+        return true
+    end select
+    return false
+end function
+
 end namespace

@@ -1,0 +1,29 @@
+'' ONE CHARACTER -- '*zp', 'zp[ 1 ]', a 'byref as zstring' -- BESIDE AN ENUM OR A RECORD: its code against a number, TKO0820 before;
+'' against a record giving a text too, that text for '=', '<' and '+' and the number for the rest. A float is stored in it (TKO0738).
+'' 'atan2( f, 1 )' is a DOUBLE, and the maths family reads a 'byref as zstring'. '@cast( ubyte, b )' is @b. Output is fbc's, 1.10.1 and 1.20 alike.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/char-record.bas -o tests/codegen/charrecord.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/charrecord.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: -1 0-1-1-1
+'' EXPECT-RUN-OUT: 0-1-1-1 0-1-1
+'' EXPECT-RUN-OUT: -1-1-1-1
+'' EXPECT-RUN-OUT: 130-63 1 32 0 260
+'' EXPECT-RUN-OUT: -1 0-1-1 130 132 130
+'' EXPECT-RUN-OUT: -1-1 0-1-1 0-1 0-1
+'' EXPECT-RUN-OUT: 132 130 130-63 1 ABCC ABCABC
+'' EXPECT-RUN-OUT: -1-1 0-1-1 0-1 0-1
+'' EXPECT-RUN-OUT: 132 130 130-63 1 ABCC ABCABC
+'' EXPECT-RUN-OUT: DBC
+'' EXPECT-RUN-OUT: DDC
+'' EXPECT-RUN-OUT: DDC
+'' EXPECT-RUN-OUT: ABD
+'' EXPECT-RUN-OUT: BBC
+'' EXPECT-RUN-OUT: x
+'' EXPECT-RUN-OUT: 121 abc
+'' EXPECT-RUN-OUT: 8 4 8 8 4
+'' EXPECT-RUN-OUT: 4 8 4 4
+'' EXPECT-RUN-OUT: 7 49 1 49 49
+'' EXPECT-RUN-OUT: 255 -1 ab

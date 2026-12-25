@@ -468,10 +468,21 @@ private function LineNameDefined_( byref e as PpEngine, byref word as string ) a
         if Emitting( e ) then Report( e, TKO0308, t.loc, word )
         return false
     end if
-    if more andalso isGlobal andalso IsKeywordKind( Tk( nx ) ) then return true
+    if more andalso isGlobal andalso (Tk( nx ) <> TK_DOT) then
+        if (e.withDepth > 0) andalso ((Tk( nx ) = TK_IDENT) orelse IsKeywordKind( Tk( nx ) )) then   '' the WITH's own: error 3
+            if Emitting( e ) then Report( e, TKO0308, t.loc, word )
+            return false
+        end if
+        dim as int32 dk = DottedDefined_( e, nx )
+        if dk >= 0 then return (dk = 1)
+    end if
     if more andalso (isGlobal orelse ((Tk( t ) = TK_IDENT) andalso (Tk( nx ) = TK_DOT))) then
         dim as TokenVec rest
         CollectLine( e, rest )
+        if isGlobal andalso (Tk( nx ) = TK_DOT) andalso (rest.Count > 2) then
+            dim as int32 dg = DottedDefined_( e, rest[2] )
+            if dg >= 0 then return (dg = 1)
+        end if
         dim as int32 last = 0
         dim as int32 q = PpQualDefined_( e, rest, 0, last )
         '' '#ifdef r.c' over a variable, a macro or no name at all: error 3 as well.
@@ -484,7 +495,7 @@ private function LineNameDefined_( byref e as PpEngine, byref word as string ) a
         if q = 1 then return true
         if q = 0 then return false
         '' '#ifdef ..loc' is the function; a macro is in no namespace, and no.
-        if isGlobal then return (rest.Count > 2) andalso IsKeywordKind( Tk( rest[2] ) )
+        if isGlobal then return false
     end if
     if Tk( t ) = TK_IDENT then
         dim as InternId wantId = cast( InternId, t.literal )

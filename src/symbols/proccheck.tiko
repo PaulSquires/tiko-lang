@@ -840,7 +840,7 @@ end function
 '' result, 'any', an untyped one), 1 a number, boolean, enum or pointer, 2 a string --
 '' a fixed-length one being an ARRAY of a string builtin. Two strings are judged only off
 '' '+' and '&': 'wstring + ustring' is a concatenation BinaryResult does not type.
-private function OperandClass_( byref c as Ctx, byval t as TypeId ) as int32
+function OperandClass_( byref c as Ctx, byval t as TypeId ) as int32
     dim as TypeId t0 = t
     select case c.types->Kind( t )
     case TK_POINTER, TK_ENUM : return 1
@@ -1046,10 +1046,7 @@ sub CheckDerefAddrOperand_ ( byref c as Ctx, byval id as NodeId, byval k as Node
     dim as NodeId opnd = up->operand
     if opnd = NODE_NONE then return
     if k = N_ADDROF then
-        select case c.ast->Kind( opnd )
-        case N_INT_LIT, N_FLOAT_LIT
-            c.diags->Report( TKO0951, PointRange( c.ast->Loc( id ) ) )
-        end select
+        CheckAddrOperand_( c, id, k )   '' charudt.tiko
         return
     end if
     '' '*p.i' over a pointer p is TKO0630's, on the '.', and not reported twice.
@@ -1189,7 +1186,8 @@ end function
 ''                               each side needs a number or a BYREF z/wstring cast; 'string'
 ''                               and 'ustring' do not count ('s = s' is 20, 'w = w' is -1)
 ''   one UDT against a string: '+' and the comparisons
-''                               the UDT needs a string cast ('m + "x"' is 20)
+''                               the UDT needs a string cast ('m + "x"' is 20); a character is a number
+''                               too, and '- * /' take nothing else (charudt.tiko)
 ''
 '' tiko took whichever cast it found, or failed to lower. A tuple, a generic instance and a type
 '' extending a builtin are not judged here.
@@ -1241,6 +1239,7 @@ private sub UdtCastOperands_ ( byref c as Ctx, byval id as NodeId, byval bp as B
     if c.types->Kind( lt ) = TK_REFERENCE then lt = c.types->Unqualify( c.types->Inner( lt ) )
     if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
     dim as boolean lU = PlainUdtOperand_( c, lt ), rU = PlainUdtOperand_( c, rt )
+    if CharTextOperandBad_( c, bp, lt, rt ) then Report0820_( c, id, lcase( TokenKindText( cast( TokenKind, bp->op ) ) ) ) : return   '' charudt.tiko
     if (lU orelse rU) = false then return
     dim as boolean lN, lS, lC, rN, rS, rC
     if lU then UdtCastKinds_( c, lt, lN, lS, lC )
@@ -1262,8 +1261,8 @@ private sub UdtCastOperands_ ( byref c as Ctx, byval id as NodeId, byval bp as B
         end select
         if lU andalso rU then
             bad = ((lN orelse lC) = false) orelse ((rN orelse rC) = false)
-        elseif (op <> TK_MINUS) andalso (op <> TK_STAR) andalso (op <> TK_SLASH) then
-            if OperandClass_( c, iif( lU, rt, lt ) ) = 2 then bad = iif( lU, lS, rS ) = false
+        elseif OperandClass_( c, iif( lU, rt, lt ) ) = 2 then
+            bad = TextUdtBad_( c, op, iif( lU, bp->rhs, bp->lhs ), iif( lU, rt, lt ), iif( lU, lN, rN ), iif( lU, lS, rS ) )   '' charudt.tiko
         end if
         '' A UDT AGAINST A NUMBER takes a number from its casts -- a numeric one or a character
         '' reference. Strings or pointers alone are fbc's 20: tiko tried a concatenation and ICEd.

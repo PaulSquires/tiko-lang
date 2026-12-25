@@ -71,13 +71,32 @@ sub SlotWarn_ ( byref c as Ctx, byval v as NodeId, byval t as TypeId, byval judg
     end select
 end sub
 
+'' A RECORD in an array's list, '{ u, this }', that no cast of its own turns into the element: fbc's 24, as
+'' in 'dim k as long = u' (1.10.1 and 1.20, 2026-12-25). It stopped on TKO0994.
+sub JudgeListValue_( byref c as Ctx, byval v as NodeId, byval t as TypeId )
+    if (v = NODE_NONE) orelse (t = TYPE_NONE) orelse c.inGenText then return
+    dim as TypeId vt = ValueType_( c, ThisValueType_( c, v, c.info->TypeOf_( v ) ) ), et = ValueType_( c, t )
+    if (vt = TYPE_NONE) orelse (et = TYPE_NONE) then return
+    if (CuPlain_( c, vt ) = false) orelse ExtendsText_( c, vt ) then return
+    select case c.types->Kind( et )
+    case TK_BUILTIN, TK_ENUM, TK_POINTER
+    case TK_ARRAY : if Tko.Check.FixedStringElem( et, *c.types ) = TYPE_NONE then return
+    case else : return
+    end select
+    if Reported_( c, c.ast->Loc( v ), TKO0738 ) then return
+    dim as boolean none = (StructorOf_( c, vt, "cast" ) = nullptr)
+    if c.types->Kind( et ) = TK_ENUM then none = (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, vt, et ) = SYMBOL_NONE)
+    if none then c.diags->Report( TKO0738, PointRange( c.ast->Loc( v ) ) ) : return
+    JudgeConversion_( c, v, t, vt, c.types->Kind( et ) = TK_ARRAY )
+end sub
+
 '' Every value of an array's '{ ... }', rows and all, for the element type 't'.
 sub ListSlotWarns_ ( byref c as Ctx, byval lst as NodeId, byval t as TypeId )
     if c.ast->Kind( lst ) <> N_INITIALIZER then return
     dim as ListPayload ptr lp = c.ast->ListOf( lst )
     for i as int32 = 0 to lp->count - 1
         dim as NodeId v = cast( NodeId, c.ast->ChildSlot( lp->first + i ) )
-        if c.ast->Kind( v ) = N_INITIALIZER then ListSlotWarns_( c, v, t ) else SlotWarn_( c, v, t )
+        if c.ast->Kind( v ) = N_INITIALIZER then ListSlotWarns_( c, v, t ) else SlotWarn_( c, v, t ) : JudgeListValue_( c, v, t )
     next
 end sub
 

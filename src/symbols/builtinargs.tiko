@@ -17,6 +17,7 @@
 ''     deallocate( s )   reallocate( r, 5 )                     58: a record wants a pointer cast
 ''     deallocate( l )   deallocate( d )   deallocate( 5& )     24; a 64-bit integer and an enum pass
 ''     string( 2, p )                                           24
+''     varptr( 5 )   varptr( @z )                               24 (charudt.tiko)
 ''     p[ s ]   s[ p ]   a( r )                                 151; '*zp' is its character's code
 ''     peek( long, u )   poke long, s, 5                        24 for any record, whatever it casts to
 ''
@@ -74,12 +75,26 @@ private function NoNumber_ _
         return (ptrOk = false)
     case TK_UDT
         if CuPlain_( c, t ) = false then return false
-        return (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) = SYMBOL_NONE)
+        '' A cast to an enum is no number: 'left( "abc", ue )', 'space( ue )', 'p[ ue ]'.
+        return (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) = SYMBOL_NONE) orelse CastsOnlyToEnum_( c, t )
     end select
     dim as BuiltinType bt = TextType_( c, t )
     if bt = TY_NONE then return false
+    if CastAwayChar_( c, arg ) then return true              '' 's[ *cast( zstring ptr, @z ) ]': charudt.tiko
     if charOk andalso (IsFixedText_( c, t ) = false) then return (bt <> TY_ZSTRING) andalso (bt <> TY_WSTRING)
     return true
+end function
+
+'' The digits of a HEX, the attribute of a DIR: a record's cast to a 'long' or an enum is fbc's 99, and one
+'' to any other number is read ('hex( 255, u )' over all thirteen types, 1.10.1 and 1.20, 2026-12-25).
+function NoWidth_( byref c as Ctx, byval arg as NodeId ) as boolean
+    if NoNumber_( c, arg, false ) then return true
+    dim as TypeId t = ArgType_( c, arg )
+    if CuPlain_( c, t ) = false then return false
+    dim as Symbol ptr s = c.syms->SymbolAt( Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, TYPE_NONE ) )
+    if s = nullptr then return false
+    dim as TypeId rt = ValueType_( c, s->type_ )
+    return (c.types->Kind( rt ) = TK_BUILTIN) andalso (c.types->BuiltinOf( rt ) = TY_LONG)
 end function
 
 '' One character, '*zp' or 'zp[ i ]'.
@@ -161,6 +176,7 @@ sub CheckBounds_( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
         dim as NodeId n = c.ast->ChildAt( np->first, np->count - 1 )
         dim as TypeId t = ArgType_( c, n )
         dim as boolean bad = NoNumber_( c, n, false, true )
+        if CuPlain_( c, t ) then bad = bad orelse NoBitNumber_( c, n )   '' 'new long[ u ]' over a cast to boolean
         if (t <> TYPE_NONE) andalso (c.types->Kind( t ) = TK_BUILTIN) then
             select case c.types->BuiltinOf( t )
             case TY_SINGLE, TY_DOUBLE : bad = true
@@ -257,7 +273,7 @@ sub CheckBuiltinNumbers_( byref c as Ctx, byref nm as string, byval first as uin
             Refuse_( c, a, (c.types->Kind( t ) = TK_POINTER) orelse (c.types->Kind( t ) = TK_UDT) )
         next
     case "asc", "hex", "oct", "bin", "whex", "woct", "wbin"
-        Refuse_( c, a1, NoNumber_( c, a1, nm = "asc" ) )
+        Refuse_( c, a1, iif( nm = "asc", NoNumber_( c, a1, true ), NoWidth_( c, a1 ) ) )
     case "cvi", "cvl", "cvs", "cvd", "cvshort", "cvlongint"
         dim as TypeId vt = ArgType_( c, a0 )
         if vt = TYPE_NONE then return

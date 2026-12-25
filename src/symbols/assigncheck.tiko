@@ -872,6 +872,7 @@ function CharAccess_ _
     if c.types->Kind( u ) <> TK_BUILTIN then return false
     if (k = N_IDENT) orelse (k = N_CALL) then return ByrefChar_( c, n )
     if (k <> N_DEREF) andalso (k <> N_INDEX) then return false
+    if CastAwayChar_( c, n ) then return false   '' charudt.tiko
     if k = N_DEREF then                        '' '*@z' over a 'zstring * N' is z, and no character
         dim as TypeId pt = c.types->Unqualify( c.info->TypeOf_( c.ast->UnaryOf( n )->operand ) )
         if (pt <> TYPE_NONE) andalso (c.types->Kind( pt ) = TK_POINTER) then

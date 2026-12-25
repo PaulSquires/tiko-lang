@@ -72,6 +72,16 @@ function CharType_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.TypeId
     return Tko.TYPE_NONE
 end function
 
+'' An object whose casts give a number and no text: a character beside it is compared as one.
+function NumberOnlyUdt_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( t ) = Tko.TK_POINTER then t = InitSourceType_( c, e )      '' 'this'
+    if (t = Tko.TYPE_NONE) orelse (c.types->Kind( t ) <> Tko.TK_UDT) then return false
+    if Tko.Check.UdtHasTextCast( *c.ast, *c.syms, *c.types, *c.names, t ) then return false
+    return (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, Tko.TYPE_NONE ) <> Tko.SYMBOL_NONE)
+end function
+
 '' The address of 'e', or of a temporary holding it.
 function AddrOrTemp_( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
     dim as MirValue a

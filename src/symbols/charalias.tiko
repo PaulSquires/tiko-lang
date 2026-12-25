@@ -41,14 +41,59 @@ function AliasAsChar _
     return t
 end function
 
-'' Is 't' a number, where a character beside it is one too?
-private function NumberBeside_( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval t as Tko.TypeId ) as boolean
+'' Does 'udt' cast to a text, a 'byref as zstring' one included? A 'zstring ptr' is an address here,
+'' where UdtHasStrCast counts it.
+function UdtHasTextCast( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval udt as Tko.TypeId ) as boolean
+    if UdtHasStrCast( syms, types, names, udt ) = false then return false
+    dim as Tko.TypeId u = types.Unqualify( udt )
+    if types.Kind( u ) = Tko.TK_REFERENCE then u = types.Unqualify( types.Inner( u ) )
+    dim as Tko.Symbol ptr cs = syms.SymbolAt( StructorNamed( syms, types, names, u, "cast" ) )
+    for guard as int32 = 0 to 255
+        if cs = nullptr then return false
+        dim as Tko.TypeId rt = types.Unqualify( cs->type_ )
+        if types.Kind( rt ) = Tko.TK_REFERENCE then rt = types.Unqualify( types.Inner( rt ) )
+        if types.Kind( rt ) = Tko.TK_POINTER then
+            dim as Tko.NodeId pn = cast( Tko.NodeId, cs->payload )
+            dim as boolean byRes = false
+            if pn <> Tko.NODE_NONE then
+                if ast.Kind( pn ) = Tko.N_PROC then byRes = ((ast.StmtOf( pn )->extra and Tko.PF_BYREF_RESULT) <> 0) orelse ((ast.Flags( pn ) and Tko.NF_BYREF) <> 0)
+            end if
+            if byRes then rt = types.Unqualify( types.Inner( rt ) )
+        end if
+        if FixedStringElem( rt, types ) <> Tko.TYPE_NONE then return true
+        if types.Kind( rt ) = Tko.TK_BUILTIN then
+            select case types.BuiltinOf( rt )
+            case Tko.TY_STRING, Tko.TY_ZSTRING, Tko.TY_WSTRING, Tko.TY_USTRING, Tko.TY_FIXSTR, Tko.TY_FIXUSTR : return true
+            end select
+        end if
+        cs = syms.SymbolAt( cs->nextOverload )
+    next
+    return false
+end function
+
+'' 'sin( r )', 'abs( r )': the maths family reads the character.
+function AliasMathArg( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, byref nm as string, byval n as Tko.NodeId, byval t as Tko.TypeId ) as Tko.TypeId
+    if t = Tko.TYPE_NONE then return t
+    if types.Kind( types.Unqualify( t ) ) <> Tko.TK_ARRAY then return t
+    if instr( " sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac ", " " & nm & " " ) = 0 then return t
+    dim as Tko.TypeId a = AliasAsChar( ast, syms, types, info, n )
+    return iif( a <> Tko.TYPE_NONE, a, t )
+end function
+
+'' Is 't' a number, where a character beside it is one too? Beside an object giving a text as well, only
+'' where the operator takes no text: 'r * u' is the number's, 'r = u' and 'r + u' the text's.
+private function NumberBeside_( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval op as Tko.TokenKind, byval t as Tko.TypeId ) as boolean
     if t = Tko.TYPE_NONE then return false
     t = types.Unqualify( t )
     if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
     if types.Kind( t ) = Tko.TK_ENUM then return true
     if types.Kind( t ) = Tko.TK_UDT then                              '' an object giving a number and no text
-        return (NumericCastPick( syms, types, names, t, Tko.TYPE_NONE ) <> Tko.SYMBOL_NONE) andalso (UdtHasStrCast( syms, types, names, t ) = false)
+        if NumericCastPick( syms, types, names, t, Tko.TYPE_NONE ) = Tko.SYMBOL_NONE then return false
+        select case op
+        case Tko.TK_PLUS, Tko.TK_EQ, Tko.TK_NE, Tko.TK_LT, Tko.TK_GT, Tko.TK_LE, Tko.TK_GE
+            return (UdtHasTextCast( ast, syms, types, names, t ) = false)
+        end select
+        return true
     end if
     if types.Kind( t ) <> Tko.TK_BUILTIN then return false
     select case types.BuiltinOf( t )
@@ -66,9 +111,24 @@ function AliasOperandType _
       byval n as Tko.NodeId, byval t as Tko.TypeId, byval other as Tko.TypeId ) as Tko.TypeId
     if (t = Tko.TYPE_NONE) orelse (op = Tko.TK_AMP) then return t
     if types.Kind( types.Unqualify( t ) ) <> Tko.TK_ARRAY then return t
-    if NumberBeside_( syms, types, names, other ) = false then return t
+    if NumberBeside_( ast, syms, types, names, op, other ) = false then return t
     dim as Tko.TypeId a = AliasAsChar( ast, syms, types, info, n )
     return iif( a <> Tko.TYPE_NONE, a, t )
+end function
+
+'' 'atan2( f, x )', f a single: is x one too? Then so is the result, and a double otherwise (fbc 1.10.1 and
+'' 1.20, 2026-12-25). tiko went by f alone.
+function Atan2Single( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval t as Tko.TypeId ) as boolean
+    if t = Tko.TYPE_NONE then return false
+    t = types.Unqualify( t )
+    if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    if types.Kind( t ) = Tko.TK_UDT then
+        dim as Tko.Symbol ptr s = syms.SymbolAt( NumericCastPick( syms, types, names, t, Tko.TYPE_NONE ) )
+        if s = nullptr then return false
+        t = types.Unqualify( s->type_ )
+        if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    end if
+    return (types.Kind( t ) = Tko.TK_BUILTIN) andalso (types.BuiltinOf( t ) = Tko.TY_SINGLE)
 end function
 
 end namespace
