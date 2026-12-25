@@ -130,6 +130,7 @@ public type CodeView
     ' ---- caret and scrolling
     declare function Position( ) as longint
     declare sub SetPosition( byval p as longint )         ' moves the caret and shows it
+    declare sub CaretToPoint( byval x as long, byval y as long )  ' a right click: the caret there, unless in a selection
     declare function CaretLine( ) as long                 ' 1-based, as the status bar shows it
     declare function CaretColumn( ) as long               ' 1-based
     declare function SelectionLength( ) as longint        ' bytes; 0 = no selection
@@ -372,6 +373,18 @@ function CodeView.SelectionLength( ) as longint
     if w = 0 then return 0
     return tkCodeEdit_Send( w, SCI_GETSELECTIONEND ) - tkCodeEdit_Send( w, SCI_GETSELECTIONSTART )
 end function
+
+' x, y in the view. A click inside a selection keeps it, so Cut and Copy have it (as Scintilla on Win32).
+sub CodeView.CaretToPoint( byval x as long, byval y as long )
+    if w = 0 then exit sub
+    dim as integer p = tkCodeEdit_Send( w, SCI_POSITIONFROMPOINT, x, y )
+    for i as long = 0 to clng( tkCodeEdit_Send( w, SCI_GETSELECTIONS ) ) - 1
+        dim as integer a = tkCodeEdit_Send( w, SCI_GETSELECTIONNSTART, i )
+        dim as integer z = tkCodeEdit_Send( w, SCI_GETSELECTIONNEND, i )
+        if (z > a) andalso (p >= a) andalso (p <= z) then exit sub
+    next
+    tkCodeEdit_Send( w, SCI_SETEMPTYSELECTION, p )
+end sub
 
 function CodeView.FirstLine( ) as long
     if w = 0 then return 0

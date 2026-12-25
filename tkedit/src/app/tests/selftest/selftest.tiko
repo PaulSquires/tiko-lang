@@ -365,16 +365,16 @@ public sub Pass( byref t as Tally, byval sc as single )
     Chord( h, SDLK_ESCAPE, SDL_SCANCODE_ESCAPE, 0 )
     t.Check( (mw.OutputShown = false) andalso (PaneCH( mw, v ) = cy - sh - top), P( sc, "Esc, the focus in the view, hid it too" ) )
 
-    ' ---- the view's right-click menu: ten commands, what cannot be done greyed; Select All runs
+    ' ---- the view's right-click menu: eleven commands, what cannot be done greyed; Select All runs
     tkTest_Click( h, v->x + v->cw \ 2, v->y + v->ch \ 2, SDL_BUTTON_RIGHT )
     tkTest_PumpFor( h, 60 )
     t.Check( tkPopupMenu_IsOpen( mw.editMenu ), P( sc, "a right click opened the menu" ) )
-    t.Check( tkPopupMenu_GetItemCount( mw.editMenu ) = 14, P( sc, strings.Format( "ten commands, four separators ({})", tkPopupMenu_GetItemCount( mw.editMenu ) ) ) )
+    t.Check( tkPopupMenu_GetItemCount( mw.editMenu ) = 16, P( sc, strings.Format( "eleven commands, five separators ({})", tkPopupMenu_GetItemCount( mw.editMenu ) ) ) )
     t.Check( tkPopupMenu_GetItemEnabled( mw.editMenu, Cmd.Undo ) andalso (tkPopupMenu_GetItemEnabled( mw.editMenu, Cmd.Cut ) = false) andalso _
              (tkPopupMenu_GetItemEnabled( mw.editMenu, Cmd.Redo ) = false), P( sc, "Undo on; Redo, and Cut with no selection, greyed" ) )
     dim as TKRECT ir
     dim as TK_HOST ptr ms = tkPopupMenu_Surface( mw.editMenu )
-    if (ms <> 0) andalso tkPopupMenu_GetItemRect( mw.editMenu, 13, ir ) then
+    if (ms <> 0) andalso tkPopupMenu_GetItemRect( mw.editMenu, 15, ir ) then
         tkTest_Click( ms, (ir.left + ir.right) \ 2, (ir.top + ir.bottom) \ 2 )
         tkTest_PumpFor( h, 60 )
     end if
@@ -2682,6 +2682,31 @@ public sub IntelPass( byref t as Tally, byval sc as single )
     mw.View( ).GoToLine( 14, 4 )                                  ' "pt.x|": the member x of a Point
     Chord( h, SDLK_F12, SDL_SCANCODE_F12, 0 )
     t.Check( mw.View( ).CaretLine( ) = 2, P( sc, strings.Format( "F12 on pt.x: the field, line {}", mw.View( ).CaretLine( ) ) ) )
+
+    ' ---- the right-click menu's Go to Definition: a right click brings the caret to the word (pass 0),
+    ' or keeps the selection it is in (pass 1)
+    for k as long = 0 to 1
+        dim as TK_WIDGET ptr ew = mw.View( ).Widget( )
+        dim as TKRECT ea, gr
+        tkWidget_AbsRect( ew, ea )
+        if k = 0 then mw.View( ).GoToLine( 11, 0 ) else mw.View( ).GoToLine( 14, 7, 5 )     ' "Twice" selected
+        tkTest_PumpFor( h, 40 )
+        dim as integer tw = tkCodeEdit_Send( ew, SCI_POSITIONFROMLINE, 14 ) + 9      ' after GoToLine: it scrolls
+        dim as long gx = tkCodeEdit_Send( ew, SCI_POINTXFROMPOSITION, 0, tw )
+        dim as long gy = tkCodeEdit_Send( ew, SCI_POINTYFROMPOSITION, 0, tw )
+        tkTest_Click( h, ea.left + gx + 2, ea.top + gy + 4, SDL_BUTTON_RIGHT )
+        tkTest_PumpFor( h, 60 )
+        t.Check( tkPopupMenu_IsOpen( mw.editMenu ) andalso tkPopupMenu_GetItemEnabled( mw.editMenu, Cmd.GoToDefinition ) _
+                 andalso (mw.View( ).CaretLine( ) = 15) andalso (mw.View( ).SelectionLength( ) = k * 5), _
+                 P( sc, strings.Format( "right click on Twice, pass {0}: caret line {1}, {2} selected", k, mw.View( ).CaretLine( ), mw.View( ).SelectionLength( ) ) ) )
+        dim as TK_HOST ptr gs = tkPopupMenu_Surface( mw.editMenu )
+        if (gs <> 0) andalso tkPopupMenu_GetItemRect( mw.editMenu, 0, gr ) then
+            tkTest_Click( gs, (gr.left + gr.right) \ 2, (gr.top + gr.bottom) \ 2 )
+            tkTest_PumpFor( h, 60 )
+        end if
+        t.Check( (tkPopupMenu_IsOpen( mw.editMenu ) = false) andalso (mw.View( ).CaretLine( ) = 6), _
+                 P( sc, strings.Format( "the menu's Go to Definition went to Twice, line {}", mw.View( ).CaretLine( ) ) ) )
+    next
 
     ' ---- Ctrl+PgDn / Ctrl+PgUp
     mw.View( ).GoToLine( 0 )

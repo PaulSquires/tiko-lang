@@ -1201,6 +1201,8 @@ function Window.Create( byval forcedScale as single ) as boolean
     ' a view's right-click menu: commands by id, through Execute like their keys
     editMenu = tkPopupMenu_Create( tkForm_Host( form ) )
     ' (its rows' text: LabelEditMenu, from ReloadSettings, in the interface's language)
+    tkPopupMenu_AddItem( editMenu, clng( Cmd.GoToDefinition ), "" )
+    tkPopupMenu_AddSeparator( editMenu )
     tkPopupMenu_AddItem( editMenu, clng( Cmd.Undo ), "" )
     tkPopupMenu_AddItem( editMenu, clng( Cmd.Redo ), "" )
     tkPopupMenu_AddSeparator( editMenu )
@@ -2772,7 +2774,8 @@ sub Window.AttachCjkFallbacks( )
     next
 end sub
 
-' The right-click menu's rows in the interface's language: menu.<command name>.
+' The right-click menu's rows in the interface's language: menu.<command name>. Go to Definition is
+' the menu bar's row, its shortcut beside it.
 sub Window.LabelEditMenu( )
     if editMenu = 0 then exit sub
     tkPopupMenu_SetItemText( editMenu, clng( Cmd.Undo ), i18n.Tr( "menu.Undo", "Undo" ) )
@@ -2785,6 +2788,8 @@ sub Window.LabelEditMenu( )
     tkPopupMenu_SetItemText( editMenu, clng( Cmd.CommentBlock ), i18n.Tr( "menu.CommentBlock", "Comment Block" ) )
     tkPopupMenu_SetItemText( editMenu, clng( Cmd.UncommentBlock ), i18n.Tr( "menu.UncommentBlock", "UnComment Block" ) )
     tkPopupMenu_SetItemText( editMenu, clng( Cmd.SelectAll ), i18n.Tr( "menu.SelectAll", "Select All" ) )
+    tkPopupMenu_SetItemText( editMenu, clng( Cmd.GoToDefinition ), i18n.Tr( "commands.GoToDefinition", "Go to Definition" ), _
+                             this.ShortcutText( Cmd.GoToDefinition ) )
 end sub
 
 sub Window.LabelReportMenu( )
@@ -3076,6 +3081,7 @@ sub Window.ReloadKeys( )
     next
     this.RebuildAccelerators( )
     this.BuildMenus( )                          ' the shortcuts beside the rows
+    this.LabelEditMenu( )
     if Out.Debug.frame then Out.Debug.Relabel( )    ' the Debug tab's buttons: their tooltips are the keys
     this.SyncStart( )                           ' its keycaps
     if notes.Count( ) = 0 then
@@ -3460,18 +3466,21 @@ function Window.NewView( byref v as editor.CodeView ) as boolean
     return true
 end function
 
-' The right-click menu at x, y in hEdit, for hEdit's pane: what cannot be done now is greyed.
+' The right-click menu at x, y in hEdit, for hEdit's pane: the caret goes there first; what cannot be
+' done now is greyed.
 sub Window.ShowEditMenu( byval hEdit as TK_WIDGET ptr, byval x as long, byval y as long )
     if (editMenu = 0) orelse (this.DocOfWidget( hEdit ) = 0) then exit sub
     tkHost_SetFocus( tkForm_Host( form ), hEdit )
     this.SyncFocus( )
     dim as editor.CodeView ptr v = @this.View( )
+    v->CaretToPoint( x, y )
     dim as boolean sel = v->SelectionLength( ) > 0
     tkPopupMenu_SetItemEnabled( editMenu, clng( Cmd.Undo ), v->CanUndo( ) )
     tkPopupMenu_SetItemEnabled( editMenu, clng( Cmd.Redo ), v->CanRedo( ) )
     tkPopupMenu_SetItemEnabled( editMenu, clng( Cmd.Cut ), sel )
     tkPopupMenu_SetItemEnabled( editMenu, clng( Cmd.Copy ), sel )
     tkPopupMenu_SetItemEnabled( editMenu, clng( Cmd.Paste ), v->CanPaste( ) )
+    tkPopupMenu_SetItemEnabled( editMenu, clng( Cmd.GoToDefinition ), len( v->WordAtCaret( ) ) > 0 )
     dim as TKRECT a
     tkWidget_AbsRect( hEdit, a )
     tkPopupMenu_Show( editMenu, a.left + x, a.top + y )

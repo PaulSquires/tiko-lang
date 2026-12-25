@@ -20,8 +20,8 @@ brings the window to the front) and exits; `[ui] single_instance = false` gives 
   split the window; Ctrl+Tilde moves between the panes and the output pane.
 - **Finding:** Ctrl+F / Ctrl+H open a strip above the status line; Ctrl+G goes to a line;
   Ctrl+Shift+F searches every project file; Ctrl+P searches files and definitions; F4 lists the
-  functions of the buffer (F4 again: of every open buffer). F12 goes to a definition, Alt+Left
-  comes back.
+  functions of the buffer (F4 again: of every open buffer). F12 (or the right-click menu) goes
+  to a definition, Alt+Left comes back.
 - **Building:** a project is a folder's `project.toml` (or `tiko.toml`; Project menu; New Project
   writes a project.toml): its programs, its builds (the Build panel) and, in `[run]`, the program's
   arguments, working folder and environment. Without a project, settings.toml's `[build]` says
