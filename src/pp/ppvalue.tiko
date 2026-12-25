@@ -58,4 +58,12 @@ function PxI( byref v as PpValue ) as int64
     return v.num
 end function
 
+function PxTruth( byref v as PpValue ) as boolean
+    '' A STRING IS FALSE, whatever it holds: measured, '#if "test"', '"1"', '" 5"' and ""
+    '' all take the #else (pp/if.bas). Non-empty read as true here.
+    if v.isStr then return false
+    if v.isFlt then return (v.fnum <> 0)
+    return (v.num <> 0)
+end function
+
 end namespace
