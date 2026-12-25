@@ -119,7 +119,7 @@ sub Window.CopyLanguageFiles( byref exePath as const ustring )
     if langfile.ParseProject( this.TextOf( path ), proj, e ) = false then exit sub
     dim as ustring dst = fs.PathJoin( fs.PathParent( exePath ), langfile.LANG_DIR )
     for each x as langfile.LangInfo in proj.Languages
-        if x.Embed then continue for
+        if x.Embed orelse (langfile.IsCode( x.Code ) = false) then continue for      ' it names a file
         dim as ustring src = fs.PathJoin( fs.PathParent( path ), langfile.LANG_DIR, x.Code & ".toml" )
         if fs.IsFile( src ) = false then continue for
         discard fs.CreateDirAll( dst )
@@ -197,6 +197,11 @@ function Window.EditLanguages( byval c as canvas.FormCanvas ptr ) as boolean
     end if
     dim as Array( of langfile.Catalog ) cats
     for each x as langfile.LangInfo in proj.Languages
+        if langfile.IsCode( x.Code ) = false then
+            ' a code names the file that is written, and deleted when the language goes
+            this.SetMessage( fs.PathFileName( path ) & ": language '" & x.Code & "'" )
+            return false
+        end if
         dim as langfile.Catalog cat
         dim as ustring cp = fs.PathJoin( fs.PathParent( path ), langfile.LANG_DIR, x.Code & ".toml" )
         if fs.IsFile( cp ) orelse (OpenDocAt_( Docs, cp ) <> 0) then
@@ -274,6 +279,7 @@ sub Window.RenameLanguageKeys( byval c as canvas.FormCanvas ptr, byref oldName a
     dim as ustring e
     if langfile.ParseProject( this.TextOf( path ), proj, e ) = false then exit sub
     for each x as langfile.LangInfo in proj.Languages
+        if langfile.IsCode( x.Code ) = false then continue for
         dim as ustring cp = fs.PathJoin( fs.PathParent( path ), langfile.LANG_DIR, x.Code & ".toml" )
         dim as langfile.Catalog cat
         if langfile.ParseCatalog( this.TextOf( cp ), cat, e ) = false then continue for

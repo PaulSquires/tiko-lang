@@ -102,11 +102,19 @@ end function
 
 ' ---- where a font is ---------------------------------------------------------------------------
 
+' An added font's file under glyphsDir, there or not; "" for a bundled one, and for a File that leads
+' out of that folder -- the list is a project's, and Remove deletes what this names.
+public function AddedPath( byref f as GlyphFontRef, byref glyphsDir as const ustring ) as ustring
+    if (len( glyphsDir ) = 0) orelse (fs.PathIsLocal( f.File ) = false) then return ""
+    return fs.PathJoin( glyphsDir, f.File )
+end function
+
 ' The file of f: a bundled one from the toolchain (pkgDir), else beside tkEdit; an added one under
 ' glyphsDir (the appGlyphs folder). "" when it is not there.
 public function FontPath( byref f as GlyphFontRef, byref glyphsDir as const ustring, byref pkgDir as const ustring ) as ustring
     dim as ustring p
     if len( f.Bundled ) then
+        if fs.PathIsLocal( f.Bundled ) = false then return ""
         if len( pkgDir ) then
             dim as ustring tk = fs.PathJoin( pkgDir, "vendor", "tkControls" )
             p = fs.PathJoin( tk, "glyphfonts", f.Bundled )
@@ -118,9 +126,8 @@ public function FontPath( byref f as GlyphFontRef, byref glyphsDir as const ustr
         if fs.IsFile( p ) then return p
         return ""
     end if
-    if (len( f.File ) = 0) orelse (len( glyphsDir ) = 0) then return ""
-    p = fs.PathJoin( glyphsDir, f.File )
-    if fs.IsFile( p ) then return p
+    p = AddedPath( f, glyphsDir )
+    if (len( p ) > 0) andalso fs.IsFile( p ) then return p
     return ""
 end function
 
@@ -211,6 +218,7 @@ public function Parse( byref text as const ustring, byref doc as GlyphDoc, byref
             x.File = StrOf_( t, "file" )
             if IsKey( x.Key ) = false then doc.Problems.Push( "fonts." & x.Key & ": a key is a letter, then letters and digits" )
             if (len( x.Bundled ) = 0) = (len( x.File ) = 0) then doc.Problems.Push( "fonts." & x.Key & ": bundled or file, one of them" )
+            if (len( x.File ) > 0) andalso (fs.PathIsLocal( x.File ) = false) then doc.Problems.Push( "fonts." & x.Key & ": file is a path in " & GLYPHS_MODULE & "/" )
             doc.Fonts.Push( x )
         next
     end if

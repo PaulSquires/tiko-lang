@@ -152,6 +152,7 @@ dim as TK_HOST ptr h = tkHost_Create( "app", 400, 240, "mem:Inter-Regular.ttf" )
 - `tkHost_AddResourceData( name, p, n )` is the same registry for any font or image; `tkHost_AddFontData` is its older name. `tkHost_AddResourceFile( name, path )` makes a name stand for a file instead, `tkHost_RemoveResource( name )` takes one back, `tkHost_HasResource( name )` says whether it stands for something there (bytes, or a file that exists) and `tkHost_ResourceFile( name )` is the file it stands for.
 - The [Form Designer](Form-Designer)'s Resource Center names a project's resources `res:<name>`.
 - `tkHost_LoadSurface( path )` loads an image as an `SDL_Surface` from a registered name or a file, through SDL_image; the caller destroys it. The image loads above go through it.
+- `tkHost_SetFileFilter( @fn )` asks `fn( path )` before any control reads an image or a font from a file; `false` is a file that isn't there. For a program that shows other people's documents: tkEdit keeps a form it opens from reaching another machine with it.
 - `tkHost_OpenFontFace( path, pt, face )` opens face `face` of a font file or registered name, unscaled and owned by the caller. The other font opens go through it.
 
 The `TK_ICON_*` constants are code points in `TK_FONT_ICONS` (`TK_ICON_SAVE`, `TK_ICON_FOLDER_OPEN`, `TK_ICON_SEARCH`, `TK_ICON_SETTINGS`, `TK_ICON_CLOSE` and more). Draw one with that font set: `p->PaintChar( wchr( TK_ICON_SAVE ), @rc, clr )`; controls with a glyph slot take the same string.
@@ -344,6 +345,7 @@ sub tkHost_AddResourceFile( byref name_ as string, byref file as ustring )
 sub tkHost_RemoveResource( byref name_ as string )
 function tkHost_HasResource( byref name_ as string ) as boolean
 function tkHost_ResourceFile( byref name_ as string ) as string
+sub tkHost_SetFileFilter( byval pf as function( byref file as const ustring ) as boolean )
 sub tkHost_AddFontData( byref name_ as string, byval pData as const any ptr, byval nBytes as integer )
 function tkHost_HasFontData( byref name_ as string ) as boolean
 function tkHost_LoadSurface( byref path as ustring ) as SDL_Surface ptr
