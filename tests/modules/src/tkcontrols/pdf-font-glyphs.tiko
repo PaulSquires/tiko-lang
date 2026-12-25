@@ -1,0 +1,65 @@
+'' Inter with its character map replaced by one that sends every character to glyph &h30000000 and up.
+#import "vendor/tkControls/tkPdf"
+#import "std/fs"
+#import "std/containers"
+using containers
+using tkPdf
+using tkPrint
+using tkHost
+using tkPaint
+
+const FONT_OUT = "build/.tkcontrols/glyphs-out-of-range.ttf"
+
+function U32( byref b as Array( of ubyte ), byval o as long ) as ulong
+    return (culng( b[o] ) shl 24) or (culng( b[o + 1] ) shl 16) or (culng( b[o + 2] ) shl 8) or b[o + 3]
+end function
+
+sub PutBe( byref b as Array( of ubyte ), byval v as ulong, byval n as long )
+    for i as long = n - 1 to 0 step -1
+        b.Push( cubyte( (v shr (8 * i)) and 255 ) )
+    next
+end sub
+
+function MakeFont( ) as boolean
+    dim as Array( of ubyte ) b
+    if fs.ReadAllBytes( "pkg/vendor/tkControls/fonts/Inter-Regular.ttf", b ).IsOk( ) = false then return false
+    while b.Count( ) mod 4 : b.Push( 0 ) : wend
+    dim as ulong at = b.Count( )
+    ' version 0, one table: platform 3, encoding 10, format 12, one group
+    PutBe( b, 0, 2 ) : PutBe( b, 1, 2 ) : PutBe( b, 3, 2 ) : PutBe( b, 10, 2 ) : PutBe( b, 12, 4 )
+    PutBe( b, 12, 2 ) : PutBe( b, 0, 2 ) : PutBe( b, 28, 4 ) : PutBe( b, 0, 4 ) : PutBe( b, 1, 4 )
+    PutBe( b, 32, 4 ) : PutBe( b, 126, 4 ) : PutBe( b, &h30000000, 4 )
+    for t as long = 0 to b[5] - 1
+        dim as long r = 12 + 16 * t
+        if U32( b, r ) = &h636D6170 then                       ' 'cmap'
+            for i as long = 0 to 3
+                b[r + 8 + i] = cubyte( (at shr (24 - 8 * i)) and 255 )
+                b[r + 12 + i] = iif( i = 3, 40, 0 )
+            next
+        end if
+    next
+    return fs.WriteAllBytes( FONT_OUT, b ).IsOk( )
+end function
+
+function Page1( byval doc as TK_PRINTDOC ptr, byval pg as TK_PAGE ptr, byval i as long ) as boolean
+    dim as TKFONTSPEC f
+    f.pt = 12
+    f.src = FONT_OUT
+    tkPage_SetFont( pg, f )
+    dim as TKRECTF r
+    tkRectF_Set( r, 72, 72, 400, 90 )
+    tkPage_Text( pg, "Hello", r, TK_DT_LEFT )
+    return false
+end function
+
+if SDL_Init( SDL_INIT_VIDEO ) = false then print "SDL_Init failed" : end 1
+if TTF_Init( ) = false then print "TTF_Init failed" : end 1
+if MakeFont( ) = false then print "no font" : end 1
+dim as TK_PRINTDOC ptr doc = tkPrintDoc_Create( "glyphs" )
+tkPrintDoc_SetPrintPageCallback( doc, @Page1 )
+tkPrintDoc_Generate( doc )
+dim as PDF_BUF b
+print "written: "; iif( tkPdf_Write( doc, b ) andalso (b.n > 1000), "yes", "no" )
+tkPrintDoc_Destroy( doc )
+TTF_Quit( )
+SDL_Quit( )
