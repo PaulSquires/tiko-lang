@@ -444,6 +444,7 @@ end function
 '' '*(pz + 1)' -- so both arrive here.
 function CharLvalueTy_( byref c as Ctx, byval id as Tko.NodeId ) as MirType
     if id = Tko.NODE_NONE then return MT_VOID
+    id = Unparen_( c, id )
     dim as Tko.TypeId bt = Tko.TYPE_NONE
     if c.ast->Kind( id ) = Tko.N_DEREF then
         return DerefCharTy_( c, id )

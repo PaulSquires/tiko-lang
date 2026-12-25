@@ -85,9 +85,37 @@ private function BaseUdt_( byref syms as Tko.SymbolTable, byref types as Tko.Typ
     return iif( types.Kind( b ) = Tko.TK_UDT, b, Tko.TYPE_NONE )
 end function
 
+'' Does a value of 't' have something to destroy: a declared destructor, a string, a dynamic array, or a
+'' field or a base that does?
+private function Destroys_ _
+    ( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, _
+      byval t as Tko.TypeId, byval depth as int32 ) as boolean
+    if (t = Tko.TYPE_NONE) orelse (depth > 32) then return false
+    t = types.Unqualify( t )
+    if types.IsDynArray( t ) then return true
+    select case types.Kind( t )
+    case Tko.TK_ARRAY
+        return Destroys_( syms, types, names, types.Inner( t ), depth + 1 )
+    case Tko.TK_BUILTIN
+        return (types.BuiltinOf( t ) = Tko.TY_STRING) orelse (types.BuiltinOf( t ) = Tko.TY_USTRING)
+    case Tko.TK_UDT
+        if Tko.Check.StructorNamed( syms, types, names, t, "__dtor" ) <> Tko.SYMBOL_NONE then return true
+        dim as Tko.SymScope ptr sc = syms.ScopeAt( ScopeOfUdt_( syms, types, t ) )
+        if sc = nullptr then return false
+        dim as Tko.Symbol ptr f = syms.SymbolAt( sc->firstSym )
+        while f <> nullptr
+            if f->kind = cast( uint8, Tko.SYM_FIELD ) then
+                if Destroys_( syms, types, names, f->type_, depth + 1 ) then return true
+            end if
+            f = syms.SymbolAt( f->nextInScope )
+        wend
+    end select
+    return false
+end function
+
 '' 'defined( T.constructor )', 'destructor', 'let', 'cast', 'for': 1 or 0, -1 for another word. True
 '' of one the type declares, and of what fbc makes for a type that extends another -- a constructor
-'' and a LET, and a destructor where a base has one -- or has a field with a value, a constructor.
+'' and a LET, and a destructor where it has something to destroy -- or has a field with a value, a constructor.
 private function StructorDefined_ _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
       byref names as Tko.Interner, byval t as Tko.TypeId, byval k as Tko.TokenKind ) as int32
@@ -102,7 +130,7 @@ private function StructorDefined_ _
     end select
     if Tko.Check.StructorNamed( syms, types, names, t, which ) <> Tko.SYMBOL_NONE then return 1
     dim as Tko.TypeId b = BaseUdt_( syms, types, names, t )
-    if k = Tko.KW_DESTRUCTOR then return iif( (b = Tko.TYPE_NONE) orelse (b = t), 0, StructorDefined_( ast, syms, types, names, b, k ) )
+    if k = Tko.KW_DESTRUCTOR then return iif( (b <> Tko.TYPE_NONE) andalso Destroys_( syms, types, names, t, 0 ), 1, 0 )
     if b <> Tko.TYPE_NONE then return 1
     if k <> Tko.KW_CONSTRUCTOR then return 0
     dim as Tko.SymScope ptr sc = syms.ScopeAt( ScopeOfUdt_( syms, types, t ) )
@@ -128,7 +156,7 @@ private function QualDeclared_ _
     dim as Tko.SymbolId sid = Tko.SYMBOL_NONE
     dim as boolean isGlobal = (cond[first].kind = cast( uint16, Tko.TK_DOT ))
     if isGlobal then
-        first += 2
+        first += iif( cond[first + 1].kind = cast( uint16, Tko.TK_DOT ), 2, 1 )     '' '..v', and '.v' in 'defined( )'
         while (syms.ScopeAt( here )->kind <> cast( uint8, Tko.SCOPEK_MODULE )) andalso (syms.ScopeAt( here )->parent <> Tko.SCOPE_NONE)
             here = syms.ScopeAt( here )->parent
         wend

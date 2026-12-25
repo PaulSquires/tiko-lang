@@ -598,7 +598,7 @@ sub CheckSelectCaseKinds_ ( byref c as Ctx, byval id as NodeId )
         dim as TypeId bb = c.types->BaseOf( su )
         for guard as int32 = 0 to 63
             if bb = TYPE_NONE then exit for
-            if c.types->Kind( c.types->Unqualify( bb ) ) <> TK_UDT then return
+            if c.types->Kind( c.types->Unqualify( bb ) ) <> TK_UDT then CheckExtTextCases_( c, sp ) : return   '' builtinargs.tiko
             bb = c.types->BaseOf( c.types->Unqualify( bb ) )
         next
         c.diags->Report( TKO0964, PointRange( c.ast->Loc( sp->a ) ), c.names->Spelling( c.types->NameOf( su ) ) )

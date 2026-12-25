@@ -5,13 +5,15 @@
 '' are intrinsics whose lowering is a runtime call PICKED BY THE SHAPE of an
 '' argument, which is what they have in common. Nothing in them changed in the move.
 
+declare function WideConcatStep_( byref c as Ctx, byref args as containers.Array( of uint32 ), byval r as RtlId, byref acc as MirValue ) as boolean   '' lowerwstr.tiko
+
 '' A USTRING SOURCE IS CONVERTED TO NARROW FIRST (T26): measured, fbc emits
 '' 'fb_UStrToStr( &US, -1 )' and passes that to fb_StrAssignMid. Passed as it stood,
 '' its UTF-16 bytes were written into the string as narrow text -- 'a� def' for 'aÄÖf'.
 private function MidSource_ _
     ( byref c as Ctx, byval value as Tko.NodeId, byref src as MirValue ) as boolean
     if UStrOperandToNarrow_( c, value, src ) then return (src.kind <> cast( uint8, MV_NONE ))
-    return StrDescriptorOf_( c, value, src )
+    return NarrowOperandAny_( c, value, src )     '' a WSTRING through fb_WstrAssignToA
 end function
 
 '' 'mid( dst, start [, len ] ) = value' -- MID AS AN ASSIGNMENT TARGET, which was not
@@ -122,7 +124,14 @@ function LowerMidAssign _
             wsrc = LowerExprLoad( c, usd, MT_PTR )
             if wsrc.kind = cast( uint8, MV_NONE ) then return false
         elseif WideOperand_( c, value, wsrc ) = false then
-            return false
+            '' ...AND A NARROW TEXT IS WIDENED, 'fb_StrToWstr( *(char**)&S$0 )' (fbc 1.10.1 and 1.20).
+            dim as MirValue nd
+            if NarrowOperandAny_( c, value, nd ) = false then return false
+            dim as MirValue np = LowerExprLoad( c, nd, MT_PTR )
+            if np.kind = cast( uint8, MV_NONE ) then return false
+            dim as containers.Array( of uint32 ) na
+            na.Push( cast( uint32, np.kind ) ) : na.Push( cast( uint32, np.id ) )
+            if WideConcatStep_( c, na, RTL_STR_TO_WSTR, wsrc ) = false then return false
         end if
         dim as containers.Array( of uint32 ) wa
         wa.Push( cast( uint32, wd.kind ) ) : wa.Push( cast( uint32, wd.id ) )
@@ -279,7 +288,8 @@ function LowerDir _
         '' ...AND A WIDE ONE: 'dir( w )' over a wstring was taken for the continuation form and
         '' passed @w as the out pointer. fbc: 'fb_Dir( <w as narrow>, 33, 0 )'.
         if IsStringType( c, c.info->TypeOf_( a0 ) ) orelse IsUStringType( c, c.info->TypeOf_( a0 ) ) orelse _
-           IsWideString_( c, c.info->TypeOf_( a0 ) ) orelse TermIsWide_( c, a0 ) orelse ConcatHasWideTerm_( c, a0 ) then
+           IsWideString_( c, c.info->TypeOf_( a0 ) ) orelse TermIsWide_( c, a0 ) orelse ConcatHasWideTerm_( c, a0 ) orelse _
+           IsCharBuffer_( c, a0 ) then
             pat = a0
             if cp->count >= 2 then attr = cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 1 ) )
             if cp->count >= 3 then outn = cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 2 ) )
@@ -319,7 +329,9 @@ function LowerDir _
             dim as Tko.TypeId pe = c.types->Inner( ot )
             if pe <> Tko.TYPE_NONE then wide = (SizeOfType( c, pe ) >= 8)
         else
-            outp = LowerAddr( c, outn )
+            '' A VALUE WITH NO ADDRESS goes into a temporary, whose address is passed: measured,
+            '' 'dir( 5 )' is 'TMP = 5ll; fb_DirNext64( &TMP )'.
+            outp = AddrOrTemp_( c, outn )
             wide = (SizeOfType( c, ot ) >= 8)
         end if
         if outp.kind = cast( uint8, MV_NONE ) then return false

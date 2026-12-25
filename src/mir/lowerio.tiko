@@ -248,7 +248,7 @@ function LowerLrset( byref c as Ctx, byval id as Tko.NodeId, byval isRight as bo
         '' "fixed-length". Sending one through fb_StrLset instead would hand the runtime
         '' eight bytes of PADDING as a descriptor pointer.
         dim as MirValue fsrc
-        if StrDescriptorOf_( c, srcE, fsrc ) = false then return false
+        if NarrowOperandAny_( c, srcE, fsrc ) = false then return false
         args.Push( cast( uint32, dst.kind ) )  : args.Push( cast( uint32, dst.id ) )
         PushStrLen_( c, args, zn )
         args.Push( cast( uint32, fsrc.kind ) ) : args.Push( cast( uint32, fsrc.id ) )
@@ -328,7 +328,7 @@ function LowerLrset( byref c as Ctx, byval id as Tko.NodeId, byval isRight as bo
     if IsUStringType( c, dt ) then return false
 
     dim as MirValue src
-    if StrDescriptorOf_( c, srcE, src ) = false then return false
+    if NarrowOperandAny_( c, srcE, src ) = false then return false      '' 'lset s, w' over a wstring too
     args.Push( cast( uint32, dst.kind ) ) : args.Push( cast( uint32, dst.id ) )
     args.Push( cast( uint32, src.kind ) ) : args.Push( cast( uint32, src.id ) )
     EmitRtl( c, iif( isRight, RTL_STR_RSET, RTL_STR_LSET ), args )
@@ -811,7 +811,7 @@ function LowerOpenCall_ _
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
     if sp->op <> cast( uint16, Tko.KW_OPEN ) then return false
     if sp->a = Tko.NODE_NONE then return false
-    if sp->b = Tko.NODE_NONE then return false
+    if sp->b = Tko.NODE_NONE then return LowerOpenShort_( c, sp, outv )      '' 'open "I", 1, "f"'
     '' THE ENCODING FORM IS A DIFFERENT ENTRY POINT taking a trailing char*, not an
     '' extra integer: 'fb_FileOpenEncod( f, 3u, 0u, 0u, 1, 0, (char*)"utf-16" )'. The
     '' string goes through as a DATA POINTER, by the same rule a byref zstring argument
@@ -824,7 +824,7 @@ function LowerOpenCall_ _
     if (sp->extra and Tko.OPEN_HAS_ENCODING) <> 0 then
         if sp->count < 1 then return false
         dim as Tko.NodeId en = cast( Tko.NodeId, c.ast->ChildSlot( sp->first ) )
-        if ZstrDataOf_( c, en, enc ) = false then return false
+        if (PtrArgValue_( c, en, enc ) = false) andalso (ZstrDataOf_( c, en, enc ) = false) then return false
     end if
 
     '' A DEVICE FORM TAKES ITS OPERAND FROM THE CHILD LIST, or an EMPTY string when

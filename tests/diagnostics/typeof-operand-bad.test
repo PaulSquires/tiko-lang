@@ -1,0 +1,10 @@
+'' 'typeof' over an expression no operator takes is that expression's error (fbc 20), and an unknown member's its own (18).
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --dump-ir tests/diagnostics/src/typeof-operand-bad.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: typeof-operand-bad.bas(8,18): error TKO0808: the type 'd.nope' is not declared
+'' EXPECT-OUT: typeof-operand-bad.bas(3,16): error TKO0820: no operator '-' takes these operand types
+'' EXPECT-OUT: typeof-operand-bad.bas(4,19): error TKO0820: no operator '+' takes these operand types
+'' EXPECT-OUT: typeof-operand-bad.bas(5,18): error TKO0820: no operator 'not' takes these operand types
+'' EXPECT-OUT: typeof-operand-bad.bas(6,25): error TKO0820: no operator '-' takes these operand types
+'' EXPECT-MAX-DIAG: 5

@@ -29,7 +29,7 @@ namespace Tko.Sem
 #include once "symbols/semcalls.ti"
 
 '' A UDT these rules judge: not a tuple, an interface, a delegate or a slice.
-private function CuPlain_ ( byref c as Ctx, byval t as TypeId ) as boolean
+function CuPlain_ ( byref c as Ctx, byval t as TypeId ) as boolean
     if t = TYPE_NONE then return false
     if c.types->Kind( t ) <> TK_UDT then return false
     if TupleLike_( c, t ) orelse c.types->IsDelegate( t ) orelse c.types->IsInterface( t ) then return false

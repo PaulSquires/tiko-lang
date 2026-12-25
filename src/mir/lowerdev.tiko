@@ -303,6 +303,7 @@ end function
 private function RenameText_ _
     ( byref c as Ctx, byval n as Tko.NodeId, byref outv as MirValue ) as boolean
     dim as containers.Array( of uint32 ) types_, backN, backS
+    if PtrArgValue_( c, n, outv ) then return true          '' 'name zp, "a"': the pointer as it is
     if FixStrZArgTemp_( c, n, outv, c.strTemps, types_, backN, backS ) then return true
     return ZstrDataOf_( c, n, outv )
 end function

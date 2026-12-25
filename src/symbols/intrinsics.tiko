@@ -1208,6 +1208,7 @@ private function IntrinsicTableType_ _
         if c.types->Kind( st ) = Tko.TK_BUILTIN then
             srcPtrInt = IsPointerSized_( c.types->BuiltinOf( st ), *c.types )
         end if
+        if c.types->Kind( st ) = Tko.TK_ENUM then srcPtrInt = true   '' an INTEGER's size: '*cptr( zstring ptr, en )'
         if c.types->Kind( rt ) = Tko.TK_POINTER then
             '' A UDT THAT CASTS TO A POINTER IS A POINTER SOURCE. Measured:
             '' 'cast( integer ptr, bar )' emits '_ZN3FOOcvPu7INTEGEREv( &BAR )' and uses

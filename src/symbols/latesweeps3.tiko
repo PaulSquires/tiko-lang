@@ -527,6 +527,7 @@ private sub CheckSwapTypes_ ( byref c as Ctx, byval id as NodeId )
     if ((ak = 2) andalso (bk = 5) andalso (au <> TYPE_NONE)) orelse ((ak = 5) andalso (bk = 2) andalso (bu <> TYPE_NONE)) then return
     dim as boolean bad = (ak <> bk)
     if (bad = false) andalso (ak = 4) then bad = (au <> bu)
+    if (bad = false) andalso (ak = 2) then bad = SwapTextBad_( c, sp->a, sp->b )   '' builtinargs.tiko
     if bad = false then return
     c.diags->Report( TKO0759, PointRange( c.ast->Loc( id ) ) )
 end sub

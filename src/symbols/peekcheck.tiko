@@ -77,6 +77,7 @@ private function PokeScalar_ ( byref c as Ctx, byval n as NodeId ) as TypeId
     case "ulongint" : return c.types->Builtin( TY_ULONGINT )
     case "single"   : return c.types->Builtin( TY_SINGLE )
     case "double"   : return c.types->Builtin( TY_DOUBLE )
+    case "string"   : return c.types->Builtin( TY_STRING )
     end select
     return TYPE_NONE
 end function
@@ -105,12 +106,18 @@ sub CheckPeekUse_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     if c.inGenText then return        '' judged in each instance, as fbc-modern does
     select case k
     case N_INDEX
+        CheckSubscript_( c, id, k )   '' builtinargs.tiko
         if PeekChain_( c, c.ast->ListOf( id )->target ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "[ ]" )
+    case N_DEREF
+        '' An untyped cast is TKO0804 already.
+        if IsPeek_( c, id ) andalso (c.info->TypeOf_( c.ast->UnaryOf( id )->operand ) <> TYPE_NONE) then CheckPeekAddr_( c, c.ast->ChildAt( c.ast->ListOf( c.ast->UnaryOf( id )->operand )->first, 1 ) )
     case N_CALL
+        CheckSubscript_( c, id, k )
         if IsPeek_( c, c.ast->ListOf( id )->target ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "( )" )
     case N_MEMBER
         dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
         if (c.ast->Flags( id ) and NF_WITH_DOT) <> 0 then return
+        CheckValueMember_( c, id )
         if (c.ast->Flags( id ) and NF_ARROW) <> 0 then
             if PeekChain_( c, bp->lhs ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "->" )
         elseif IsPeek_( c, bp->lhs ) then
@@ -123,7 +130,10 @@ sub CheckPeekUse_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
         dim as StmtPayload ptr sp = c.ast->StmtOf( id )
         if (sp->op <> cast( uint16, KW_POKE )) orelse (sp->count < 2) orelse (sp->count > 3) then return
         dim as TypeId pt = c.types->Builtin( TY_UBYTE )
-        if sp->count = 3 then pt = PokeScalar_( c, c.ast->ChildAt( sp->first, 0 ) )
+        if sp->count = 3 then
+            pt = PokeScalar_( c, c.ast->ChildAt( sp->first, 0 ) )
+            CheckPeekAddr_( c, c.ast->ChildAt( sp->first, 1 ) )
+        end if
         JudgeScalarValue_( c, pt, c.ast->ChildAt( sp->first, sp->count - 1 ) )
     case N_NEW
         if (c.ast->Flags( id ) and (NF_NOINIT or NF_ARRAY)) <> 0 then return

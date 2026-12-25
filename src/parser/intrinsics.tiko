@@ -364,6 +364,18 @@ private sub IntrOpen _
         end if
         if k = Tko.TK_COMMA then
             Advance( p )
+            '' QB's 'open "R", [#]1, name [, length [, access [, lock]]]': the length and the access may be
+            '' left out between their commas, nothing may after the last (fbc's 327 and 9).
+            if sp.b = Tko.NODE_NONE then
+                if items.Count = 0 then Accept( p, Tko.TK_HASH )
+                dim as Tko.TokenKind nk = Peek( p )
+                if (nk = Tko.TK_COMMA) andalso (items.Count >= 2) then
+                    items.Push( cast( uint32, NewNodeAt( p, Tko.N_ELIDED, Cur( p ).loc, 0 ) ) )
+                elseif (nk = Tko.TK_COMMA) orelse (nk = Tko.TK_EOL) orelse (nk = Tko.TK_RPAREN) orelse AtEnd( p ) then
+                    ErrorNode( p, Tko.TKO0400 )
+                    exit do
+                end if
+            end if
             continue do
         end if
 

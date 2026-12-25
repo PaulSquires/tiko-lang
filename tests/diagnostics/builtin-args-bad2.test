@@ -1,0 +1,23 @@
+'' builtin-args-bad.test's second half (fbc: 3, 20, 24, 58, 99, 151, 181): members of a value, SWAP over two kinds of text, a text as
+'' an index, PEEK's and POKE's address, an enum into a string, and a number into a 'zstring * N'.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 --dump-ir tests/diagnostics/src/builtin-args-bad2.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: builtin-args-bad2.bas(7,15): error TKO0972: 'integer' has no member named 'n': a 'integer' has no members
+'' EXPECT-OUT: builtin-args-bad2.bas(8,13): error TKO0972: 'long' has no member named 'n': a 'long' has no members
+'' EXPECT-OUT: builtin-args-bad2.bas(9,1): error TKO0759: 'swap' needs two operands of the same kind
+'' EXPECT-OUT: builtin-args-bad2.bas(10,1): error TKO0759: 'swap' needs two operands of the same kind
+'' EXPECT-OUT: builtin-args-bad2.bas(11,11): error TKO0928: '[ ]' takes a number, not a 'string'
+'' EXPECT-OUT: builtin-args-bad2.bas(12,17): error TKO0698: this argument does not convert to the parameter's type
+'' EXPECT-OUT: builtin-args-bad2.bas(13,17): error TKO0698: this argument does not convert to the parameter's type
+'' EXPECT-OUT: builtin-args-bad2.bas(14,12): error TKO0698: this argument does not convert to the parameter's type
+'' EXPECT-OUT: builtin-args-bad2.bas(15,1): error TKO0702: a string and a number do not convert into each other
+'' EXPECT-OUT: builtin-args-bad2.bas(16,1): error TKO0702: a string and a number do not convert into each other
+'' EXPECT-OUT: builtin-args-bad2.bas(17,23): error TKO0698: this argument does not convert to the parameter's type
+'' EXPECT-OUT: builtin-args-bad2.bas(18,12): error TKO0928: 'atan2' takes a number, not a 't'
+'' EXPECT-OUT: builtin-args-bad2.bas(19,13): error TKO0698: this argument does not convert to the parameter's type
+'' EXPECT-OUT: builtin-args-bad2.bas(20,1): error TKO0702: a string and a number do not convert into each other
+'' EXPECT-OUT: builtin-args-bad2.bas(21,1): error TKO0702: a string and a number do not convert into each other
+'' EXPECT-OUT: builtin-args-bad2.bas(22,1): error TKO0702: a string and a number do not convert into each other
+'' EXPECT-OUT: builtin-args-bad2.bas(23,1): error TKO0738: no conversion between these two types
+'' EXPECT-MAX-DIAG: 17

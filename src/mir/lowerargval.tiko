@@ -1,0 +1,181 @@
+'' lowerargval.tiko -- AN ARGUMENT OF A BUILT-IN IN A SHAPE ITS USUAL PATH HAS NO ANSWER FOR: a UDT
+'' whose cast yields a pointer or a character, a value where an address is passed, a pointer where
+'' text is read, a character buffer where a string is; and OPEN's QB form, which is made of them.
+''
+'' Measured on fbc 1.10.1 and 1.20, 2026-12-25, the same on both. Each stopped on TKO0994.
+
+#import "std/containers"
+#include once "lowerall.ti"
+
+namespace Tko.Mir
+
+using Tko
+
+declare function StrSwapKind_ _
+    ( byref c as Ctx, byval t as Tko.TypeId, byref n as int64 ) as int32
+
+private function ArgType_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.TypeId
+    dim as Tko.TypeId t = c.info->TypeOf_( e )
+    if t = Tko.TYPE_NONE then return t
+    t = c.types->Unqualify( t )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    return t
+end function
+
+'' A UDT WITH NO NUMERIC CAST, where a number or a pointer is wanted: 'deallocate( u )' over a cast to a
+'' pointer calls it, 'for d as double = 1 to z' over 'byref as zstring' takes the first character, as
+'' 'd = z' does. An integer from such a type is refused before this (castuse.tiko).
+function UdtNumRest_( byref c as Ctx, byval e as Tko.NodeId, byval mt as MirType ) as MirValue
+    dim as MirValue v, none_
+    if mt = MT_PTR then
+        if UserCastToPtr_( c, e, v ) then return v
+        return none_
+    end if
+    if IsFloatTy( mt ) = false then return none_
+    if UserCastCharRef_( c, e, v ) = false then return none_
+    return CoerceTy( c, v, mt, c.types->Builtin( Tko.TY_LONG ) )
+end function
+
+'' The address of 'e', or of a temporary holding it.
+function AddrOrTemp_( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
+    dim as MirValue a = LowerAddr( c, e )
+    if a.kind <> cast( uint8, MV_NONE ) then return a
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if t = Tko.TYPE_NONE then return a
+    dim as MirType mt = LowerType( t, *c.types )
+    if (mt = MT_VOID) orelse (mt = MT_AGG) then return a
+    dim as MirValue v = LowerExpr( c, e )
+    if v.kind = cast( uint8, MV_NONE ) then return a
+    dim as int32 slot = NewTempLocal( c, mt, SizeOfType( c, t ) )
+    if slot < 0 then return a
+    a.kind = cast( uint8, MV_LOCAL )
+    a.ty = cast( uint8, MT_PTR )
+    a.id = slot
+    StoreThrough( c, a, CoerceTy( c, v, mt, t ) )
+    return a
+end function
+
+'' A 'zstring * N', a 'string * N' or '*p' over a 'zstring ptr': text with no descriptor of its own,
+'' which IsStringType does not count.
+function IsCharBuffer_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    dim as int64 n
+    dim as int32 k = StrSwapKind_( c, ArgType_( c, e ), n )
+    return (k = 1) orelse (k = 3)
+end function
+
+'' A number, or a UDT that is one and no text: 'dylibsymbol( lib, x )' takes it for an ordinal.
+function IsNumberArg_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if t = Tko.TYPE_NONE then return false
+    select case c.types->Kind( t )
+    case Tko.TK_ENUM
+        return true
+    case Tko.TK_UDT
+        dim as Tko.SymbolId sym
+        if ScoredStrTerm_( c, t, sym ) <> 0 then return false
+        return (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, t, c.types->Builtin( Tko.TY_SHORT ) ) <> Tko.SYMBOL_NONE)
+    case Tko.TK_BUILTIN
+        select case c.types->BuiltinOf( t )
+        case Tko.TY_BYTE, Tko.TY_UBYTE, Tko.TY_SHORT, Tko.TY_USHORT, Tko.TY_LONG, Tko.TY_ULONG, _
+             Tko.TY_INTEGER, Tko.TY_UINTEGER, Tko.TY_LONGINT, Tko.TY_ULONGINT, _
+             Tko.TY_SINGLE, Tko.TY_DOUBLE, Tko.TY_BOOLEAN
+            return true
+        end select
+    end select
+    return false
+end function
+
+'' A POINTER WHERE THE C LIBRARY READS TEXT -- NAME's two paths, ENCODING's name -- goes as it is:
+'' measured, 'name zp, "a"' is 'rename( (char*)ZP$0, "a" )'. False, emitting nothing, for the rest.
+function PtrArgValue_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as Tko.TypeId t = ArgType_( c, e )
+    if (t = Tko.TYPE_NONE) orelse (c.types->Kind( t ) <> Tko.TK_POINTER) then return false
+    outv = LowerExpr( c, e )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+'' A boolean's stored byte as the number it is, 0 or -1.
+function BoolNumber_( byref c as Ctx, byref v as MirValue ) as MirValue
+    dim as MirInst ng
+    ng.op = cast( uint16, M_SUB )
+    ng.ty = cast( uint8, MT_I8 )
+    ng.a = ConstInt( c, 0, MT_I8 )
+    ng.b = StoredBool_( c, v )
+    return Emit( c, ng )
+end function
+
+'' 'l = z' OVER A 'byref z as zstring' reads its first character, unsigned, as 'l = *zp' does. False,
+'' emitting nothing, for any other name.
+function ByrefCharRead_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    if c.ast->Kind( id ) <> Tko.N_IDENT then return false
+    dim as Tko.TypeId t = ArgType_( c, id )
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( t ) <> Tko.TK_BUILTIN then return false
+    dim as MirType ct = MT_I8
+    select case c.types->BuiltinOf( t )
+    case Tko.TY_ZSTRING
+    case Tko.TY_WSTRING : ct = iif( c.types->target.wcharBytes = 4, MT_I32, MT_I16 )
+    case else : return false
+    end select
+    dim as MirValue a = LowerAddr( c, id )
+    if a.kind = cast( uint8, MV_NONE ) then return false
+    outv = LowerExprLoad( c, a, ct )
+    return true
+end function
+
+private function EmptyText_( byref c as Ctx ) as MirValue
+    dim as containers.Array( of uint32 ) ea
+    ea.Push( cast( uint32, MV_GLOBAL ) ) : ea.Push( cast( uint32, c.m->AddStringLiteral( "", *c.names ) ) )
+    ea.Push( cast( uint32, MV_CONST_INT ) ) : ea.Push( 0 )
+    return EmitRtl( c, RTL_STR_TEMPZ, ea )
+end function
+
+private function OpenShortText_( byref c as Ctx, byref sp as Tko.StmtPayload, byval i as int32, byref outv as MirValue ) as boolean
+    dim as Tko.NodeId n = Tko.NODE_NONE
+    if i < sp.count then n = c.ast->ChildAt( sp.first, i )
+    if (n = Tko.NODE_NONE) orelse (c.ast->Kind( n ) = Tko.N_ELIDED) then
+        outv = EmptyText_( c )
+        return (outv.kind <> cast( uint8, MV_NONE ))
+    end if
+    return NarrowOperandAny_( c, n, outv )
+end function
+
+'' QB'S OPEN: 'open mode, [#]number, name [, length [, access [, lock]]]'. Measured,
+'' 'open "I", 1, "zz"' is 'fb_FileOpenShort( "I", 1, "zz", 0, "", "" )', every text a descriptor and
+'' the last one written evaluated first.
+function LowerOpenShort_( byref c as Ctx, byval sp as Tko.StmtPayload ptr, byref outv as MirValue ) as boolean
+    if (sp->count < 2) orelse (sp->count > 5) then return false
+    '' A COPY: lowering an argument can move the pool sp points into.
+    dim as Tko.StmtPayload s = *sp
+    dim as MirValue mode, num, nm, rl, ac, lk
+    if OpenShortText_( c, s, 4, lk ) = false then return false
+    if OpenShortText_( c, s, 3, ac ) = false then return false
+    dim as Tko.NodeId ln = Tko.NODE_NONE
+    if s.count > 2 then ln = c.ast->ChildAt( s.first, 2 )
+    if (ln = Tko.NODE_NONE) orelse (c.ast->Kind( ln ) = Tko.N_ELIDED) then
+        rl = ConstInt( c, 0, MT_I32 )
+    else
+        rl = LowerNumArg_( c, ln, MT_I32 )
+    end if
+    if rl.kind = cast( uint8, MV_NONE ) then return false
+    '' The name as UTF-8, as the other form's is (lib/rt/src/fs/upath.tiko).
+    dim as boolean savedPath = c.stmt.pathUtf8
+    c.stmt.pathUtf8 = true
+    dim as boolean ok = NarrowOperandAny_( c, c.ast->ChildAt( s.first, 1 ), nm )
+    c.stmt.pathUtf8 = savedPath
+    if ok = false then return false
+    num = LowerNumArg_( c, c.ast->ChildAt( s.first, 0 ), MT_I32 )
+    if num.kind = cast( uint8, MV_NONE ) then return false
+    if NarrowOperandAny_( c, s.a, mode ) = false then return false
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, mode.kind ) ) : args.Push( cast( uint32, mode.id ) )
+    args.Push( cast( uint32, num.kind ) )  : args.Push( cast( uint32, num.id ) )
+    args.Push( cast( uint32, nm.kind ) )   : args.Push( cast( uint32, nm.id ) )
+    args.Push( cast( uint32, rl.kind ) )   : args.Push( cast( uint32, rl.id ) )
+    args.Push( cast( uint32, ac.kind ) )   : args.Push( cast( uint32, ac.id ) )
+    args.Push( cast( uint32, lk.kind ) )   : args.Push( cast( uint32, lk.id ) )
+    outv = EmitRtl( c, RTL_FILE_OPEN_SHORT, args )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
+end namespace

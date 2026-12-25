@@ -319,7 +319,7 @@ function LowerExprIn_ _
         '' '@f' and 'procptr( f )' go through LowerAddr and are unaffected; there is no
         '' spelling that means "the address" without one of them.
         dim as MirValue bpc
-        if LowerBareProcCall_( c, id, mt, bpc ) then return bpc
+        if LowerBareProcCall_( c, id, mt, bpc ) orelse ByrefCharRead_( c, id, bpc ) then return bpc
 
         '' ...AND SO IS A RUNTIME BUILTIN NOTHING DECLARES, which LowerBareProcCall_
         '' cannot see because there is no symbol to ask. Measured: 'a = width' and
