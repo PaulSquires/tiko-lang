@@ -1,0 +1,125 @@
+'' lowerown.tiko -- WHAT ONLY THIS UNIT CAN MEAN, which decides the linkage of the code the compiler
+'' writes for a type.
+''
+'' A hidden constructor, destructor, copy or assignment, and a generic's member, is emitted by every
+'' unit that needs it, under a name made from the type's name. Weak, the linker keeps one of them --
+'' right when the name means one type in the whole program, and memory damage when two files each
+'' have their own 'type Item': the second one's objects were built and destroyed by the first one's
+'' code (GHSA-m73f-7c5h-43hw). So:
+''
+''   a plain type's hidden procedures    INTERNAL, as fbc's are (measured: 'static void _ZN1TC1Ev'),
+''                                       wherever it is declared: two headers may each have an
+''                                       'Item' as two files may.
+''   a module's type's                   weak: its name carries the module's chain, so it is one
+''                                       type everywhere.
+''   a generic instance's, and its       weak, so each instance is in the program once -- unless the
+''   members                             instance itself is this unit's own: the generic, or a type
+''                                       it is made of, is declared in the unit's main file or in a
+''                                       block. No other unit can name that type.
+''
+'' An instance over a type from a HEADER stays weak: every unit that includes the header means the
+'' same instance, and its static members are one variable.
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowerstruct.ti"
+
+namespace Tko.Mir
+
+'' Declared in the unit's own main file, which nothing else includes. A module's names are the
+'' module's, not the file's.
+private function InMainFile_( byref c as Ctx, byval loc as Tko.SourceLoc ) as boolean
+    if (c.srcMgr = nullptr) orelse (loc = Tko.LOC_NONE) orelse (c.moduleFile <= 0) then return false
+    if c.syms->modFileCount > 0 then return false
+    return cast( int32, c.srcMgr->Decode( loc ).file ) = c.moduleFile
+end function
+
+private function TypeSym_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.Symbol ptr
+    return c.syms->SymbolAt( c.syms->LookupLocalTyped( cast( Tko.ScopeId, c.types->DeclScopeOf( t ) ), c.types->NameOf( t ), true ) )
+end function
+
+'' The type a type is nested in, or none.
+private function OuterType_( byref c as Ctx, byval t as Tko.TypeId ) as Tko.TypeId
+    dim as Tko.SymScope ptr s = c.syms->ScopeAt( cast( Tko.ScopeId, c.types->DeclScopeOf( t ) ) )
+    if s = nullptr then return Tko.TYPE_NONE
+    if s->kind <> cast( uint8, Tko.SCOPEK_TYPE ) then return Tko.TYPE_NONE
+    dim as Tko.Symbol ptr o = c.syms->SymbolAt( s->owner )
+    if o = nullptr then return Tko.TYPE_NONE
+    return c.types->Unqualify( o->type_ )
+end function
+
+private function InstArgsOwn_( byref c as Ctx, byval nm as Tko.InternId, byref isInst as boolean ) as boolean
+    dim as int32 ix = -1
+    isInst = c.types->instAt.TryGet( cast( uint32, nm ), ix )
+    if isInst = false then return false
+    for i as int32 = 0 to c.types->instArgCount[ix] - 1
+        if TypeIsUnits_( c, cast( Tko.TypeId, c.types->instArgs[c.types->instArgFirst[ix] + i] ) ) then return true
+    next
+    return false
+end function
+
+function TypeIsUnits_( byref c as Ctx, byval t0 as Tko.TypeId ) as boolean
+    if t0 = Tko.TYPE_NONE then return false
+    dim as Tko.TypeId t = c.types->Unqualify( t0 )
+    select case c.types->Kind( t )
+    case Tko.TK_POINTER, Tko.TK_REFERENCE, Tko.TK_ARRAY
+        return TypeIsUnits_( c, c.types->Inner( t ) )
+    case Tko.TK_PROC
+        if TypeIsUnits_( c, c.types->Inner( t ) ) then return true
+        for i as int32 = 0 to c.types->ProcParamCount( t ) - 1
+            if TypeIsUnits_( c, c.types->ProcParam( t, i ) ) then return true
+        next
+        return false
+    case Tko.TK_UDT, Tko.TK_ENUM, Tko.TK_FORWARD, Tko.TK_TYPEDEF
+    case else
+        return false
+    end select
+    if Tko.Mangle.IsLocalType( *c.types, *c.syms, t ) then return true
+    dim as Tko.TypeId ot = OuterType_( c, t )
+    if (ot <> Tko.TYPE_NONE) andalso (ot <> t) then return TypeIsUnits_( c, ot )
+    dim as boolean isInst = false
+    if InstArgsOwn_( c, c.types->NameOf( t ), isInst ) then return true
+    dim as Tko.Symbol ptr s = TypeSym_( c, t )
+    if s = nullptr then return false
+    if (s->flags and (Tko.SYMF_MODSRC or Tko.SYMF_IMPORTED)) <> 0 then return false
+    if isInst = false then return InMainFile_( c, s->loc )
+    '' AN INSTANCE'S SYMBOL IS WHERE IT WAS USED; its payload is the generic's declaration.
+    dim as Tko.NodeId gn = cast( Tko.NodeId, s->payload )
+    if gn = Tko.NODE_NONE then return false
+    return InMainFile_( c, c.ast->Loc( gn ) )
+end function
+
+'' The hidden procedures of 't', an accessor of 'property' written in the type included.
+function HiddenIsPrivate_( byref c as Ctx, byval t0 as Tko.TypeId ) as boolean
+    dim as Tko.TypeId t = c.types->Unqualify( t0 )
+    if TypeIsUnits_( c, t ) then return true
+    for guard as int32 = 0 to 63
+        if Tko.Mangle.IsInstName( *c.types, c.types->NameOf( t ) ) then return false
+        dim as Tko.TypeId ot = OuterType_( c, t )
+        if (ot = Tko.TYPE_NONE) orelse (ot = t) then exit for
+        t = ot
+    next
+    dim as Tko.Symbol ptr s = TypeSym_( c, t )
+    if s = nullptr then return false
+    return (s->flags and (Tko.SYMF_MODSRC or Tko.SYMF_IMPORTED)) = 0
+end function
+
+'' A weak procedure -- 'id' its definition, 'nm' its name -- that is this unit's own.
+function WeakIsUnits_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval nm as Tko.InternId, _
+      byval sid as Tko.SymbolId, byval autoProp as boolean ) as boolean
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    dim as boolean isInst = false
+    if InstArgsOwn_( c, nm, isInst ) then return true
+    if s = nullptr then return false
+    dim as Tko.SymScope ptr ps = c.syms->ScopeAt( s->parent )
+    if (ps <> nullptr) andalso (ps->kind = cast( uint8, Tko.SCOPEK_TYPE )) then
+        dim as Tko.Symbol ptr o = c.syms->SymbolAt( ps->owner )
+        if o = nullptr then return false
+        return iif( autoProp, HiddenIsPrivate_( c, o->type_ ), TypeIsUnits_( c, o->type_ ) )
+    end if
+    if (s->flags and (Tko.SYMF_MODSRC or Tko.SYMF_IMPORTED)) <> 0 then return false
+    return isInst andalso InMainFile_( c, c.ast->Loc( id ) )
+end function
+
+end namespace

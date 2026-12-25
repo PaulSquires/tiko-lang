@@ -219,6 +219,13 @@ declare function IsBaseOf_ _
     declare sub EmitDtorEpilogue_ _
         ( byref c as Ctx, byval t as Tko.TypeId, byref thisPtr as MirValue )
     declare function ImplicitCtorName_( byref c as Ctx, byval t as Tko.TypeId ) as string
+    '' LINKAGE (lowerown.tiko): a type only this unit can name, a type whose hidden procedures are
+    '' internal, and a weak procedure that is one of the first kind's.
+    declare function TypeIsUnits_( byref c as Ctx, byval t0 as Tko.TypeId ) as boolean
+    declare function HiddenIsPrivate_( byref c as Ctx, byval t0 as Tko.TypeId ) as boolean
+    declare function WeakIsUnits_ _
+        ( byref c as Ctx, byval id as Tko.NodeId, byval nm as Tko.InternId, _
+          byval sid as Tko.SymbolId, byval autoProp as boolean ) as boolean
     declare function ImplicitDtorName_( byref c as Ctx, byval t as Tko.TypeId ) as string
     declare sub CallImplicitDtor_ _
         ( byref c as Ctx, byval t as Tko.TypeId, byref selfv as MirValue )
