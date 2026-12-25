@@ -15,6 +15,8 @@
 #include once "driver/cimportmode.ti"
 #include once "driver/cimportverify.ti"
 #include once "driver/cicache.ti"
+#include once "driver/cincnet.ti"
+#include once "driver/scan.ti"
 #include once "cimport/import.ti"
 #include once "codegen/toolchain.ti"
 #include once "build/events.ti"
@@ -191,6 +193,16 @@ private function Import_ _
                     hit = s->keys.Count - 1
                 end if
             end if
+        end if
+    end if
+    '' LOOKING AT A FILE CONTACTS NO OTHER MACHINE, and clang opens whatever a header names.
+    if (hit < 0) andalso (ctx->scan <> nullptr) then
+        dim as string refused = ScanRefusesImport( *ctx, chain, dirs )
+        if len( refused ) > 0 then
+            ctx->diags.Report( Tko.TKO0336, Tko.PointRange( at ), header )
+            ctx->diags.AddNote( Tko.TKO0900, Tko.PointRange( at ), refused )
+            s->lastWhy = "unable to import C header " & header & ": " & refused
+            return Tko.FILE_NONE
         end if
     end if
     if hit < 0 then

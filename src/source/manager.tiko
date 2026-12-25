@@ -392,6 +392,60 @@ private function ReadWhole_( byref p as ustring, byref raw as ByteBuf ) as boole
     return good
 end function
 
+function NetworkShare( byref p as string ) as string
+#ifdef __FB_WIN32__
+    dim as string s = Text.LowerAscii( p )
+    for i as int32 = 0 to len( s ) - 1
+        if s[i] = 92 then s[i] = 47
+    next
+    if left( s, 4 ) = "/??/" then s = "//?/" & mid( s, 5 )        '' NT's own spelling, taken as it is
+    if left( s, 2 ) <> "//" then return ""
+    if left( s, 4 ) = "//?/" then
+        '' A drive's long form -- but not one a '..' could take back out of the drive.
+        if (mid( s, 6, 2 ) = ":/") andalso (instr( s, ".." ) = 0) then return ""
+        if mid( s, 5, 4 ) <> "unc/" then return "//"
+        s = "//" & mid( s, 9 )
+    elseif left( s, 4 ) = "//./" then
+        return "//"
+    end if
+    dim as int32 a = instr( 3, s, "/" )
+    if a <= 3 then return "//"
+    dim as int32 b = instr( a + 1, s, "/" )
+    if b = 0 then return s & "/"
+    return left( s, b )
+#else
+    return ""
+#endif
+end function
+
+sub SourceManager.TrustPath( byref p as ustring )
+    dim as string sh = NetworkShare( p )
+    if (len( sh ) > 2) andalso (instr( sh, ".." ) = 0) then this.netShares.Push( sh )
+end sub
+
+function SourceManager.RefusesPath( byref p as ustring ) as boolean
+    if this.noNetwork = false then return false
+    dim as string sh = NetworkShare( p )
+    if len( sh ) = 0 then return false
+    if instr( p, ".." ) = 0 then
+        for each t as string in this.netShares
+            if t = sh then return false
+        next
+    end if
+    return true
+end function
+
+function SourceManager.DropRefused( byref paths as containers.Array( of ustring ) ) as boolean
+    dim as boolean any_ = false
+    for i as int32 = paths.Count - 1 to 0 step -1
+        if this.RefusesPath( paths[i] ) then
+            paths.Remove( i )
+            any_ = true
+        end if
+    next
+    return any_
+end function
+
 function SourceManager.LoadFile _
     ( byref path as ustring, byref errOut as ustring ) as FileId
 
@@ -403,6 +457,10 @@ function SourceManager.LoadFile _
 
     dim as FileId already = this.Find( absPath )
     if already <> FILE_NONE then return already
+    if this.RefusesPath( absPath ) then
+        errOut = "it is on another machine"
+        return FILE_NONE
+    end if
 
     if this.overlayKey.Count > 0 then
         dim as string key = OverlayKey_( absPath )

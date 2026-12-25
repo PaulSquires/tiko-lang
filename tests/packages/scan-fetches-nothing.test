@@ -1,0 +1,11 @@
+'' LOOKING AT A FILE FETCHES NOTHING. An editor's scan of a program whose dependencies are not in the
+'' store runs no git, reads no index and writes no tiko.lock; it still lists the file's own symbols.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/scanf/store
+'' CLEAN: build/.pkgt/scanf
+'' COPY: tests/packages/src => build/.pkgt/scanf
+'' ARGS: --dump-scan build/.pkgt/scanf/app1/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: TKO1361
+'' EXPECT-NO-FILE: build/.pkgt/scanf/app1/tiko.lock
+'' EXPECT-NO-FILE: build/.pkgt/scanf/store/_git/fx/scratch/2903c43750015f65e59c621dce589fed2141b44f.tree

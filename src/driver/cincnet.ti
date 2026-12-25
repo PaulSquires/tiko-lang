@@ -1,0 +1,18 @@
+'' cincnet.ti -- what a C header would make clang open, asked before an editor scan runs clang.
+
+#pragma once
+
+#include once "tko.ti"
+#include once "driver/driver.ti"
+
+namespace Tko.CImportDriver
+
+'' WHY AN EDITOR SCAN MUST NOT IMPORT THESE HEADERS, or "". A header in the project is somebody's
+'' text: an '#include' in it that names another machine is a connection made by opening a file.
+'' 'headers' as written in '#cinclude', looked for in the working directory, 'dirs' and -cinclude;
+'' the ones not found there are the C toolchain's own and are not read. Errs towards refusing: a
+'' name that only a preprocessor could work out is refused too. A build does not ask.
+declare function ScanRefusesImport _
+    ( byref ctx as Tko.CompilerContext, byref headers as Tko.StrVec, byref dirs as Tko.StrVec ) as string
+
+end namespace
