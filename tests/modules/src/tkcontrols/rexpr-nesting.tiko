@@ -1,0 +1,29 @@
+'' An expression that nests without parentheses is refused, not followed to the end of the stack.
+#import "vendor/tkControls/tkRExpr"
+using tkRExpr
+
+sub Show( byref what as const ustring, byref src as const ustring )
+    dim as TKREXPR_SCHEMA sch
+    dim as TKREXPR_CTX ctx
+    dim as TKREXPR_ERROR e
+    dim as TK_REXPR ptr x = tkRExpr_Compile( src, sch, e )
+    if x = 0 then
+        print what & ": refused: " & e.msg
+    else
+        print what & ": " & tkRExpr_EvalText( x, ctx, "0" )
+        tkRExpr_Destroy( x )
+    end if
+end sub
+
+function Times( byref part as const ustring, byval n as long ) as ustring
+    dim as ustring s = part
+    while len( s ) < n * len( part )
+        s &= s
+    wend
+    return left( s, n * len( part ) )
+end function
+
+Show( "signs", Times( "-", 100000 ) & "1" )
+Show( "nots", Times( "not ", 100000 ) & "true" )
+Show( "powers", Times( "1^", 100000 ) & "1" )
+Show( "ordinary", "--1^2^3" )
