@@ -238,6 +238,7 @@ private sub JudgeCall_( byref c as Ctx, byval n as NodeId )
         dim as SymbolId ch = cast( SymbolId, c.chosenFor[cast( int32, tgt )] )
         if (ch <> SYMBOL_NONE) andalso (ch <> sid) then return
     end if
+    if BuiltinBesideOp_( c, CalleeDecl_( c, sid ), lp->first, lp->count ) then return   '' opfit.tiko
     if CalleeDecl_( c, sid ) <> NODE_NONE then
         JudgeArgs_( c, sid, n, lp->first, lp->count )
     else
@@ -284,9 +285,11 @@ private function JudgeStore_( byref c as Ctx, byval sp as StmtPayload ptr, byval
     '' 'x = cx' over 'let( byref as X )', an X from a const X, is taken by fbc (it copies the bytes).
     dim as TypeId pu = c.types->Unqualify( ParamType_( c, prm ) ), vu = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
     if c.types->Kind( vu ) = TK_REFERENCE then vu = c.types->Unqualify( c.types->Inner( vu ) )
-    if (cast( TokenKind, sp->op ) = TK_EQ) andalso (c.types->Kind( pu ) = TK_UDT) andalso (pu = vu) then return true
-    '' ...or from an object of a type that extends it. With a destructor the 'let' would run, and change it.
-    if (cast( TokenKind, sp->op ) = TK_EQ) andalso (c.types->Kind( pu ) = TK_UDT) andalso (c.types->BaseDistance( vu, pu ) > 0) andalso (DeclaresAnywhere_( c, pu, "__dtor" ) = false) then return true
+    '' ...or from an object of a type that extends it. Into another type, 'm = cx' over M's 'let( byref as X )'
+    '' runs the 'let', and is fbc's 181 (1.10.1 and 1.20, 2026-12-25).
+    dim as TypeId tu = c.types->Unqualify( c.info->TypeOf_( sp->a ) )
+    if c.types->Kind( tu ) = TK_REFERENCE then tu = c.types->Unqualify( c.types->Inner( tu ) )
+    if (cast( TokenKind, sp->op ) = TK_EQ) andalso (c.types->Kind( pu ) = TK_UDT) andalso (tu = pu) andalso (c.types->BaseDistance( vu, pu ) >= 0) then return true
     if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then RefuseByref_( c, sp->b, sp->b, ParamType_( c, prm ) )
     return true
 end function

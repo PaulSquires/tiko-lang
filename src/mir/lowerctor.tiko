@@ -571,8 +571,8 @@ function LowerUserLetConv_ _
     '' transparent to Check, so only the N_PARAM's own flag can. Measured:
     '' 'w = a' over 'operator let( byref rhs as SharedPtr( of Probe ) )' passed the
     '' loaded aggregate where the signature wants a pointer.
-    dim as boolean ulTook = false
-    if ulByref then
+    dim as boolean ulTook = MemberOpArg_( c, value, pt, ulByref, av )   '' lowerselfop.tiko
+    if ulByref andalso (ulTook = false) then
         dim as Tko.TypeId vu = c.types->Unqualify( c.info->TypeOf_( value ) )
         '' ...NOT A UDT REACHING A STRING PARAMETER THROUGH ITS CAST, which takes the value path
         '' below and so calls the cast: 'tt = s' over 'let( byref as string )' handed the let S's

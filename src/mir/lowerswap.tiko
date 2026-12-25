@@ -433,7 +433,7 @@ function LowerUdtIndexOp_ _
     '' handed the operator a reference to nothing.
     dim as MirValue iv
     dim as Tko.TypeId ipt = ParamTypeAt( c, ixs, 0 )
-    if ArrayDescArg_( c, ie, ParamIsArray( c, ixs, 0 ), iv ) orelse UdtCastArg_( c, ie, ipt, ParamIsByref( c, ixs, 0 ), iv ) then
+    if ArrayDescArg_( c, ie, ParamIsArray( c, ixs, 0 ), iv ) orelse UdtCastArg_( c, ie, ipt, ParamIsByref( c, ixs, 0 ), iv ) orelse MemberOpArg_( c, ie, ipt, ParamIsByref( c, ixs, 0 ), iv ) then
     elseif ParamIsByref( c, ixs, 0 ) then
         '' A BYREF STRING PARAMETER TAKES A DESCRIPTOR, and a LITERAL has none. This is
         '' the whole of 'mc[ "nums" ].Count( )' -- a map keyed by string, indexed by a
@@ -965,7 +965,7 @@ function LowerUserBinaryOp_ _
     '' reads through.
     dim as MirValue sretTmp
     dim as boolean usesSret = false
-    if os->type_ <> Tko.TYPE_NONE then
+    if (os->type_ <> Tko.TYPE_NONE) andalso ((c.ast->Flags( pn ) and Tko.NF_BYREF) = 0) then
         if UsesSretReturn( c, os->type_ ) then
             '' ...or the variable a declaration is building -- SretInPlaceInit_. Destroyed at
             '' the end of the statement like a call's, and it never was: 'x = a + b' leaked

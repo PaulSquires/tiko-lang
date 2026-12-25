@@ -1030,6 +1030,8 @@ function LowerLen _
                 '' intrinsic. Walked here, no exact match called the chain HEAD: 'len( b1 )' over
                 '' a type without one ran another type's operator, 77 where fbc prints 12.
                 dim as Tko.SymbolId lpick = c.info->DecisionOf( a )
+                '' ...in 'len( abs( v ) )' the argument's own slot holds its 'operator abs'.
+                if (lpick <> Tko.SYMBOL_NONE) andalso (Text.LowerAscii( c.names->Spelling( c.syms->SymbolAt( lpick )->name ) ) <> "len") then lpick = Tko.SYMBOL_NONE
                 if lpick <> Tko.SYMBOL_NONE then
                     dim as MirValue lov
                     dim as MirType lrt = MT_I64
@@ -1039,7 +1041,7 @@ function LowerLen _
                     end if
                     if (lrt = MT_VOID) orelse (lrt = MT_AGG) then lrt = MT_I64
                     if LowerUserUnaryOpSym_( c, lpick, a, lrt, lov ) then
-                        outv = lov
+                        outv = UserOpValue_( c, lpick, lrt, lov )
                         return true
                     end if
                 end if

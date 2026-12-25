@@ -263,6 +263,8 @@ function ExplicitArgBad_ ( byref c as Ctx, byval pt as TypeId, byval arg as Node
         dim as Check.ConstVal cv = Check.ConstOf( *c.ast, arg, *c.srcMgr, *c.names, 64, c.syms, SCOPE_GLOBAL, 0, c.types, c.info )
         return ((cv.known = false) orelse (cv.value <> 0))
     end if
+    '' ...but a structure its constructor builds from a number takes an enum as one.
+    if (ak = TK_ENUM) andalso (pk = TK_UDT) andalso UdtArgBuilds_( c, pv, av ) then return false
     if (ak = TK_ENUM) andalso isRef andalso (pk <> TK_ENUM) andalso (pc = 0) then return NamedLvalue_( c, arg )
     return false
 end function

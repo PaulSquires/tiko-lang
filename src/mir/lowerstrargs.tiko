@@ -231,6 +231,8 @@ function StrArgOwnDescriptor_ _
     '' NO TYPE is a concatenation or an intrinsic's result -- string-shaped by the
     '' time it gets here, and one of the shapes fbc copies.
     if at = Tko.TYPE_NONE then return false
+    '' '( s )' IS s, and a user operator's BYREF result is storage: fbc hands over both (2026-12-25).
+    if c.ast->Kind( e ) = Tko.N_PAREN then return StrArgOwnDescriptor_( c, Unparen_( c, e ), pt )
     at = c.types->Unqualify( at )
     '' A STRING SLICE HAS NO DESCRIPTOR OF ITS OWN: its cast is a temporary, the hazard above.
     if SliceUnitBytes( c, at ) > 0 then return false
@@ -293,7 +295,9 @@ function StrArgOwnDescriptor_ _
         '' function's result, which is somebody else's descriptor too.
         dim as Tko.NodeId nco = NoConvOperand_( c, e )             '' 'str( s )' is s
         if nco <> Tko.NODE_NONE then return StrArgOwnDescriptor_( c, Unparen_( c, nco ), pt )
-        return IsArrayIndex( c, e ) orelse CallReturnsByref_( c, e )
+        return IsArrayIndex( c, e ) orelse CallReturnsByref_( c, e ) orelse OpResultByref_( c, e )
+    case Tko.N_BINARY, Tko.N_UNARY
+        return OpResultByref_( c, e )
     case Tko.N_IDENT
         '' AN IDENTIFIER THAT NAMES STORAGE owns its descriptor; one that merely LOOKS
         '' like an identifier does not. 'curdir', 'time' and 'date' take no arguments and
@@ -542,7 +546,7 @@ function ByvalStrTemp_ _
             '' descriptor itself, which clang refused (T65).
             dim as boolean isCall = (c.ast->Kind( argNode ) = Tko.N_CALL)
             if isCall then isCall = (IsArrayIndex( c, argNode ) = false)
-            if isCall orelse upc then
+            if (isCall orelse upc) andalso ((c.ast->Kind( argNode ) <> Tko.N_DEREF) orelse (OpResultByref_( c, argNode ) = false)) then
                 usrc = LowerExpr( c, argNode )
             else
                 usrc = LowerAddr( c, argNode )
@@ -1384,9 +1388,14 @@ function UStrRefArg_ _
     elseif FixedUStrArgTemp_( c, e, outv, slot ) then
         if slot >= 0 then backN.Push( cast( uint32, e ) ) : backS.Push( cast( uint32, slot ) )
         back = false
+    elseif OpResultByref_( c, Unparen_( c, e ) ) orelse CallReturnsByref_( c, Unparen_( c, e ) ) then
+        return false                                       '' a byref operator's or function's answer is storage
+    elseif ByrefCastLvalue_( c, Unparen_( c, e ), outv ) then
+        return true                                        '' ...and 'cast( ustring, v )' over a byref cast
     elseif UStrResultArgTemp_( c, e, ut, outv, slot, true ) then
         back = false
     elseif IsUdtValue_( c, Unparen_( c, e ) ) then
+        if ByrefCastTo_( c, Unparen_( c, e ), ut, outv ) then return true   '' a 'cast( ) byref as ustring' is the place
         '' A UDT: its text cast into a ustring temporary (ByvalStrTemp_), nothing copied back --
         '' measured, fbc over 'byref as const ustring' and a 'cast as ustring' or 'as string'
         '' passes "abc" where tiko passed the narrow cast's descriptor (len 0 or 3, empty text).

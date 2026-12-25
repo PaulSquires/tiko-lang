@@ -25,7 +25,12 @@ function ByrefInitIsValue_ ( byref c as Ctx, byval e as NodeId ) as boolean
             dim as ListPayload ptr pp = c.ast->ListOf( e )
             if pp->count <> 1 then return false
             e = cast( NodeId, c.ast->ChildSlot( pp->first ) )
-        case N_ADDROF, N_UNARY, N_BINARY
+        case N_BINARY
+            '' 'u + v' over a user's operator returning BYREF is the place it answers; '-v' is still fbc's 24.
+            dim as Symbol ptr op = c.syms->SymbolAt( c.info->RefOf( e ) )
+            if (op = nullptr) orelse (op->kind <> cast( uint8, SYM_PROC )) orelse (op->payload = 0) then return true
+            return ((c.ast->Flags( cast( NodeId, op->payload ) ) and NF_BYREF) = 0)
+        case N_ADDROF, N_UNARY
             return true
         case N_CALL
             dim as ListPayload ptr lp = c.ast->ListOf( e )

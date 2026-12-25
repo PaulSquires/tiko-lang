@@ -125,6 +125,29 @@ end sub
 '' A PROPERTY STORE NO SETTER TAKES, 't.q = u' and 't.r( u ) = 1': fbc's 58, or 99 beside a getter.
 '' tiko found no setter either, and then stored through the getter's code. 'set' is a property with
 '' more than one accessor; an enum VALUE there is propaccess.tiko's.
+'' A VALUE NO CONVERSION TAKES INTO A STRUCTURE: not it, nor derived from it, with no cast to it and no
+'' constructor of its own taking the value. fbc's 58 for a setter too, and tiko's was TKO0994.
+private function UdtNoRoute_( byref c as Ctx, byval a as Tko.NodeId, byval au as Tko.TypeId, byval pt as Tko.TypeId ) as boolean
+    if c.ast->Kind( a ) = Tko.N_TUPLE then return false                             '' a literal takes the parameter's type
+    dim as Tko.TypeId pu = c.types->Unqualify( pt ), e = FixedStringElem( au, *c.types )
+    if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+    if c.types->IsInterface( pu ) orelse c.types->IsDelegate( pu ) then return false
+    dim as string h = left( c.names->Spelling( c.types->NameOf( pu ) ), 1 )
+    if (h = "(") orelse (h = "$") orelse (h = "~") orelse (h = "") then return false   '' a tuple
+    if e <> Tko.TYPE_NONE then
+        au = e
+        if c.types->BuiltinOf( e ) = Tko.TY_FIXSTR then au = c.types->Builtin( Tko.TY_STRING )
+        if c.types->BuiltinOf( e ) = Tko.TY_FIXUSTR then au = c.types->Builtin( Tko.TY_USTRING )
+    end if
+    select case c.types->Kind( au )
+    case Tko.TK_BUILTIN, Tko.TK_POINTER, Tko.TK_ENUM, Tko.TK_UDT
+    case else : return false
+    end select
+    if ConversionCost( au, pu, *c.types ) < CONV_NONE then return false
+    if UserConvCost_( c, au, pu ) < CONV_NONE then return false
+    return (StructorUserConvCost( *c.ast, *c.syms, *c.types, *c.names, *c.info, au, pu ) >= CONV_NONE)
+end function
+
 private function SetterMisfit_ _
     ( byref c as Ctx, byval a as Tko.NodeId, byval prm as Tko.NodeId, byval set as boolean, byval isValue as boolean ) as boolean
     dim as Tko.TypeId pt = c.info->TypeOf_( c.ast->StmtOf( prm )->a )
@@ -132,6 +155,9 @@ private function SetterMisfit_ _
     if (au = Tko.TYPE_NONE) orelse (pu = Tko.TYPE_NONE) orelse ((c.ast->Flags( prm ) and Tko.NF_ARRAY) <> 0) then return false
     if c.types->Kind( au ) = Tko.TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
     if c.types->Kind( pu ) = Tko.TK_REFERENCE then pu = c.types->Unqualify( c.types->Inner( pu ) )
+    if c.types->Kind( pu ) = Tko.TK_UDT then return UdtNoRoute_( c, a, au, pt )
+    '' fbc's 99, but not for an 'as const E'.
+    if set andalso (c.types->Kind( pu ) = Tko.TK_ENUM) andalso (c.types->IsConst( pt ) = false) andalso AmNumeric_( c, au ) then return true
     if IsUdtOperand_( c, au ) then
         select case c.types->Kind( pu )
         case Tko.TK_ENUM

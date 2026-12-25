@@ -1,0 +1,26 @@
+'' 't = v', 't += v', 't[ v ]' and 't.pr = v' where the operator takes a structure: v converts by the
+'' structure's own constructor, or by v's cast to it.
+'' Expected output is fbc-modern 1.20's (2026-12-25); 1.10.1 differs only in a 'string * 4' source, whose length it counts as one more.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/let-udt-convert.bas -o tests/codegen/letudtconvert.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/letudtconvert.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT:  5n
+'' EXPECT-RUN-OUT:  3abc
+'' EXPECT-RUN-OUT:  2zz
+'' EXPECT-RUN-OUT:  4
+'' EXPECT-RUN-OUT:  3n
+'' EXPECT-RUN-OUT:  42cast
+'' EXPECT-RUN-OUT:  7n
+'' EXPECT-RUN-OUT:  3lit
+'' EXPECT-RUN-OUT:  42cast
+'' EXPECT-RUN-OUT:  3abc
+'' EXPECT-RUN-OUT:  44castzz
+'' EXPECT-RUN-OUT:  84castcast
+'' EXPECT-RUN-OUT:  50 30 420
+'' EXPECT-RUN-OUT:  50 20 420
+'' EXPECT-RUN-OUT:  142cast
+'' EXPECT-RUN-OUT:  104
+'' EXPECT-RUN-OUT:  9n
