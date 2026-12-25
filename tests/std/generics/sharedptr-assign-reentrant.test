@@ -1,0 +1,13 @@
+'' Assigning a SharedPtr whose old target's destructor assigns the same handle, or whose old target
+'' holds the handle itself. The first leaked a reference, the second wrote to freed memory.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/std/generics/sharedptr-assign-reentrant.tiko -o tests/std/generics/sharedptr-assign-reentrant.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/generics/sharedptr-assign-reentrant.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: reassigned: keep 2 next 1
+'' EXPECT-RUN-OUT: released: live 0
+'' EXPECT-RUN-OUT: owns itself: live 1
+'' EXPECT-RUN-OUT: let go: live 1 other 1
+'' EXPECT-RUN-OUT: done: live 0

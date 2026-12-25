@@ -1,0 +1,54 @@
+'' memory.SharedPtr: the release an assignment makes runs a destructor, and that destructor may
+'' reach the handle being assigned.
+#import "std/memory"
+using memory
+
+dim shared as int32 live
+
+type Item
+    as SharedPtr( of Item ) rest
+    declare constructor( )
+    declare destructor( )
+end type
+
+dim shared as SharedPtr( of Item ) current, keep
+dim shared as boolean reassign
+
+constructor Item( )
+    live += 1
+end constructor
+
+destructor Item( )
+    live -= 1
+    if reassign then
+        reassign = false
+        current = keep
+    end if
+end destructor
+
+'' the dying object assigns the handle that is letting go of it: its assignment is the later one
+scope
+    current = MakeShared( of Item )( )
+    keep = MakeShared( of Item )( )
+    dim as SharedPtr( of Item ) nxt = MakeShared( of Item )( )
+    reassign = true
+    current = nxt
+    print "reassigned: keep"; keep.UseCount( ); " next"; nxt.UseCount( )
+end scope
+current.Reset( )
+keep.Reset( )
+print "released: live"; live
+
+'' the handle lives in the object that only it keeps alive
+dim as Item ptr p
+scope
+    dim as SharedPtr( of Item ) one = MakeShared( of Item )( )
+    p = one.Get( )
+    p->rest = one
+end scope
+print "owns itself: live"; live
+dim as SharedPtr( of Item ) other = MakeShared( of Item )( )
+p->rest = other
+print "let go: live"; live; " other"; other.UseCount( )
+other.Reset( )
+print "done: live"; live

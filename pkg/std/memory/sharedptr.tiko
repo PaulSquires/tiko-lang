@@ -297,6 +297,10 @@ end destructor
 '' what 'head = head->next' is -- with the release first it destroyed the whole
 '' list and then read the freed node's 'next'.  'sp = sp' falls out of the same
 '' order; the early-out only saves the two counts.
+''
+'' The release comes last, through a local, and 'this' is not touched after it:
+'' the destructor it runs may assign this very handle, or the handle may live in
+'' the object it destroys.
 operator SharedPtr( of T ).let( byref rhs as SharedPtr( of T ) )
     dim as SpCtl ptr c = rhs.ctl
     if( this.ctl = c ) then
@@ -305,7 +309,8 @@ operator SharedPtr( of T ).let( byref rhs as SharedPtr( of T ) )
     if( c ) then
         hRefInc( @c->strong )
     end if
-    this.hRelease( )
+    dim as SharedPtr( of T ) old
+    old.ctl = this.ctl
     this.ctl = c
 end operator
 
