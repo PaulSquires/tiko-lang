@@ -65,11 +65,13 @@ public enum
     TKFORM_POS_CENTER_OWNER         ' a form with no owner: as CENTER_SCREEN
 end enum
 
-' tkForm_SetWindowState. Maximized needs a resizable window.
+' tkForm_SetWindowState. Maximized needs a resizable window; it leaves the taskbar uncovered, with or
+' without a border. Fullscreen covers the whole display and has no border.
 public enum
     TKFORM_STATE_NORMAL = 0
     TKFORM_STATE_MAXIMIZED
     TKFORM_STATE_MINIMIZED
+    TKFORM_STATE_FULLSCREEN
 end enum
 
 public type TKAPP_OPTIONS
@@ -566,11 +568,22 @@ private sub ApplySizeLimits_( byval f as TK_FORM ptr )
     SDL_SetWindowMaximumSize( h->win, cint( f->maxW * k ), cint( f->maxH * k ) )
 end sub
 
+' SDL ignores a restore or a maximize of a fullscreen window, a minimized one too, so fullscreen
+' ends first. Minimizing keeps it: the taskbar brings the window back fullscreen.
 private sub ApplyState_( byval f as TK_FORM ptr )
+    dim as SDL_Window ptr win = f->host->win
+    dim as SDL_WindowFlags fl = SDL_GetWindowFlags( win )
+    dim as boolean minimized = (fl and SDL_WINDOW_MINIMIZED) <> 0
+    dim as boolean endsFull = (f->nState = TKFORM_STATE_NORMAL) orelse (f->nState = TKFORM_STATE_MAXIMIZED) _
+        orelse ((f->nState = TKFORM_STATE_FULLSCREEN) andalso minimized)
+    if endsFull andalso ((fl and SDL_WINDOW_FULLSCREEN) <> 0) then SDL_SetWindowFullscreen( win, false )
     select case f->nState
-    case TKFORM_STATE_MAXIMIZED : SDL_MaximizeWindow( f->host->win )
-    case TKFORM_STATE_MINIMIZED : SDL_MinimizeWindow( f->host->win )
-    case else                   : SDL_RestoreWindow( f->host->win )
+    case TKFORM_STATE_MAXIMIZED : SDL_MaximizeWindow( win )
+    case TKFORM_STATE_MINIMIZED : SDL_MinimizeWindow( win )
+    case TKFORM_STATE_FULLSCREEN
+        if minimized then SDL_RestoreWindow( win )
+        SDL_SetWindowFullscreen( win, true )
+    case else                   : SDL_RestoreWindow( win )
     end select
 end sub
 
@@ -828,6 +841,17 @@ public function tkForm_GetResizable( byval f as TK_FORM ptr ) as boolean
     return (SDL_GetWindowFlags( f->host->win ) and SDL_WINDOW_RESIZABLE) <> 0
 end function
 
+' No title bar and no frame: a splash screen. The client keeps its size. With no caption to drag,
+' tkHost_SetDragRect( tkForm_Host( f ), rc ) names a part of the form that moves the window.
+public sub tkForm_SetBorderless( byval f as TK_FORM ptr, byval bBorderless as boolean )
+    if f then SDL_SetWindowBordered( f->host->win, bBorderless = false )
+end sub
+
+public function tkForm_GetBorderless( byval f as TK_FORM ptr ) as boolean
+    if f = 0 then return false
+    return (SDL_GetWindowFlags( f->host->win ) and SDL_WINDOW_BORDERLESS) <> 0
+end function
+
 ' The smallest and largest client the user can size the window to, in design units (scaled with
 ' the form, and again when its scale changes). 0 = no limit on that side.
 public sub tkForm_SetMinSize( byval f as TK_FORM ptr, byval cx as long, byval cy as long )
@@ -859,7 +883,7 @@ end sub
 ' TKFORM_STATE_*. Before the first show it is how the window first appears; after, it applies now.
 public sub tkForm_SetWindowState( byval f as TK_FORM ptr, byval nState as long )
     if f = 0 then exit sub
-    if (nState < TKFORM_STATE_NORMAL) orelse (nState > TKFORM_STATE_MINIMIZED) then nState = TKFORM_STATE_NORMAL
+    if (nState < TKFORM_STATE_NORMAL) orelse (nState > TKFORM_STATE_FULLSCREEN) then nState = TKFORM_STATE_NORMAL
     f->nState = nState
     if f->bShown then ApplyState_( f )
 end sub
@@ -870,6 +894,7 @@ public function tkForm_GetWindowState( byval f as TK_FORM ptr ) as long
     if f->bShown = false then return f->nState
     dim as SDL_WindowFlags fl = SDL_GetWindowFlags( f->host->win )
     if fl and SDL_WINDOW_MINIMIZED then return TKFORM_STATE_MINIMIZED
+    if fl and SDL_WINDOW_FULLSCREEN then return TKFORM_STATE_FULLSCREEN
     if fl and SDL_WINDOW_MAXIMIZED then return TKFORM_STATE_MAXIMIZED
     return TKFORM_STATE_NORMAL
 end function

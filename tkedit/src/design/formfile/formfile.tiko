@@ -284,7 +284,7 @@ public function Parse( byref text as const ustring, byref doc as FormDoc, byref 
     OnlyKeys_( root, "format form control orphan", "file", doc )
     dim as config.TomlValue ptr f = root.Find( "form" )
     if f then
-        OnlyKeys_( *f, "caption width height translate start_position window_state resizable min_width min_height max_width max_height always_on_top icon context_menu data_type data_module events", "form", doc )
+        OnlyKeys_( *f, "caption width height translate start_position window_state resizable borderless min_width min_height max_width max_height always_on_top icon context_menu data_type data_module events", "form", doc )
         doc.Caption = StrOf_( *f, "caption" )
         dim as config.TomlValue ptr tr_ = f->Find( "translate" )
         if tr_ then
@@ -299,6 +299,11 @@ public function Parse( byref text as const ustring, byref doc as FormDoc, byref 
         if rs then
             dim as boolean noFlag = false
             if rs->AsBool( ).ValueOr( noFlag ) then doc.Resizable = "true" else doc.Resizable = "false"
+        end if
+        dim as config.TomlValue ptr bl = f->Find( "borderless" )
+        if bl then
+            dim as boolean noFlag = false
+            doc.Borderless = bl->AsBool( ).ValueOr( noFlag )
         end if
         doc.MinW = IntOf_( *f, "min_width", 0 )
         doc.MinH = IntOf_( *f, "min_height", 0 )
@@ -475,6 +480,7 @@ public function Render( byref doc as FormDoc ) as ustring
     if len( doc.StartPosition ) then o &= "start_position = " & Quote_( doc.StartPosition ) & NL
     if len( doc.WindowState ) then o &= "window_state = " & Quote_( doc.WindowState ) & NL
     if len( doc.Resizable ) then o &= "resizable = " & doc.Resizable & NL
+    if doc.Borderless then o &= "borderless = true" & NL
     if doc.MinW then o &= "min_width = " & doc.MinW & NL
     if doc.MinH then o &= "min_height = " & doc.MinH & NL
     if doc.MaxW then o &= "max_width = " & doc.MaxW & NL
