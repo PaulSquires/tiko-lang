@@ -35,6 +35,7 @@
 #import "tkc/appinfo"
 #import "tkc/autoinsert"
 #import "tkc/bundled"
+#import "tkc/netpath"
 #import "tkc/build"
 #import "tkc/cmdids"
 #import "tkc/debugview"
@@ -454,6 +455,7 @@ private function PickPerson( byval f as TK_FORM ptr, byval kind as long, byref s
     if mw then mw->modalDepth += 1
     dim as ustring r = PickNow( f, kind, suggest )
     if mw then mw->modalDepth -= 1
+    netpath.Trust( r )                       ' the person's own choice, wherever it is
     return r
 end function
 
@@ -1077,12 +1079,22 @@ private function SplitBarMessage( byval m as TKSPLITTER_MESSAGEINFO ptr ) as boo
     return false
 end function
 
+' The files the controls may open (tkHost_SetFileFilter): a form, a resource or a font of the open
+' project can name any path there is.
+private function MayOpenFile_( byref file as const ustring ) as boolean
+    return netpath.Refused( file ) = false
+end function
+
 function Window.Create( byval forcedScale as single ) as boolean
     if Ask = 0 then Ask = @AskPerson
     if Pick = 0 then Pick = @PickPerson
     if Launch = 0 then Launch = @LaunchProgram
     ResourceDir = platform.ResourceDir( ).ValueOr( platform.InstallDir( ) )
     if len( ConfigDir ) = 0 then ConfigDir = platform.ConfigDir( ).ValueOr( fs.PathJoin( ResourceDir, "config" ) )
+    netpath.Trust( ConfigDir )
+    netpath.Trust( ResourceDir )
+    netpath.Trust( platform.ExeDir( ) )
+    tkHost_SetFileFilter( @MayOpenFile_ )
     Words = LoadKeywords( ConfigDir )
     Intr.Parse( TextOf( bundled.Locate( "keywords/codetips.txt", ConfigDir ) ) )
 
@@ -3704,6 +3716,7 @@ function Window.OpenText( byref path as const ustring ) as boolean
         return false
     end if
     Recent.Add( path )
+    netpath.Trust( path )
     dim as boolean badForm = false
     if documents.IsFormFile( path ) then
         badForm = (d->AttachDesigner( tkForm_Widget( form ), 0 ) = false)
@@ -4946,6 +4959,8 @@ function Window.OpenProject( byref path as const ustring ) as boolean
     Proj = r.Value( )
     Proj.Path = fs.AbsolutePath( Proj.Path ).ValueOr( Proj.Path )
     ProjOpen = true
+    netpath.Trust( Proj.Path )
+    netpath.Trust( this.PkgDir( ) )
     this.RegisterProjectResources( )             ' "res:<name>" on the canvas, as in the program
     ' the build and program picked last time are the session's; ProjectBuild / ProjectTarget check
     ' them against the project file as it is now
@@ -4960,7 +4975,7 @@ function Window.OpenProject( byref path as const ustring ) as boolean
     end if
     if (Docs.Count( ) = 1) andalso Docs[0]->IsNew( ) then
         dim as ustring m = Proj.MainOf( this.ProjectTarget( ) )
-        if len( m ) andalso fs.IsFile( m ) then this.OpenText( m )
+        if (len( m ) > 0) andalso (netpath.Refused( m ) = false) andalso fs.IsFile( m ) then this.OpenText( m )
     end if
     Recent.Add( Proj.Path )
     LastExe = ""

@@ -2600,6 +2600,76 @@ sub GlyphFileSuite( )
     Check( (glyphfile.Load( list, d3, e ) = false) andalso (instr( e, "format 2" ) > 0), "glyphs: so is a newer format", e )
 end sub
 
+private sub PutBe_( byref b as Array( of ubyte ), byval v as ulong, byval n as long )
+    for i as long = n - 1 to 0 step -1
+        b.Push( cubyte( (v shr (8 * i)) and 255 ) )
+    next
+end sub
+
+' A font of one glyph made of sixteen of itself: nested as deep as is allowed, 16^8 parts.
+private sub BombFont_( byref path as const ustring )
+    dim as string tags( 0 to 6 ) = { "cmap", "glyf", "head", "hhea", "hmtx", "loca", "maxp" }
+    dim as Array( of ubyte ) t( 0 to 6 ), b
+    PutBe_( t( 0 ), 0, 2 ) : PutBe_( t( 0 ), 1, 2 ) : PutBe_( t( 0 ), 3, 2 ) : PutBe_( t( 0 ), 10, 2 ) : PutBe_( t( 0 ), 12, 4 )
+    PutBe_( t( 0 ), 12, 2 ) : PutBe_( t( 0 ), 0, 2 ) : PutBe_( t( 0 ), 28, 4 ) : PutBe_( t( 0 ), 0, 4 ) : PutBe_( t( 0 ), 1, 4 )
+    PutBe_( t( 0 ), &hE000, 4 ) : PutBe_( t( 0 ), &hE000, 4 ) : PutBe_( t( 0 ), 1, 4 )
+    PutBe_( t( 1 ), &hFFFF, 2 ) : PutBe_( t( 1 ), 0, 4 ) : PutBe_( t( 1 ), 0, 4 )
+    for i as long = 1 to 16
+        PutBe_( t( 1 ), iif( i < 16, &h22, 2 ), 2 ) : PutBe_( t( 1 ), 1, 2 ) : PutBe_( t( 1 ), 0, 2 )
+    next
+    for i as long = 0 to 26 : PutBe_( t( 2 ), iif( i = 9, 1000, 0 ), 2 ) : next
+    for i as long = 0 to 17 : PutBe_( t( 3 ), iif( i = 17, 2, 0 ), 2 ) : next
+    PutBe_( t( 4 ), 0, 4 ) : PutBe_( t( 4 ), 0, 4 )
+    PutBe_( t( 5 ), 0, 2 ) : PutBe_( t( 5 ), 0, 2 ) : PutBe_( t( 5 ), t( 1 ).Count( ) \ 2, 2 )
+    PutBe_( t( 6 ), &h10000, 4 ) : PutBe_( t( 6 ), 2, 2 )
+    PutBe_( b, &h10000, 4 ) : PutBe_( b, 7, 2 ) : PutBe_( b, 0, 6 )
+    dim as long at = 12 + 16 * 7
+    for i as long = 0 to 6
+        for k as long = 0 to 3 : b.Push( tags( i )[k] ) : next
+        PutBe_( b, 0, 4 ) : PutBe_( b, at, 4 ) : PutBe_( b, t( i ).Count( ), 4 )
+        at += t( i ).Count( )
+    next
+    for i as long = 0 to 6
+        for each x as ubyte in t( i )
+            b.Push( x )
+        next
+    next
+    discard fs.WriteAllBytes( path, b )
+end sub
+
+' A project's own files name fonts and resources: what they may name, and how much a font may ask for.
+sub UntrustedSuite( )
+    discard fs.CreateDirAll( "tests/bin/glyphs" )
+    const as string bomb = "tests/bin/glyphs/bomb.ttf"
+    BombFont_( bomb )
+    dim as Array( of fontwriter.GlyphTake ) list
+    dim as fontwriter.GlyphTake tk
+    tk.Path = bomb : tk.Code = &hE000 : tk.Target = &hE000
+    list.Push( tk )
+    dim as Array( of ubyte ) bytes
+    dim as ustring problem
+    Check( fontwriter.HasGlyph( bomb, &hE000 ), "untrusted: the font is one the writer reads" )
+    dim as double t0 = timer
+    discard fontwriter.Build( list, "Bomb", bytes, problem )
+    Check( (timer - t0 < 5) andalso (instr( problem, "makes no sense" ) > 0), "untrusted: a glyph of 16^8 parts is given up", problem )
+
+    Check( strings.Replace( resfile.FileIn( "p", "logo.png" ), "\", "/" ) = "p/files/logo.png", "untrusted: a resource's file is in files/" )
+    dim as ustring outs( 0 to 5 ) = { "../../victim.txt", "/victim.txt", "sub/logo.png", "..", ".", "" }
+    for i as long = 0 to 5
+        Check( len( resfile.FileIn( "p", outs( i ) ) ) = 0, "untrusted: no resource file is '" & outs( i ) & "'" )
+    next
+    dim as glyphfile.GlyphFontRef f
+    f.Key = "X" : f.File = "fonts/x.ttf"
+    Check( strings.Replace( glyphfile.AddedPath( f, "g" ), "\", "/" ) = "g/fonts/x.ttf", "untrusted: an added font is under appGlyphs/" )
+    f.File = "../../victim.txt"
+    Check( len( glyphfile.AddedPath( f, "g" ) ) = 0, "untrusted: no font's file is out of it" )
+    f.File = "" : f.Bundled = "../../../victim.ttf"
+    Check( len( glyphfile.AddedPath( f, "g" ) ) + len( glyphfile.FontPath( f, "g", "." ) ) = 0, "untrusted: nor is a bundled one's" )
+#ifdef TIKO_OS_WINDOWS
+    Check( len( resfile.FileIn( "p", "a.png:x" ) ) + len( resfile.FileIn( "p", "\\127.0.0.1\a\b" ) ) = 0, "untrusted: nor a stream or another machine" )
+#endif
+end sub
+
 ' GLYPHS.md V4: one font of glyphs from five, each at its new code (the tree's fonts: vendorfetch.sh)
 sub FontWriterSuite( )
     const as string tk = "../../../pkg/vendor/tkControls/"
@@ -3447,6 +3517,7 @@ ThemeLoadFixtures( bAccept )
 EmbedFontsSuite( )
 GlyphValueSuite( )
 GlyphFileSuite( )
+UntrustedSuite( )
 FontWriterSuite( )
 BindSuite( )
 Bind2Suite( )

@@ -58,7 +58,20 @@ type SrcFont_
     GSubrs as CffIndex_
     LSubrs as Array( of CffIndex_ )    ' per Font DICT (one for a name-keyed font)
     FDSelectAt as long                 ' CID: its FDSelect; -1 = every glyph in Font DICT 0
+    Work as long                       ' this glyph's parts, subroutine calls and operators so far
+    Failed as boolean                  ' ... past MAX_WORK, or it asked for data the file doesn't hold
 end type
+
+' What one glyph may ask for: a part may name parts, and a subroutine subroutines, so the depth alone
+' lets a file of a hundred bytes ask for 16^8 of them. The largest real glyphs are far under it.
+const MAX_WORK = 100000
+const MAX_POINTS = 65535               ' a glyf contour's end is 16 bits
+
+private function Spend_( byref f as SrcFont_ ) as boolean
+    f.Work += 1
+    if f.Work > MAX_WORK then f.Failed = true
+    return f.Failed = false
+end function
 
 private function U8_( byref d as Array( of ubyte ), byval o as long ) as long
     if (o < 0) orelse (o >= d.Count( )) then return 0
@@ -79,6 +92,13 @@ private function U32_( byref d as Array( of ubyte ), byval o as long ) as ulong
     return (culng( U16_( d, o ) ) shl 16) or culng( U16_( d, o + 2 ) )
 end function
 
+' How many of n records of size_ bytes from at on are in the file.
+private function Fits_( byref d as Array( of ubyte ), byval at as long, byval n as ulong, byval size_ as long ) as long
+    if (at < 0) orelse (at >= d.Count( )) then return 0
+    dim as ulong room = culng( (d.Count( ) - at) \ size_ )
+    return clng( iif( n < room, n, room ) )
+end function
+
 ' A F2Dot14 (composite glyph scales).
 private function F2Dot14_( byref d as Array( of ubyte ), byval o as long ) as double
     return S16_( d, o ) / 16384.0
@@ -92,7 +112,7 @@ private function LoadFont_( byref path as const ustring, byref f as SrcFont_, by
         problem = fs.PathFileName( path ) & ": can't be read"
         return false
     end if
-    dim as long n = U16_( f.D, 4 )
+    dim as long n = Fits_( f.D, 12, U16_( f.D, 4 ), 16 )
     dim as long offHead = -1, offHhea = -1, offMaxp = -1, offCff = -1
     dim as boolean isCff2 = false
     f.IsCff = false
@@ -143,7 +163,7 @@ end function
 ' The glyph of a code point: the (3,10) format 12 table first, then a format 4 one; 0 for none.
 private function GlyphOf_( byref f as SrcFont_, byval cp as ulong ) as long
     dim byref as Array( of ubyte ) d = f.D
-    dim as long c = f.OffCmap, nt = U16_( d, c + 2 )
+    dim as long c = f.OffCmap, nt = Fits_( d, c + 4, U16_( d, c + 2 ), 8 )
     dim as long off12 = -1, off4 = -1
     for i as long = 0 to nt - 1
         dim as long pid = U16_( d, c + 4 + 8 * i ), eid = U16_( d, c + 6 + 8 * i )
@@ -153,7 +173,7 @@ private function GlyphOf_( byref f as SrcFont_, byval cp as ulong ) as long
         if (fmt = 4) andalso ((off4 < 0) orelse ((pid = 3) andalso (eid = 1))) then off4 = o
     next
     if off12 >= 0 then
-        dim as long ng = clng( U32_( d, off12 + 12 ) )
+        dim as long ng = Fits_( d, off12 + 16, U32_( d, off12 + 12 ), 12 )
         for g as long = 0 to ng - 1
             dim as long r = off12 + 16 + 12 * g
             dim as ulong s_ = U32_( d, r ), e = U32_( d, r + 4 )
@@ -210,6 +230,8 @@ private function CffIndexAt_( byref d as Array( of ubyte ), byval at as long, by
     end if
     ix.OffSize = U8_( d, at + 2 )
     ix.OffAt = at + 3
+    if (ix.OffSize < 1) orelse (ix.OffSize > 4) then ix.OffSize = 1
+    ix.Count = Fits_( d, ix.OffAt, ix.Count, ix.OffSize )
     ix.DataAt = ix.OffAt + (ix.Count + 1) * ix.OffSize - 1
     return ix.DataAt + CffOff_( d, ix, ix.Count )
 end function
@@ -229,7 +251,7 @@ private sub CffElem_( byref d as Array( of ubyte ), byref ix as CffIndex_, byval
     if (i < 0) orelse (i >= ix.Count) then exit sub
     dim as long a = CffOff_( d, ix, i ), b = CffOff_( d, ix, i + 1 )
     at = ix.DataAt + a
-    size = b - a
+    size = Fits_( d, at, iif( b > a, b - a, 0 ), 1 )
 end sub
 
 ' A DICT from at to at + size: each operator's operands in vals, its code in ops (12 x = 1200 + x),
@@ -237,7 +259,7 @@ end sub
 private sub CffDict_( byref d as Array( of ubyte ), byval at as long, byval size as long, byref ops as Array( of long ), _
                       byref starts as Array( of long ), byref vals as Array( of double ) )
     ops.Clear( ) : starts.Clear( ) : vals.Clear( )
-    dim as long p = at, e = at + size
+    dim as long p = at, e = at + Fits_( d, at, iif( size > 0, size, 0 ), 1 )
     starts.Push( 0 )
     while p < e
         dim as long b0 = U8_( d, p )
@@ -355,7 +377,7 @@ private function CffFD_( byref f as SrcFont_, byval gid as long ) as long
     dim as long at = f.FDSelectAt, fmt = U8_( d, at )
     if fmt = 0 then return U8_( d, at + 1 + gid )
     if fmt = 3 then
-        dim as long n = U16_( d, at + 1 )
+        dim as long n = Fits_( d, at + 3, U16_( d, at + 1 ), 3 )
         for r as long = 0 to n - 1
             dim as long first_ = U16_( d, at + 3 + 3 * r ), next_ = U16_( d, at + 3 + 3 * (r + 1) )
             if (gid >= first_) andalso (gid < next_) then return U8_( d, at + 5 + 3 * r )
@@ -483,6 +505,10 @@ private sub CsRun_( byref f as SrcFont_, byval at as long, byval size as long, b
     dim byref as Array( of ubyte ) d = f.D
     dim as long p = at, e = at + size
     while (p < e) andalso (s.Done = false)
+        if (Spend_( f ) = false) orelse (o.X.Count( ) > MAX_POINTS) then
+            f.Failed = true
+            exit sub
+        end if
         dim as long b0 = U8_( d, p )
         if b0 >= 32 then
             dim as double v
@@ -668,7 +694,7 @@ end type
 ' Glyph gid's points into o, through the transform (a b c d: x' = a*x + c*y + dx, y' = b*x + d*y + dy).
 private sub Decode_( byref f as SrcFont_, byval gid as long, byref o as Outline_, byval a as double, byval b as double, _
                      byval c as double, byval dd as double, byval dx as double, byval dy as double, byval depth as long )
-    if depth > 8 then exit sub
+    if (depth > 8) orelse (Spend_( f ) = false) then exit sub
     dim as long at, size
     GlyphSpan_( f, gid, at, size )
     if size < 10 then exit sub
@@ -683,9 +709,15 @@ private sub Decode_( byref f as SrcFont_, byval gid as long, byref o as Outline_
         next
         dim as long np = 0
         if nc > 0 then np = ends_[nc - 1] + 1
+        for i as long = 1 to nc - 1
+            if ends_[i] < ends_[i - 1] then f.Failed = true
+        next
+        if base_ + np > MAX_POINTS then f.Failed = true
+        if f.Failed then exit sub
         p += 2 + U16_( d, p )                          ' the instructions, skipped
         dim as Array( of long ) flags
         while flags.Count( ) < np
+            if p >= d.Count( ) then f.Failed = true : exit sub
             dim as long fl = U8_( d, p )
             p += 1
             flags.Push( fl )
@@ -758,9 +790,17 @@ private sub Decode_( byref f as SrcFont_, byval gid as long, byref o as Outline_
         ' part, then this glyph's transform
         Decode_( f, part, o, a * pa + c * pb, b * pa + dd * pb, a * pc + c * pd, b * pc + dd * pd, _
                  a * ox + c * oy + dx, b * ox + dd * oy + dy, depth + 1 )
-        if (fl and 32) = 0 then exit do
+        if ((fl and 32) = 0) orelse f.Failed orelse (p >= d.Count( )) then exit do
     loop
 end sub
+
+' Glyph gid's outline at scale; false for one that asks for more than a glyph can need.
+private function Outline1_( byref f as SrcFont_, byval gid as long, byref o as Outline_, byval scale as double ) as boolean
+    f.Work = 0
+    f.Failed = false
+    if f.IsCff then CffDecode_( f, gid, o, scale ) else Decode_( f, gid, o, scale, 0, 0, scale, 0, 0, 0 )
+    return f.Failed = false
+end function
 
 private function Round_( byval v as double ) as long
     return clng( int( v + 0.5 ) )                       ' halves up, as the font's own units would
@@ -785,7 +825,7 @@ public function GlyphMiddle( byref path as const ustring, byval cp as ulong, byr
     dim as long gid = GlyphOf_( f, cp )
     if gid = 0 then return false
     dim as Outline_ o
-    if f.IsCff then CffDecode_( f, gid, o, 1 ) else Decode_( f, gid, o, 1, 0, 0, 1, 0, 0, 0 )
+    if Outline1_( f, gid, o, 1 ) = false then return false
     if o.Y.Count( ) = 0 then return false
     dim as double lo = o.Y[0], hi = o.Y[0]
     for k as long = 1 to o.Y.Count( ) - 1
@@ -931,7 +971,13 @@ public function Build( byref takes as Array( of GlyphTake ), byref family as con
         end if
         dim as double s = upem / f.Upem
         dim as Outline_ o
-        if f.IsCff then CffDecode_( f, gid, o, s ) else Decode_( f, gid, o, s, 0, 0, s, 0, 0, 0 )
+        if Outline1_( f, gid, o, s ) = false then
+            if len( problem ) = 0 then problem = fs.PathFileName( f.Path ) & ": its glyph at U+" & hex( takes[i].Code ) & " makes no sense"
+            for k as long = i + 1 to takes.Count( ) - 1        ' nothing more is taken from it
+                if fontOf[k] = fi then fontOf[k] = -1
+            next
+            continue for
+        end if
         ' ITS FONT'S LINE BOX ONTO THIS ONE'S: an icon font centres its glyphs in its own line box
         ' (ascent to descent: Phosphor's middle is 448 of 1024, tabler's 400 of 1000, Material's
         ' 256 of 512), and this font's line box is its em box. Kept where they were, glyphs from
