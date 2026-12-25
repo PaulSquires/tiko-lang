@@ -309,7 +309,7 @@ dim pFactory as IWICImagingFactory ptr, pBitmap as IWICBitmap ptr, pLock as IWIC
 CoCreateInstance( @CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, @IID_IWICImagingFactory, @pFactory )
 pFactory->CreateBitmap( 8, 4, IID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, pBitmap )
 dim rc as WICRect = ( 0, 0, 8, 4 )
-pBitmap->Lock( rc, WICBitmapLockWrite, *cast( IWICBitmapLock ptr, cast( any ptr, @pLock ) ) )
+pBitmap->Lock( rc, WICBitmapLockWrite, pLock )
 dim cb as UINT, pData as WICInProcPointer
 pLock->GetDataPointer( cb, pData )            ' cb = 128: 8 x 4 pixels of 4 bytes
 ```

@@ -32,6 +32,7 @@
 #include once "inc/descriptors.ti"
 #include once "inc/fsdefs.ti"
 #include once "inc/fserror.ti"
+#include once "inc/fsnul.ti"
 #include once "inc/fspath.ti"
 #include once "inc/sysbind.ti"
 
@@ -155,6 +156,7 @@ private function hFsWide( byval p as FBUSTRING ptr ) as wstring ptr
 	dim as FB_UCHAR ptr w = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	w = malloc( (len_ + 1) * sizeof( FB_UCHAR ) )
 	if( w = nullptr ) then return nullptr
 	if( len_ > 0 ) then memcpy( w, s, len_ * sizeof( FB_UCHAR ) )
@@ -284,7 +286,7 @@ function tkort_UStrFsStat alias "fb_UStrFsStat" _
 	dim as wstring ptr w = hFsWide( p )
 	dim as int32 r = any
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 	r = hStatWide( w, follow, out_ )
 	free( w )
 	return r
@@ -301,7 +303,7 @@ function tkort_UStrFsAbsolutePath alias "fb_UStrFsAbsolutePath" _
 
 	w = hFsWide( p )
 	if( w = nullptr ) then
-		if( status <> nullptr ) then *status = FB_FS_UNKNOWN
+		if( status <> nullptr ) then *status = hBadPath( p )
 		return TKORT_UNULL_DESC()
 	end if
 
@@ -356,7 +358,7 @@ function tkort_UStrFsCanonicalPath alias "fb_UStrFsCanonicalPath" _
 
 	w = hFsWide( p )
 	if( w = nullptr ) then
-		if( status <> nullptr ) then *status = FB_FS_UNKNOWN
+		if( status <> nullptr ) then *status = hBadPath( p )
 		return TKORT_UNULL_DESC()
 	end if
 
@@ -459,7 +461,7 @@ function tkort_UStrFsSetCurrentDir alias "fb_UStrFsSetCurrentDir" ( byval p as F
 	dim as wstring ptr w = hFsWide( p )
 	dim as int32 r = FB_FS_OK
 
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 	if( w_SetCurrentDirectoryW( w ) = 0 ) then r = tkrt_FsMapOsError( )
 	free( w )
 	return r
@@ -482,7 +484,7 @@ function tkort_UStrFsIdentity alias "fb_UStrFsIdentity" _
 	*id = 0
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	h = w_CreateFileW( w, 0, _
 		FILE_SHARE_READ_ or FILE_SHARE_WRITE_ or FILE_SHARE_DELETE_, _
@@ -517,7 +519,7 @@ function tkort_UStrFsSetTimes alias "fb_UStrFsSetTimes" _
 	dim as int32 r = FB_FS_OK
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	h = w_CreateFileW( w, FILE_WRITE_ATTRIBUTES_, _
 		FILE_SHARE_READ_ or FILE_SHARE_WRITE_ or FILE_SHARE_DELETE_, _
@@ -574,6 +576,7 @@ private function hFsNarrow( byval p as FBUSTRING ptr ) as zstring ptr
 	dim as zstring ptr b = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	cap = len_ * 3 + 1
 	b = malloc( cap )
 	if( b = nullptr ) then return nullptr
@@ -677,7 +680,7 @@ function tkort_UStrFsStat alias "fb_UStrFsStat" _
 	dim as struct_stat st = any
 	dim as int32 r = any
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	r = iif( follow <> 0, u_stat( path_, @st ), u_lstat( path_, @st ) )
 
@@ -740,7 +743,7 @@ function tkort_UStrFsCanonicalPath alias "fb_UStrFsCanonicalPath" _
 
 	path_ = hFsNarrow( p )
 	if( path_ = nullptr ) then
-		if( status <> nullptr ) then *status = FB_FS_UNKNOWN
+		if( status <> nullptr ) then *status = hBadPath( p )
 		return TKORT_UNULL_DESC()
 	end if
 
@@ -764,7 +767,7 @@ function tkort_UStrFsSetCurrentDir alias "fb_UStrFsSetCurrentDir" ( byval p as F
 	dim as zstring ptr path_ = hFsNarrow( p )
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 	if( u_chdir( path_ ) <> 0 ) then r = tkrt_FsMapOsError( )
 	free( path_ )
 	return r
@@ -780,7 +783,7 @@ function tkort_UStrFsSetTimes alias "fb_UStrFsSetTimes" _
 	dim as struct_timespec ts( 0 to 1 ) = any
 	dim as int32 r = FB_FS_OK
 
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	'' ts(0) is access, ts(1) is modification
 	hTicksToUnix( atime, @ts(0) )

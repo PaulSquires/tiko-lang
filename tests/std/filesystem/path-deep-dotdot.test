@@ -1,0 +1,13 @@
+'' PathNormalize takes back exactly one component for each '..', however deep the path. Only the first
+'' 512 were remembered, so a name PathIsLocal had accepted could end outside its base.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/std/filesystem/path-deep-dotdot.tiko -o tests/std/filesystem/path-deep-dotdot.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/filesystem/path-deep-dotdot.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: true 199 /srv/uploads/a/a a/a/etc/passwd
+'' EXPECT-RUN-OUT: ab/x ../../y /x
+'' EXPECT-RUN-OUT: true 199 \srv\uploads\a\a a\a\etc\passwd
+'' EXPECT-RUN-OUT: ab\x ..\..\y \x
+'' EXPECT-RUN-OUT: \\srv\share\b C:..\b

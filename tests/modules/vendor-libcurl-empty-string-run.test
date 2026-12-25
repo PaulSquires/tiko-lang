@@ -1,0 +1,15 @@
+'' vendor/libcurl: curl_setopt_str gives "" as an empty string. It gave NULL, "as if never set": no
+'' known-hosts file, every protocol. curl refuses an empty list of protocols (43), and takes NULL.
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/libcurl/lib/libcurl.dll
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.vlibcurl/mc
+'' ARGS: -target windows-x86_64 tests/modules/src/vlibcurl/empty-string.tiko -o build/.vlibcurl/empty-string.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.vlibcurl/empty-string.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: empty: 43
+'' EXPECT-RUN-OUT: cleared: 0
+'' EXPECT-RUN-OUT: https: 0

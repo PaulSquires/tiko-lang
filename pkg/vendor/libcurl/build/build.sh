@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build vendor/libcurl's libraries -- curl 8.23.0's libcurl, SELF-CONTAINED: libssh2 (for SFTP and
+# Build vendor/libcurl's libraries -- curl 8.24.0's libcurl, SELF-CONTAINED: libssh2 (for SFTP and
 # SCP) and OpenSSL inside it, static and hidden (claude-docs docs/tiko-vendor RFC-0004 FT-11, and
 # the author's choice at P2: no import of vendor/libssh2, so the two modules' link modes never
 # meet) -- from the pinned sources. Run by build/vendorfetch.sh ('script' entries in ../fetch.toml),
@@ -35,7 +35,7 @@
 #
 # Output: bin/<host>/ beside this script (bin/linux-arm64/ on arm64 Linux) -- Windows libcurl.dll
 # and libcurl_windows_x86_64.a; Linux libcurl_linux_<arch>.so and .a; macOS
-# libcurl_macos_arm64.dylib and .a. Incremental: a stamp of the inputs, this script and libssh2's.
+# libcurl_macos_arm64.dylib and .a. Incremental: a stamp of the inputs, this script, and libssh2's script and patches.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 SSH2_BUILD=$HERE/../../libssh2/build/build.sh
@@ -62,7 +62,7 @@ case $HOST in
 esac
 
 digest() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
-STAMP=$( { for f in "$@"; do basename "$f"; done; cat "$0" "$SSH2_BUILD"; echo "$HOST $ARCH"; } | digest | cut -c1-16 )
+STAMP=$( { for f in "$@"; do basename "$f"; done; cat "$0" "$SSH2_BUILD" "$HERE"/../../libssh2/patches/*.patch; echo "$HOST $ARCH"; } | digest | cut -c1-16 )
 fresh=1
 for o in $OUTS; do [ -f "$o" ] || fresh=0; done
 [ "$fresh" = 1 ] && [ "$(cat "$OUT/.stamp" 2>/dev/null)" = "$STAMP" ] && exit 0

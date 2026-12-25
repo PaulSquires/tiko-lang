@@ -1067,6 +1067,8 @@ at a narrow variant of the same one:
 | statement | 8bpp | 16bpp | 32bpp |
 | --- | --- | --- | --- |
 | `PUT ..., ALPHA` | **PSET** (a plain copy) | **PSET** | real alpha blend |
+| `PUT ..., ALPHA, n` | **TRANS**; nothing for n = 0 | 565 blend | alpha blend |
+| `PUT ..., CUSTOM` | the two indexes; the low byte is stored | RGB888 in and out | the two pixels |
 | `PUT ..., ADD` | **OR** (bitwise) | 565 saturating add | 888 saturating add |
 | `PUT ..., TRANS` | skips **index 0** | skips **565 magenta** | skips 888 magenta |
 

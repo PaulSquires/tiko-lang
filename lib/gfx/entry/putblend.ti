@@ -133,10 +133,13 @@ sub TkoPutAlpha alias "fb_hPutAlpha" ( _
         byval alpha as long, byval blender as any ptr, byval param as any ptr )
     scope : dim as long ignored = alpha : end scope
     if (blender <> nullptr) orelse (param <> nullptr) then : end if
-    '' 16bpp has PutAdd16, which is the narrow ALPHA-with-value path, not this
-    '' one. There is no narrow source-alpha routine: a paletted or RGB565 pixel
-    '' carries no alpha channel to read.
-    TkoGfx.PutAlpha32( src, dst, w, h, src_pitch, dst_pitch )
+    '' A paletted or RGB565 pixel carries no alpha channel to read, and gfxlib2's
+    '' ALPHA is a plain copy there -- raster/put.ti's table.
+    select case TkoGfx.PutBlendBpp
+    case 1 : TkoGfx.PutPSet8( src, dst, w, h, src_pitch, dst_pitch )
+    case 2 : TkoGfx.PutPSet16( src, dst, w, h, src_pitch, dst_pitch )
+    case else : TkoGfx.PutAlpha32( src, dst, w, h, src_pitch, dst_pitch )
+    end select
 end sub
 
 '' ALPHA, n -- mode 9. The constant alpha arrives in the seventh argument.
@@ -150,11 +153,13 @@ sub TkoPutBlend alias "fb_hPutBlend" ( _
         byval src_pitch as long, byval dst_pitch as long, _
         byval alpha as long, byval blender as any ptr, byval param as any ptr )
     if (blender <> nullptr) orelse (param <> nullptr) then : end if
-    if TkoGfx.PutBlendBpp = 2 then
-        TkoGfx.PutAdd16( src, dst, w, h, src_pitch, dst_pitch, alpha )
-    else
-        TkoGfx.PutBlend32( src, dst, w, h, src_pitch, dst_pitch, alpha )
-    end if
+    select case TkoGfx.PutBlendBpp
+    case 1
+        '' TRANS, or nothing for an alpha of 0 -- raster/put.ti's table.
+        if (alpha and &hFF) <> 0 then TkoGfx.PutTrans8( src, dst, w, h, src_pitch, dst_pitch )
+    case 2 : TkoGfx.PutAdd16( src, dst, w, h, src_pitch, dst_pitch, alpha )
+    case else : TkoGfx.PutBlend32( src, dst, w, h, src_pitch, dst_pitch, alpha )
+    end select
 end sub
 
 '' CUSTOM -- the user's function decides every pixel, magenta included.
@@ -169,8 +174,12 @@ sub TkoPutCustom alias "fb_hPutCustom" ( _
         byval src_pitch as long, byval dst_pitch as long, _
         byval alpha as long, byval blender as any ptr, byval param as any ptr )
     scope : dim as long ignored = alpha : end scope
-    TkoGfx.PutCustom32( src, dst, w, h, src_pitch, dst_pitch, _
-                        cast( TkoGfx.PutBlender, blender ), param )
+    dim as TkoGfx.PutBlender proc = cast( TkoGfx.PutBlender, blender )
+    select case TkoGfx.PutBlendBpp
+    case 1 : TkoGfx.PutCustom8( src, dst, w, h, src_pitch, dst_pitch, proc, param )
+    case 2 : TkoGfx.PutCustom16( src, dst, w, h, src_pitch, dst_pitch, proc, param )
+    case else : TkoGfx.PutCustom32( src, dst, w, h, src_pitch, dst_pitch, proc, param )
+    end select
 end sub
 
 end extern

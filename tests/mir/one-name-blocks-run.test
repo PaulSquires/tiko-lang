@@ -1,0 +1,13 @@
+'' TWO TYPES OF ONE NAME IN ONE FILE (GHSA-m73f-7c5h-43hw): each block's 'Item' was built, copied and
+'' destroyed by the first one's hidden procedures, whatever it held, and 'D' got the first one's
+'' vtable. 'containers.Array( of Item )' did not compile. fbc refuses these types (error 263), so
+'' there is nothing to match; the values are each type's own.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/one-name-blocks-run.bas -o tests/mir/onenameblocksrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/mir/onenameblocksrun.exe
+'' EXPECT-RUN-OUT: A 1 1 text 10-1
+'' EXPECT-RUN-OUT: B 2 2 20-1
+'' EXPECT-RUN-OUT: C 3 3
+'' EXPECT-RUN-OUT: D 30

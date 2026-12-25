@@ -1,0 +1,79 @@
+'' The interfaces of sys/win have the vtables Windows has: the overloads of IDWriteFontSet stand where
+'' Microsoft's compiler puts them, ITextFont has GetEmboss, a BOOL result has its four bytes, and
+'' IWICBitmap.Lock hands out an interface pointer.
+#import "sys/win"
+#import "sys/win/direct2d"
+#import "sys/win/richedit"
+using win, direct2d, richedit
+
+sub FontSet( )
+    dim pFactory as IDWriteFactory3 ptr
+    if DWriteCreateFactory( DWRITE_FACTORY_TYPE_SHARED, IID_IDWriteFactory3, pFactory ) <> S_OK then print "no factory" : exit sub
+    dim pFonts as IDWriteFontSet ptr
+    pFactory->GetSystemFontSet( pFonts )
+    dim unused as UINT32
+    dim total as UINT32 = pFonts->GetFontCount( unused )
+    dim pArial as IDWriteFontSet ptr
+    dim hr as HRESULT = pFonts->GetMatchingFonts_2( "Arial", DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, pArial )
+    print "by family:"; hr; (  pArial <> NULL ) andalso ( pArial->GetFontCount( unused ) > 0 ) andalso ( pArial->GetFontCount( unused ) < total )
+    dim exists as BOOL, pNames as IDWriteLocalizedStrings ptr
+    hr = pArial->GetPropertyValues( 0, DWRITE_FONT_PROPERTY_ID_WIN32_FAMILY_NAME, exists, pNames )
+    print "one font's names:"; hr; " "; exists; pNames->GetCount( unused ) > 0
+    dim pAll as IDWriteStringList ptr
+    hr = pFonts->GetPropertyValues_3( DWRITE_FONT_PROPERTY_ID_WIN32_FAMILY_NAME, pAll )
+    print "every family:"; hr; " "; pAll->GetCount( unused ) > 0
+    dim pRef as IDWriteFontFaceReference ptr
+    pArial->GetFontFaceReference( 0, pRef )
+    dim pBuilder as IDWriteFontSetBuilder ptr
+    pFactory->CreateFontSetBuilder( pBuilder )
+    hr = pBuilder->AddFontFaceReference( pRef )
+    print "builder:"; hr
+end sub
+
+sub TextFont( )
+    dim hLib as HMODULE = LoadLibraryW( "Msftedit.dll" )
+    dim hEdit as HWND = CreateWindowExW( 0, "RICHEDIT50W", "text", WS_POPUP, 0, 0, 100, 100, NULL, NULL, GetModuleHandleW( NULL ), NULL )
+    dim pOle as IUnknown ptr
+    SendMessageW( hEdit, EM_GETOLEINTERFACE, 0, cast( LPARAM, @pOle ) )
+    dim iid as IID, pDoc as ITextDocument ptr, pRange as ITextRange ptr, pFont as ITextFont ptr
+    IIDFromString( "{8CC497C0-A1DF-11CE-8098-00AA0047BE5D}", @iid )
+    pOle->lpVtbl->QueryInterface( pOle, @iid, cast( any ptr, @pDoc ) )
+    pDoc->lpVtbl->Range( pDoc, 0, 4, @pRange )
+    pRange->lpVtbl->GetFont( pRange, @pFont )
+    dim v as long
+    pFont->lpVtbl->SetForeColor( pFont, &h0000FF )
+    pFont->lpVtbl->GetForeColor( pFont, @v )
+    print "colour:"; v
+    pFont->lpVtbl->SetWeight( pFont, 700 )
+    pFont->lpVtbl->GetWeight( pFont, @v )
+    print "weight:"; v
+    DestroyWindow( hEdit )
+end sub
+
+sub HitTest( )
+    dim factory as CD2D1Factory = D2D1_FACTORY_TYPE_SINGLE_THREADED
+    dim disc as CID2D1EllipseGeometry = factory.CreateEllipseGeometry( D2D1_EllipseF( 50, 50, 40, 40 ) )
+    dim inside( 0 to 7 ) as boolean
+    disc.FillContainsPoint( D2D1_Point2F( 50, 50 ), D2D1_IdentityMatrix( ), inside( 3 ) )
+    print "inside:"; inside( 3 ); " "; disc.FillContainsPoint( D2D1_Point2F( 1, 1 ), D2D1_IdentityMatrix( ) )
+    for i as integer = 1 to 7 : inside( i ) = true : next
+    disc.FillContainsPoint( D2D1_Point2F( 1, 1 ), D2D1_IdentityMatrix( ), inside( 3 ) )
+    print "neighbours:"; inside( 3 ); inside( 4 ); inside( 5 ); inside( 6 )
+end sub
+
+sub Pixels( )
+    dim pFactory as IWICImagingFactory ptr, pBitmap as IWICBitmap ptr, pLock as IWICBitmapLock ptr
+    CoInitialize( NULL )
+    CoCreateInstance( @CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER, @IID_IWICImagingFactory, @pFactory )
+    pFactory->CreateBitmap( 8, 4, IID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, pBitmap )
+    dim rc as WICRect = ( 0, 0, 8, 4 )
+    pBitmap->Lock( rc, WICBitmapLockWrite, pLock )
+    dim cb as UINT, pData as WICInProcPointer
+    pLock->GetDataPointer( cb, pData )
+    print "locked:"; cb
+end sub
+
+FontSet( )
+TextFont( )
+HitTest( )
+Pixels( )

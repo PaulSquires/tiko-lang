@@ -1,0 +1,30 @@
+'' fsnul.ti -- a path holding a NUL is refused, not cut.
+''
+'' A ustring may hold U+0000 and the OS calls end at it, so "report.txt" & wchr( 0 ) &
+'' ".log" passed every check made on the ustring and then opened "report.txt". The
+'' narrowing and widening helpers of fs/*.tiko return nullptr for such a path, and
+'' hBadPath tells that from an allocation that failed.
+
+#pragma once
+
+#include once "inc/descriptors.ti"
+#include once "inc/fserror.ti"
+
+private function hUnitsHaveNul( byval s as FB_UCHAR ptr, byval len_ as integer ) as int32
+	for i as integer = 0 to len_ - 1
+		if( s[i] = 0 ) then return 1
+	next
+	return 0
+end function
+
+private function hPathHasNul( byval p as FBUSTRING ptr ) as int32
+	if( p = nullptr ) then return 0
+	if( p->data = nullptr ) then return 0
+	return hUnitsHaveNul( p->data, FB_USTRSIZE( p ) )
+end function
+
+'' The code for a path hFsNarrow or hFsWide returned nullptr for.
+private function hBadPath( byval a as FBUSTRING ptr, byval b as FBUSTRING ptr = nullptr ) as int32
+	if( (hPathHasNul( a ) <> 0) orelse (hPathHasNul( b ) <> 0) ) then return FB_FS_INVALID_PATH
+	return FB_FS_UNKNOWN
+end function

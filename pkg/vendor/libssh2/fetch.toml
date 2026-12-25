@@ -3,7 +3,7 @@
 #
 # libssh2 publishes no library binaries, and its crypto backend must be OpenSSL on every host
 # (claude-docs docs/tiko-vendor RFC-0004 FT-4: Windows' WinCNG has no ed25519, no curve25519 and
-# reads no OpenSSH-format key). So every host builds, through build/build.sh: OpenSSL 3.5.9 (the
+# reads no OpenSSH-format key). So every host builds, through build/build.sh: OpenSSL 3.5.10 (the
 # 3.5 LTS, as vendor/libpq's) static, then libssh2 1.11.1 with libcrypto folded in and hidden --
 # one library per link mode, nothing else to ship.
 #
@@ -11,60 +11,71 @@
 # static; for dynamic libssh2.dll on Windows (the name inside it, which a program's import
 # names), libssh2_linux_<arch>.so on Linux (x86_64, arm64) and libssh2_macos_arm64.dylib on macOS,
 # its install name @rpath/ and its file name.
+#
+# PATCHED: 1.11.1 (2024-10) is still libssh2's newest release, and upstream has fixed many security
+# bugs since. build/build.sh applies patches/*.patch, those fixes backported, each naming its CVEs
+# and upstream's commits: CVE-2025-15661, CVE-2026-7598, -55199, -55200, -58050, -58051, -66032,
+# -66033, -66034, -66035 and the advisories with no CVE. They cover what a hostile or broken SERVER
+# can do to a client. Left out: fixes for the caller's own files (known_hosts, key files), for the
+# trace build, for compression (not built in) and for crypto backends other than OpenSSL. Drop the
+# folder when a release has them.
+#
+# OPENSSL 3.5.10 (2026-12-01), the newest 3.5: its SHA-256 is the one published beside the archive,
+# and what was downloaded. CVE-2026-95690 (DTLS, which nothing here speaks) waits for 3.5.11.
 version = "1.11.1"
 
 [windows.1]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/windows/libssh2.dll"
 to = "lib/libssh2.dll"
 
 [windows.2]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/windows/libssh2_windows_x86_64.a"
 to = "lib/libssh2_windows_x86_64.a"
 
 [linux.1]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/linux/libssh2_linux_x86_64.so"
 to = "lib/libssh2_linux_x86_64.so"
 
 [linux.2]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/linux/libssh2_linux_x86_64.a"
 to = "lib/libssh2_linux_x86_64.a"
 
 [linux-arm64.1]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/linux-arm64/libssh2_linux_arm64.so"
 to = "lib/libssh2_linux_arm64.so"
 
 [linux-arm64.2]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/linux-arm64/libssh2_linux_arm64.a"
 to = "lib/libssh2_linux_arm64.a"
 
 [macos.1]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/macos/libssh2_macos_arm64.dylib"
 to = "lib/libssh2_macos_arm64.dylib"
 
 [macos.2]
 kind = "script"
 script = "build/build.sh"
-inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz 603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
+inputs = "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz 809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03 https://libssh2.org/download/libssh2-1.11.1.tar.gz d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7"
 from = "build/bin/macos/libssh2_macos_arm64.a"
 to = "lib/libssh2_macos_arm64.a"

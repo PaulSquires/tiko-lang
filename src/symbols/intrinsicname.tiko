@@ -217,7 +217,7 @@ private function IntrinsicCallType_ _
     '' 'hashvalue( k )' (RFC 0019 R5) IS ONLY EVER THE NAME UNBOUND: not in the list above, so no
     '' rule there can prefer it to a program's own hashvalue (tests/semantic/derive/contextual.bas).
     '' A ulongint; what k may be is judged in Sem (symbols/derive.tiko).
-    if (nm = "hashvalue") andalso (cp->count = 1) andalso (c.info->RefOf( cp->target ) = Tko.SYMBOL_NONE) then return c.types->Builtin( Tko.TY_ULONGINT )
+    if (nm = "hashvalue") andalso (cp->count >= 1) andalso (cp->count <= 2) andalso (c.info->RefOf( cp->target ) = Tko.SYMBOL_NONE) then return c.types->Builtin( Tko.TY_ULONGINT )
     '' 'enumname( v )', 'enumcount( E )', 'enumvalue( E, i )' (RFC 0019 R9), on the same terms.
     if c.info->RefOf( cp->target ) = Tko.SYMBOL_NONE then
         dim as Tko.TypeId et = EnumIntrType_( c, cp, nm )

@@ -58,10 +58,22 @@ function tkort_StrConcatAssign alias "fb_StrConcatAssign" _
 			dim as FBSTRING ptr dstr = cptr( FBSTRING ptr, dst )
 			dim as integer dst_len = FB_STRSIZE( dst )
 
-			'' KEEPDATA: grow only when the block no longer fits.
-			fb_hStrRealloc( dstr, dst_len + src_len, 1 )
+			'' THE SOURCE MAY BE THE DESTINATION'S OWN TEXT, the same string reached
+			'' through a byref parameter, or a zstring pointer into it. The grow
+			'' moves the block, so where it was is kept as an offset.
+			dim as integer own_ = -1
+			if( dstr->data <> nullptr ) then
+				if( (src_ptr >= dstr->data) andalso (src_ptr <= dstr->data + dstr->size) ) then
+					own_ = cast( integer, src_ptr - dstr->data )
+				end if
+			end if
 
-			fb_hStrCopy( @dstr->data[dst_len], src_ptr, src_len )
+			'' KEEPDATA: grow only when the block no longer fits. A grow that fails
+			'' leaves the string as it was, as in fb_UStrConcatAssign.
+			if( fb_hStrRealloc( dstr, dst_len + src_len, 1 ) <> nullptr ) then
+				if( own_ >= 0 ) then src_ptr = dstr->data + own_
+				fb_hStrCopy( @dstr->data[dst_len], src_ptr, src_len )
+			end if
 
 		elseif( (dst_size and FB_STRISFIXED) <> 0 ) then
 			'' Deliberately nothing. A STRING * N is space-padded to its full

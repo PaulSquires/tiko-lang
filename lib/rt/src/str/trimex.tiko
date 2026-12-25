@@ -334,7 +334,7 @@ function tkort_TrimEx alias "fb_TrimEx" _
 				'' recovered as `test_index + len_pattern` afterwards rather
 				'' than tracked in the loop.
 				dim as integer test_index = l - len_pattern
-				while( l >= len_pattern )
+				while( test_index >= 0 )
 					if( memcmp( src_ptr + test_index, pattern->data, len_pattern ) <> 0 ) then exit while
 					test_index -= len_pattern
 				wend
@@ -444,7 +444,7 @@ function tkort_RTrimEx alias "fb_RTrimEx" _
 			elseif( len_pattern <> 0 ) then
 				dim as zstring ptr src_ptr = src->data
 				dim as integer test_index = l - len_pattern
-				while( l >= len_pattern )
+				while( test_index >= 0 )
 					if( memcmp( src_ptr + test_index, pattern->data, len_pattern ) <> 0 ) then exit while
 					test_index -= len_pattern
 				wend

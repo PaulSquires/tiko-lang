@@ -1,0 +1,16 @@
+'' vendor/raylib6: a crafted Ogg file (CVE-2026-89266) and a crafted font (CVE-2026-145773) each
+'' made raylib 6.2 write past a buffer, and end the program. Both are fixed in the libraries
+'' pkg/vendor/raylib6/shared/build.sh builds.
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/raylib6/lib/raylib.dll
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.vrld/mc
+'' ARGS: -target windows-x86_64 tests/modules/src/vraylib/damaged.tiko -o build/.vrld/damaged.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.vrld/damaged.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: damaged Ogg refused: yes
+'' EXPECT-RUN-OUT: atlas: 0 x 0, rectangles: yes
+'' EXPECT-RUN-OUT: atlas: 32 x 64, first glyph at 4,4

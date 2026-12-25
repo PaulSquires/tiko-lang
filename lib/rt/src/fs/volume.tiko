@@ -37,6 +37,7 @@
 #include once "inc/descriptors.ti"
 #include once "inc/fsdefs.ti"
 #include once "inc/fserror.ti"
+#include once "inc/fsnul.ti"
 #include once "inc/fspath.ti"
 #include once "inc/sysbind.ti"
 
@@ -110,6 +111,7 @@ private function hFsWide( byval p as FBUSTRING ptr ) as wstring ptr
 	dim as FB_UCHAR ptr w = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	w = malloc( (len_ + 1) * sizeof( FB_UCHAR ) )
 	if( w = nullptr ) then return nullptr
 	if( len_ > 0 ) then memcpy( w, s, len_ * sizeof( FB_UCHAR ) )
@@ -229,7 +231,7 @@ function tkort_UStrFsDiskSpace alias "fb_UStrFsDiskSpace" _
 	memset( out_, 0, sizeof( FB_FSSPACE ) )
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	old = hPushErrorMode( )
 
@@ -258,7 +260,7 @@ function tkort_UStrFsVolumeInfo alias "fb_UStrFsVolumeInfo" _
 	dim as int32 r = any
 
 	w = hFsWide( p )
-	if( w = nullptr ) then return FB_FS_UNKNOWN
+	if( w = nullptr ) then return hBadPath( p )
 
 	old = hPushErrorMode( )
 	r = hVolumeInfoWide( w, out_ )
@@ -339,6 +341,7 @@ private function hFsNarrow( byval p as FBUSTRING ptr ) as zstring ptr
 	dim as zstring ptr b = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	cap = len_ * 3 + 1
 	b = malloc( cap )
 	if( b = nullptr ) then return nullptr
@@ -418,7 +421,7 @@ function tkort_UStrFsDiskSpace alias "fb_UStrFsDiskSpace" _
 	memset( out_, 0, sizeof( FB_FSSPACE ) )
 
 	path_ = hFsNarrow( p )
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	if( u_statvfs( path_, @st ) <> 0 ) then
 		r = tkrt_FsMapOsError( )
@@ -457,7 +460,7 @@ function tkort_UStrFsVolumeInfo alias "fb_UStrFsVolumeInfo" _
 	memset( out_, 0, sizeof( FB_FSVOLUME ) )
 
 	path_ = hFsNarrow( p )
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	'' resolve first, so a path reached through a symlink is attributed to the
 	'' volume it really lives on

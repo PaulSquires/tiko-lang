@@ -46,6 +46,7 @@ public type PDF_TTF
     oCmap4    as long = -1
     oCmap12   as long = -1
     psName    as string
+    nParts    as long                 ' PdfTtf_Outline: the composite parts drawn for this glyph
     used(any) as ubyte                ' per glyph: drawn as text
     uni(any)  as ulong                ' per glyph: the first character drawn with it
     objId     as long                 ' the Type0 font object
@@ -148,8 +149,8 @@ function PdfTtf_Parse( byval f as PDF_TTF ptr ) as boolean
     return true
 end function
 
-' The glyph for a character, 0 (.notdef) when the font has none.
-function PdfTtf_Glyph( byval f as PDF_TTF ptr, byval cp as ulong ) as long
+' What the character map says, whatever number that is.
+private function MapGlyph_( byval f as PDF_TTF ptr, byval cp as ulong ) as long
     if f->oCmap12 >= 0 then
         dim as long ng = U32_( f, f->oCmap12 + 12 ), lo = 0, hi = ng - 1
         while lo <= hi
@@ -181,6 +182,14 @@ function PdfTtf_Glyph( byval f as PDF_TTF ptr, byval cp as ulong ) as long
         end if
     next
     return 0
+end function
+
+' The glyph for a character, 0 (.notdef) when the font has none -- or names one it does not hold:
+' the number indexes used( ) and uni( ), and a format 12 map can say any 32 bits.
+function PdfTtf_Glyph( byval f as PDF_TTF ptr, byval cp as ulong ) as long
+    dim as long g = MapGlyph_( f, cp )
+    if (g < 0) orelse (g >= f->numGlyphs) then return 0
+    return g
 end function
 
 ' A glyph's advance in font units.
@@ -236,9 +245,14 @@ private sub Quad( byref s as string, byref t as TTF_XF, byval x0 as double, byva
 end sub
 
 ' Glyph g's outline as path operators (m / l / c / h), through transform t. Composites recurse
-' (depth 8).
+' (depth 8), and TTF_MAX_PARTS bounds the parts of one glyph: each level can name a hundred, so the
+' depth alone lets a small font ask for 100^8.
+const TTF_MAX_PARTS = 1024
 sub PdfTtf_Outline( byval f as PDF_TTF ptr, byval g as long, byref t as TTF_XF, byref s as string, byval depth as long = 0 )
     if (f->oLoca < 0) orelse (f->oGlyf < 0) orelse (g < 0) orelse (g >= f->numGlyphs) orelse (depth > 8) then exit sub
+    if depth = 0 then f->nParts = 0
+    f->nParts += 1
+    if f->nParts > TTF_MAX_PARTS then exit sub
     dim as long g0, g1
     if f->locaLong then
         g0 = U32_( f, f->oLoca + g * 4 ) : g1 = U32_( f, f->oLoca + g * 4 + 4 )
@@ -276,12 +290,15 @@ sub PdfTtf_Outline( byval f as PDF_TTF ptr, byval g as long, byref t as TTF_XF, 
             ct.c = t.a * sc + t.c * sd : ct.d = t.b * sc + t.d * sd
             XfPt( t, dx, dy, ct.e, ct.f )
             PdfTtf_Outline( f, gi, ct, s, depth + 1 )
-        loop while flags and &h20
+        loop while (flags and &h20) andalso (f->nParts <= TTF_MAX_PARTS)
         exit sub
     end if
     ' simple: contours of on / off-curve points
     dim as long endPts( 0 to nc - 1 )
     for i as long = 0 to nc - 1 : endPts(i) = U16_( f, o + 10 + i * 2 ) : next
+    for i as long = 1 to nc - 1                             ' the contours follow one another: np is the last end
+        if endPts(i) < endPts(i - 1) then exit sub
+    next
     dim as long np = iif( nc > 0, endPts(nc - 1) + 1, 0 )
     if np <= 0 then exit sub
     dim as long p = o + 10 + nc * 2

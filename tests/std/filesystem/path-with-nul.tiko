@@ -1,0 +1,47 @@
+'' std/fs: a path holding a NUL reaches no OS call.
+#import "std/fs"
+
+function Code( byval r as fs.FsResultBool ) as string
+    if r.IsOk( ) then return "ok"
+    return iif( r.Failure( ).Code( ) = fs.FS_INVALID_PATH, "invalid path", "other" )
+end function
+
+'' a, a NUL, b. An '&' with wchr( 0 ) adds nothing, so the unit is stored.
+function Cut( byref a as ustring, byref b as ustring ) as ustring
+    dim as ustring r = a & "?" & b
+    r[len( a )] = 0
+    return r
+end function
+
+dim as ustring dir_ = fs.CreateTempDir( "nul" ).ValueOr( "" )
+if len( dir_ ) = 0 then print "no temp dir" : end 1
+dim as ustring real_ = fs.PathJoin( dir_, "report.txt" ), bad = Cut( real_, ".log" )
+dim as ustring other = fs.PathJoin( dir_, "other" ), fresh = Cut( fs.PathJoin( dir_, "new" ), "x" )
+print len( bad ) - len( real_ ); " "; Code( fs.WriteAllText( real_, "keep" ) )
+
+print "WriteAllText: "; Code( fs.WriteAllText( bad, "x" ) )
+print "WriteAtomic: "; Code( fs.WriteAtomic( bad, "x" ) )
+dim as fs.File f
+print "Open: "; Code( f.Open( bad, fs.OpenOptionsAppend( ) ) )
+print "ReadAllText: "; fs.ReadAllText( bad ).IsOk( )
+print "CopyFile: "; Code( fs.CopyFile( real_, fresh ) ); ", "; Code( fs.CopyFile( bad, other ) )
+print "MoveFile: "; Code( fs.MoveFile( bad, other ) )
+print "CreateDir: "; Code( fs.CreateDir( fresh ) )
+print "CreateDirAll: "; Code( fs.CreateDirAll( fresh ) ); ", "; Code( fs.CreateDirAll( fresh, &o755 ) )
+print "RemoveFile: "; Code( fs.RemoveFile( bad ) )
+print "SetTimesNoFollow: "; Code( fs.SetTimesNoFollow( bad, 0, 0 ) )
+print "RemoveDirAll: "; fs.RemoveDirAll( Cut( dir_, "x" ) ).IsOk( )
+print "GetFileId: "; fs.GetFileId( bad ).IsOk( )
+print "Exists: "; fs.Exists( bad )
+print "CreateTempFile: "; fs.CreateTempFile( Cut( "a", "" ) ).IsOk( )
+dim as int32 n = 0
+for each r in fs.ReadDir( Cut( dir_, "x" ) )
+    if r.IsOk( ) then n += 1
+next
+print "ReadDir:"; n
+n = 0
+for each r in fs.ReadDir( dir_ )
+    n += 1
+next
+print "left:"; n; " "; fs.ReadAllText( real_ ).ValueOr( "?" )
+discard fs.RemoveDirAll( dir_ )

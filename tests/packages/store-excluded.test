@@ -1,0 +1,11 @@
+'' FILES OUTSIDE THE TREE ID ARE NOT KEPT. greet excludes docs/, so its hash says nothing of what is
+'' in it; the store took it all the same, and a build would have compiled it.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/excl/store
+'' CLEAN: build/.pkgt/excl
+'' COPY: tests/packages/src => build/.pkgt/excl
+'' STEP: fetch --manifest build/.pkgt/excl/app1
+'' ARGS: fetch --verify --offline --manifest build/.pkgt/excl/app1
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: build/.pkgt/excl/store/_url/5c07f5722cd9a3deb488d2ebc923ce7bf3315c2016068350abd2fd9043341f5c/hello/hello.tiko
+'' EXPECT-NO-FILE: build/.pkgt/excl/store/_url/5c07f5722cd9a3deb488d2ebc923ce7bf3315c2016068350abd2fd9043341f5c/docs/readme.md

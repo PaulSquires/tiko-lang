@@ -6,6 +6,10 @@
 #
 #   openssl  libssh2
 #
+# and from ../patches/*.patch, applied to libssh2 in the order of their names: upstream's security
+# fixes since 1.11.1, which no release has (../fetch.toml says which, and what is left out). A patch
+# that does not apply exactly ends the build. vendor/libcurl folds in the libssh2 this script makes.
+#
 # The crypto backend is OpenSSL on every host: Windows' own (WinCNG) has no ed25519, no
 # curve25519 and reads no OpenSSH-format private key, which is what ssh-keygen writes (RFC-0004
 # P0 section 2). OpenSSL is not a module of its own (RFC-0003 DB-3 as revised): each library that
@@ -35,14 +39,14 @@
 # Host tools beyond vendorfetch's: Windows -- Visual Studio's C tools (vcvars64.bat, for nmake
 # and OpenSSL's link checks), a NATIVE Perl (Strawberry: OpenSSL's Configure refuses MSYS perl
 # for VC targets), NASM, LLVM; Linux -- gcc, make, perl; macOS -- the Command Line Tools (clang,
-# make, perl, libtool). TIKO_VCVARS, TIKO_PERL_DIR and TIKO_NASM_DIR override where the Windows
+# make, perl, libtool); and patch on all three. TIKO_VCVARS, TIKO_PERL_DIR and TIKO_NASM_DIR override where the Windows
 # ones are looked for.
 #
 # Output: bin/<host>/ beside this script (bin/linux-arm64/ on arm64 Linux) -- Windows libssh2.dll
 # and libssh2_windows_x86_64.a; Linux libssh2_linux_<arch>.so and .a; macOS
 # libssh2_macos_arm64.dylib and .a. The build trees live under
 # TIKO_VENDOR_CACHE (OpenSSL's Windows build is about half an hour: nmake is serial).
-# Incremental: a stamp of the inputs and this script; a finished build in the cache is copied.
+# Incremental: a stamp of the inputs, the patches and this script; a finished build in the cache is copied.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 HOST=${TIKO_VENDOR_HOST:?run me through build/vendorfetch.sh}
@@ -68,7 +72,7 @@ case $HOST in
 esac
 
 digest() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
-STAMP=$( { for f in "$@"; do basename "$f"; done; cat "$0"; echo "$HOST $ARCH"; } | digest | cut -c1-16 )
+STAMP=$( { for f in "$@"; do basename "$f"; done; cat "$HERE"/../patches/*.patch "$0"; echo "$HOST $ARCH"; } | digest | cut -c1-16 )
 fresh=1
 for o in $OUTS; do [ -f "$o" ] || fresh=0; done
 [ "$fresh" = 1 ] && [ "$(cat "$OUT/.stamp" 2>/dev/null)" = "$STAMP" ] && exit 0
@@ -87,6 +91,10 @@ tar -xzf "$SRC_OSSL" -C "$W/src"
 tar -xzf "$SRC_SSH2" -C "$W/src"
 S_OSSL=$(ls -d "$W"/src/openssl-*); S_SSH2=$(ls -d "$W"/src/libssh2-*)
 fail() { echo "libssh2: $1 failed -- $LOG" >&2; tail -25 "$LOG" >&2; exit 1; }
+# -F0: no fuzz. A hunk that moves a few lines can still apply -- in the wrong place.
+for p in "$HERE"/../patches/*.patch; do
+    patch -p1 -F0 -d "$S_SSH2" < "$p" >> "$LOG" 2>&1 || fail "$(basename "$p")"
+done
 OSSL=$W/ossl
 
 if [ "$HOST" = windows ]; then

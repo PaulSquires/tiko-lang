@@ -1,0 +1,15 @@
+'' vendor/pl_mpeg: seeking in a file with a 5-byte video packet read far past the buffer and ended
+'' the program (CVE-2026-130833), and a packet shorter than its own header stalled the demuxer.
+'' Both are patched (pkg/vendor/pl_mpeg/patches/0002).
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/pl_mpeg/lib/pl_mpeg.dll
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.vplmd/mc
+'' ARGS: -target windows-x86_64 tests/modules/src/vplmpeg/damaged.tiko -o build/.vplmd/damaged.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.vplmd/damaged.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: packets: 2
+'' EXPECT-RUN-OUT: seek found nothing: yes

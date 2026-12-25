@@ -227,7 +227,9 @@ extracted 3 files
   `unzip`, 7-Zip, Windows Explorer and Python read; an archive's own path works on Windows outside
   the ANSI code page. Names in older archives without the flag are read as code page 437.
 - **`ExtractAll` refuses an unsafe archive** before writing anything: an entry with `..` in it, or
-  an absolute path, would land outside the folder -- `FS_INVALID_PATH`.
+  an absolute path, would land outside the folder -- `FS_INVALID_PATH`. On Windows it also refuses
+  names that Windows takes for something else: devices (`com1`, `nul.txt`), streams (`notes.txt:hidden`)
+  and names ending in a dot or a space.
 - `Read( name )` checks the entry's CRC: a damaged entry is `FS_INVALID_DATA`.
 - `ZipEntry` gives each entry's `name`, `size`, `packed`, `crc`, `isDir`, `stored` and its time.
 

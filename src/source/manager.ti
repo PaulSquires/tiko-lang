@@ -67,6 +67,11 @@ namespace Tko
         as uint8           checkState
     end type
 
+    '' '//host/share/' in lower case for a Windows path another machine serves ('\\host\share\...',
+    '' either slash, and the '\\?\UNC\' form); '//' for any other name that is no path of a local drive
+    '' (a device); "" for an ordinary path, and always where the host is not Windows.
+    declare function NetworkShare( byref p as string ) as string
+
     type FileVec as containers.Array( of SourceFile ptr )
 
     type SourceManager
@@ -91,6 +96,15 @@ namespace Tko
         as boolean    checkBare
         as StrVec     overlayKey
         as StrVec     overlayText
+        '' LOOKING AT A FILE CONTACTS NO OTHER MACHINE. An editor scan sets noNetwork: a path that names
+        '' a host (NetworkShare) is then not opened, whatever the source says, unless TrustPath was
+        '' given one on the same share -- what the editor itself passed: the file, -i, the toolchain.
+        '' Windows signs in to a host merely named in an open.
+        as boolean    noNetwork
+        as StrVec     netShares
+        declare sub TrustPath( byref p as ustring )
+        declare function RefusesPath( byref p as ustring ) as boolean
+        declare function DropRefused( byref paths as containers.Array( of ustring ) ) as boolean   '' TRUE: some were
 
         '' Default-constructed, then attached. Members of CompilerContext need a
         '' default constructor, and Attach lets the context wire itself up in

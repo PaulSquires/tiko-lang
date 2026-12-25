@@ -1,0 +1,76 @@
+'' Two threads let go of the same record at once: a WaitGroup's waiter that leaves by itself as the
+'' last Done wakes it, and a Context whose last holder lets go as its parent is cancelled.
+#import "std/tasks"
+
+dim shared as tasks.WaitGroup ptr wg_
+dim shared as any ptr start_, done_
+dim shared as boolean stop_
+dim shared as int32 spin_
+
+'' Fills the frame that a waiter has just left.
+function Overwrite( byval n as int32 ) as int32
+    dim as ubyte junk( 0 to 1023 )
+    for i as int32 = 0 to 1023
+        junk( i ) = 1 + ( ( i + n ) and 63 )
+    next
+    return junk( n and 1023 )
+end function
+
+sub Waiter( byval p as any ptr )
+    dim as tasks.WaitGroup ptr wg = p
+    do
+        dim as boolean ok = wg->WaitFor( 1 )
+        if Overwrite( spin_ ) = 0 then print "never"
+        if ok then exit do
+    loop
+end sub
+
+scope
+    for round_ as int32 = 1 to 400
+        dim as tasks.WaitGroup wg
+        wg.Add( )
+        dim as any ptr t( 0 to 7 )
+        for i as int32 = 0 to 7
+            t( i ) = threadcreate( @Waiter, @wg )
+        next
+        dim as double t0 = timer
+        do while timer - t0 < 0.001 + ( round_ mod 10 ) * 0.0001
+            spin_ += 1
+        loop
+        wg.Done( )
+        for i as int32 = 0 to 7
+            threadwait( t( i ) )
+        next
+    next
+    print "waiters: ok"
+end scope
+
+'' ------------------------------------------------------------------ Context
+
+dim shared as tasks.CancelContext parent_
+dim shared as int32 go_
+
+sub Letter( byval p as any ptr )
+    do while __tko_atomic_load( @go_, 1 ) = 0 : loop
+    '' the children, held by nobody else, go one after another
+    delete[] cptr( tasks.CancelContext ptr, p )
+end sub
+
+scope
+    for round_ as int32 = 1 to 4000
+        parent_ = tasks.WithCancel( tasks.Context( ) )
+        dim as tasks.CancelContext ptr kids = new tasks.CancelContext[ 32 ]
+        for i as int32 = 0 to 31
+            kids[i] = tasks.WithCancel( parent_ )
+        next
+        go_ = 0
+        dim as any ptr t = threadcreate( @Letter, kids )
+        for i as int32 = 0 to ( round_ mod 64 ) * 8
+            spin_ += 1
+        next
+        __tko_atomic_store( @go_, 1, 2 )
+        parent_.Cancel( )
+        threadwait( t )
+    next
+    print "contexts: ok"
+end scope

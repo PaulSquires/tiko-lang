@@ -1,0 +1,59 @@
+'' localtype.tiko -- A TYPE'S NUMBER AMONG THE TYPES OF ITS NAME, for the mangler.
+''
+'' Two blocks, or two procedures, may each declare a 'type Item'. They are two types (their scope
+'' is part of the identity) and a mangled name has nothing to tell them apart by: a block has no
+'' name. So the second one's hidden constructor was the first one's, whatever it held, and its
+'' vtable and RTTI record too (GHSA-m73f-7c5h-43hw). fbc has no spelling to match -- it refuses a
+'' type that needs a constructor anywhere but at module level (error 263).
+''
+'' So a type declared in a block or a procedure is '4ITEM' while it is the only one of its name in
+'' the unit, and '6ITEM$1', '6ITEM$2' after that. One at module level, in a namespace or in a type
+'' always keeps the plain name, which other units may know it by. The number is the unit's own:
+'' what is emitted under it has internal linkage (mir/lowerown.tiko).
+
+#import "std/containers"
+#include once "symbols/mangle.ti"
+
+namespace Tko.Mangle
+
+private function InBlock_( byref syms as Tko.SymbolTable, byval sc as uint32 ) as boolean
+    dim as Tko.SymScope ptr s = syms.ScopeAt( cast( Tko.ScopeId, sc ) )
+    if s = nullptr then return false
+    return (s->kind = cast( uint8, Tko.SCOPEK_BLOCK )) orelse (s->kind = cast( uint8, Tko.SCOPEK_PROC ))
+end function
+
+function IsLocalType( byref types as Tko.TypeContext, byref syms as Tko.SymbolTable, byval t as Tko.TypeId ) as boolean
+    if (t = Tko.TYPE_NONE) orelse (cast( int32, t ) >= types.types.Count) then return false
+    return InBlock_( syms, types.types[cast( int32, t )].declScope )
+end function
+
+'' "" or '$<n>'. Asked once per type: Collect has declared every type a block type can meet by the
+'' time a name is mangled, and one made later (in a generic's body) only adds a later scope.
+function LocalTypeTag( byref types as Tko.TypeContext, byref syms as Tko.SymbolTable, byval t as Tko.TypeId ) as string
+    if IsLocalType( types, syms, t ) = false then return ""
+    dim as int32 me = cast( int32, t )
+    if types.types[me].localNo = 0 then
+        dim as Tko.InternId nm = types.types[me].name
+        dim as uint32 mine = types.types[me].declScope
+        dim as containers.Array( of uint32 ) before    '' the scopes of the others, each once
+        for i as int32 = 1 to types.types.Count - 1
+            dim as Tko.TypeInfo ptr o = @types.types[i]
+            if (o->name <> nm) orelse (o->declScope = mine) then continue for
+            select case cast( Tko.TypeKind, o->kind )
+            case Tko.TK_UDT, Tko.TK_ENUM, Tko.TK_FORWARD, Tko.TK_TYPEDEF
+            case else : continue for
+            end select
+            if InBlock_( syms, o->declScope ) andalso (o->declScope > mine) then continue for
+            dim as boolean had = false
+            for each b as uint32 in before
+                if b = o->declScope then had = true
+            next
+            if had = false then before.Push( o->declScope )
+        next
+        types.types[me].localNo = before.Count + 1
+    end if
+    dim as int32 n = types.types[me].localNo - 1
+    return iif( n = 0, "", "$" & str( n ) )
+end function
+
+end namespace

@@ -1,0 +1,17 @@
+'' RUN: 'hashvalue( k, key )', the hash std/containers' larger tables use.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/hashvalue-key.tiko -o tests/codegen/hashvaluekey.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/hashvaluekey.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: equal strings: yes
+'' EXPECT-RUN-OUT: a string and a zstring: yes
+'' EXPECT-RUN-OUT: two keys, a string: no
+'' EXPECT-RUN-OUT: two keys, a ustring: no
+'' EXPECT-RUN-OUT: two keys, a wstring: no
+'' EXPECT-RUN-OUT: an integer keeps its hash: yes
+'' EXPECT-RUN-OUT: equal derived: yes
+'' EXPECT-RUN-OUT: two keys, derived: no
+'' EXPECT-RUN-OUT: different derived: no
+'' EXPECT-RUN-OUT: a last byte lost: no

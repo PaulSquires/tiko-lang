@@ -1,0 +1,36 @@
+'' utf8next.ti -- one UTF-8 character off a NUL-terminated string, for utf/tochar.tiko and
+'' utf/towchar.tiko.
+''
+'' A FOLLOWING BYTE IS LOOKED AT BEFORE IT IS TAKEN. fbc takes as many as the first byte
+'' announces, so a string cut in the middle of a character has its NUL read as part of it,
+'' and the memory behind the string after that. Here a byte that is not &h80 to &hBF ends
+'' the character, which becomes 'subst', and stays to be read next. A well-formed sequence
+'' decodes as it does in fbc.
+
+#pragma once
+
+type TKORT_UTF8_TRAILING
+	as int8 v( 0 to 255 )
+end type
+type TKORT_UTF8_OFFSETS
+	as uint32 v( 0 to 5 )
+end type
+
+extern "c"   '' NON-FBCALL: the tables live in utf/core.tiko; no FBCALL anywhere.
+	extern __fb_utf8_trailingTb alias "__fb_utf8_trailingTb" as TKORT_UTF8_TRAILING
+	extern __fb_utf8_offsetsTb alias "__fb_utf8_offsetsTb" as TKORT_UTF8_OFFSETS
+end extern
+
+private function hUtf8Next( byref src as uint8 ptr, byval subst as uint32 ) as uint32
+	dim as integer extbytes = __fb_utf8_trailingTb.v( *src )
+	'' Every byte is added RAW and shifted; the marker bits ride along in the total and
+	'' are removed in one subtraction below.
+	dim as uint32 c = *src
+	src += 1
+	for k as integer = 1 to extbytes
+		if( (*src and &hC0) <> &h80 ) then return subst
+		c = (c shl 6) + *src
+		src += 1
+	next
+	return c - __fb_utf8_offsetsTb.v( extbytes )
+end function

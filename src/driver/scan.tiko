@@ -1040,6 +1040,32 @@ private function OpensAsModule_( byref s as string ) as boolean
     return false
 end function
 
+'' LOOKING AT A PROJECT FETCHES NOTHING AND CONTACTS NO OTHER MACHINE: opening its source in an editor
+'' runs no git, asks no host and writes no tiko.lock -- a build does -- and what the source names on
+'' another host is left alone (SourceManager.noNetwork). Before any manifest is read, so that every path trusted here is the
+'' editor's own or this machine's settings', never the project's.
+sub LookOnly( byref ctx as Tko.CompilerContext )
+    ctx.options.pkgOffline = true
+    ctx.options.pkgKeepLock = true
+    ctx.sources.noNetwork = true
+    for each p as string in ctx.options.inputs
+        dim as fs.FsResultUStr a = fs.AbsolutePath( p )
+        if a.IsOk( ) then ctx.sources.TrustPath( a.Value( ) )
+    next
+    for each p as string in ctx.options.includePaths
+        ctx.sources.TrustPath( p )
+    next
+    for each p as string in ctx.options.cIncludes
+        ctx.sources.TrustPath( p )
+    next
+    ctx.sources.TrustPath( ctx.options.pkgDir )
+    ctx.sources.TrustPath( exepath( ) )
+    dim as string vars( 0 to 6 ) = { "TIKO_PKG", "TIKO_PKGSTORE", "TIKO_PATH", "TIKO_MODCACHE", "LOCALAPPDATA", "USERPROFILE", "TEMP" }
+    for i as int32 = 0 to 6
+        ctx.sources.TrustPath( environ( vars( i ) ) )
+    next
+end sub
+
 '' Before the inputs are loaded: the unsaved buffers go to the source manager, and a root that
 '' opens '#module' becomes its directory -- a module file alone cannot see its other files.
 sub PrepareInputs( byref ctx as Tko.CompilerContext, byref srcInputs as Tko.StrVec, byref modDirs as Tko.StrVec )

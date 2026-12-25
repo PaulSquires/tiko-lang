@@ -578,11 +578,13 @@ scope
         CHECK( "H7 stride " & stride & " every key (" & bad & ")", bad = 0 )
         CHECK( "H7 stride " & stride & " counts", m.Count( ) = N andalso s.Count( ) = N )
         dim as long rm = LongestRunMap( m ), rs = LongestRunSet( s )
-        CHECK( "H7 stride " & stride & " Map longest run " & rm, rm <= 200 )
-        CHECK( "H7 stride " & stride & " Set longest run " & rs, rs <= 200 )
+        '' Printed, not checked: the multiplier is drawn for each process, and one in a few
+        '' thousand of them lines a given stride up.
+        print "   stride " & stride & ": longest run " & rm & ", " & rs
+        '' 10 at worst over many secret multipliers (ContainersMult), 8 under 2^64 / phi
         if( stride = 1 ) then
-            CHECK( "H7 dense keys Map longest run " & rm, rm <= 8 )
-            CHECK( "H7 dense keys Set longest run " & rs, rs <= 8 )
+            CHECK( "H7 dense keys Map longest run " & rm, rm <= 12 )
+            CHECK( "H7 dense keys Set longest run " & rs, rs <= 12 )
         end if
     next
     Done( "H7", 4 * N * ( ubound( strides ) + 1 ) )

@@ -198,6 +198,7 @@ private sub QualifierChain _
                         qual = names.Spelling( cast( Tko.InternId, owner->payload ) )
                     end if
                 end if
+                if types <> nullptr then qual &= LocalTypeTag( *types, syms, owner->type_ )
                 rev.Push( qual )
                 if s->kind = cast( uint8, Tko.SCOPEK_TYPE ) then
                     revT.Push( cast( uint32, owner->type_ ) )
@@ -633,6 +634,7 @@ function TypeCode _
             end if
         end if
         if len( nm ) = 0 then return "v"
+        nm &= LocalTypeTag( types, syms, t )
         '' A UDT inside a namespace is a NESTED NAME: N <prefix> <name> E, and the
         '' prefix is usually a substitution because the procedure's own qualifiers
         '' already emitted it -- 'byref as Vec' in namespace BYVAL_OK is NS2_3VECE.

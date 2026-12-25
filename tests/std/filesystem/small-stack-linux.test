@@ -1,0 +1,12 @@
+'' fs.ReadAllBytes, fs.CopyFile and hash.DigestFile run in a thread with a 64 KB stack. Each had a
+'' 64 KB buffer on it.
+'' TEST: cli
+'' HOSTS: linux
+'' ARGS: -target linux-x86_64 tests/std/filesystem/small-stack-linux.tiko -o tests/std/filesystem/small-stack-linux.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/linux-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/filesystem/small-stack-linux.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: read: 100000
+'' EXPECT-RUN-OUT: copy: true
+'' EXPECT-RUN-OUT: hash: true

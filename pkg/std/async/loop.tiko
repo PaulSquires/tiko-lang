@@ -169,6 +169,9 @@ sub ResumeHeld_( byval h as TaskHeader ptr )
         EndHold_( lp, h, true )
         return
     end if
+    '' ONCE THE TASK IS HANDED OVER THE LOOP MAY RUN IT AND END, and it is still read below: its end
+    '' waits for this count (CloseLoop_). The hold keeps it from ending before here.
+    discard __tko_atomic_fetchadd( @lp->waking, 1, AO_RELAXED )
     dim as TaskHeader ptr top = __tko_atomic_load( @lp->remote, AO_RELAXED )
     do
         h->remNext = top
@@ -178,6 +181,7 @@ sub ResumeHeld_( byval h as TaskHeader ptr )
     elseif lp->react <> 0 then
         ReactWake_( lp )
     end if
+    discard __tko_atomic_fetchadd( @lp->waking, -1, AO_RELEASE )
 end sub
 
 '' Every task resumed from another thread since the last turn. The stack is newest first; it is
@@ -199,6 +203,23 @@ sub DrainRemote_( byval lp as EventLoop ptr )
         EndHold_( lp, fwd, true )
         fwd = nx
     wend
+end sub
+
+'' ------------------------------------------------------------------ links
+
+'' On the loop's thread, both. A link is in one loop at a time.
+public sub LoopLinkAdd( byval lp as EventLoop ptr, byval k as LoopLink ptr )
+    k->prev = 0
+    k->nx = lp->links
+    if lp->links <> 0 then lp->links->prev = k
+    lp->links = k
+end sub
+
+public sub LoopLinkDrop( byval lp as EventLoop ptr, byval k as LoopLink ptr )
+    if k->prev <> 0 then k->prev->nx = k->nx else lp->links = k->nx
+    if k->nx <> 0 then k->nx->prev = k->prev
+    k->prev = 0
+    k->nx = 0
 end sub
 
 '' ------------------------------------------------------------------ Post (P6)
@@ -225,6 +246,7 @@ public sub Post( byval lp as EventLoop ptr, byval fn as PostFn, byval arg as any
     dim as PostNode_ ptr n = new PostNode_
     n->fn = fn
     n->arg = arg
+    discard __tko_atomic_fetchadd( @lp->waking, 1, AO_RELAXED )      '' as ResumeHeld_: fn may end the loop
     dim as any ptr top = __tko_atomic_load( @lp->inbox, AO_RELAXED )
     do
         n->nx = top
@@ -236,6 +258,7 @@ public sub Post( byval lp as EventLoop ptr, byval fn as PostFn, byval arg as any
     else
         ReactWake_( lp )
     end if
+    discard __tko_atomic_fetchadd( @lp->waking, -1, AO_RELEASE )
 end sub
 
 '' Every Post since the last turn, oldest first.
@@ -256,19 +279,43 @@ sub DrainPosts_( byval lp as EventLoop ptr )
     wend
 end sub
 
+'' Until no other thread is inside ResumeHeld_ or Post: a few instructions, or a preempted thread.
+private sub AwaitWakers_( byval lp as EventLoop ptr )
+    dim as int32 n = 0
+    while __tko_atomic_load( @lp->waking, AO_ACQUIRE ) <> 0
+        n += 1
+        if n > 64 then sleep 1, 1
+    wend
+end sub
+
+private sub EndLinks_( byval lp as EventLoop ptr )
+    while lp->links <> 0
+        dim as LoopLink ptr k = lp->links
+        LoopLinkDrop( lp, k )
+        k->onEnd( k )
+    wend
+end sub
+
 '' THE LOOP'S END: what the kernel still owns is waited for -- a cancelled overlapped read
 '' completes, aborted, and only then is its record and buffer freed (section 6.5) -- then the
-'' reactor is closed. Remote wakes still on their way are drained as they come.
+'' reactor is closed. Remote wakes still on their way are drained as they come. Last, whoever
+'' keeps the loop's address is told that it is gone.
 sub CloseLoop_( byval lp as EventLoop ptr )
-    if lp->react = 0 then return
+    if lp->react = 0 then
+        AwaitWakers_( lp )
+        EndLinks_( lp )
+        return
+    end if
     dim as int32 tries = 0
     while ((lp->inflight > 0) orelse (lp->holds > 0)) andalso (tries < 50)
         ReactWait_( lp, 100 )
         DrainRemote_( lp )
         tries += 1
     wend
+    AwaitWakers_( lp )
     ReactClose_( lp )
     lp->react = 0
+    EndLinks_( lp )
 end sub
 
 '' ------------------------------------------------------------------ for std/aio and std/tasks

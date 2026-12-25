@@ -32,6 +32,7 @@
 #pragma once
 
 #include once "../core/surface.ti"
+#include once "pixelfmt.ti"   '' FixColor
 
 namespace TkoGfx
 
@@ -270,15 +271,62 @@ private sub PutCustom32( byval src as any ptr, byval dst as any ptr, _
     wend
 end sub
 
+'' CUSTOM at 8 bits: the function sees the two indexes, and the low byte of what it
+'' returns is stored. Measured against gfxlib2, as CUSTOM at 16 bits is.
+private sub PutCustom8( byval src as any ptr, byval dst as any ptr, _
+        byval w as long, byval h as long, byval src_pitch as long, byval dst_pitch as long, _
+        byval blender as PutBlender, byval param as any ptr )
+    if blender = nullptr then exit sub
+    dim as integer row = 0
+    while row < h
+        dim as ubyte ptr s = cptr( ubyte ptr, src ) + row * src_pitch
+        dim as ubyte ptr d = cptr( ubyte ptr, dst ) + row * dst_pitch
+        dim as integer i = 0
+        while i < w
+            d[i] = cast( ubyte, blender( s[i], d[i], param ) and &hFF )
+            i += 1
+        wend
+        row += 1
+    wend
+end sub
+
+'' An RGB565 pixel as the RGB888 a CUSTOM function works in, each channel's top bits
+'' repeated below it: &hF81F is &hFF00FF.
+private function Custom565to888( byval c as ulong ) as ulong
+    dim as ulong r = (c shr 11) and &h1F, g = (c shr 5) and &h3F, b = c and &h1F
+    return (((r shl 3) or (r shr 2)) shl 16) or (((g shl 2) or (g shr 4)) shl 8) or _
+           ((b shl 3) or (b shr 2))
+end function
+
+'' CUSTOM at 16 bits: the function sees RGB888 and returns RGB888.
+private sub PutCustom16( byval src as any ptr, byval dst as any ptr, _
+        byval w as long, byval h as long, byval src_pitch as long, byval dst_pitch as long, _
+        byval blender as PutBlender, byval param as any ptr )
+    if blender = nullptr then exit sub
+    dim as integer row = 0
+    while row < h
+        dim as ushort ptr s = cptr( ushort ptr, cptr( ubyte ptr, src ) + row * src_pitch )
+        dim as ushort ptr d = cptr( ushort ptr, cptr( ubyte ptr, dst ) + row * dst_pitch )
+        dim as integer i = 0
+        while i < w
+            dim as ulong c = blender( Custom565to888( s[i] ), Custom565to888( d[i] ), param )
+            d[i] = cast( ushort, FixColor( 2, c ) )
+            i += 1
+        wend
+        row += 1
+    wend
+end sub
+
 '' ---------------------------------------------------------------- 8 and 16 bpp
 ''
-'' THREE MODES SILENTLY BECOME OTHER MODES AT LOW DEPTH. gfxlib2's per-mode
+'' FOUR MODES SILENTLY BECOME OTHER MODES AT LOW DEPTH. gfxlib2's per-mode
 '' dispatch tables are indexed by bpp, and several entries point at a DIFFERENT
 '' putter rather than at a narrow variant of the same one:
 ''
 ''   ALPHA at 8bpp   -> PSET   (fb_hPutPSetC)
 ''   ALPHA at 16bpp  -> PSET   (fb_hPutPSetC)
 ''   ADD   at 8bpp   -> OR     (fb_hPutOrC)
+''   ALPHA, n at 8bpp -> TRANS, and nothing at all for n = 0 (measured, 1.10.1)
 ''
 '' So `PUT ..., ALPHA` on an 8bpp image is a plain copy, and `PUT ..., ADD` on
 '' one is a bitwise OR. Neither is documented as such and neither is obvious from

@@ -1048,21 +1048,28 @@ public function ReadAllBytes( byref p as const ustring, buf as Array( of ubyte )
     end if
 
     const CHUNK = 65536
-    dim as ubyte tmp( 0 to CHUNK - 1 )
+    '' on the heap: a thread's stack may be no bigger than the chunk
+    dim as ubyte ptr tmp = callocate( CHUNK, 1 )
+    if( tmp = nullptr ) then return FsFail( of longint )( FS_NO_SPACE, "ReadAllBytes", p )
     dim as longint total = 0
     do
-        dim as FsResultI64 r = f.Read( @tmp(0), CHUNK )
-        if( r.IsOk( ) = FALSE ) then return Fail( of longint, FsError )( hRelabel( r.Failure( ), "ReadAllBytes", p ) )
+        dim as FsResultI64 r = f.Read( tmp, CHUNK )
+        if( r.IsOk( ) = FALSE ) then
+            deallocate( tmp )
+            return Fail( of longint, FsError )( hRelabel( r.Failure( ), "ReadAllBytes", p ) )
+        end if
         if( r.Value( ) = 0 ) then exit do
         if( total + r.Value( ) > maxBytes ) then
+            deallocate( tmp )
             buf.Clear( )
             return FsFail( of longint )( FS_TOO_LARGE, "ReadAllBytes", p )
         end if
         for i as long = 0 to clng( r.Value( ) ) - 1
-            buf.Push( tmp(i) )
+            buf.Push( tmp[i] )
         next
         total += r.Value( )
     loop
+    deallocate( tmp )
     return Ok( of longint, FsError )( total )
 end function
 

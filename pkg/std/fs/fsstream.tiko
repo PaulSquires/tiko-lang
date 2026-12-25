@@ -318,6 +318,8 @@ function MemoryStream.hReserve( byval need as longint ) as boolean
 
     dim as longint cap = iif( this.m_cap < 64, 64, this.m_cap )
     while( cap < need )
+        '' cap * 2 past the top of a longint would never reach need
+        if( cap > &h3FFFFFFFFFFFFFFFll ) then return FALSE
         cap *= 2
     wend
 
@@ -363,6 +365,11 @@ function MemoryStream.Write( byval buf as const ubyte ptr, byval n as longint ) 
     end if
     if( n = 0 ) then return Ok( of longint, FsError )( 0 )
 
+    '' a position near the top of a longint, where Seek may leave it, has no room for n
+    if( n > &h7FFFFFFFFFFFFFFFll - this.m_pos ) then
+        return FsFail( of longint )( FS_NO_SPACE, "Write", "" )
+    end if
+
     dim as longint finish = this.m_pos + n
     if( this.hReserve( finish ) = FALSE ) then
         return FsFail( of longint )( FS_NO_SPACE, "Write", "" )
@@ -392,6 +399,10 @@ function MemoryStream.Seek( byval offset as longint, byval origin as SeekOrigin 
         return FsFail( of longint )( FS_INVALID_ARGUMENT, "Seek", "" )
     end select
 
+    '' base_ is never negative, so only the upper end can overflow
+    if( offset > &h7FFFFFFFFFFFFFFFll - base_ ) then
+        return FsFail( of longint )( FS_INVALID_ARGUMENT, "Seek", "" )
+    end if
     if( base_ + offset < 0 ) then
         return FsFail( of longint )( FS_INVALID_ARGUMENT, "Seek", "" )
     end if

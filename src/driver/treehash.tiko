@@ -67,12 +67,49 @@ private function Walk_( byref root as string, byref rel as string, byref exclude
     return true
 end function
 
+function TreePrune( byref dir_ as string, byref excludes as StrVec, byref err_ as string, byref rel as string ) as boolean
+    dim as string here = iif( len( rel ) = 0, dir_, dir_ & "/" & rel )
+    dim as containers.Array( of fs.DirEntry ) es
+    dim as fs.FsResultLong lr = fs.ListDir( here, es )
+    if lr.IsOk( ) = false then
+        err_ = "cannot list '" & here & "': " & lr.Failure( ).Message( )
+        return false
+    end if
+    for k as int32 = 0 to es.Count - 1
+        dim as string nm = es[k].Name( )
+        dim as string p = iif( len( rel ) = 0, nm, rel & "/" & nm )
+        dim as boolean folder = es[k].IsDirectory( ) andalso (es[k].IsSymlink( ) = false)
+        if TreeExcluded( p, excludes ) = false then
+            if folder andalso (TreePrune( dir_, excludes, err_, p ) = false) then return false
+            continue for
+        end if
+        dim as boolean gone
+        if folder then
+            gone = fs.RemoveDirAll( dir_ & "/" & p ).IsOk( )
+        else
+            gone = fs.RemoveFile( dir_ & "/" & p ).IsOk( )
+        end if
+        if gone = false then
+            err_ = "cannot remove the excluded '" & p & "'"
+            return false
+        end if
+    next
+    return true
+end function
+
 function TreeHashOfLines( byref lines_ as StrVec ) as string
     dim as string all_ = ""
     for i as int32 = 0 to lines_.Count - 1
         all_ &= lines_[i]
     next
     return TREEHASH_PREFIX & hash.DigestHex( hash.HASH_SHA256, all_ )
+end function
+
+function TreeLine( byref dir_ as string, byref rel as string, byref line_ as string ) as boolean
+    var r = hash.DigestFile( hash.HASH_SHA256, dir_ & "/" & rel )
+    if r.IsOk( ) = false then return false
+    line_ = Hex_( r.Value( ) ) & "  " & rel & chr( 10 )
+    return true
 end function
 
 function TreeHashDir( byref dir_ as string, byref excludes as StrVec, byref lines_ as StrVec, _

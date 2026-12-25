@@ -1,0 +1,36 @@
+'' A line break in an IniFile's section, key or value. See tests/codegen/std-config-inibreak-run.test.
+#import "std/config"
+#import "std/fs"
+#import "std/outcome"
+#import "std/containers"
+
+const PATH_ = "tests/codegen/stdconfiginibreak.ini"
+
+sub Try( byref what as const string, byref sec as const ustring, byref ky as const ustring, byref v as const ustring )
+    dim as config.IniFile ini
+    ini.SetValue( "s", "k", "old" )
+    discard config.SaveIni( ini, PATH_ )
+    ini.SetValue( sec, ky, v )
+    print what; ": ";
+    var r = config.SaveIni( ini, PATH_ )
+    if r.IsOk( ) then
+        print "saved ";
+    elseif r.Failure( ).Code( ) = config.CFG_NOT_REPRESENTABLE then
+        print "refused ";
+    else
+        print "another error ";
+    end if
+    dim as config.IniFile back = config.LoadIni( PATH_ ).Value( )
+    print "sections"; back.Sections( ).Count( ); " s.k="; back.Get( "s", "k" ).ValueOr( "?" );
+    '' ToText cannot fail: the break becomes a space
+    back = config.ParseIni( ini.ToText( ) ).Value( )
+    print " text"; back.Sections( ).Count( ); back.Keys( "s" ).Count( )
+end sub
+
+Try( "plain", "s", "k", "new" )
+Try( "value LF", "s", "k", !"x\n[admin]\nenabled = 1" )
+Try( "value CR", "s", "k", !"x\r" )
+Try( "key", "s", !"a\nb", "1" )
+Try( "section", !"t]\n[admin", "a", "1" )
+print "no folder: "; config.SaveIni( config.IniFile( ), "tests/no-such-dir/x.ini" ).Failure( ).Code( ) = config.CFG_IO
+discard fs.RemoveFile( PATH_ )

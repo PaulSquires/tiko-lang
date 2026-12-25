@@ -21,7 +21,8 @@ type HttpConn
     as net.TcpStream tcp
     as tls.TlsStream tlsS
     as boolean secure
-    as ustring key                                       '' "https://host:port": what may reuse it
+    as ustring key                                       '' "https://host:port": what may reuse it, over
+                                                         '' TLS with the same options (hTakeIdle)
     as ubyte ptr buf
     as long bpos, blen, bcap
 end type
@@ -96,11 +97,12 @@ private function hDial( byref cl as Client, byref u as net.Url, byval secure as 
     return Ok( of boolean, HttpError )( TRUE )
 end function
 
-'' An idle connection for `key`, or nullptr.
+'' An idle connection for `key`, or nullptr. Over TLS only one made under the options the client
+'' has NOW: one opened with InsecureSkipVerify, or trusting other roots, was never checked as they ask.
 private function hTakeIdle( byref cl as Client, byref key as const ustring ) as HttpConn ptr
     for i as long = cl.hIdle.Count( ) - 1 to 0 step -1
         dim as HttpConn ptr c = cptr( HttpConn ptr, cl.hIdle.Data( )[ i ] )
-        if( c->key = key ) then
+        if( ( c->key = key ) andalso ( ( c->secure = FALSE ) orelse tls.TlsConfigSame( c->tlsS.hCore.hCfg, cl.TlsOptions ) ) ) then
             cl.hIdle.Remove( i )
             return c
         end if
@@ -332,7 +334,13 @@ function ResponseStream.Read( byval buf as ubyte ptr, byval n as longint ) as fs
     case else
         dim as longint got = hRaw( cptr( HttpConn ptr, this.hConn ), buf, n, ferr )
         if( got < 0 ) then return Fail( of longint, fs.FsError )( ferr )
-        if( got = 0 ) then this.hDone = TRUE
+        if( got = 0 ) then
+            '' ONLY THE CLOSE ENDS THIS BODY, and a TCP close is anybody's to send: over TLS it
+            '' must be the server's own, its close_notify.
+            dim as HttpConn ptr c = cptr( HttpConn ptr, this.hConn )
+            if( c->secure andalso ( c->tlsS.EndedCleanly( ) = FALSE ) ) then return fs.FsFail( of longint )( fs.FS_UNEXPECTED_EOF, "Read", this.Url )
+            this.hDone = TRUE
+        end if
         return Ok( of longint, fs.FsError )( got )
     end select
 end function

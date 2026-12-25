@@ -747,7 +747,7 @@ sub Window.CopyResourceFiles( byref exePath as const ustring )
     dim as ustring dst = fs.PathJoin( fs.PathParent( exePath ), resfile.BESIDE_DIR )
     for each x as resfile.Resource in doc.Items
         if x.Embed then continue for
-        dim as ustring src = fs.PathJoin( fs.PathParent( path ), resfile.FILES_DIR, x.File )
+        dim as ustring src = resfile.FileIn( fs.PathParent( path ), x.File )
         if fs.IsFile( src ) = false then continue for
         discard fs.CreateDirAll( dst )
         discard fs.CopyFile( src, fs.PathJoin( dst, x.File ), true )
@@ -944,8 +944,8 @@ private function GlyphRemoveFont_( byval owner as any ptr, byval d as glyphdlg.G
     end if
     dim as long k = glyphfile.Find( w->GlyphList, key_ )
     if k >= 0 then
-        dim as ustring f = w->GlyphList.Fonts[k].File
-        if len( f ) then discard fs.RemoveFile( fs.PathJoin( fs.PathParent( w->GlyphsPath( ) ), f ) )
+        dim as ustring f = glyphfile.AddedPath( w->GlyphList.Fonts[k], fs.PathParent( w->GlyphsPath( ) ) )
+        if len( f ) then discard fs.RemoveFile( f )
         w->GlyphList.Fonts.Remove( k )
     end if
     d->Fonts.Remove( i )
@@ -1138,7 +1138,9 @@ sub Window.RegisterProjectResources( )
     if resfile.Parse( fs.ReadAllText( path ).ValueOr( none ), doc, e ) = false then exit sub
     for each x as resfile.Resource in doc.Items
         dim as string nm = resfile.RefOf( x.Name )
-        tkHost_AddResourceFile( nm, fs.PathJoin( fs.PathParent( path ), resfile.FILES_DIR, x.File ) )
+        dim as ustring file = resfile.FileIn( fs.PathParent( path ), x.File )
+        if len( file ) = 0 then continue for
+        tkHost_AddResourceFile( nm, file )
         ResRegistered.Push( nm )
     next
 end sub
@@ -1205,7 +1207,7 @@ sub Window.ApplyAppIcon( byref doc as resfile.ResourceDoc, byref tkresPath as co
     dim as boolean on_ = false
     dim as long a = resfile.Find( doc, doc.AppIcon )
     if (len( doc.AppIcon ) > 0) andalso (a >= 0) then
-        dim as ustring fault = appicon.MakeIco( fs.PathJoin( dir_, resfile.FILES_DIR, doc.Items[a].File ), ico )
+        dim as ustring fault = appicon.MakeIco( resfile.FileIn( dir_, doc.Items[a].File ), ico )
         if len( fault ) = 0 then
             if fs.WriteAllText( rc, appicon.RcText( ) ).IsOk( ) = false then fault = appicon.RC_FILE & ": " & i18n.Tr( "message.cannot_create", "can't be created" )
         end if
@@ -1252,7 +1254,8 @@ sub Window.ApplyResources( byref dlg as resdlg.ResourceDialog )
     this.ApplyAppIcon( dlg.Doc, path )
     for each f as ustring in dlg.Removed
         if resfile.UsesFile( dlg.Doc, f ) then continue for      ' removed, then added again
-        discard fs.RemoveFile( fs.PathJoin( fs.PathParent( path ), resfile.FILES_DIR, f ) )
+        dim as ustring gone = resfile.FileIn( fs.PathParent( path ), f )
+        if len( gone ) then discard fs.RemoveFile( gone )
     next
     this.RegisterProjectResources( )
 

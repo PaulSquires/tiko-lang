@@ -1,0 +1,31 @@
+'' Counts, positions and indexes at the top of their types, in std/strings, std/fs's
+'' MemoryStream and std/containers' BitSet.
+#import "std/strings"
+#import "std/fs"
+#import "std/containers"
+
+dim as string s = "12345678"
+dim as ustring u = "12345678"
+dim as wstring * 9 w = "12345678"
+dim as integer n = (cast( integer, 1 ) shl 61) + 1
+print "repeat"; len( strings.Repeat( n, s ) ); len( strings.Repeat( n, u ) ); len( strings.Repeat( n, w ) );
+print " "; strings.Repeat( 3, "ab" ); " "; strings.Repeat( 2, u )
+
+dim as fs.MemoryStream m
+dim as uint8 b( 0 to 3 ) = { 1, 2, 3, 4 }
+discard m.Write( @b( 0 ), 4 )
+print "seek "; m.Seek( &h7FFFFFFFFFFFFFFE ).IsOk( ); " ";
+var r = m.Write( @b( 0 ), 4 )
+print "write "; r.IsOk( ); " "; r.Failure( ).Code( ) = fs.FS_NO_SPACE; " length"; m.Length( )
+print "past the top "; m.Seek( 2, fs.SEEK_FROM_CURRENT ).IsOk( ); " ";
+discard m.Seek( &h6000000000000000 )
+print m.Write( @b( 0 ), 4 ).IsOk( ); " ";
+discard m.Seek( 6 )
+print m.Write( @b( 0 ), 1 ).IsOk( ); m.Length( )
+
+dim as containers.BitSet bits
+bits.Set( 5 )
+bits.Set( 2147483647 )
+bits.Flip( 2147483647 )
+bits.Reset( 2147483647 )
+print "bits"; bits.Length( ); bits.CountOnes( ); " "; bits.Test( 5 )

@@ -19,7 +19,7 @@ dim as aio.BufResult r = await t.Read( move( buf ) )
 - [Read](Modern-Aio-TlsStream-Read) and [WriteAll](Modern-Aio-TlsStream-WriteAll) take owned buffers, as the TCP stream's do. [Close](Modern-Aio-TlsStream-Close) sends `close_notify`; `Abort( )` drops the connection without it.
 - The handshake reports `tls.TlsError`; reads and writes report `net.NetError`.
 - One read and one write may be under way at once. A write cancelled midway closes the stream, since half a record cannot be taken back. A cancelled read loses nothing.
-- **Not copyable**: pass it `byref` or by pointer. `Protocol( )` is `"TLSv1.2"` or `"TLSv1.3"`, `ServerName( )` the name a client verified, and the field `Tcp` the connection underneath.
+- **Not copyable**: pass it `byref` or by pointer. `Protocol( )` is `"TLSv1.2"` or `"TLSv1.3"`, `ServerName( )` the name a client verified, `EndedCleanly( )` whether the peer's TLS close message arrived (without it, the end of the data may be somebody cutting the connection), and the field `Tcp` the connection underneath.
 - The examples on these pages need `localhost.crt` and `localhost.key` in the current folder: a self-signed certificate for `localhost` and `127.0.0.1` and its key, which the client trusts as its root. OpenSSL 3 makes them:
 
   ```

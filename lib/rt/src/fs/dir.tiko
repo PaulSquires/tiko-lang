@@ -22,6 +22,7 @@
 #include once "inc/descriptors.ti"
 #include once "inc/fsdefs.ti"
 #include once "inc/fserror.ti"
+#include once "inc/fsnul.ti"
 #include once "inc/fspath.ti"
 #include once "inc/sysbind.ti"
 
@@ -133,6 +134,7 @@ function tkort_UStrFsDirOpen alias "fb_UStrFsDirOpen" _
 	*out_ = nullptr
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return FB_FS_INVALID_PATH
 
 	'' pattern = path + "\*", with the separator only if one is needed. "C:" takes
 	'' none: it is the drive's current folder, and "C:\*" would list its root.
@@ -266,6 +268,7 @@ private function hFsNarrow( byval p as FBUSTRING ptr ) as zstring ptr
 	dim as zstring ptr b = any
 
 	hUArg( p, @s, @len_ )
+	if( hUnitsHaveNul( s, len_ ) <> 0 ) then return nullptr
 	cap = len_ * 3 + 1
 	b = malloc( cap )
 	if( b = nullptr ) then return nullptr
@@ -332,7 +335,7 @@ function tkort_UStrFsDirOpen alias "fb_UStrFsDirOpen" _
 	*out_ = nullptr
 
 	path_ = hFsNarrow( p )
-	if( path_ = nullptr ) then return FB_FS_UNKNOWN
+	if( path_ = nullptr ) then return hBadPath( p )
 
 	h = calloc( 1, sizeof( FB_FSDIR ) )
 	if( h = nullptr ) then

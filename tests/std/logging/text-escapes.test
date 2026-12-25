@@ -1,0 +1,14 @@
+'' std/logs' TextRenderer escapes control characters, and quotes inside a quoted field: a logged
+'' value can neither add a line or a field nor drive the terminal.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/std/logging/text-escapes.tiko -o tests/std/logging/text-escapes.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/logging/text-escapes.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: line breaks 1, other control characters 0
+'' EXPECT-RUN-OUT: a\nb  hi\r\n2026-01-01  ERROR  forged\x1B[31m
+'' EXPECT-RUN-OUT: tab C:\dir\x9B\u2028\x7F  plain=C:\dir
+'' EXPECT-RUN-OUT: user="x\" admin=\"yes"
+'' EXPECT-RUN-OUT: path="C:\\my dir\\"
+'' EXPECT-RUN-OUT: lines="1\n2\t3" del="a\x7F" n\nm=v

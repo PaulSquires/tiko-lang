@@ -125,6 +125,17 @@ function tkort_StrAssignEx alias "fb_StrAssignEx" _
 			end if
 
 			if( is_init = 0 ) then
+				'' A zstring pointer INTO THE DESTINATION'S OWN TEXT: the resize frees the
+				'' block before the copy reads it. The text only moves down, in place.
+				if( (src_size <> FB_STRSIZEVARLEN) andalso (dstr->data <> nullptr) ) then
+					if( (src_ptr >= dstr->data) andalso (src_ptr <= dstr->data + dstr->size) ) then
+						memmove( dstr->data, src_ptr, src_len )
+						dstr->len = src_len
+						dstr->data[src_len] = 0
+						STRRELEASE()
+						return dst
+					end if
+				end if
 				'' Reallocate only when the length actually changes.
 				if( FB_STRSIZE( dst ) <> src_len ) then
 					fb_hStrRealloc( dstr, src_len, 0 )

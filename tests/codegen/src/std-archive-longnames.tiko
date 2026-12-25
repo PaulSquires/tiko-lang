@@ -1,0 +1,87 @@
+'' Very long tar names and sizes near 2^63. See tests/codegen/std-archive-longnames-run.test.
+#import "std/archive"
+#import "std/containers"
+#import "std/fs"
+using containers
+
+sub AddBytes( tar as Array( of ubyte ), byref s as string )
+    for i as int32 = 0 to len( s ) - 1
+        dim as ubyte b = s[i]
+        tar.Push( b )
+    next
+end sub
+
+'' One ustar member of the type given.
+sub AddMember( tar as Array( of ubyte ), byref nm as string, byref typ as string, byref body as string )
+    dim as string nul = chr( 0 )
+    dim as string h = nm & string( 100 - len( nm ), 0 )
+    h &= "0000644" & nul & "0000000" & nul & "0000000" & nul
+    h &= oct( len( body ), 11 ) & nul & "00000000000" & nul
+    h &= "        " & typ & string( 100, 0 ) & "ustar" & nul & "00"
+    h &= string( 512 - len( h ), 0 )
+    dim as int32 sum = 0
+    for i as int32 = 0 to 511
+        sum += h[i]
+    next
+    mid( h, 149, 8 ) = oct( sum, 6 ) & nul & " "
+    AddBytes( tar, h )
+    AddBytes( tar, body & string( ( 512 - len( body ) mod 512 ) mod 512, 0 ) )
+end sub
+
+sub Extract( byref what as string, tar as Array( of ubyte ) )
+    AddBytes( tar, string( 1024, 0 ) )
+    dim as ustring dir_ = fs.CreateTempDir( ).ValueOr( "" )
+    if len( dir_ ) = 0 then print "no temp dir" : end 1
+    dim as archive.ExtractOptions opts
+    dim as Array( of ustring ) files
+    var r = archive.ExtractTar( tar, dir_, opts, files )
+    print what; ": ";
+    if r.IsOk( ) then
+        print "extracted"; r.Value( )
+    else
+        select case r.Failure( ).Code( )
+        case archive.ARC_UNSAFE_PATH : print "refused"
+        case archive.ARC_TRUNCATED   : print "cut off"
+        case archive.ARC_CORRUPT     : print "corrupt"
+        case else                    : print "error"; r.Failure( ).Code( )
+        end select
+    end if
+    discard fs.RemoveDirAll( dir_ )
+end sub
+
+'' One pax record "len key=value\n", len counting itself.
+function Pax( byref ky as string, byref v as string ) as string
+    dim as string rest = " " & ky & "=" & v & chr( 10 )
+    dim as int32 n = len( rest ) + 1
+    do while len( str( n ) ) + len( rest ) <> n
+        n += 1
+    loop
+    return n & rest
+end function
+
+scope
+    dim as Array( of ubyte ) tar
+    AddMember( tar, "././@LongLink", "L", "a" & string( 200000, "/" ) & chr( 0 ) )
+    AddMember( tar, "a", "0", "" )
+    Extract( "200000 slashes after a name", tar )
+end scope
+scope
+    dim as Array( of ubyte ) tar
+    AddMember( tar, "././@LongLink", "L", "a" & string( 60000, "/" ) & chr( 0 ) )
+    AddMember( tar, "a", "0", "" )
+    dim as string dots
+    for i as int32 = 1 to 30000
+        dots &= "./"
+    next
+    AddMember( tar, "././@LongLink", "L", dots & "b.txt" & chr( 0 ) )
+    AddMember( tar, "b", "0", "text" )
+    Extract( "60000 characters to take away", tar )
+end scope
+
+dim as string sizes( 0 to 3 ) = { "9223372036854775807", "9223372036854775000", "99999999999999999999", "4" }
+for i as int32 = 0 to 3
+    dim as Array( of ubyte ) tar
+    AddMember( tar, "p", "x", Pax( "size", sizes( i ) ) )
+    AddMember( tar, "b.txt", "0", "text" )
+    Extract( "size " & sizes( i ), tar )
+next

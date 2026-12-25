@@ -1,0 +1,22 @@
+'' std/fs: '..' after more components than any fixed table would hold.
+#import "std/fs"
+
+function Many( byref s as ustring, byval n as int32 ) as ustring
+    dim as ustring r
+    for i as int32 = 1 to n
+        r &= s
+    next
+    return r
+end function
+
+for g as int32 = 0 to 1
+    dim as int32 W = iif( g = 0, fs.FB_PATH_POSIX, fs.FB_PATH_WIN32 )
+    dim as ustring name_ = Many( "a/", 600 ) & Many( "../", 512 ) & "etc/passwd"
+    dim as ustring full = fs.PathNormalize( fs.PathJoin( "/srv/uploads", name_, W ), W )
+    print fs.PathIsLocal( name_, W ); len( full ); " "; left( full, 16 ); " "; right( full, 14 )
+    '' all the way back, and past it
+    print fs.PathNormalize( Many( "ab/", 600 ) & Many( "../", 599 ) & "x", W ); " ";
+    print fs.PathNormalize( Many( "ab/", 600 ) & Many( "../", 602 ) & "x/../y", W ); " ";
+    print fs.PathNormalize( "/" & Many( "ab/", 600 ) & Many( "../", 602 ) & "x", W )
+next
+print fs.PathNormalize( "\\srv\share\a\..\..\b\c\..", fs.FB_PATH_WIN32 ); " "; fs.PathNormalize( "C:a\..\..\b", fs.FB_PATH_WIN32 )

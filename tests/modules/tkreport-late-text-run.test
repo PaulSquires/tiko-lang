@@ -1,0 +1,19 @@
+'' vendor/tkControls/tkReport: a row's text that looks like a page marker is printed as it is. A {s:0}
+'' in a value was replaced by itself for ever, one without its } joined the text to itself, and a
+'' {p} became the page's number.
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/SDL3/lib/SDL3_ttf.dll
+'' NEEDS: pkg/vendor/tkControls/fonts/Inter-Regular.ttf
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_MODCACHE=build/.tkcontrols/mc
+'' ENV: SDL_VIDEO_DRIVER=dummy
+'' ENV: SDL_RENDER_DRIVER=software
+'' ARGS: -target windows-x86_64 tests/modules/src/tkcontrols/report-late-text.tiko -o build/.tkcontrols/report-late-text.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.tkcontrols/report-late-text.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 1: Acme {s:0} Ltd: 5|page 1 of 1|
+'' EXPECT-RUN-OUT: 2: Acme {s: Ltd: 5|page 1 of 1|
+'' EXPECT-RUN-OUT: 3: Page {p} of {n}: 5|page 1 of 1|

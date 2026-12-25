@@ -70,6 +70,12 @@ namespace Tko.Mangle
     declare sub RegisterInst _
         ( byref types as Tko.TypeContext, byval nm as Tko.InternId, _
           byval spell as Tko.InternId, byref args as containers.Array( of uint32 ) )
+    '' A type declared in a block or a procedure, and what tells it from the others of its name in
+    '' the unit: "" for the first, then '$1', '$2' (localtype.tiko).
+    declare function IsLocalType _
+        ( byref types as Tko.TypeContext, byref syms as Tko.SymbolTable, byval t as Tko.TypeId ) as boolean
+    declare function LocalTypeTag _
+        ( byref types as Tko.TypeContext, byref syms as Tko.SymbolTable, byval t as Tko.TypeId ) as string
     '' The substitution naming 't' itself, once 'subs' holds its encoding -- 'S_', 'S0_'...
     declare function SelfRef( byref subs as Substitutions, byval t as Tko.TypeId ) as string
     '' ...and a TUPLE type as the instantiation 'FBTUPLE<N>( of <element types> )'.

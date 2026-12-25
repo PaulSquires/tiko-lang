@@ -58,6 +58,10 @@ end function
 
 curl_global_init( CURL_GLOBAL_DEFAULT )
 dim as string known = environ( "TIKO_SSH_KNOWN_HOSTS" )
+if len( known ) = 0 then
+    print "Set TIKO_SSH_KNOWN_HOSTS to a known_hosts file."
+    end 1
+end if
 dim as Buffer note, back
 note.bytes = "Meeting moved to Thursday." & chr( 10 )
 print "send:     "; *curl_easy_strerror( Transfer( "note.txt", _

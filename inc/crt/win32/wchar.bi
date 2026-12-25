@@ -17,7 +17,8 @@
 #define	WEOF cast(wchar_t,&hFFFF)
 #endif
 
-type mbstate_t as long
+'' The UCRT's _Mbstatet is 8 bytes; a 4-byte one is written past by mbrtowc over a split character.
+type mbstate_t as longint
 type _Wint_t as wchar_t
 
 #ifndef _fsize_t

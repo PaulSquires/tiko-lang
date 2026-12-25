@@ -216,7 +216,31 @@ function ZipReader.Read( byref entryName as const ustring, byval limit as longin
     return ZipFail( of Array( of ubyte ) )( FS_NOT_FOUND, "read: no entry " & entryName, m_path )
 end function
 
-'' A relative path of plain parts: no root, drive, '.' or '..'.
+#ifdef TIKO_OS_WINDOWS
+'' WHAT WINDOWS WOULD NOT CREATE AS THE FILE OF THAT NAME, by std/archive's rules (ArcPathProblem):
+'' 'a.txt:b' is a stream of a.txt, 'com1' and 'nul.txt' are devices, and a last '.' or ' ' is dropped.
+private function WindowsTakesOver( byref part as const string ) as boolean
+    if len( part ) = 0 then return false
+    if instr( part, ":" ) > 0 then return true
+    dim as ubyte z = part[len( part ) - 1]
+    if z = asc( "." ) orelse z = asc( " " ) then return true
+    '' as a ustring: lcase of a string folds its bytes by the code page
+    dim as ustring u = part
+    u = lcase( u )
+    dim as integer dt = instr( u, "." )
+    if dt > 0 then u = left( u, dt - 1 )
+    u = rtrim( u )
+    select case u
+    case "con", "prn", "aux", "nul", "conin$", "conout$" : return true
+    end select
+    if len( u ) <> 4 orelse ( left( u, 3 ) <> "com" andalso left( u, 3 ) <> "lpt" ) then return false
+    dim as ulong d = u[3]
+    return ( d >= asc( "1" ) andalso d <= asc( "9" ) ) orelse d = &hB9 orelse d = &hB2 orelse d = &hB3
+end function
+#endif
+
+'' A relative path of plain parts: no root, drive, '.' or '..', and on Windows nothing it reads as
+'' something else than a file name.
 private function SafeName( byref n as const ustring ) as boolean
     if len( n ) = 0 then return false
     dim as string s = n
@@ -227,6 +251,9 @@ private function SafeName( byref n as const ustring ) as boolean
         if i = len( s ) orelse s[i] = asc( "/" ) orelse s[i] = asc( "\" ) then
             dim as string part = mid( s, start + 1, i - start )
             if part = ".." orelse part = "." then return false
+#ifdef TIKO_OS_WINDOWS
+            if WindowsTakesOver( part ) then return false
+#endif
             start = i + 1
         end if
     next

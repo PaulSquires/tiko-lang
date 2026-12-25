@@ -153,6 +153,8 @@ levelwide as boolean      TRUE; pads the level to 5 for column alignment
 Render( r, byref outbuf as ustring )    APPENDS, and does not clear
 ```
 
+A record is one line whatever its text holds. A control character is written as `\n`, `\r`, `\t`, `\xNN` or `\uNNNN` (a tab in a message stays a tab), and a quoted field value gets a `\` before each `"` and `\`. So a logged value cannot add a line or a field, or send codes to a terminal.
+
 ### ConsoleSink
 
 ```text

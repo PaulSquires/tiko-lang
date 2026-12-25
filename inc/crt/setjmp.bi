@@ -37,7 +37,12 @@
 	end type
 
 #else
-	#ifdef __FB_64BIT__
+	#if defined(__FB_64BIT__) and defined(__FB_ARM__)
+		'' aarch64 glibc
+		type __jmp_buf
+			__opaque(0 to 22-1) as longint
+		end type
+	#elseif defined(__FB_64BIT__)
 		'' x86_64 glibc
 		type __jmp_buf
 			__opaque(0 to 8-1) as longint

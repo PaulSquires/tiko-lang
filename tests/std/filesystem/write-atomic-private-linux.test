@@ -1,0 +1,14 @@
+'' fs.WriteAtomic over a 0600 file: its temporary is never readable by anybody else. It was made
+'' with the umask's mode and got the file's own only after the contents were written.
+'' TEST: cli
+'' HOSTS: linux
+'' ARGS: -target linux-x86_64 tests/std/filesystem/write-atomic-private-linux.tiko -o tests/std/filesystem/write-atomic-private-linux.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/linux-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/filesystem/write-atomic-private-linux.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: true true
+'' EXPECT-RUN-OUT: seen -1, readable by others: 0
+'' EXPECT-RUN-OUT: after: 600
+'' EXPECT-RUN-OUT: true true 640
+'' EXPECT-RUN-OUT: true true -1

@@ -196,7 +196,7 @@ private function SlotsGroup_ _
 
         if n < 0 then return -1
         if firstN = -2 then firstN = n
-        total += n
+        total = iif( n > &h3FFFFFFF - total, &h3FFFFFFF, total + n )   '' more than any list fills
         first = false
     wend
     if isUnion then
@@ -247,7 +247,9 @@ function SlotsOfType_ _
     dim as Tko.TypeId u = c.types->Unqualify( t )
     select case c.types->Kind( u )
     case Tko.TK_UDT
-        return SlotsOfUdt_( c, u, depth )
+        dim as int32 n = 0
+        if c.slotMemo.TryGet( cast( int32, u ), n ) = false then n = SlotsOfUdt_( c, u, depth ) : c.slotMemo.Put( cast( int32, u ), n )
+        return n
     case Tko.TK_POINTER, Tko.TK_ENUM
         return 1
     case Tko.TK_BUILTIN
@@ -289,7 +291,7 @@ private sub InitTooMany_ _
         if Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, c.types->Unqualify( lt ), "__ctor" ) <> Tko.SYMBOL_NONE then return
     end if
 
-    dim as int32 slots = SlotsOfType_( c, lt, 0 )
+    c.slotMemo.Clear( ) : dim as int32 slots = SlotsOfType_( c, lt, 0 )
     if slots < 0 then return
     '' A GENERIC'S OWN TEXT waits for an instance, which is resolved again (gentext.tiko).
     if (lp->count <= slots) orelse c.inGenProc then return

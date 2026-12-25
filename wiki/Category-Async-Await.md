@@ -443,7 +443,7 @@ print got( 1 ); got( 2 ); got( 3 )
 ```
 
 - The loop posted to must still be running; a Post to a loop that has ended is undefined.
-- A socket belongs to the loop that first uses it. It may go to another loop only before that, handed over whole, as `http.Server` does with the connections it accepts.
+- A socket belongs to the loop that first uses it. It may go to another loop only before that, handed over whole, as `http.Server` does with the connections it accepts. One kept after its `async.Run` has ended may be closed, and on Linux and macOS used in another `Run`; on Windows that is runtime error 1.
 - On Linux and Android, `aio.TcpListener.Bind( addr, backlog, dualStack, reusePort )` lets one listener per loop share a port, and the kernel spreads connections over them (`SO_REUSEPORT`).
 - `http.Server.Loops` does all of this for HTTP: [HTTP and TLS](Category-Http#async-asyncclient-and-server).
 

@@ -1,0 +1,35 @@
+'    tkEdit - a minimalist keyboard-driven editor for the tiko compiler
+'    Copyright (C) 2026 Paul Squires, PlanetSquires Software
+'
+' netpathsuite -- tkc/netpath: which paths name another machine, and which of those a project may use.
+#module "netpathsuite"
+
+#import "tkc/netpath"
+#import "../tally"
+
+public sub Run( byref c as tally.Checker )
+    c.Begin( "netpath" )
+    c.Same( netpath.ShareByWindows( "\\Host\Share\a\b.png" ), "//host/share/", "a share" )
+    c.Same( netpath.ShareByWindows( "//host/share/a.png" ), "//host/share/", "either slash" )
+    c.Same( netpath.ShareByWindows( "/\host/share" ), "//host/share/", "one of each" )
+    c.Same( netpath.ShareByWindows( "\\?\UNC\host\share\a" ), "//host/share/", "the long form" )
+    c.Same( netpath.ShareByWindows( "\??\UNC\host\share\a" ), "//host/share/", "NT's form" )
+    c.Same( netpath.ShareByWindows( "\\.\UNC\host\share\a" ), "//", "a device" )
+    c.Same( netpath.ShareByWindows( "\\?\GLOBALROOT\Device\Mup\host\share" ), "//", "the object namespace" )
+    c.Same( netpath.ShareByWindows( "\\?\C:\..\UNC\host\share" ), "//", "a drive that is left again" )
+    c.Same( netpath.ShareByWindows( "\\?\C:\a\b.png" ), "", "a long local path" )
+    c.Same( netpath.ShareByWindows( "C:\a\b.png" ), "", "a local path" )
+    c.Same( netpath.ShareByWindows( "images/a.png" ), "", "a relative one" )
+    c.Same( netpath.ShareByWindows( "/srv/a.png" ), "", "one slash" )
+#ifdef TIKO_OS_WINDOWS
+    c.Check( netpath.Refused( "\\one\proj\a.png" ), "a host nothing was opened from is refused" )
+    netpath.Trust( "\\One\Proj\p\project.toml" )
+    c.Check( netpath.Refused( "\\one\proj\a.png" ) = false, "a project's own share is not" )
+    c.Check( netpath.Refused( "\\one\proj\p/../inc/a.png" ) = false, "... from a folder of it, too" )
+    c.Check( netpath.Refused( "\\?\UNC\one\proj\..\other\a.png" ), "a long form with a '..' is refused" )
+    c.Check( netpath.Refused( "\\one\other\a.png" ), "another share of that host is" )
+#else
+    c.Check( netpath.Refused( "//one/proj/a.png" ) = false, "two slashes are a local path here" )
+#endif
+    c.Check( netpath.Refused( "C:\a.png" ) = false, "a local path is not refused" )
+end sub

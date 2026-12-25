@@ -25,7 +25,11 @@ extern stdin alias "stdin" as FILE ptr
 extern stdout alias "stdout" as FILE ptr
 extern stderr alias "stderr" as FILE ptr
 
-type fpos_t as longint
+'' glibc's: the offset and an mbstate_t. fgetpos writes all 16 bytes.
+type fpos_t
+	__pos as longint
+	__state(0 to 2-1) as long
+end type
 
 extern "c"
 declare function snprintf (byval s as zstring ptr, byval n as size_t, byval format as zstring ptr, ...) as long

@@ -1,0 +1,17 @@
+'' vendor/libssh2: a server that sent SSH_MSG_EXT_INFO claiming 2^32-1 extensions, before any key
+'' exchange, kept the client busy for 20 seconds (CVE-2026-55199). 1.11.1 is patched
+'' (pkg/vendor/libssh2/patches): the handshake fails at once. This also says the patches are in the
+'' library at all.
+'' TEST: cli
+'' HOSTS: windows
+'' NEEDS: pkg/vendor/libssh2/lib/libssh2.dll
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_PKG=pkg
+'' ENV: TIKO_INCLUDE=inc
+'' ENV: TIKO_MODCACHE=build/.vssh2h/mc
+'' ARGS: -target windows-x86_64 tests/modules/src/vlibssh2/hostile.tiko -o build/.vssh2h/hostile.exe
+'' EXPECT-EXIT: 0
+'' RUN: build/.vssh2h/hostile.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: handshake: -1
+'' EXPECT-RUN-OUT: at once: yes

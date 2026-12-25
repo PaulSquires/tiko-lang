@@ -64,13 +64,13 @@ func i32 main(i32 $0, ptr $1) {
     %13 = const ptr 0
     %14 = icmp.ne %12, %13
     %42 = alloca ptr q
-    %48 = alloca ptr $tmp6
-    %49 = alloca ptr $tmp7
-    %50 = alloca ptr $tmp8
-    %75 = alloca ptr r
-    %80 = alloca ptr $tmp10
-    %111 = alloca ptr s
-    %113 = alloca ptr $tmp12
+    %54 = alloca ptr $tmp6
+    %55 = alloca ptr $tmp7
+    %56 = alloca ptr $tmp8
+    %81 = alloca ptr r
+    %86 = alloca ptr $tmp10
+    %117 = alloca ptr s
+    %119 = alloca ptr $tmp12
     condbr %14, newarr.init1, newarr.done4
   newarr.init1:
     store @$tmp3, %12
@@ -123,126 +123,132 @@ func i32 main(i32 $0, ptr $1) {
     %44 = sext %43
     %45 = const i64 4
     %46 = mul %44, %45
-    %47 = call.rtl ptr calloc(%46, 1)
-    store @$tmp6, %47
-    %51 = load @$tmp6
-    %52 = const ptr 0
-    %53 = icmp.ne %51, %52
-    condbr %53, newarr.init7, newarr.done10
+    %47 = const i64 2305843009213693951
+    %48 = icmp.ugt %44, %47
+    %49 = const i64 0
+    %50 = zext %48
+    %51 = sub %49, %50
+    %52 = or %46, %51
+    %53 = call.rtl ptr calloc(%52, 1)
+    store @$tmp6, %53
+    %57 = load @$tmp6
+    %58 = const ptr 0
+    %59 = icmp.ne %57, %58
+    condbr %59, newarr.init7, newarr.done10
   newarr.init7:
-    store @$tmp7, %51
+    store @$tmp7, %57
     store @$tmp8, %44
     br newarr.test8
   newarr.test8:
-    %54 = load @$tmp8
-    %55 = const i64 0
-    %56 = icmp.ne %54, %55
-    condbr %56, newarr.body9, newarr.done10
-  newarr.body9:
-    %57 = load @$tmp7
-    call void _ZN1CC1Ev(%57)
-    %58 = const i64 4
-    %59 = ptr.add %57, %58
-    store @$tmp7, %59
     %60 = load @$tmp8
-    %61 = const i64 1
-    %62 = sub %60, %61
-    store @$tmp8, %62
+    %61 = const i64 0
+    %62 = icmp.ne %60, %61
+    condbr %62, newarr.body9, newarr.done10
+  newarr.body9:
+    %63 = load @$tmp7
+    call void _ZN1CC1Ev(%63)
+    %64 = const i64 4
+    %65 = ptr.add %63, %64
+    store @$tmp7, %65
+    %66 = load @$tmp8
+    %67 = const i64 1
+    %68 = sub %66, %67
+    store @$tmp8, %68
     br newarr.test8
   newarr.done10:
-    %63 = load @$tmp6
-    store @q, %63
-    %64 = load @q
-    %65 = const i64 0
-    %66 = const i64 4
-    %67 = mul %65, %66
-    %68 = ptr.add %64, %67
-    %69 = field.addr %68, 0
-    %70 = load %69
-    call.rtl void fb_PrintInt(0, %70, 2)
-    %71 = load @@calls
-    call.rtl void fb_PrintInt(0, %71, 1)
-    %72 = load @q
-    %73 = const ptr 0
-    %74 = icmp.ne %72, %73
-    condbr %74, del.body11, del.join12
+    %69 = load @$tmp6
+    store @q, %69
+    %70 = load @q
+    %71 = const i64 0
+    %72 = const i64 4
+    %73 = mul %71, %72
+    %74 = ptr.add %70, %73
+    %75 = field.addr %74, 0
+    %76 = load %75
+    call.rtl void fb_PrintInt(0, %76, 2)
+    %77 = load @@calls
+    call.rtl void fb_PrintInt(0, %77, 1)
+    %78 = load @q
+    %79 = const ptr 0
+    %80 = icmp.ne %78, %79
+    condbr %80, del.body11, del.join12
   del.body11:
-    call.rtl void free(%72)
+    call.rtl void free(%78)
     br del.join12
   del.join12:
-    %76 = const i64 4
-    %77 = const i64 4
-    %78 = mul %76, %77
-    %79 = call.rtl ptr calloc(%78, 1)
-    store @$tmp10, %79
-    %81 = load @$tmp10
-    store @r, %81
-    %82 = load @r
-    %83 = const i64 0
-    %84 = const i64 4
-    %85 = mul %83, %84
-    %86 = ptr.add %82, %85
-    %87 = const i64 1
-    %88 = trunc %87
-    store %86, %88
-    %89 = load @r
-    %90 = const i64 3
-    %91 = const i64 4
-    %92 = mul %90, %91
-    %93 = ptr.add %89, %92
-    %94 = const i64 9
-    %95 = trunc %94
-    store %93, %95
-    %96 = load @r
-    %97 = const i64 0
-    %98 = const i64 4
-    %99 = mul %97, %98
-    %100 = ptr.add %96, %99
-    %101 = load %100
-    call.rtl void fb_PrintInt(0, %101, 2)
+    %82 = const i64 4
+    %83 = const i64 4
+    %84 = mul %82, %83
+    %85 = call.rtl ptr calloc(%84, 1)
+    store @$tmp10, %85
+    %87 = load @$tmp10
+    store @r, %87
+    %88 = load @r
+    %89 = const i64 0
+    %90 = const i64 4
+    %91 = mul %89, %90
+    %92 = ptr.add %88, %91
+    %93 = const i64 1
+    %94 = trunc %93
+    store %92, %94
+    %95 = load @r
+    %96 = const i64 3
+    %97 = const i64 4
+    %98 = mul %96, %97
+    %99 = ptr.add %95, %98
+    %100 = const i64 9
+    %101 = trunc %100
+    store %99, %101
     %102 = load @r
-    %103 = const i64 3
+    %103 = const i64 0
     %104 = const i64 4
     %105 = mul %103, %104
     %106 = ptr.add %102, %105
     %107 = load %106
-    call.rtl void fb_PrintInt(0, %107, 1)
+    call.rtl void fb_PrintInt(0, %107, 2)
     %108 = load @r
-    %109 = const ptr 0
-    %110 = icmp.ne %108, %109
-    condbr %110, del.body13, del.join14
-  del.body13:
-    call.rtl void free(%108)
-    br del.join14
-  del.join14:
-    %112 = call.rtl ptr calloc(4, 1)
-    store @$tmp12, %112
-    %114 = load @$tmp12
+    %109 = const i64 3
+    %110 = const i64 4
+    %111 = mul %109, %110
+    %112 = ptr.add %108, %111
+    %113 = load %112
+    call.rtl void fb_PrintInt(0, %113, 1)
+    %114 = load @r
     %115 = const ptr 0
     %116 = icmp.ne %114, %115
-    condbr %116, new.ctor15, new.join16
+    condbr %116, del.body13, del.join14
+  del.body13:
+    call.rtl void free(%114)
+    br del.join14
+  del.join14:
+    %118 = call.rtl ptr calloc(4, 1)
+    store @$tmp12, %118
+    %120 = load @$tmp12
+    %121 = const ptr 0
+    %122 = icmp.ne %120, %121
+    condbr %122, new.ctor15, new.join16
   new.ctor15:
-    call void _ZN1CC1Ev(%114)
+    call void _ZN1CC1Ev(%120)
     br new.join16
   new.join16:
-    %117 = load @$tmp12
-    store @s, %117
-    %118 = load @s
-    %119 = field.addr %118, 0
-    %120 = load %119
-    call.rtl void fb_PrintInt(0, %120, 1)
-    %121 = load @s
-    %122 = const ptr 0
-    %123 = icmp.ne %121, %122
-    condbr %123, del.body17, del.join18
+    %123 = load @$tmp12
+    store @s, %123
+    %124 = load @s
+    %125 = field.addr %124, 0
+    %126 = load %125
+    call.rtl void fb_PrintInt(0, %126, 1)
+    %127 = load @s
+    %128 = const ptr 0
+    %129 = icmp.ne %127, %128
+    condbr %129, del.body17, del.join18
   del.body17:
-    call.rtl void free(%121)
+    call.rtl void free(%127)
     br del.join18
   del.join18:
-    %124 = const i32 0
-    call.rtl void fb_End(%124)
-    %125 = load @$tmp0
-    ret %125
+    %130 = const i32 0
+    call.rtl void fb_End(%130)
+    %131 = load @$tmp0
+    ret %131
 }
 declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare ptr calloc(i64 $0, i64 $1)
@@ -250,4 +256,4 @@ declare void fb_PrintInt(i32 $0, i32 $1, i32 $2)
 declare void free(ptr $0)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 3 functions, 21 blocks, 181 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 3 functions, 21 blocks, 187 insts, 0 statements not lowered, 0 scope imbalance

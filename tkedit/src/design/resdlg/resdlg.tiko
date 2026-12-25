@@ -196,7 +196,7 @@ private function RowTip_( byval h as TK_WIDGET ptr, byval row as integer, byval 
     if d = 0 then return ""
     dim as integer i = tkListTree_GetItemData( h, row )
     if (i < 0) orelse (i >= d->Doc.Items.Count( )) then return ""
-    return fs.PathJoin( d->Dir_, resfile.FILES_DIR, d->Doc.Items[i].File )
+    return resfile.FileIn( d->Dir_, d->Doc.Items[i].File )
 end function
 
 ' A file's size: bytes under 1 K, else K (rounded); "" when it can't be read.
@@ -415,7 +415,7 @@ sub ResourceDialog.ShowSelected( )
         tkCheckBox_SetChecked( ChkEmbed, x.Embed )
         tkCheckBox_SetChecked( ChkAppIcon, lcase( Doc.AppIcon ) = lcase( x.Name ) )
         tkLabel_SetText( LblInfo, resfile.RefOf( x.Name ) )
-        dim as ustring file = fs.PathJoin( Dir_, resfile.FILES_DIR, x.File )
+        dim as ustring file = resfile.FileIn( Dir_, x.File )
         tkLabel_SetText( LblSize, SizeText_( file ) )
         if x.Kind = "image" then
             tkPicture_SetFile( Picture, file )

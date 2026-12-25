@@ -1,0 +1,183 @@
+'' cincnet.tiko -- see cincnet.ti.
+''
+'' NOT A C PREPROCESSOR, and deliberately simpler than one: every '#include' in the text counts,
+'' in a comment or under '#if 0' as well, so nothing about comments, strings or conditions can be
+'' used to hide one from it. Line splices go first, as C's own phases have it.
+
+#import "std/containers"
+#import "std/fs"
+#include once "driver/cincnet.ti"
+#include once "support/diskcache.ti"
+
+namespace Tko.CImportDriver
+
+const NET_MAX_FILES = 4000
+const NET_WHY = "another machine's file is not opened by an editor scan"
+const NET_COMPUTED = "an editor scan does not work out a header's name; a build does"
+
+private function Spliced_( byref t as string ) as string
+    if instr( t, "\" ) = 0 then return t
+    dim as string o = space( len( t ) )
+    dim as int32 n = 0, i = 0
+    while i < len( t )
+        if t[i] = 92 then
+            '' clang takes blanks between the backslash and the line's end.
+            dim as int32 k = i + 1
+            while (k < len( t )) andalso ((t[k] = 32) orelse (t[k] = 9) orelse (t[k] = 13))
+                k += 1
+            wend
+            if (k < len( t )) andalso (t[k] = 10) then
+                i = k + 1
+                continue while
+            end if
+        end if
+        o[n] = t[i]
+        n += 1
+        i += 1
+    wend
+    return left( o, n )
+end function
+
+'' 0-based: the first byte at or after p that is neither blank nor comment.
+private function Skip_( byref t as string, byval p as int32 ) as int32
+    while p < len( t )
+        select case t[p]
+        case 32, 9, 10, 13, 11, 12
+            p += 1
+        case 47
+            if (p + 1 < len( t )) andalso (t[p + 1] = 42) then
+                dim as int32 e = instr( p + 3, t, "*/" )
+                if e = 0 then return len( t )
+                p = e + 1
+            else
+                return p
+            end if
+        case else
+            return p
+        end select
+    wend
+    return p
+end function
+
+private function Word_( byref t as string, byval p as int32 ) as string
+    dim as int32 e = p
+    while e < len( t )
+        dim as uint8 c = t[e]
+        dim as boolean w = (c = 95) orelse ((c >= 48) andalso (c <= 57)) orelse ((c >= 65) andalso (c <= 90)) orelse ((c >= 97) andalso (c <= 122))
+        if w = false then exit while
+        e += 1
+    wend
+    return mid( t, p + 1, e - p )
+end function
+
+'' The header name at p, "..." or <...>; FALSE when what stands there is anything else.
+private function NameAt_( byref t as string, byval p as int32, byref nm as string ) as boolean
+    if p >= len( t ) then return false
+    dim as string close_
+    select case t[p]
+    case 34 : close_ = """"
+    case 60 : close_ = ">"
+    case else : return false
+    end select
+    dim as int32 e = instr( p + 2, t, close_ )
+    if e = 0 then return false
+    nm = mid( t, p + 2, e - p - 2 )
+    return instr( nm, chr( 10 ) ) = 0
+end function
+
+'' Every header name in one file's text, into names; "" or why the file is refused.
+private function Names_( byref ctx as Tko.CompilerContext, byref t as string, byref names as Tko.StrVec ) as string
+    if instr( t, "include_alias" ) > 0 then return NET_COMPUTED
+    if (instr( t, "dependency" ) > 0) andalso ((instr( t, "_Pragma" ) > 0) orelse (instr( t, "__pragma" ) > 0)) then return NET_COMPUTED
+    dim as int32 i = 0
+    while i < len( t )
+        dim as int32 at = -1
+        select case t[i]
+        case 35                                              '' '#'
+            at = i + 1
+        case 58                                              '' '%:', the same mark
+            if (i > 0) andalso (t[i - 1] = 37) then at = i + 1
+        case 95                                              '' __has_include( ... )
+            if mid( t, i + 1, 6 ) = "__has_" then
+                dim as string h = Word_( t, i )
+                if (h = "__has_include") orelse (h = "__has_include_next") orelse (h = "__has_embed") then
+                    dim as int32 q = Skip_( t, i + len( h ) )
+                    i += len( h )
+                    if (q >= len( t )) orelse (t[q] <> 40) then continue while
+                    dim as string nm
+                    if NameAt_( t, Skip_( t, q + 1 ), nm ) = false then return NET_COMPUTED
+                    names.Push( nm )
+                    continue while
+                end if
+            end if
+        end select
+        i += 1
+        if at < 0 then continue while
+        at = Skip_( t, at )
+        dim as string w = Word_( t, at )
+        select case w
+        case "include", "include_next", "import", "embed"
+            dim as string nm
+            if NameAt_( t, Skip_( t, at + len( w ) ), nm ) = false then return NET_COMPUTED
+            names.Push( nm )
+        case "pragma"
+            dim as int32 e = instr( at + 1, t, chr( 10 ) )
+            if e = 0 then e = len( t ) + 1
+            if instr( mid( t, at + 1, e - at - 1 ), "dependency" ) > 0 then return NET_COMPUTED
+        end select
+    wend
+    for k as int32 = 0 to names.Count - 1
+        if ctx.sources.RefusesPath( names[k] ) then return NET_WHY
+    next
+    return ""
+end function
+
+private sub Queue_( byref ctx as Tko.CompilerContext, byref files as Tko.StrVec, byref p as string )
+    if ctx.sources.RefusesPath( p ) then return
+    if fs.IsFile( p ) = false then return
+    dim as string full = fs.PathNormalize( fs.AbsolutePath( p ).Value( ) )
+    for i as int32 = 0 to files.Count - 1
+        if files[i] = full then return
+    next
+    files.Push( full )
+end sub
+
+private sub Find_ _
+    ( byref ctx as Tko.CompilerContext, byref nm as string, byref beside as string, byref dirs as Tko.StrVec, _
+      byref files as Tko.StrVec )
+    Queue_( ctx, files, fs.PathJoin( beside, nm ) )
+    for i as int32 = 0 to dirs.Count - 1
+        Queue_( ctx, files, fs.PathJoin( dirs[i], nm ) )
+    next
+    for i as int32 = 0 to ctx.options.cIncludes.Count - 1
+        Queue_( ctx, files, fs.PathJoin( ctx.options.cIncludes[i], nm ) )
+    next
+end sub
+
+function ScanRefusesImport _
+    ( byref ctx as Tko.CompilerContext, byref headers as Tko.StrVec, byref dirs as Tko.StrVec ) as string
+
+    dim as Tko.StrVec files
+    for i as int32 = 0 to headers.Count - 1
+        dim as string h = headers[i]
+        if (left( h, 1 ) = "<") andalso (right( h, 1 ) = ">") then h = mid( h, 2, len( h ) - 2 )
+        if ctx.sources.RefusesPath( h ) then return NET_WHY
+        Find_( ctx, h, curdir( ), dirs, files )
+    next
+    dim as int32 k = 0
+    while k < files.Count
+        if k >= NET_MAX_FILES then return NET_COMPUTED
+        dim as string t, here = fs.PathParent( files[k] )
+        if Tko.DiskCache.ReadAll( files[k], t ) = false then return NET_COMPUTED
+        dim as Tko.StrVec names
+        dim as string why = Names_( ctx, Spliced_( t ), names )
+        if len( why ) > 0 then return why
+        for i as int32 = 0 to names.Count - 1
+            Find_( ctx, names[i], here, dirs, files )
+        next
+        k += 1
+    wend
+    return ""
+end function
+
+end namespace

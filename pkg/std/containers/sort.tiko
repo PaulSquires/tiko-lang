@@ -1,4 +1,5 @@
 #module "containers"
+#include once "fberror.bi"
 '' std/containers: sort -- sorting for the standard containers
 ''
 ''     #import "std/containers"
@@ -420,6 +421,7 @@ public sub StableSortBy( of T, TCmp )( byref a as Array( of T ), byref less as T
 
     dim as T buf( any )
     redim buf( 0 to n-1 )
+    if( @buf( 0 ) = nullptr ) then error( FB.FB_RTERROR_OUTOFMEM )
 
     while( runw < n )
         dim as long lo = 0

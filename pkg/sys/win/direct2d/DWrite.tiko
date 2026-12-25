@@ -718,7 +718,7 @@ END TYPE
 PUBLIC TYPE IDWriteFontFace_ EXTENDS ComUnknown
 '   DECLARE ABSTRACT FUNCTION GetType () AS DWRITE_FONT_FACE_TYPE
    DECLARE ABSTRACT FUNCTION GetType (BYREF value AS DWRITE_FONT_FACE_TYPE) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFiles (BYREF numberOfFiles AS UINT32, BYVAL fontFiles AS IDWriteFontFile PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetFiles (BYREF numberOfFiles AS UINT32, BYVAL fontFiles AS IDWriteFontFile PTR PTR) AS HRESULT
 '   DECLARE ABSTRACT FUNCTION GetIndex () AS UINT32
    DECLARE ABSTRACT FUNCTION GetIndex (BYREF idx AS UINT32) AS HRESULT
 '   DECLARE ABSTRACT FUNCTION GetSimulations () AS DWRITE_FONT_SIMULATIONS
@@ -813,7 +813,7 @@ END TYPE
 PUBLIC TYPE IDWriteLocalizedStrings_ EXTENDS ComUnknown
 '   DECLARE ABSTRACT FUNCTION GetCount () AS UINT32
    DECLARE ABSTRACT FUNCTION GetCount (BYREF count AS UINT32) AS HRESULT
-   DECLARE ABSTRACT FUNCTION FindLocaleName (BYREF localeName AS const WSTRING, BYREF index AS UINT32, BYREF exists AS BOOL PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION FindLocaleName (BYREF localeName AS const WSTRING, BYREF index AS UINT32, BYREF exists AS BOOL) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetLocaleNameLength (BYVAL index AS UINT32, BYREF Length AS UINT32) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetLocaleName (BYVAL UINT32 AS LONG, BYREF localeName AS WSTRING, BYVAL size AS UINT32) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetStringLength (BYVAL UINT32 AS LONG, BYREF Length AS UINT32) AS HRESULT
@@ -1947,7 +1947,7 @@ PUBLIC TYPE IDWriteFactory_ EXTENDS ComUnknown
    DECLARE ABSTRACT FUNCTION CreateCustomFontFileReference (BYVAL fontFileReferenceKey AS const ANY PTR, BYVAL fontFileReferenceKeySize AS UINT32, _
            BYVAL fontFileLoader AS IDWriteFontFileLoader PTR, BYREF fontFile AS IDWriteFontFile PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontFace (BYVAL fontFaceType AS DWRITE_FONT_FACE_TYPE, BYVAL numberOfFiles AS UINT32, _
-           BYVAL fontFiles AS const IDWriteFontFile PTR, BYVAL faceIndex AS UINT32, BYVAL fontFaceSimulationFlags AS DWRITE_FONT_SIMULATIONS, _
+           BYVAL fontFiles AS IDWriteFontFile PTR PTR, BYVAL faceIndex AS UINT32, BYVAL fontFaceSimulationFlags AS DWRITE_FONT_SIMULATIONS, _
            BYREF fontFace AS IDWriteFontFace PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateRenderingParams (BYREF renderingParams AS IDWriteRenderingParams PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateMonitorRenderingParams (BYVAL monitor AS ..HMONITOR, BYREF renderingParams AS IDWriteRenderingParams PTR) AS HRESULT
@@ -2655,7 +2655,7 @@ PUBLIC TYPE IDWriteTextAnalyzer1_ EXTENDS IDWriteTextAnalyzer
    DECLARE ABSTRACT FUNCTION AnalyzeVerticalGlyphOrientation (BYVAL analysisSource AS IDWriteTextAnalysisSource1 PTR, _
            BYVAL textPosition AS UINT32, BYVAL textLength AS UINT32, BYVAL analysisSink AS IDWriteTextAnalysisSink1 PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetGlyphOrientationTransform (BYVAL glyphOrientationAngle AS DWRITE_GLYPH_ORIENTATION_ANGLE, _
-           BYREF isSideways AS BOOL, BYREF transform AS DWRITE_MATRIX) AS HRESULT
+           BYVAL isSideways AS BOOL, BYREF transform AS DWRITE_MATRIX) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetScriptProperties (BYVAL scriptAnalysis AS DWRITE_SCRIPT_ANALYSIS, _
            BYREF scriptProperties AS DWRITE_SCRIPT_PROPERTIES) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetTextComplexity (BYREF textString AS const WSTRING, BYVAL textLength AS UINT32, _
@@ -2942,7 +2942,7 @@ END TYPE
 
 PUBLIC TYPE IDWriteFontFallbackBuilder_ EXTENDS ComUnknown
    DECLARE ABSTRACT FUNCTION AddMapping (BYREF ranges AS DWRITE_UNICODE_RANGE, BYVAL rangesCount AS UINT32, _
-           BYREF targetFamilyNames AS const WSTRING, BYVAL targetFamilyNamesCount AS UINT32, BYVAL fontCollection AS IDWriteFontCollection PTR, _
+           BYVAL targetFamilyNames AS const WSTRING PTR PTR, BYVAL targetFamilyNamesCount AS UINT32, BYVAL fontCollection AS IDWriteFontCollection PTR, _
            BYREF localeName AS const WSTRING, BYREF baseFamilyName AS const WSTRING, BYVAL scale AS SINGLE = 1.0!) AS HRESULT
    DECLARE ABSTRACT FUNCTION AddMappings (BYVAL fontFallback AS IDWriteFontFallback PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontFallback (BYREF fontFallback AS IDWriteFontFallback PTR) AS HRESULT
@@ -3200,6 +3200,7 @@ END TYPE
 #define __IDWriteFactory3_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteFactory3_ EXTENDS IDWriteFactory2
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
    DECLARE ABSTRACT FUNCTION CreateGlyphRunAnalysis3 (BYREF glyphRun AS DWRITE_GLYPH_RUN, BYREF transform AS const DWRITE_MATRIX, _
            BYVAL renderingMode AS DWRITE_RENDERING_MODE1, BYVAL measuringMode AS DWRITE_MEASURING_MODE, BYVAL gridFitMode AS DWRITE_GRID_FIT_MODE, _
            BYVAL antialiasMode AS DWRITE_TEXT_ANTIALIAS_MODE, BYVAL baselineOriginX AS FLOAT, BYVAL baselineOriginY AS FLOAT, _
@@ -3207,10 +3208,10 @@ PUBLIC TYPE IDWriteFactory3_ EXTENDS IDWriteFactory2
    DECLARE ABSTRACT FUNCTION CreateCustomRenderingParams3 (BYVAL gamma AS FLOAT, BYVAL enhancedContrast AS FLOAT, _
            BYVAL grayscaleEnhancedContrast AS FLOAT, BYVAL clearTypeLevel AS FLOAT, BYVAL pixelGeometry AS DWRITE_PIXEL_GEOMETRY, _
            BYVAL renderingMode AS DWRITE_RENDERING_MODE1, BYVAL gridFitMode AS DWRITE_GRID_FIT_MODE, BYREF renderingParams AS IDWriteRenderingParams3 PTR) AS HRESULT
-   DECLARE ABSTRACT FUNCTION CreateFontFaceReference (BYREF filePath AS const WSTRING, BYREF LastWriteTime AS const FILETIME, _
-           BYVAL faceIndex AS UINT32, BYVAL fontSimulations AS DWRITE_FONT_SIMULATIONS, BYREF fontFaceReference AS IDWriteFontFaceReference PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontFaceReference2 (BYVAL fontFile AS IDWriteFontFile PTR, BYVAL faceIndex AS UINT32, _
            BYVAL fontSimulations AS DWRITE_FONT_SIMULATIONS, BYREF fontFaceReference AS IDWriteFontFaceReference PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION CreateFontFaceReference (BYREF filePath AS const WSTRING, BYREF LastWriteTime AS const FILETIME, _
+           BYVAL faceIndex AS UINT32, BYVAL fontSimulations AS DWRITE_FONT_SIMULATIONS, BYREF fontFaceReference AS IDWriteFontFaceReference PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetSystemFontSet (BYREF fontSet AS IDWriteFontSet PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontSetBuilder (BYREF fontSetBuilder AS IDWriteFontSetBuilder PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontCollectionFromFontSet (BYVAL fontSet AS IDWriteFontSet PTR, BYREF fontCollection AS IDWriteFontCollection1 PTR) AS HRESULT
@@ -3234,20 +3235,21 @@ END TYPE
 #define __IDWriteFontSet_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteFontSet_ EXTENDS ComUnknown
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
 '   DECLARE ABSTRACT FUNCTION GetFontCount () AS UINT32
    DECLARE ABSTRACT FUNCTION GetFontCount (BYREF value AS UINT32) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFontFaceReference (BYVAL listIndex AS UINT32, BYREF fontFaceReference AS IDWriteFontFaceReference PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION FindFontFaceReference (BYVAL fontFaceReference AS IDWriteFontFaceReference PTR, BYREF listIndex AS UINT32, BYREF exists AS BOOL) AS HRESULT
    DECLARE ABSTRACT FUNCTION FindFontFace (BYVAL fontFace AS IDWriteFontFace PTR, BYREF listIndex AS UINT32, BYREF exists AS BOOL) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetPropertyValues (BYVAL listIndex AS UINT32, BYVAL propertyId AS DWRITE_FONT_PROPERTY_ID, _
-           BYREF exists AS BOOL, BYREF values AS IDWriteLocalizedStrings PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetPropertyValues_3 (BYVAL propertyId AS DWRITE_FONT_PROPERTY_ID, BYREF values AS IDWriteStringList PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetPropertyValues_2 (BYVAL propertyId AS DWRITE_FONT_PROPERTY_ID, BYREF preferredLocaleNames AS const WSTRING, _
            BYREF values AS IDWriteStringList PTR) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetPropertyValues_3 (BYVAL propertyId AS DWRITE_FONT_PROPERTY_ID, BYREF values AS IDWriteStringList PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetPropertyValues (BYVAL listIndex AS UINT32, BYVAL propertyId AS DWRITE_FONT_PROPERTY_ID, _
+           BYREF exists AS BOOL, BYREF values AS IDWriteLocalizedStrings PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetPropertyOccurrenceCount (BYREF Property AS DWRITE_FONT_PROPERTY, BYREF propertyOccurrenceCount AS UINT32) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetMatchingFonts (BYREF fproperties AS DWRITE_FONT_PROPERTY, BYVAL propertyCount AS UINT32, BYREF filteredSet AS IDWriteFontSet PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetMatchingFonts_2 (BYREF familyName AS const WSTRING, BYVAL fontWeight AS DWRITE_FONT_WEIGHT, _
            BYVAL fontStretch AS DWRITE_FONT_STRETCH, BYVAL fontStyle AS DWRITE_FONT_STYLE, BYREF filteredSet AS IDWriteFontSet PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetMatchingFonts (BYREF fproperties AS DWRITE_FONT_PROPERTY, BYVAL propertyCount AS UINT32, BYREF filteredSet AS IDWriteFontSet PTR) AS HRESULT
 END TYPE
 
 #endif
@@ -3264,9 +3266,10 @@ END TYPE
 #define __IDWriteFontSetBuilder_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteFontSetBuilder_ EXTENDS ComUnknown
-   DECLARE ABSTRACT FUNCTION AddFontFaceReference (BYVAL fontFaceReference AS IDWriteFontFaceReference PTR) AS HRESULT
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
    DECLARE ABSTRACT FUNCTION AddFontFaceReference_2 (BYVAL fontFaceReference AS IDWriteFontFaceReference PTR, _
            BYREF fproperties AS DWRITE_FONT_PROPERTY, BYVAL propertyCount AS UINT32) AS HRESULT
+   DECLARE ABSTRACT FUNCTION AddFontFaceReference (BYVAL fontFaceReference AS IDWriteFontFaceReference PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION AddFontSet (BYVAL fontSet AS IDWriteFontSet PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontSet (BYREF fontSet AS IDWriteFontSet PTR) AS HRESULT
 END TYPE
@@ -3508,11 +3511,12 @@ END TYPE
 #define __IDWriteGdiInterop1_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteGdiInterop1_ EXTENDS IDWriteGdiInterop
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
    DECLARE ABSTRACT FUNCTION CreateFontFromLOGFONT (BYREF logFont AS const LOGFONTW, BYVAL fontCollection AS IDWriteFontCollection PTR, _
            BYREF font AS IDWriteFont PTR) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFontSignature (BYVAL font AS IDWriteFont PTR, BYREF fontSignature AS FONTSIGNATURE) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFontSignatureB (BYVAL fontFace AS IDWriteFontFace PTR, BYREF fontSignature AS FONTSIGNATURE) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetMatchingFontsByLOGFONT1 (BYREF logFont AS const LOGFONTA, BYVAL fontSet AS IDWriteFontSet PTR, _
+   DECLARE ABSTRACT FUNCTION GetFontSignature (BYVAL font AS IDWriteFont PTR, BYREF fontSignature AS FONTSIGNATURE) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetMatchingFontsByLOGFONT1 (BYREF logFont AS const LOGFONTW, BYVAL fontSet AS IDWriteFontSet PTR, _
            BYREF filteredSet AS IDWriteFontSet PTR) AS HRESULT
 END TYPE
 
@@ -3638,10 +3642,11 @@ END TYPE
 #define __IDWriteFontFace4_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteFontFace4_ EXTENDS IDWriteFontFace3
-'   DECLARE ABSTRACT FUNCTION GetGlyphImageFormats () AS DWRITE_GLYPH_IMAGE_FORMATS
-   DECLARE ABSTRACT FUNCTION GetGlyphImageFormats (BYREF value AS DWRITE_GLYPH_IMAGE_FORMATS) AS HRESULT
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
    DECLARE ABSTRACT FUNCTION GetGlyphImageFormats_2 (BYVAL glyphId AS UINT16, BYVAL pixelsPerEmFirst AS UINT32, _
            BYVAL pixelsPerEmLast AS UINT32, BYREF glyphImageFormats AS DWRITE_GLYPH_IMAGE_FORMATS) AS HRESULT
+'   DECLARE ABSTRACT FUNCTION GetGlyphImageFormats () AS DWRITE_GLYPH_IMAGE_FORMATS
+   DECLARE ABSTRACT FUNCTION GetGlyphImageFormats (BYREF value AS DWRITE_GLYPH_IMAGE_FORMATS) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetGlyphImageData (BYVAL glyphId AS UINT16, BYVAL pixelsPerEm AS UINT32, _
            BYVAL glyphImageFormat AS DWRITE_GLYPH_IMAGE_FORMATS, BYREF glyphData AS DWRITE_GLYPH_IMAGE_DATA, _
            BYREF glyphDataContext AS void PTR) AS HRESULT
@@ -3662,13 +3667,14 @@ END TYPE
 #define __IDWriteFactory4_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteFactory4_ EXTENDS IDWriteFactory3
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
    DECLARE ABSTRACT FUNCTION TranslateColorGlyphRun4 (BYVAL baselineOrigin AS D2D1_POINT_2F, BYREF glyphRun AS const DWRITE_GLYPH_RUN, _
            BYREF glyphRunDescription AS const DWRITE_GLYPH_RUN_DESCRIPTION, BYVAL desiredGlyphImageFormats AS DWRITE_GLYPH_IMAGE_FORMATS, _
            BYVAL measuringMode AS DWRITE_MEASURING_MODE, BYREF worldAndDpiTransform AS const DWRITE_MATRIX, _
            BYVAL colorPaletteIndex AS UINT32, BYREF colorLayers AS IDWriteColorGlyphRunEnumerator1 PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION ComputeGlyphOrigins_2 (BYREF glyphRun AS DWRITE_GLYPH_RUN, BYVAL baselineOrigin AS D2D1_POINT_2F, BYREF glyphOrigins AS D2D1_POINT_2F) AS HRESULT
    DECLARE ABSTRACT FUNCTION ComputeGlyphOrigins (BYREF glyphRun AS const DWRITE_GLYPH_RUN, BYVAL measuringMode AS DWRITE_MEASURING_MODE, _
            BYVAL baselineOrigin AS D2D1_POINT_2F, BYREF worldAndDpiTransform AS DWRITE_MATRIX, BYREF glyphOrigins AS D2D1_POINT_2F) AS HRESULT
-   DECLARE ABSTRACT FUNCTION ComputeGlyphOrigins_2 (BYREF glyphRun AS DWRITE_GLYPH_RUN, BYVAL baselineOrigin AS D2D1_POINT_2F, BYREF glyphOrigins AS D2D1_POINT_2F) AS HRESULT
 
 END TYPE
 
@@ -3992,23 +3998,24 @@ END TYPE
 #define __IDWriteFontSet1_INTERFACE_DEFINED__
 
 PUBLIC TYPE IDWriteFontSet1_ EXTENDS IDWriteFontSet
+   ' Overloaded methods stand in vtable order: Microsoft's compiler lays neighbouring overloads out last first.
    DECLARE ABSTRACT FUNCTION GetMatchingFonts (BYREF fontProperty AS const DWRITE_FONT_PROPERTY, BYREF fontAxisValues AS DWRITE_FONT_AXIS_VALUE, _
            BYVAL fontAxisValueCount AS UINT32, BYREF matchingFonts AS IDWriteFontSet1 PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFirstFontResources (BYREF filteredFontSet AS IDWriteFontSet1 PTR) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFilteredFonts (BYREF fproperties AS const DWRITE_FONT_PROPERTY, _
-           BYVAL propertyCount AS UINT32, BYVAL selectAnyProperty AS BOOL, BYREF filteredFontSet AS IDWriteFontSet1 PTR) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFilteredFonts_2 (BYREF fontAxisRanges AS DWRITE_FONT_AXIS_RANGE, BYVAL fontAxisRangeCount AS UINT32, _
-           BYVAL selectAnyRange AS BOOL, BYREF filteredFontSet AS IDWriteFontSet1 PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFilteredFontsC (BYREF indices AS const UINT32, BYVAL indexCount AS UINT32, _
            BYREF filteredFontSet AS IDWriteFontSet1 PTR) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFilteredFontIndices (BYREF fproperties AS DWRITE_FONT_PROPERTY, BYVAL propertyCount AS UINT32, _
-           BYVAL selectAnyProperty AS BOOL, BYREF indices AS UINT32, BYVAL maxIndexCount AS UINT32, BYREF actualIndexCount AS UINT32) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetFilteredFonts_2 (BYREF fontAxisRanges AS DWRITE_FONT_AXIS_RANGE, BYVAL fontAxisRangeCount AS UINT32, _
+           BYVAL selectAnyRange AS BOOL, BYREF filteredFontSet AS IDWriteFontSet1 PTR) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetFilteredFonts (BYREF fproperties AS const DWRITE_FONT_PROPERTY, _
+           BYVAL propertyCount AS UINT32, BYVAL selectAnyProperty AS BOOL, BYREF filteredFontSet AS IDWriteFontSet1 PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFilteredFontIndices_2 (BYREF fontAxisRanges AS const DWRITE_FONT_AXIS_RANGE, _
            BYVAL fontAxisRangeCount AS UINT32, BYVAL selectAnyRange AS BOOL, BYREF indices AS UINT32, _
            BYVAL maxIndexCount AS UINT32, BYREF actualIndexCount AS UINT32) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFontAxisRanges (BYREF fontAxisRanges AS DWRITE_FONT_AXIS_RANGE, _
-           BYVAL maxFontAxisRangeCount AS UINT32, BYREF actualFontAxisRangeCount AS UINT32) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetFilteredFontIndices (BYREF fproperties AS DWRITE_FONT_PROPERTY, BYVAL propertyCount AS UINT32, _
+           BYVAL selectAnyProperty AS BOOL, BYREF indices AS UINT32, BYVAL maxIndexCount AS UINT32, BYREF actualIndexCount AS UINT32) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFontAxisRanges_2 (BYVAL listIndex AS UINT32, BYREF fontAxisRanges AS DWRITE_FONT_AXIS_RANGE, _
+           BYVAL maxFontAxisRangeCount AS UINT32, BYREF actualFontAxisRangeCount AS UINT32) AS HRESULT
+   DECLARE ABSTRACT FUNCTION GetFontAxisRanges (BYREF fontAxisRanges AS DWRITE_FONT_AXIS_RANGE, _
            BYVAL maxFontAxisRangeCount AS UINT32, BYREF actualFontAxisRangeCount AS UINT32) AS HRESULT
    DECLARE ABSTRACT FUNCTION GetFontFaceReference1 (BYVAL listIndex AS UINT32, BYREF fontFaceReference AS IDWriteFontFaceReference1 PTR) AS HRESULT
    DECLARE ABSTRACT FUNCTION CreateFontResource (BYVAL listIndex AS UINT32, BYREF fontResource AS IDWriteFontResource PTR) AS HRESULT
@@ -4094,9 +4101,9 @@ PUBLIC TYPE IDWriteTextLayout4_ EXTENDS IDWriteTextLayout3
            BYVAL fontAxisValueCount AS UINT32, BYVAL textRange AS DWRITE_TEXT_RANGE) AS HRESULT
 '   DECLARE ABSTRACT FUNCTION GetFontAxisValueCount (BYVAL CurrentPosition AS UINT32) AS UINT32
    DECLARE ABSTRACT FUNCTION GetFontAxisValueCount (BYVAL CurrentPosition AS UINT32, BYREF value AS UINT32) AS HRESULT
-   DECLARE ABSTRACT FUNCTION GetFontAxisValues (BYVAL currentPosition AS DWRITE_FONT_AXIS_VALUE, _
+   DECLARE ABSTRACT FUNCTION GetFontAxisValues (BYVAL currentPosition AS UINT32, _
            BYREF fontAxisValues AS DWRITE_FONT_AXIS_VALUE, BYVAL fontAxisValueCount AS UINT32, _
-           BYREF textRange AS ANY PTR) AS HRESULT
+           BYREF textRange AS DWRITE_TEXT_RANGE) AS HRESULT
 '   DECLARE ABSTRACT FUNCTION GetAutomaticFontAxes () AS DWRITE_AUTOMATIC_FONT_AXES
    DECLARE ABSTRACT FUNCTION GetAutomaticFontAxes (BYREF value AS DWRITE_AUTOMATIC_FONT_AXES) AS HRESULT
    DECLARE ABSTRACT FUNCTION SetAutomaticFontAxes (BYVAL automaticFontAxes AS DWRITE_AUTOMATIC_FONT_AXES) AS HRESULT

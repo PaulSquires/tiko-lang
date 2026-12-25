@@ -35,4 +35,13 @@ declare function TreeHashDir( byref dir_ as string, byref excludes as StrVec, by
 '' The id of lines already in order.
 declare function TreeHashOfLines( byref lines_ as StrVec ) as string
 
+
+'' One file's line, as TreeHashDir makes it; false when it cannot be read.
+declare function TreeLine( byref dir_ as string, byref rel as string, byref line_ as string ) as boolean
+
+'' Delete what the hash leaves out (TreeExcluded) from the tree at dir_: before a tree enters the
+'' package store, where every file is to be one the hash covers. False with why.
+declare function TreePrune _
+    ( byref dir_ as string, byref excludes as StrVec, byref err_ as string, byref rel as string = "" ) as boolean
+
 end namespace

@@ -1,0 +1,12 @@
+'' RUN: BLOAD into an image refuses a block longer than the image, and one whose header claims
+'' more than the image holds; the image keeps its own. Both were read in as they were.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/gfx-bload-image.bas -o tests/codegen/gfxbloadimage.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' ENV: TIKO_INCLUDE=toolchains/tiko-windows/inc
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/gfxbloadimage.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: same size 0
+'' EXPECT-RUN-OUT: longer than the image 1
+'' EXPECT-RUN-OUT: a wider header 1 still 4 4

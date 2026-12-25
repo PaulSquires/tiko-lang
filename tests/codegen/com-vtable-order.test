@@ -1,0 +1,18 @@
+'' RUN: sys/win's COM interfaces have Windows' vtables: overloads in the order Microsoft's compiler
+'' gives them, no method missing, a BOOL result four bytes wide (GHSA-6283-vc32-8whw).
+'' TEST: cli
+'' HOSTS: windows
+'' ARGS: -target windows-x86_64 tests/codegen/src/com-vtable-order.tiko -o tests/codegen/comvtableorder.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/comvtableorder.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: by family: 0-1
+'' EXPECT-RUN-OUT: one font's names: 0  1-1
+'' EXPECT-RUN-OUT: every family: 0 -1
+'' EXPECT-RUN-OUT: builder: 0
+'' EXPECT-RUN-OUT: colour: 255
+'' EXPECT-RUN-OUT: weight: 700
+'' EXPECT-RUN-OUT: inside:true false
+'' EXPECT-RUN-OUT: neighbours:falsetruetruetrue
+'' EXPECT-RUN-OUT: locked:128

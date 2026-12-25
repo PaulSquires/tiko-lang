@@ -4,11 +4,11 @@
 
 > 📘 **Start with:** [Vendor Packages](Vendor-Packages), what a vendor package is and how `link static` and `link dynamic` work.
 >
-> 📖 **In the book:** [Chapter 30, Regular expressions](https://tiko-lang.net/book/ch30-logging-tui-sqlite.html#regular-expressions). Measured with PCRE2 10.49 and tiko, on Windows, Linux and macOS.
+> 📖 **In the book:** [Chapter 30, Regular expressions](https://tiko-lang.net/book/ch30-logging-tui-sqlite.html#regular-expressions). Measured with PCRE2 10.50 and tiko, on Windows, Linux and macOS.
 
 [PCRE2](https://www.pcre.org) is the Perl-compatible regular-expression library: the engine behind PHP's `preg_` functions, with named groups, lookaround, back references, Unicode properties, search and replace, and a just-in-time compiler.
 
-tiko ships PCRE2 10.49 as a [vendor package](Vendor-Packages): its 8-bit library, built with Unicode support and the JIT. One line gives a program PCRE2's whole C API and links the library:
+tiko ships PCRE2 10.50 as a [vendor package](Vendor-Packages): its 8-bit library, built with Unicode support and the JIT. One line gives a program PCRE2's whole C API and links the library:
 
 ```freebasic
 #import "vendor/pcre2"

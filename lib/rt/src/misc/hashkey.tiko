@@ -1,0 +1,156 @@
+'' hashkey.tiko -- 'hashvalue( k, key )': the text hashes under a secret key, and where
+'' std/containers gets that key.
+''
+'' WHY A SECOND SET. tko_HashBytes (hash.tiko) is FNV-1a from a fixed start, and its values are
+'' documented and pinned, so anybody can work out as many strings as they like that share one
+'' hash, and a table fed with them -- the keys of a JSON object -- walks all the earlier ones at
+'' every insert. SipHash-1-3 under a key the sender does not know leaves nothing to work out.
+'' It is the hash Python and Rust key their tables with, for the same reason.
+''
+'' No fbc counterpart, so every name is 'tko_'. tko_HashStrKey and tko_HashUStrKey take a string
+'' the way tko_HashStr and tko_HashUStr do, and consume a temporary as those do.
+
+#include once "inc/descriptors.ti"
+#include once "inc/ustr.ti"
+
+extern "rtlib"
+	declare function tkrt_DelTemp alias "fb_hStrDelTemp" ( byval s as FBSTRING ptr ) as int32
+	declare function tkrt_UDelTempNoLock alias "fb_hUStrDelTemp_NoLock" _
+		( byval s as FBUSTRING ptr ) as int32
+	declare function tkrt_FsRandomBytes alias "fb_FsRandomBytes" _
+		( byval buf as uint8 ptr, byval len_ as int32 ) as int32
+	declare function tkrt_HashInt alias "tko_HashInt" ( byval v as uint64 ) as uint64
+	declare function tkrt_Timer alias "fb_Timer" ( ) as double
+end extern
+
+#macro ROTL64( v, n )
+	v = (v shl (n)) or (v shr (64 - (n)))
+#endmacro
+
+#macro SIPROUND( )
+	v0 += v1 : ROTL64( v1, 13 ) : v1 xor= v0 : ROTL64( v0, 32 )
+	v2 += v3 : ROTL64( v3, 16 ) : v3 xor= v2
+	v0 += v3 : ROTL64( v3, 21 ) : v3 xor= v0
+	v2 += v1 : ROTL64( v1, 17 ) : v1 xor= v2 : ROTL64( v2, 32 )
+#endmacro
+
+extern "rtlib"
+
+'' SipHash-1-3 of n bytes. The 128-bit key SipHash takes is made from the 64 given: 2^64 of them
+'' is more than anybody tries.
+function tkort_HashBytesKey alias "tko_HashBytesKey" _
+	( byval p as const ubyte ptr, byval n as uinteger, byval key as uint64 ) as uint64
+
+	dim as uint64 k1 = tkrt_HashInt( key xor &h9E3779B97F4A7C15ull )
+	dim as uint64 v0 = key xor &h736F6D6570736575ull
+	dim as uint64 v1 = k1  xor &h646F72616E646F6Dull
+	dim as uint64 v2 = key xor &h6C7967656E657261ull
+	dim as uint64 v3 = k1  xor &h7465646279746573ull
+	dim as uint64 m = any
+	dim as uinteger left_ = n
+
+	if( p = nullptr ) then left_ = 0
+	dim as uint64 last = cast( uint64, left_ ) shl 56
+
+	while( left_ >= 8 )
+		m = *cptr( const uint64 ptr, p )
+		v3 xor= m
+		SIPROUND( )
+		v0 xor= m
+		p += 8
+		left_ -= 8
+	wend
+
+	while( left_ > 0 )
+		left_ -= 1
+		last or= cast( uint64, p[left_] ) shl (left_ * 8)
+	wend
+	v3 xor= last
+	SIPROUND( )
+	v0 xor= last
+
+	v2 xor= &hFF
+	SIPROUND( )
+	SIPROUND( )
+	SIPROUND( )
+	return v0 xor v1 xor v2 xor v3
+end function
+
+'' As tko_HashZ, tko_HashStr, tko_HashUStr and tko_HashW: the same bytes of the same types.
+function tkort_HashZKey alias "tko_HashZKey" ( byval p as const ubyte ptr, byval key as uint64 ) as uint64
+	dim as uinteger n = 0
+	if( p <> nullptr ) then
+		while( p[n] <> 0 )
+			n += 1
+		wend
+	end if
+	return tkort_HashBytesKey( p, n, key )
+end function
+
+function tkort_HashStrKey alias "tko_HashStrKey" _
+	( byval s as any ptr, byval s_size as integer, byval key as uint64 ) as uint64
+
+	dim as zstring ptr p = any
+	dim as integer n = any
+	FB_STRSETUP_FIX( s, s_size, p, n )
+	dim as uinteger k = 0
+	if( (p <> nullptr) andalso (n > 0) ) then
+		k = cast( uinteger, n )
+	end if
+	dim as uint64 h = tkort_HashBytesKey( cptr( const ubyte ptr, p ), k, key )
+	if( (s <> nullptr) andalso (s_size = FB_STRSIZEVARLEN) ) then
+		tkrt_DelTemp( cptr( FBSTRING ptr, s ) )
+	end if
+	return h
+end function
+
+function tkort_HashUStrKey alias "tko_HashUStrKey" _
+	( byval s as any ptr, byval s_size as integer, byval key as uint64 ) as uint64
+
+	dim as FB_UCHAR ptr p = any
+	dim as integer l = any
+	FB_USTRSETUP( s, s_size, p, l )
+	dim as uint64 h = tkort_HashBytesKey( cptr( const ubyte ptr, p ), cast( uinteger, l ) * 2, key )
+	if( s_size = FB_USTRSIZEVARLEN ) then
+		tkrt_UDelTempNoLock( cptr( FBUSTRING ptr, s ) )
+	end if
+	return h
+end function
+
+function tkort_HashWKey alias "tko_HashWKey" ( byval p as const ubyte ptr, byval key as uint64 ) as uint64
+	dim as uinteger n = 0
+	if( p <> nullptr ) then
+#if sizeof( wstring ) = 2
+		dim as const ushort ptr q = cptr( const ushort ptr, p )
+#else
+		dim as const ulong ptr q = cptr( const ulong ptr, p )
+#endif
+		while( q[n] <> 0 )
+			n += 1
+		wend
+	end if
+	return tkort_HashBytesKey( p, n * sizeof( wstring ), key )
+end function
+
+'' THE PROCESS'S KEY, never 0: 64 bits from the system's random source, drawn once. The first
+'' caller's draw is kept, whichever thread that is, so every caller gets one value. A system
+'' that gives no random bytes leaves the clock and two addresses, which still differ per run.
+function tkort_HashSeed alias "tko_HashSeed" ( ) as uint64
+	static as uint64 seed = 0
+	dim as uint64 s = __tko_atomic_load( @seed, 1 )
+	if( s <> 0 ) then return s
+
+	if( tkrt_FsRandomBytes( cptr( uint8 ptr, @s ), sizeof( s ) ) <> 0 ) then
+		dim as double t = tkrt_Timer( )
+		s = tkrt_HashInt( *cptr( uint64 ptr, @t ) )
+		s = tkrt_HashInt( s xor cast( uint64, cast( uinteger, @seed ) ) )
+		s = tkrt_HashInt( s xor cast( uint64, cast( uinteger, @t ) ) )
+	end if
+	if( s = 0 ) then s = 1
+
+	dim as uint64 was = 0
+	if( __tko_atomic_cas( @seed, @was, s, 0, 3, 0 ) ) then return s
+	return was
+end function
+
+end extern

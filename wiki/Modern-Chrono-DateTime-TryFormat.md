@@ -10,6 +10,10 @@ Formats the date-time with a pattern into a variable; returns false if the patte
 DateTime.TryFormat( pattern, result )
 ```
 
+## Notes
+
+- A pattern that repeats one letter more than 20 times is refused.
+
 ## Examples
 
 ```freebasic

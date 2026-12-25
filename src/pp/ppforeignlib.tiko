@@ -191,8 +191,9 @@ end function
 '' THE WORKING DIRECTORY COMES SECOND, before every -i directory and the toolchain's inc/ --
 '' fbc's order, measured (T97): with 'a.bi' in the working directory and in an -i directory,
 '' fbc takes the working directory's, and a 'datetime.bi' there wins over the toolchain's own.
-private sub PpQuotedCandidates_ _
-    ( byref e as PpEngine, byval at as SourceLoc, byref rel as string, byref cands as containers.Array( of ustring ) )
+'' One an editor scan may not open (SourceManager.noNetwork) is left out; TRUE when any was.
+private function PpQuotedCandidates_ _
+    ( byref e as PpEngine, byval at as SourceLoc, byref rel as string, byref cands as containers.Array( of ustring ) ) as boolean
 
     '' The directory of the INCLUDING file. Done by hand rather than through PathSplit,
     '' which wants an Array( of ustring ) and would cost more than it saves.
@@ -217,7 +218,10 @@ private sub PpQuotedCandidates_ _
     for each p as string in *e.cfg->includePaths
         cands.Push( fs.PathJoin( p, relJ ) )
     next
-end sub
+    return e.src->DropRefused( cands )
+end function
+
+const PP_NO_NETWORK = "another machine's file is not opened by an editor scan"
 
 '' '[public] #embed NAME "file"'. 'public' arrives as cincPublic, set by PpModPublicCInclude.
 private sub PpEmbed( byref e as PpEngine, byval at as SourceLoc )
@@ -259,7 +263,7 @@ private sub PpEmbed( byref e as PpEngine, byval at as SourceLoc )
     '' EXISTENCE BY STAT, NEVER BY LOADING: '#include' probes with LoadFile, which would read
     '' a binary into the source manager and decode it as text. The bytes are lowering's to read.
     dim as containers.Array( of ustring ) cands
-    PpQuotedCandidates_( e, at, rel, cands )
+    dim as boolean refused = PpQuotedCandidates_( e, at, rel, cands )
     dim as ustring found = ""
     dim as StrVec missed_
     for each cnd as ustring in cands
@@ -271,6 +275,7 @@ private sub PpEmbed( byref e as PpEngine, byval at as SourceLoc )
     next
     if len( found ) = 0 then
         Report( e, TKO0341, at, rel )
+        if refused then e.diags->AddNote( TKO0900, PointRange( at ), PP_NO_NETWORK )
         return
     end if
     '' Recorded as '#include' records them: a file created at a missed candidate later would

@@ -72,7 +72,8 @@ function tkort_WstrMid alias "fb_WstrMid" _
 
 	start_ -= 1
 	if( length < 0 ) then length = src_len
-	if( (start_ + length) > src_len ) then length = src_len - start_
+	'' Subtracted, not added: 'start_ + length' wraps for a huge length.
+	if( length > src_len - start_ ) then length = src_len - start_
 
 	dim as wstring ptr dst = FB_WSTR_ALLOCTEMP( length )
 	if( dst <> nullptr ) then

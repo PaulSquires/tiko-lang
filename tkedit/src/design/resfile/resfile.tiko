@@ -72,6 +72,13 @@ public function KindOf( byref file as const ustring ) as ustring
     return ""
 end function
 
+' x's file, dir_ the folder of the .tkres; "" when File isn't the plain name of a file in files/ -- a
+' path in it could be any file on the machine, and what is asked here is opened, copied and deleted.
+public function FileIn( byref dir_ as const ustring, byref file as const ustring ) as ustring
+    if (fs.PathFileName( file ) <> file) orelse (fs.PathIsLocal( file ) = false) orelse (file = ".") then return ""
+    return fs.PathJoin( dir_, FILES_DIR, file )
+end function
+
 ' The index of a resource by name (case-insensitive), -1 when there is none.
 public function Find( byref doc as ResourceDoc, byref nm as const ustring ) as long
     for i as long = 0 to doc.Items.Count( ) - 1
@@ -235,7 +242,7 @@ public sub Check( byref doc as ResourceDoc, byref dir_ as const ustring, byref p
             problems.Push( "resource '" & x.Name & "': the name is taken" )
         end if
         if (x.Kind <> "image") andalso (x.Kind <> "font") then problems.Push( "resource '" & x.Name & "': kind is image or font" )
-        if (len( x.File ) = 0) orelse (fs.PathFileName( x.File ) <> x.File) then
+        if len( FileIn( ".", x.File ) ) = 0 then
             problems.Push( "resource '" & x.Name & "': file is a file name in " & FILES_DIR & "/" )
         elseif len( dir_ ) then
             dim as ustring p = fs.PathJoin( dir_, FILES_DIR, x.File )
