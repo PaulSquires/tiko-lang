@@ -1,0 +1,30 @@
+'' 't = u', A USTRING INTO A STRUCTURE THAT STARTS WITH A STRING AND HAS NO 'let': the text goes into the string,
+'' and no constructor runs. Output of fbc 1.20; 1.10.1 has no ustring.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/ustring-into-struct.bas -o tests/codegen/ustringintostruct.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/ustringintostruct.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: abc 1
+'' EXPECT-RUN-OUT: fix 3
+'' EXPECT-RUN-OUT: fu
+'' EXPECT-RUN-OUT: abcx
+'' EXPECT-RUN-OUT: abc
+'' EXPECT-RUN-OUT: abc 5
+'' EXPECT-RUN-OUT: fix
+'' EXPECT-RUN-OUT: abc
+'' EXPECT-RUN-OUT: changed
+'' EXPECT-RUN-OUT: changedfix
+'' EXPECT-RUN-OUT: changed~changed
+'' EXPECT-RUN-OUT:  changed
+'' EXPECT-RUN-OUT: ~changed
+'' EXPECT-RUN-OUT: changed
+'' EXPECT-RUN-OUT: changed 0
+'' EXPECT-RUN-OUT: ~changed
+'' EXPECT-RUN-OUT: ~abc
+'' EXPECT-RUN-OUT: ~abc
+'' EXPECT-RUN-OUT: ~
+'' EXPECT-RUN-OUT: ~changedfix
+'' EXPECT-RUN-OUT: end
+'' EXPECT-RUN-OUT: ~changed

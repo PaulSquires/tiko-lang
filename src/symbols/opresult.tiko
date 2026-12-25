@@ -1,0 +1,194 @@
+'' opresult.tiko -- WHERE A USER OPERATOR'S RESULT MAY STAND, its left operand's cast, and a ustring stored in
+'' a structure. Its own unit (build/sources.txt).
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+#include once "symbols/checkslice.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' The operator a call is written as: 'abs( v )' is 'operator abs'. Not 'cast( T ptr, v )', which runs v's own.
+private function FuncOpName_( byref c as Ctx, byval n as NodeId ) as string
+    dim as NodeId tg = c.ast->ListOf( n )->target
+    if (tg = NODE_NONE) orelse (c.ast->Kind( tg ) <> N_IDENT) then return ""
+    dim as string nm = lcase( c.names->Spelling( c.ast->IdentOf( tg )->name ) )
+    select case nm
+    case "abs", "sgn", "fix", "frac", "int", "exp", "log", "sin", "asin", "cos", "acos", "tan", "atn" : return nm
+    end select
+    return ""
+end function
+
+'' 'n' runs a user operator that returns by value: '-v', 'u + v', and 'abs( v )' over 'operator abs'.
+function ValueOpName_( byref c as Ctx, byval n as NodeId ) as string
+    if n = NODE_NONE then return ""
+    dim as string nm
+    select case c.ast->Kind( n )
+    case N_UNARY  : nm = lcase( TokenKindText( cast( TokenKind, c.ast->UnaryOf( n )->op ) ) )
+    case N_BINARY : nm = lcase( TokenKindText( cast( TokenKind, c.ast->BinaryOf( n )->op ) ) )
+    case N_CALL   : nm = FuncOpName_( c, n )
+    end select
+    if len( nm ) = 0 then return ""
+    dim as Symbol ptr s = c.syms->SymbolAt( OpOf_( c, n ) )
+    if s = nullptr then return ""
+    if (c.ast->Flags( cast( NodeId, s->payload ) ) and NF_BYREF) <> 0 then return ""
+    return "operator " & nm
+end function
+
+'' The user operator 'n' is bound to, or none.
+function OpOf_( byref c as Ctx, byval n as NodeId ) as SymbolId
+    dim as SymbolId sid = c.info->RefOf( n )
+    if (sid = SYMBOL_NONE) andalso (c.ast->Kind( n ) = N_CALL) then
+        sid = c.info->RefOf( c.ast->ListOf( n )->target )
+        if sid = SYMBOL_NONE then sid = c.info->DecisionOf( n )
+    end if
+    dim as Symbol ptr s = c.syms->SymbolAt( sid )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) then return SYMBOL_NONE
+    dim as NodeId pn = cast( NodeId, s->payload )
+    if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return SYMBOL_NONE
+    if c.ast->StmtOf( pn )->op <> cast( uint16, KW_OPERATOR ) then return SYMBOL_NONE
+    return sid
+end function
+
+'' '@' OF A VALUE: '@-v', '@( u + v )', '@abs( v )' of an operator that returns by value, and '@( 5 + 3 )', are
+'' fbc's 14 and 24 (1.10.1 and 1.20, 2026-12-25). tiko gave the address of a temporary, or did not compile it.
+'' '@( not v )' of a byref one is what it answers.
+sub CheckOpAddr_( byref c as Ctx, byval id as NodeId, byval opnd as NodeId )
+    dim as NodeId n = Unparen3_( c, opnd )
+    if n = NODE_NONE then return
+    if (c.ast->Kind( opnd ) = N_UNARY) andalso (OpOf_( c, opnd ) <> SYMBOL_NONE) then
+        c.diags->Report( TKO1282, PointRange( c.ast->Loc( id ) ), "@" )      '' '@not v', without parentheses, whatever it returns
+        return
+    end if
+    select case c.ast->Kind( n )
+    case N_UNARY, N_BINARY
+        if OpOf_( c, n ) = SYMBOL_NONE then
+            dim as TypeId t = c.types->Unqualify( c.info->TypeOf_( n ) )
+            if (t = TYPE_NONE) orelse (c.types->Kind( t ) <> TK_BUILTIN) then return
+            select case c.types->BuiltinOf( t )      '' '@( s + t )' of two strings is tiko's own
+            case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR, TY_ANY, TY_VOID : return
+            end select
+        elseif len( ValueOpName_( c, n ) ) = 0 then
+            return
+        end if
+    case N_CALL
+        if len( ValueOpName_( c, n ) ) = 0 then return
+    case else
+        return
+    end select
+    c.diags->Report( TKO1282, PointRange( c.ast->Loc( id ) ), "@" )
+end sub
+
+'' 'abs( v ).a': a built-in's name takes no suffix, whatever operator runs -- fbc's 24, and 3 for
+'' 'abs( v ).show( )'. '( abs( v ) ).a' reads it.
+sub CheckOpMember_( byref c as Ctx, byval id as NodeId, byval base_ as NodeId )
+    if (base_ = NODE_NONE) orelse (c.ast->Kind( base_ ) <> N_CALL) then return
+    if (c.ast->Flags( id ) and NF_WITH_DOT) <> 0 then return        '' 'with abs( v )'
+    dim as string nm = FuncOpName_( c, base_ )
+    if (len( nm ) = 0) orelse (OpOf_( c, base_ ) = SYMBOL_NONE) then return
+    c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), iif( (c.ast->Flags( id ) and NF_ARROW) <> 0, "->", "." ), nm )
+end sub
+
+private function AddNode_( byref c as Ctx, byval k as NodeKind, byval at as SourceLoc, byval payload as int32 ) as NodeId
+    dim as AstNode n
+    n.kind = cast( uint16, k )
+    n.loc = at
+    n.data = cast( uint32, payload )
+    c.ast->PushNode( n )
+    c.info->Resize( c.ast->NodePoolCount( ) )
+    return cast( NodeId, c.ast->NodePoolCount( ) - 1 )
+end function
+
+'' 'cast( t, e )' or 'cptr( t, e )'.
+private function CastNode_ _
+    ( byref c as Ctx, byref nm as string, byval t as TypeId, byval e as NodeId, byval at as SourceLoc ) as NodeId
+    dim as IdentPayload ip
+    ip.name = c.names->Fold( c.names->GetString( nm ) )
+    c.ast->PushIdent( ip )
+    dim as NodeId nmN = AddNode_( c, N_IDENT, at, c.ast->IdentPoolCount( ) - 1 )
+    c.ast->OrFlags( nmN, NF_CALL_TARGET )
+    dim as StmtPayload sp
+    c.ast->PushStmt( sp )
+    dim as NodeId tr = AddNode_( c, N_TYPEREF, at, c.ast->StmtPoolCount( ) - 1 )
+    c.info->SetType( tr, t )
+    dim as ListPayload lp
+    lp.target = nmN
+    lp.first = c.ast->ChildPoolCount( )
+    lp.count = 2
+    c.ast->PushChild( cast( uint32, tr ) )
+    c.ast->PushChild( cast( uint32, e ) )
+    c.ast->PushList( lp )
+    dim as NodeId cn = AddNode_( c, N_CALL, at, c.ast->ListPoolCount( ) - 1 )
+    c.info->SetType( cn, t )
+    return cn
+end function
+
+'' 'v + t', v A STRUCTURE THAT CASTS TO A NUMBER, over an operator v's own type does not reach: fbc then takes v's
+'' most precise number and looks again, so 'operator +( T, T )' builds a T from it. The LEFT operand only:
+'' 't + v' is 20 (1.10.1 and 1.20, 2026-12-25). Check records the cast (opstore.tiko LeftNumberOp_); here the
+'' operand becomes 'cast( number, v )', which every reader knows. The tree grows: no payload pointer is held.
+sub BindLeftCast_( byref c as Ctx, byval id as NodeId )
+    dim as Symbol ptr cs = c.syms->SymbolAt( c.info->DecisionOf( id ) )
+    if cs = nullptr then return
+    dim as TypeId t = c.types->Unqualify( cs->type_ )
+    if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    dim as NodeId l = c.ast->BinaryOf( id )->lhs
+    dim as SourceLoc at = c.ast->Loc( l )
+    dim as NodeId cn = CastNode_( c, "cast", t, l, at )
+    c.info->SetScope( cn, c.info->ScopeOf( id ) )
+    c.info->SetDecision( id, SYMBOL_NONE )
+    c.ast->BinaryOf( id )->lhs = cn
+end sub
+
+'' Does 't' start with a 'string' field, its own or its base's?
+private function StringFirst_( byref c as Ctx, byval t as TypeId ) as boolean
+    dim as UdtLayouts ptr ls = AssertLayouts_( c )
+    for guard as int32 = 0 to 63
+        dim as int32 ix = ls->Find( t )
+        if ix < 0 then return false
+        dim as TypeId f = TYPE_NONE
+        for i as int32 = 0 to ls->udts[ix].count - 1
+            if (ls->fields[ls->udts[ix].first + i].offset = 0) andalso (f = TYPE_NONE) then f = c.types->Unqualify( ls->fields[ls->udts[ix].first + i].type_ )
+        next
+        if f = TYPE_NONE then return false
+        if c.types->Kind( f ) = TK_BUILTIN then return (c.types->BuiltinOf( f ) = TY_STRING)
+        if c.types->Kind( f ) <> TK_UDT then return false
+        t = f
+    next
+    return false
+end function
+
+'' 't = u', A USTRING INTO A STRUCTURE WITH NO 'let', writes the text into the 'string' it starts with. fbc 1.20
+'' emits 'fb_UStrAssignToA( &t, .., &u, .. )' and runs no constructor; over any other first field that writes over
+'' whatever is there and crashes, so tiko refuses it, TKO0738 (2026-12-25; 1.10.1 has no ustring). A string, a
+'' zstring and a wstring are 181. Lowering is LowerUStrInto_ (textplace.tiko).
+'' 0: not a ustring into a structure with no 'let'. 1: it fills the string. 2: refused.
+function UStrStore_( byref c as Ctx, byval lt as TypeId, byval rt as TypeId ) as int32
+    dim as TypeId dst = ValueType_( c, lt ), su = ValueType_( c, rt )
+    if (dst = TYPE_NONE) orelse (su = TYPE_NONE) orelse (c.types->Kind( dst ) <> TK_UDT) then return 0
+    dim as TypeId fe = Tko.Check.FixedStringElem( su, *c.types )
+    if fe <> TYPE_NONE then su = fe
+    if c.types->Kind( su ) <> TK_BUILTIN then return 0
+    if (c.types->BuiltinOf( su ) <> TY_USTRING) andalso (c.types->BuiltinOf( su ) <> TY_FIXUSTR) then return 0
+    if DeclaresAnywhere_( c, dst, "let" ) orelse TupleLike_( c, dst ) then return 0
+    return iif( StringFirst_( c, dst ), 1, 2 )
+end function
+
+'' ...into a function's result, 'f = u' in f and 'fb( ) = u' over a byref one, which CheckUdtAssign_ leaves alone.
+sub CheckUStrStore_( byref c as Ctx, byval id as NodeId )
+    dim as NodeId tg = Unparen3_( c, c.ast->StmtOf( id )->a ), v = c.ast->StmtOf( id )->b
+    if (tg = NODE_NONE) orelse (v = NODE_NONE) orelse (c.ast->StmtOf( id )->op <> cast( uint16, TK_EQ )) then return
+    if (c.ast->Kind( tg ) <> N_IDENT) andalso (c.ast->Kind( tg ) <> N_MEMBER) andalso (c.ast->Kind( tg ) <> N_CALL) then return
+    dim as SymbolId sid = c.info->RefOf( tg )
+    if (sid = SYMBOL_NONE) andalso (c.ast->Kind( tg ) = N_CALL) then sid = c.info->RefOf( c.ast->ListOf( tg )->target )
+    dim as Symbol ptr s = c.syms->SymbolAt( sid )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) orelse IsPropertyProc_( c, sid ) then return
+    if UStrStore_( c, s->type_, c.info->TypeOf_( v ) ) = 2 then c.diags->Report( TKO0738, PointRange( c.ast->Loc( id ) ) )
+end sub
+
+end namespace

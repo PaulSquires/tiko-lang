@@ -914,7 +914,7 @@ private function TypeOfUncached_ _
         '' emitting code, verifying, and never calling the operator that was written.
         dim as Tko.SymbolId uop = Tko.SYMBOL_NONE : dim as int32 uopSeen = 0
         if IsUdtOperand_( c, ThisArgType_( c, bp->lhs, lt ) ) orelse IsUdtOperand_( c, ThisArgType_( c, bp->rhs, rt ) ) then   '' 'this + 1': fbc's object, cast or not
-            uop = UserBinaryOp_( c, op, ThisArgType_( c, bp->lhs, lt ), ThisArgType_( c, bp->rhs, rt ), uopSeen )   '' 'this + o': the object
+            uop = LeftNumberOp_( c, id, op, ThisArgType_( c, bp->lhs, lt ), ThisArgType_( c, bp->rhs, rt ), uopSeen )   '' 'this + o': the object
             if uop <> Tko.SYMBOL_NONE then
                 dim as Tko.Symbol ptr us = c.syms->SymbolAt( uop )
                 if us <> nullptr then

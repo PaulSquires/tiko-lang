@@ -882,7 +882,8 @@ end function
 private sub UdtArith_ ( byref c as Ctx, byval id as NodeId, byval bp as BinaryPayload ptr )
     if (bp->lhs = NODE_NONE) orelse (bp->rhs = NODE_NONE) then return
     if c.info->RefOf( id ) <> SYMBOL_NONE then return
-    if c.info->TypeOf_( id ) <> TYPE_NONE then return
+    '' '&' is a string whatever it joins, and one over a type with no cast is 20 as well.
+    if (c.info->TypeOf_( id ) <> TYPE_NONE) andalso ((bp->op <> cast( uint16, TK_AMP )) orelse ((PlainOpnd_( c, bp->lhs ) orelse PlainOpnd_( c, bp->rhs )) = false)) then return
     dim as TypeId lt = c.types->Unqualify( c.info->TypeOf_( bp->lhs ) )
     dim as TypeId rt = c.types->Unqualify( c.info->TypeOf_( bp->rhs ) )
     if (lt = TYPE_NONE) orelse (rt = TYPE_NONE) then return
@@ -911,12 +912,10 @@ private sub UdtArith_ ( byref c as Ctx, byval id as NodeId, byval bp as BinaryPa
     select case cast( TokenKind, bp->op )
     case TK_BACKSLASH, TK_CARET, KW_MOD, KW_AND, KW_OR, KW_XOR, KW_EQV, KW_IMP, KW_SHL, KW_SHR
     case else
-        if lUdt then
-            if StructorOf_( c, lt, "cast" ) <> nullptr then return
-        end if
-        if rUdt then
-            if StructorOf_( c, rt, "cast" ) <> nullptr then return
-        end if
+        '' One beside a type with no cast is 20: 'v * t', v casting to long, and no 'operator *' for either.
+        dim as boolean lCast = lUdt andalso (StructorOf_( c, lt, "cast" ) <> nullptr)
+        dim as boolean rCast = rUdt andalso (StructorOf_( c, rt, "cast" ) <> nullptr)
+        if (lCast orelse rCast) andalso ((lCast andalso rCast) orelse (lUdt = false) orelse (rUdt = false)) then return
     end select
     Report0820_( c, id, _
                      lcase( TokenKindText( cast( TokenKind, bp->op ) ) ) )
@@ -1050,6 +1049,7 @@ sub CheckDerefAddrOperand_ ( byref c as Ctx, byval id as NodeId, byval k as Node
         case N_INT_LIT, N_FLOAT_LIT
             c.diags->Report( TKO0951, PointRange( c.ast->Loc( id ) ) )
         end select
+        CheckOpAddr_( c, id, opnd )      '' '@-v': opresult.tiko
         return
     end if
     '' '*p.i' over a pointer p is TKO0630's, on the '.', and not reported twice.

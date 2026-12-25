@@ -107,19 +107,19 @@ sub CheckPeekUse_ ( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     select case k
     case N_INDEX
         CheckSubscript_( c, id, k )   '' builtinargs.tiko
-        if PeekChain_( c, c.ast->ListOf( id )->target ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "[ ]" )
+        if PeekChain_( c, c.ast->ListOf( id )->target ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "[ ]", "peek" )
     case N_DEREF
         '' An untyped cast is TKO0804 already.
         if IsPeek_( c, id ) andalso (c.info->TypeOf_( c.ast->UnaryOf( id )->operand ) <> TYPE_NONE) then CheckPeekAddr_( c, c.ast->ChildAt( c.ast->ListOf( c.ast->UnaryOf( id )->operand )->first, 1 ) )
     case N_CALL
         CheckSubscript_( c, id, k )
-        if IsPeek_( c, c.ast->ListOf( id )->target ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "( )" )
+        if IsPeek_( c, c.ast->ListOf( id )->target ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "( )", "peek" )
     case N_MEMBER
         dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
         if (c.ast->Flags( id ) and NF_WITH_DOT) <> 0 then return
         CheckValueMember_( c, id )
         if (c.ast->Flags( id ) and NF_ARROW) <> 0 then
-            if PeekChain_( c, bp->lhs ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "->" )
+            if PeekChain_( c, bp->lhs ) then c.diags->Report( TKO1422, PointRange( c.ast->Loc( id ) ), "->", "peek" )
         elseif IsPeek_( c, bp->lhs ) then
             dim as TypeId t = c.info->TypeOf_( bp->lhs )
             if (t = TYPE_NONE) orelse (c.types->IsConst( t ) = false) then return

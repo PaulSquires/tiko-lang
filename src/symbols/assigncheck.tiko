@@ -931,22 +931,14 @@ sub TypeBareLitAs_ ( byref c as Ctx, byval v as NodeId, byval dt as TypeId )
     c.info->SetType( v, dt )
 end sub
 
-'' A POINTER STORED THROUGH A BYREF TEXT RESULT -- 'f( ) = zp', '( x.m ) = zp', 'x.p = zp' over a property
-'' with no setter -- is TKO1428 as into a variable (fbc's 181, 1.10.1 and 1.20, 2026-12-23): its address
+'' A POINTER STORED THROUGH A BYREF TEXT RESULT -- 'f( ) = zp', '( x.m ) = zp', '( x.p ) = zp' over a
+'' property -- is TKO1428 as into a variable (fbc's 181, 1.10.1 and 1.20, 2026-12-23): its address
 '' was stored as the text. 'a' names or calls the procedure 'lps'.
 private function ByrefTextPtr_ _
     ( byref c as Ctx, byval lps as Symbol ptr, byval a as NodeId, byval v as NodeId ) as boolean
     dim as NodeId decl = cast( NodeId, lps->payload )
     if (decl = NODE_NONE) orelse (c.ast->Kind( decl ) <> N_PROC) orelse ((c.ast->Flags( decl ) and NF_BYREF) = 0) then return false
-    if (c.ast->StmtOf( decl )->op = cast( uint16, KW_PROPERTY )) andalso (c.ast->Kind( a ) <> N_PAREN) then
-        '' A SETTER takes the value instead: a property of no result.
-        dim as Symbol ptr ps = c.syms->SymbolAt( c.syms->LookupLocal( lps->parent, lps->name ) )
-        for guard as int32 = 0 to 4095
-            if (ps = nullptr) orelse (ps->kind <> cast( uint8, SYM_PROC )) then exit for
-            if ps->type_ = TYPE_NONE then return false
-            ps = c.syms->SymbolAt( ps->nextOverload )
-        next
-    end if
+    if (c.ast->StmtOf( decl )->op = cast( uint16, KW_PROPERTY )) andalso (c.ast->Kind( a ) <> N_PAREN) then return false   '' its setter's, or TKO0680
     return PtrStrMismatch_( c, lps->type_, v )
 end function
 

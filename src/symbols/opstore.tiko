@@ -42,6 +42,33 @@ private function IsStrType_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     return false
 end function
 
+'' Check's binary operator: UserBinaryOp_, and where nothing takes the operands and the left one casts to a
+'' number, the same question over that number. The cast is recorded on the node (opresult.tiko BindLeftCast_).
+function LeftNumberOp_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byval op as Tko.TokenKind, byval lt as Tko.TypeId, _
+      byval rt as Tko.TypeId, byref seen as int32 ) as Tko.SymbolId
+    dim as Tko.SymbolId uop = UserBinaryOp_( c, op, lt, rt, seen )
+    if (uop <> Tko.SYMBOL_NONE) orelse (op = Tko.TK_AMP) orelse (IsUdtOperand_( c, lt ) = false) then return uop
+    dim as Tko.SymbolId cs = NumericCastPick( *c.syms, *c.types, *c.names, c.types->Unqualify( lt ), Tko.TYPE_NONE )
+    if cs = Tko.SYMBOL_NONE then return uop
+    dim as Tko.TypeId nt = c.types->Unqualify( c.syms->SymbolAt( cs )->type_ )
+    if c.types->Kind( nt ) = Tko.TK_REFERENCE then nt = c.types->Unqualify( c.types->Inner( nt ) )
+    if c.types->Kind( nt ) <> Tko.TK_BUILTIN then return uop
+    dim as int32 seen2
+    uop = UserBinaryOp_( c, op, nt, rt, seen2 )
+    if uop <> Tko.SYMBOL_NONE then c.info->SetDecision( id, cs )
+    return uop
+end function
+
+'' NO CONSTRUCTOR BUILDS A 'byref as const T' OR 'byval as const T' ARGUMENT OF AN OPERATOR OR AN OVERLOAD SET:
+'' 'x + 5' over '+( X, const H )' is fbc's 20 and 'f 5' its 99, where a single 'f( byref as const H )' builds
+'' the H (1.10.1 and 1.20, 2026-12-25). tiko built it everywhere.
+function CtorReaches_( byref c as Ctx, byval to_ as Tko.TypeId, byval overloaded as boolean ) as boolean
+    if c.types->Kind( to_ ) = Tko.TK_REFERENCE then to_ = c.types->Inner( to_ )
+    if c.types->Kind( c.types->Unqualify( to_ ) ) <> Tko.TK_UDT then return false
+    return (overloaded = false) orelse (c.types->IsConst( to_ ) = false)
+end function
+
 '' Does a self-operator of the chain take the value? 'x += 1' over '+=( byval as E )' alone goes on to
 '' the binary one, and gives 100 where that answers 100.
 private function SelfOpTakes_( byref c as Ctx, byval cur as Tko.SymbolId, byval vt as Tko.TypeId ) as boolean

@@ -744,7 +744,7 @@ end function
 '' A BARE NAME THAT IS A PROPERTY of the type whose method this is: 'color = &hffffff' inside
 '' fbgl's constructor, over its own 'property color( byval as ulong )' -- fbc calls the setter on
 '' THIS, and a read calls the getter. Only a member can be a property, so the symbol says it.
-private function ImplicitThisProp_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+function IsBareProp_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     if c.ast->Kind( id ) <> Tko.N_IDENT then return false
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( id ) )
     if s = nullptr then return false
@@ -772,12 +772,12 @@ function PropertyAt_ _
         dim as Tko.ListPayload ptr ip2 = _
             c.ast->ListOf( node )
         if ip2->target = Tko.NODE_NONE then return Tko.SYMBOL_NONE
-        if (c.ast->Kind( ip2->target ) <> Tko.N_MEMBER) andalso (ImplicitThisProp_( c, ip2->target ) = false) then return Tko.SYMBOL_NONE
+        if (c.ast->Kind( ip2->target ) <> Tko.N_MEMBER) andalso (IsBareProp_( c, ip2->target ) = false) then return Tko.SYMBOL_NONE
         member = ip2->target
         idxFirst = ip2->first
         idxCount = ip2->count
     end if
-    dim as boolean implicitThis = (c.ast->Kind( member ) = Tko.N_IDENT) andalso ImplicitThisProp_( c, member )
+    dim as boolean implicitThis = (c.ast->Kind( member ) = Tko.N_IDENT) andalso IsBareProp_( c, member )
     if (c.ast->Kind( member ) <> Tko.N_MEMBER) andalso (implicitThis = false) then return Tko.SYMBOL_NONE
     dim as Tko.SymbolId sid = c.info->RefOf( member )
     if sid = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
@@ -880,7 +880,7 @@ function PropertyAt_ _
         return want_
     end if
 
-    '' ...AND A BARE NAME IN A METHOD IS 'this.V', the receiver THIS's value (ImplicitThisProp_).
+    '' ...AND A BARE NAME IN A METHOD IS 'this.V', the receiver THIS's value (IsBareProp_).
     if implicitThis then
         if c.curProcSym = Tko.SYMBOL_NONE then return Tko.SYMBOL_NONE
         dim as Tko.Symbol ptr me_ = c.syms->SymbolAt( c.curProcSym )
@@ -1425,6 +1425,8 @@ function LowerPropertyGet_ _
     ( byref c as Ctx, byval node as Tko.NodeId, byref outv as MirValue ) as boolean
     dim as MirValue self_
     dim as int32 gFirst, gCount
+    dim as boolean wantAddr = c.stmt.propAddrWanted   '' this getter's, not its receiver's or an index's
+    c.stmt.propAddrWanted = false
     dim as Tko.SymbolId g = PropertyAt_( c, node, 0, self_, gFirst, gCount )
     if g = Tko.SYMBOL_NONE then return false
     dim as Tko.Symbol ptr gs = c.syms->SymbolAt( g )
@@ -1456,17 +1458,21 @@ function LowerPropertyGet_ _
     dim as boolean gByref = false
     dim as Tko.NodeId gpn = cast( Tko.NodeId, gs->payload )
     if (gpn <> Tko.NODE_NONE) andalso (c.ast->Kind( gpn ) = Tko.N_PROC) then gByref = ((c.ast->Flags( gpn ) and Tko.NF_BYREF) <> 0)
-    if gByref andalso (IsStringType( c, gs->type_ ) = false) then
+    if gByref then
+        '' A TEXT ONE TOO: the address is its descriptor or its characters, value and place alike.
+        dim as Tko.TypeId gt = c.types->Unqualify( gs->type_ )
+        dim as boolean isText = IsStringType( c, gt )
+        if (isText = false) andalso (c.types->Kind( gt ) = Tko.TK_BUILTIN) then isText = (c.types->BuiltinOf( gt ) = Tko.TY_ZSTRING) orelse (c.types->BuiltinOf( gt ) = Tko.TY_WSTRING)
         dim as MirValue gp = EmitMemberCallArgs_( c, g, self_, MT_PTR, @gargs, PropertyVSlot_( c, node, g ) )
         if gp.kind = cast( uint8, MV_NONE ) then return false
-        if c.stmt.propAddrWanted then
+        if wantAddr orelse isText then
             outv = gp
         else
             outv = LowerExprLoad( c, gp, gmt, iif( gmt = MT_AGG, SizeOfType( c, gs->type_ ), 0 ) )
         end if
         return (outv.kind <> cast( uint8, MV_NONE ))
     end if
-    if c.stmt.propAddrWanted then return false   '' an ordinary getter has no address to give
+    if wantAddr then return false   '' an ordinary getter has no address to give
     outv = EmitMemberCallArgs_( c, g, self_, gmt, @gargs, PropertyVSlot_( c, node, g ) )
     return (outv.kind <> cast( uint8, MV_NONE ))
 end function

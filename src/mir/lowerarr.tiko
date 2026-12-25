@@ -212,7 +212,9 @@ function LowerAddrOf_ _
     '' to fbc (functions/return-byref.bas). LowerPropertyGet_ answers it when asked for one.
     '' Only when Check's accessor (RefOf) is itself a BYREF proc: otherwise the receiver
     '' would be lowered here and again by the field path.
-    dim as Tko.SymbolId bpg = iif( c.ast->Kind( id ) = Tko.N_MEMBER, c.info->RefOf( id ), Tko.SYMBOL_NONE )
+    '' A BARE 'p' in another method is 'this.p'; in its own getter, the result.
+    dim as boolean bareProp = (c.ast->Kind( id ) = Tko.N_IDENT) andalso (c.info->RefOf( id ) <> c.curProcSym) andalso IsBareProp_( c, id )
+    dim as Tko.SymbolId bpg = iif( bareProp orelse (c.ast->Kind( id ) = Tko.N_MEMBER), c.info->RefOf( id ), Tko.SYMBOL_NONE )
     dim as Tko.Symbol ptr bps = iif( bpg <> Tko.SYMBOL_NONE, c.syms->SymbolAt( bpg ), cast( Tko.Symbol ptr, 0 ) )
     dim as Tko.NodeId bpn = iif( bps <> nullptr, cast( Tko.NodeId, bps->payload ), Tko.NODE_NONE )
     if (bpn <> Tko.NODE_NONE) andalso (c.ast->Kind( bpn ) = Tko.N_PROC) andalso ((c.ast->Flags( bpn ) and Tko.NF_BYREF) <> 0) then
@@ -233,7 +235,7 @@ function LowerAddrOf_ _
     end if
     '' ...AND A BY-VALUE UDT GETTER'S IS ITS RESULT'S, in a temporary: 'N( r.inner )' passed the
     '' GETTER'S CODE ADDRESS (fbc calls it; tiko 0.1.6 printed garbage). docs/tiko-cpp C3a-3.
-    if (bpn <> Tko.NODE_NONE) andalso (c.ast->Kind( bpn ) = Tko.N_PROC) andalso ((c.ast->Flags( bpn ) and Tko.NF_BYREF) = 0) andalso _
+    if (bpn <> Tko.NODE_NONE) andalso (bareProp = false) andalso (c.ast->Kind( bpn ) = Tko.N_PROC) andalso ((c.ast->Flags( bpn ) and Tko.NF_BYREF) = 0) andalso _
        (c.ast->StmtOf( bpn )->op = cast( uint16, Tko.KW_PROPERTY )) andalso (c.types->Kind( c.types->Unqualify( bps->type_ ) ) = Tko.TK_UDT) then
         dim as MirValue pgv, pta
         if LowerPropertyGet_( c, id, pgv ) then

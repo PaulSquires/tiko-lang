@@ -129,7 +129,9 @@ end function
 sub JudgeLetSource_( byref c as Ctx, byval at as NodeId, byval lu as TypeId, byval ru as TypeId, byval byAssign as boolean )
     if (byAssign = false) orelse (c.types->Kind( lu ) <> TK_UDT) then return
     if (c.types->Kind( ru ) <> TK_ENUM) andalso (Tko.Check.FixedStringElem( ru, *c.types ) = TYPE_NONE) then return
-    if OperatorTakesArg_( c, lu, "let", ru ) = 0 then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
+    dim as int32 us = UStrStore_( c, lu, ru )      '' a 'ustring * N' was copied over the structure: opresult.tiko
+    if us = 1 then return
+    if (us = 2) orelse (OperatorTakesArg_( c, lu, "let", ru ) = 0) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
 end sub
 
 '' 'abs( k )' OF A NUMBER BESIDE THE PROGRAM'S 'operator abs( byref v as Vec )' IS THE BUILTIN: the name is

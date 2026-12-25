@@ -17,6 +17,7 @@ function NamesText_( byref c as Ctx, byval op as Tko.NodeId ) as boolean
         select case s->kind
         case cast( uint8, Tko.SYM_VARIABLE ), cast( uint8, Tko.SYM_PARAMETER ), cast( uint8, Tko.SYM_FIELD ) : return true
         end select
+        return CallReturnsByref_( c, op )
     case Tko.N_INDEX, Tko.N_DEREF : return true
     case Tko.N_CALL : return IsArrayIndex( c, op ) orelse CallReturnsByref_( c, op ) orelse (NoConvOperand_( c, op ) <> Tko.NODE_NONE)
     end select
@@ -85,6 +86,32 @@ function PunnedAddr_( byref c as Ctx, byref a as MirValue, byval t as Tko.TypeId
     fa.a = a
     fa.imm = 0
     return Emit( c, fa )
+end function
+
+'' 't = u', A USTRING INTO A STRUCTURE WITH NO 'let', is the text stored in the 'string' it starts with, and no
+'' constructor: fbc's 'fb_UStrAssignToA( &t, .. )'. The checker lets no other through (opresult.tiko UStrStore_).
+function LowerUStrInto_( byref c as Ctx, byval target as Tko.NodeId, byval t as Tko.TypeId, byval value as Tko.NodeId, byval sretSlot as int32 = -1 ) as boolean
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( c.types->Unqualify( t ) ) <> Tko.TK_UDT then return false
+    dim as Tko.TypeId vt = c.info->TypeOf_( value )
+    if vt = Tko.TYPE_NONE then return false
+    vt = c.types->Unqualify( vt )
+    if c.types->Kind( vt ) = Tko.TK_REFERENCE then vt = c.types->Unqualify( c.types->Inner( vt ) )
+    dim as Tko.TypeId fe = Tko.Check.FixedStringElem( vt, *c.types )
+    if fe <> Tko.TYPE_NONE then vt = fe
+    if c.types->Kind( vt ) <> Tko.TK_BUILTIN then return false
+    if (c.types->BuiltinOf( vt ) <> Tko.TY_USTRING) andalso (c.types->BuiltinOf( vt ) <> Tko.TY_FIXUSTR) then return false
+    if StructorOf( c, c.types->Unqualify( t ), "let" ) <> Tko.SYMBOL_NONE then return false
+    dim as MirValue dst
+    if sretSlot >= 0 then
+        dim as MirValue sa
+        sa.kind = cast( uint8, MV_LOCAL ) : sa.ty = cast( uint8, MT_PTR ) : sa.id = sretSlot
+        dst = LowerExprLoad( c, sa, MT_PTR )
+    else
+        dst = LowerAddr( c, target )
+    end if
+    if dst.kind = cast( uint8, MV_NONE ) then return false
+    return LowerStringAssignTo( c, dst, target, value, 0 )
 end function
 
 end namespace

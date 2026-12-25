@@ -120,7 +120,7 @@ function UserConvCost_ _
 
     '' A CONVERSION CONSTRUCTOR on the destination -- any one-argument constructor whose
     '' parameter is not the destination type itself, which is the copy constructor.
-    if c.types->Kind( t ) = Tko.TK_UDT then
+    if CtorReaches_( c, to_, overloaded ) then      '' not into a set's const parameter: opstore.tiko
         dim as Tko.SymbolId cur = UdtMemberSym_( c, t, "__ctor" )
         dim as int32 guard = 0
         while (cur <> Tko.SYMBOL_NONE) andalso (guard < 1000)
@@ -578,7 +578,7 @@ function UserBinaryOp_ _
                         '' does: 'u - tt' over '-( long, T )' runs it. An enum takes no cast on either
                         '' side (fbc 1.10.1 and 1.20, 2026-12-24).
                         if u0 then c0 = UserConvCost_( c, lt, p0, 0, true )
-                        if (c0 >= CONV_NONE) andalso (EnumParam_( c, p0 ) = false) then c0 = UserConvCost_( c, lt, p0 )
+                        if (c0 >= CONV_NONE) andalso (EnumParam_( c, p0 ) = false) andalso (CtorReaches_( c, p0, false ) = false) then c0 = UserConvCost_( c, lt, p0 )
                         dim as int32 c1 = SetConvCost( rt, p1, *c.types )
                         dim as boolean u1 = (c1 >= CONV_NONE)
                         if u1 then c1 = UserConvCost_( c, rt, p1, 0, true )

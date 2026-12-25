@@ -280,7 +280,7 @@ function StrArgOwnDescriptor_ _
         if msy <> nullptr then
             select case msy->kind
             case cast( uint8, Tko.SYM_CONSTANT ), cast( uint8, Tko.SYM_PROC )
-                return false
+                return CallReturnsByref_( c, e )     '' ...but a BYREF one is storage
             end select
         end if
         return true
@@ -325,7 +325,7 @@ function StrArgOwnDescriptor_ _
              cast( uint8, Tko.SYM_FIELD )
             return true
         end select
-        return false
+        return CallReturnsByref_( c, e )
     end select
     return false
 end function
@@ -677,7 +677,7 @@ function UStrResultArgTemp_ _
         if isU = false then return false
         dim as Tko.Symbol ptr bps = c.syms->SymbolAt( c.info->RefOf( an ) )
         if bps = nullptr then return false
-        if bps->kind <> cast( uint8, Tko.SYM_PROC ) then return false
+        if (bps->kind <> cast( uint8, Tko.SYM_PROC )) orelse CallReturnsByref_( c, an ) then return false
         rv = LowerExpr( c, an )
     case Tko.N_INTRINSIC
         if isU = false then return false

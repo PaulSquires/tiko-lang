@@ -1234,7 +1234,7 @@ function LowerLen _
         '' A STRING 'cast' IS StrDescriptorOf_'s: over a 'string * N' or a zstring it is a
         '' temporary (fbc #524), and LowerAddr would hand back the buffer.
         if StrIdentityConvOperand_( c, Unparen_( c, a ) ) <> Tko.NODE_NONE then
-        elseif LowerBareProcCall_( c, Unparen_( c, a ), MT_PTR, sa ) = false then
+        elseif NamesByrefZ_( c, a ) orelse (LowerBareProcCall_( c, Unparen_( c, a ), MT_PTR, sa ) = false) then
             sa = LowerAddr( c, a )
         end if
         if sa.kind = cast( uint8, MV_NONE ) then

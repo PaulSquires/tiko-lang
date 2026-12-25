@@ -1,0 +1,24 @@
+'' A PROPERTY RETURNING 'byref' TEXT ANSWERS THE OBJECT'S OWN TEXT, read, written, indexed, swapped, passed
+'' on and pointed at. tiko crashed or wrote to a copy. fbc 1.10.1 and 1.20 print the same.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/byref-text-getter.bas -o tests/codegen/byreftextgetter.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/byreftextgetter.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: abc xyz wide abc xyz
+'' EXPECT-RUN-OUT:  3 3 4 3
+'' EXPECT-RUN-OUT: abyzWIDEabcxyz
+'' EXPECT-RUN-OUT: ABc xYz wiDe
+'' EXPECT-RUN-OUT: 99120119
+'' EXPECT-RUN-OUT: ABcde
+'' EXPECT-RUN-OUT: ABcde++
+'' EXPECT-RUN-OUT: z:xYz
+'' EXPECT-RUN-OUT: z:xYz
+'' EXPECT-RUN-OUT: two ABcde++
+'' EXPECT-RUN-OUT: -1-1
+'' EXPECT-RUN-OUT: written 7
+'' EXPECT-RUN-OUT: in written  3 wiDe
+'' EXPECT-RUN-OUT: Iritten
+'' EXPECT-RUN-OUT: Iritten Written
+'' EXPECT-RUN-OUT: end
