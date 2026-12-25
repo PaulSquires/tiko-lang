@@ -126,8 +126,27 @@ function IniFile.Remove( byref section as const ustring, byref key as const ustr
     return TRUE
 end function
 
+'' INI HAS NO WAY TO WRITE A LINE BREAK, and one written as it is starts a line of its own: a value
+'' somebody typed could then add a key or a section.  SaveIni refuses it, and ToText, which cannot
+'' fail, writes a space for each CR and LF.
+function IniHasBreak_( byref s as const ustring ) as boolean
+    for i as long = 0 to len( s ) - 1
+        if( ( s[i] = 10 ) orelse ( s[i] = 13 ) ) then return TRUE
+    next
+    return FALSE
+end function
+
+function IniOneLine_( byref s as const ustring ) as ustring
+    if( IniHasBreak_( s ) = FALSE ) then return s
+    dim as ustring o = s
+    for i as long = 0 to len( o ) - 1
+        if( ( o[i] = 10 ) orelse ( o[i] = 13 ) ) then o[i] = 32
+    next
+    return o
+end function
+
 '' A value that would not read back as itself goes in quotes: edge whitespace, or a value
-'' that is itself quoted.  A line break cannot be written at all and is kept as it is.
+'' that is itself quoted.
 function IniValueText_( byref v as const ustring ) as ustring
     dim as long n = len( v )
     if( n = 0 ) then return ""
@@ -213,10 +232,10 @@ function IniFile.ToText( ) as ustring
         dim as boolean header = ( len( this.hSecs[i].name_ ) > 0 ) orelse ( i > 0 )
         if( header ) then
             if( len( o ) > 0 ) then o &= wchr( 10 )
-            o &= "[" & this.hSecs[i].name_ & "]" & wchr( 10 )
+            o &= "[" & IniOneLine_( this.hSecs[i].name_ ) & "]" & wchr( 10 )
         end if
         for k as long = 0 to this.hSecs[i].keys.Count( ) - 1
-            o &= IniKeyText_( this.hSecs[i].keys[k] ) & " = " & IniValueText_( this.hSecs[i].vals[k] ) & wchr( 10 )
+            o &= IniKeyText_( IniOneLine_( this.hSecs[i].keys[k] ) ) & " = " & IniValueText_( IniOneLine_( this.hSecs[i].vals[k] ) ) & wchr( 10 )
         next
     next
     return o
@@ -321,6 +340,24 @@ public function LoadIni( byref path as const ustring, byval opts as IniOptions =
     return ParseIni( r.Value( ), opts )
 end function
 
-public function SaveIni( byref ini as IniFile, byref path as const ustring ) as fs.FsResultBool
-    return fs.WriteAllText( path, ini.ToText( ) )
+public type ConfigResultBool as Result( of boolean, ConfigError )
+
+private function IniCannotWrite_( byref what as const ustring ) as ConfigResultBool
+    return Fail( of boolean, ConfigError )( ConfigError( CFG_NOT_REPRESENTABLE, 0, 0, "a line break in " & what ) )
+end function
+
+'' CFG_NOT_REPRESENTABLE, with nothing written, when a section, key or value holds a CR or LF.
+public function SaveIni( byref ini as IniFile, byref path as const ustring ) as ConfigResultBool
+    for i as long = 0 to ini.hSecs.Count( ) - 1
+        dim as ustring sec = ini.hSecs[i].name_
+        if( IniHasBreak_( sec ) ) then return IniCannotWrite_( "a section name" )
+        for k as long = 0 to ini.hSecs[i].keys.Count( ) - 1
+            dim as ustring ky = ini.hSecs[i].keys[k]
+            if( IniHasBreak_( ky ) ) then return IniCannotWrite_( "a key of [" & sec & "]" )
+            if( IniHasBreak_( ini.hSecs[i].vals[k] ) ) then return IniCannotWrite_( "the value of '" & ky & "' in [" & sec & "]" )
+        next
+    next
+    dim as fs.FsResultBool w = fs.WriteAllText( path, ini.ToText( ) )
+    if( w.IsOk( ) = FALSE ) then return Fail( of boolean, ConfigError )( CfgIoError_( w.Failure( ) ) )
+    return Ok( of boolean, ConfigError )( TRUE )
 end function

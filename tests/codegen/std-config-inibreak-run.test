@@ -1,0 +1,14 @@
+'' RUN: std/config's SaveIni refuses a line break in a section, key or value, with the file left
+'' as it was. It wrote it as it is, and the rest of the value read back as lines of their own.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-config-inibreak.tiko -o tests/codegen/stdconfiginibreak.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdconfiginibreak.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: plain: saved sections 1 s.k=new text 1 1
+'' EXPECT-RUN-OUT: value LF: refused sections 1 s.k=old text 1 1
+'' EXPECT-RUN-OUT: value CR: refused sections 1 s.k=old text 1 1
+'' EXPECT-RUN-OUT: key: refused sections 1 s.k=old text 1 2
+'' EXPECT-RUN-OUT: section: refused sections 1 s.k=old text 2 1
+'' EXPECT-RUN-OUT: no folder: -1
