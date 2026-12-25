@@ -86,4 +86,15 @@ function UserMathOpType_ _
     return c.syms->SymbolAt( op )->type_
 end function
 
+'' '@abs( v )' over the user's 'operator abs' is the address of what the call answers, not the
+'' operator's own.
+function OperatorCall_( byref c as Ctx, byval n as Tko.NodeId, byval s as Tko.Symbol ptr ) as boolean
+    select case c.ast->Kind( n )
+    case Tko.N_CALL, Tko.N_DEREF, Tko.N_UNARY, Tko.N_BINARY
+    case else : return false
+    end select
+    if (s = nullptr) orelse (s->payload = 0) then return false
+    return (c.ast->StmtOf( cast( Tko.NodeId, s->payload ) )->op = cast( uint16, Tko.KW_OPERATOR ))
+end function
+
 end namespace

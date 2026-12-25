@@ -127,14 +127,20 @@ end function
 '' 'cast( integer, u ) = 78' and 'cint( u ) = 78' over 'operator cast( ) byref as integer' -- THE CAST'S RESULT IS
 '' AN LVALUE, the reference the operator returns (manual casting/opcast2). The overload whose
 '' result is the written type and BYREF (its N_PROC's NF_BYREF); false for anything else.
-private function ByrefCastLvalue_ _
+function ByrefCastLvalue_ _
     ( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    if c.ast->Kind( id ) <> Tko.N_CALL then return false
     dim as Tko.NodeId tg = c.ast->ListOf( id )->target
     if (tg = Tko.NODE_NONE) orelse (c.ast->Kind( tg ) <> Tko.N_IDENT) then return false
     dim as Tko.NodeId op = Tko.Check.ConvOperand( *c.ast, LowerSpelling_( c.ix, *c.names, c.ast->IdentOf( tg )->name ), id )
     if op = Tko.NODE_NONE then return false
+    return ByrefCastTo_( c, op, c.types->Unqualify( c.info->TypeOf_( id ) ), outv )
+end function
+
+'' ...and what OP, a structure, answers where a WANT is taken by reference: 'br( v )'.
+function ByrefCastTo_( byref c as Ctx, byval op as Tko.NodeId, byval want as Tko.TypeId, byref outv as MirValue ) as boolean
     dim as Tko.TypeId ut = c.types->Unqualify( c.info->TypeOf_( op ) )
-    dim as Tko.TypeId want = c.types->Unqualify( c.info->TypeOf_( id ) )
+    if c.types->Kind( ut ) = Tko.TK_REFERENCE then ut = c.types->Unqualify( c.types->Inner( ut ) )
     if (c.types->Kind( ut ) <> Tko.TK_UDT) orelse (want = Tko.TYPE_NONE) then return false
     dim as Tko.SymbolId cur = UdtMemberNamed_( c, ut, "cast" )
     dim as int32 guard = 0
@@ -291,7 +297,7 @@ function LowerAddrOf_ _
                             '' where the operand's own address read A's bytes as a B2 (overload re-pick
                             '' refactor, Phase 3). Only a base of the operand is its own address.
                             dim as MirValue xta
-                            if UdtCastTempAddr_( c, xop, xtt, xta ) then return xta   '' lowerconv.tiko
+                            if ByrefCastLvalue_( c, id, xta ) orelse UdtCastTempAddr_( c, xop, xtt, xta ) then return xta   '' lowerconv.tiko
                             return LowerAddr( c, xop )
                         end if
                     end if
@@ -1367,12 +1373,11 @@ private function UserOpTempAddr_ _
     if os->kind <> cast( uint8, Tko.SYM_PROC ) then return false
     dim as Tko.TypeId rt = os->type_
     if rt = Tko.TYPE_NONE then return false
-    if c.types->Kind( c.types->Unqualify( rt ) ) <> Tko.TK_UDT then return false
-    '' A BYREF-returning operator hands back a reference, which the arrow and index
-    '' paths below already know how to read; this one is about a VALUE result.
     dim as Tko.NodeId pn = cast( Tko.NodeId, os->payload )
     if pn = Tko.NODE_NONE then return false
-    if (c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0 then return false
+    '' A BYREF-returning operator hands back the address, of whatever type: 'br( u + v )' writes v's field.
+    dim as boolean byrefOp = ((c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0)
+    if (byrefOp = false) andalso (c.types->Kind( c.types->Unqualify( rt ) ) <> Tko.TK_UDT) then return false
 
     dim as MirValue uv
     dim as boolean got = false
@@ -1389,7 +1394,7 @@ private function UserOpTempAddr_ _
     if uv.kind = cast( uint8, MV_NONE ) then return false
 
     '' An SRET result IS the temporary's address already.
-    if UsesSretReturn( c, rt ) then
+    if byrefOp orelse UsesSretReturn( c, rt ) then
         outv = uv
         return true
     end if

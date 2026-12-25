@@ -1,0 +1,148 @@
+'' opfit.tiko -- DOES A TYPE'S OWN 'let', '+=' OR '[ ]' TAKE THIS OPERAND? Its own unit
+'' (build/sources.txt); asked by proccheck.tiko, latesweeps2.tiko and opstore.tiko.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+#include once "symbols/checkslice.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' DOES A MEMBER OPERATOR TAKE THIS OPERAND? (OperatorTakesArg_, declared in semcalls.ti.)
+''
+'' A type's 'operator []', 'operator let' and self-assignment operators ('+=' and the rest)
+'' each take one argument. Into a CONST UDT parameter fbc tries the STANDARD conversions
+'' alone -- the parameter type's constructors are not tried. Measured on fbc 1.10.1, with 'H'
+'' constructible from 'byref as string' and from 'byval as long', and W declaring 'let', '+='
+'' and '[]' over 'byref as const H' (and 'byval as const H' alike):
+''
+''     ww = 3, ww = "abc"          error 181    (TKO0738)
+''     ww += 4, ww += "abcd"       error 20     (TKO0820)
+''     ww[5], ww["ab"]             error 28     (TKO0700) -- no '[]' fits, so it is pointer indexing
+''     s( 5 ), s( "abc" )          accepted     -- a plain 'sub s( byref as const H )' converts
+''
+'' Over a NON-const H every one of those is accepted through H's constructor (and so is
+'' codegen/selfop-userconv.bas), so such a candidate answers 'cannot say' where
+'' one of them takes it; if none does, 't = s', 't += p' and 't[n]' are the same errors (2026-12-25).
+''
+'' tiko judged only whether the type DECLARED the operator, then called it with the operand
+'' as it was: 'ww["abc"]' handed the literal to a 'byref as const H' and read garbage, and
+'' 'ww += 4' stopped lowering with TKO0994.
+''
+'' A FIXED 'zstring * 8' IS TEXT, and a UDT operand converts by its base, by a cast to the parameter's
+'' own type or by that type's constructor; one with a cast, into a number or text, is not judged here.
+''
+'' 1 when some overload takes the operand, 0 when none does, -1 when this cannot say --
+'' no such operator, an operand of another kind, or a candidate it cannot cost. A GENERIC overload is no candidate:
+'' a use it takes is a call by now (genericop.tiko).
+private function StringValueOf_( byref c as Ctx, byval e as TypeId ) as TypeId   '' a 'string * 8' is priced as a string
+    select case c.types->BuiltinOf( e )
+    case TY_FIXSTR : return c.types->Builtin( TY_STRING )
+    case TY_FIXUSTR : return c.types->Builtin( TY_USTRING )
+    end select
+    return e
+end function
+
+private function UdtCastsTo_( byref c as Ctx, byval src as TypeId, byval dst as TypeId ) as boolean
+    dim as SymbolId cur = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, src, "cast" )
+    dim as int32 guard = 0
+    while (cur <> SYMBOL_NONE) andalso (guard < 4096)
+        guard += 1
+        dim as Symbol ptr cs = c.syms->SymbolAt( cur )
+        if cs = nullptr then return false
+        if ValueType_( c, cs->type_ ) = dst then return true
+        cur = cs->nextOverload
+    wend
+    return false
+end function
+
+function OperatorTakesArg_ _
+    ( byref c as Ctx, byval udt as TypeId, byref nm as string, byval at as TypeId ) as int32
+
+    if (udt = TYPE_NONE) orelse (at = TYPE_NONE) then return -1
+    dim as SymbolId cur = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, udt, nm )
+    if cur = SYMBOL_NONE then return -1
+    cur = Tko.Check.SkipGenericProcs( *c.ast, *c.syms, cur )
+    if cur = SYMBOL_NONE then return 0
+    dim as TypeId au = c.types->Unqualify( at )
+    if c.types->Kind( au ) = TK_REFERENCE then au = c.types->Unqualify( c.types->Inner( au ) )
+    dim as TypeId fe = Tko.Check.FixedStringElem( au, *c.types )
+    if fe <> TYPE_NONE then at = StringValueOf_( c, fe ) : au = at
+    dim as boolean hasCast = false
+    select case c.types->Kind( au )
+    case TK_BUILTIN
+        if c.types->BuiltinOf( au ) = TY_ANY then return -1
+    case TK_UDT
+        if TcTuple_( c, au ) orelse ExtendsText_( c, au ) orelse c.types->IsInterface( au ) then return -1
+        hasCast = (StructorOf_( c, au, "cast" ) <> nullptr)
+    case TK_POINTER, TK_ENUM
+    case else
+        return -1
+    end select
+    dim as int32 guard = 0
+    while (cur <> SYMBOL_NONE) andalso (guard < 4096)
+        guard += 1
+        dim as Symbol ptr s = c.syms->SymbolAt( cur )
+        if s = nullptr then return -1
+        if s->kind <> cast( uint8, SYM_PROC ) then return -1
+        dim as NodeId pn = cast( NodeId, s->payload )
+        if (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return -1
+        dim as StmtPayload ptr pp = c.ast->StmtOf( pn )
+        dim as NodeId prm = NODE_NONE
+        dim as int32 np = 0
+        for i as int32 = 0 to pp->count - 1
+            dim as NodeId q = c.ast->ChildAt( pp->first, i )
+            if c.ast->Kind( q ) <> N_PARAM then continue for
+            np += 1
+            prm = q
+        next
+        if np <> 1 then return -1
+        dim as StmtPayload ptr sp = c.ast->StmtOf( prm )
+        if sp->op = cast( uint16, TK_ELLIPSIS ) then return -1
+        if (c.ast->Flags( prm ) and (NF_ARRAY or NF_VARIADIC)) <> 0 then return -1
+        if sp->a = NODE_NONE then return -1
+        dim as TypeId pt = c.info->TypeOf_( sp->a )
+        if pt = TYPE_NONE then return -1
+        if Tko.Check.SetConvCost( at, pt, *c.types ) < Tko.Check.CONV_NONE then return 1
+        dim as TypeId pu = c.types->Unqualify( pt )
+        if c.types->Kind( pu ) = TK_REFERENCE then pt = c.types->Inner( pu ) : pu = c.types->Unqualify( pt )
+        if c.types->Kind( pu ) = TK_UDT then
+            if TcTuple_( c, pu ) then return -1
+            if (c.types->IsConst( pt ) = false) andalso UdtArgBuilds_( c, pu, au ) then return -1
+            if hasCast andalso UdtCastsTo_( c, au, pu ) then return -1
+        elseif hasCast then
+            return -1
+        end if
+        cur = Tko.Check.SkipGenericProcs( *c.ast, *c.syms, s->nextOverload )
+    wend
+    return 0
+end function
+
+'' 't = z' OF A FIXED TEXT, AN ENUM OR A STRUCTURE no 'let' of T's takes: fbc's 181 (1.10.1 and 1.20,
+'' 2026-12-25). JudgeConversion_ (latesweeps2.tiko) judged a number, a pointer and a string alone, and the
+'' 'let' was run over the characters as if they were its parameter.
+sub JudgeLetSource_( byref c as Ctx, byval at as NodeId, byval lu as TypeId, byval ru as TypeId, byval byAssign as boolean )
+    if (byAssign = false) orelse (c.types->Kind( lu ) <> TK_UDT) then return
+    if (c.types->Kind( ru ) <> TK_ENUM) andalso (Tko.Check.FixedStringElem( ru, *c.types ) = TYPE_NONE) then return
+    if OperatorTakesArg_( c, lu, "let", ru ) = 0 then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
+end sub
+
+'' 'abs( k )' OF A NUMBER BESIDE THE PROGRAM'S 'operator abs( byref v as Vec )' IS THE BUILTIN: the name is
+'' bound to the operator, whose parameter k was judged against (TKO0699 for a const k; fbc takes it).
+function BuiltinBesideOp_( byref c as Ctx, byval decl as NodeId, byval first as int32, byval count as int32 ) as boolean
+    if decl = NODE_NONE then return false
+    if c.ast->StmtOf( decl )->op <> cast( uint16, KW_OPERATOR ) then return false
+    for i as int32 = 0 to count - 1
+        dim as TypeId at = ValueType_( c, c.info->TypeOf_( c.ast->ChildAt( first, i ) ) )
+        if at = TYPE_NONE then return false
+        if c.types->Kind( at ) = TK_UDT then return false
+    next
+    return true
+end function
+
+end namespace

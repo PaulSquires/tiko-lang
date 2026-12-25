@@ -239,7 +239,7 @@ sub JudgeConversion_ _
     dim as TypeKind ok = c.types->Kind( other )
     '' A UDT INTO 'string', 'ustring' OR 'wstring * N' takes fbc's pick (strcastcheck.tiko).
     if rUdt andalso JudgeStrCast_( c, at, udt, other, byAssign ) then return
-    if (ok <> TK_BUILTIN) andalso (ok <> TK_POINTER) then return
+    if (ok <> TK_BUILTIN) andalso (ok <> TK_POINTER) then JudgeLetSource_( c, at, lu, ru, byAssign ) : return
     '' A UDT INTO A POINTER, WHEN IT HAS POINTER CASTS, takes one that reaches it -- see
     '' PtrCastFit (structpick.tiko), which is the rule lowering's PtrCastPick follows.
     if rUdt andalso (ok = TK_POINTER) then

@@ -555,7 +555,7 @@ end sub
 '' fbc-modern, a Circle (extends Shape) passed to 'byref as const Holder' over 'constructor(
 '' byref as const Shape )' runs that constructor; tiko compared Holder and Circle as pointers
 '' and refused it (TKO0698). A tie still counts: TKO0660 reports it (DecideCtorConvArgs_).
-private function UdtArgBuilds_ ( byref c as Ctx, byval pu as TypeId, byval au as TypeId ) as boolean
+function UdtArgBuilds_ ( byref c as Ctx, byval pu as TypeId, byval au as TypeId ) as boolean
     dim as SymbolId head = Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, pu, "__ctor" )
     if head = SYMBOL_NONE then return false
     dim as containers.Array( of uint32 ) one
@@ -580,8 +580,7 @@ private function UdtArgBad_ ( byref c as Ctx, byval pt as TypeId, byval at as Ty
     if TcTuple_( c, pu ) orelse TcTuple_( c, au ) then return false
     if DerivesFrom_( c, au, pu ) then return false
     if StructorOf_( c, au, "cast" ) <> nullptr then return false
-    if StructorOf_( c, pu, "__ctor" ) <> nullptr then return false
-    if StructorOf_( c, pu, "let" ) <> nullptr then return false
+    if StructorOf_( c, pu, "__ctor" ) <> nullptr then return false   '' ...a 'let' builds no argument: fbc's 58
     return true
 end function
 sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
@@ -637,6 +636,14 @@ sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
     dim as NodeId decl = cast( NodeId, callee->payload )
     if decl = NODE_NONE then return
     if c.ast->Kind( decl ) <> N_PROC then return
+    '' 'abs( k )' BESIDE THE PROGRAM'S 'operator abs' IS THE BUILTIN where nothing is bound to the call.
+    if BuiltinBesideOp_( c, decl, lp->first, lp->count ) then return
+    '' THE TARGET OF 't.r( 3 ) = "ab"' CALLS THE SETTER (propaccess.tiko): the index is its, not the
+    '' getter's this call was bound to -- 'r( byref k as zstring )' does not take 3, and nobody asked it.
+    if (c.ast->StmtOf( decl )->op = cast( uint16, KW_PROPERTY )) andalso (cast( int32, lp->target ) < c.chosenFor.Count) then
+        dim as Symbol ptr setS = c.syms->SymbolAt( cast( SymbolId, c.chosenFor[cast( int32, lp->target )] ) )
+        if (setS <> nullptr) andalso (setS->kind = cast( uint8, SYM_PROC )) andalso (setS->payload <> 0) then decl = cast( NodeId, setS->payload )
+    end if
     dim as StmtPayload ptr pp = _
         c.ast->StmtOf( decl )
     dim as int32 ai = 0
@@ -768,7 +775,9 @@ sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
         select case c.ast->Kind( plc )
         case N_IDENT, N_MEMBER, N_INDEX, N_DEREF, N_CALL : lvalueArg = true
         end select
-        if (byvalWritten = false) andalso lvalueArg then
+        '' ...AND ONLY WHERE THE PARAMETER IS A REFERENCE: with no BYVAL written, 'n as long' and 'e as E'
+        '' take the value, and only a UDT or text is BYREF (resolvetype.tiko marks it NF_BYREF).
+        if ((c.ast->Flags( prm ) and NF_BYREF) <> 0) andalso lvalueArg then
             '' ...A MEMBER OF A CONST OBJECT TOO, 'F( t.a )' over 'byref t as const T': fbc's 181
             '' (fbc-modern 1.20, 2026-10-25); tiko compiled it and wrote through (TS-001's gap).
             '' ...and an element, an enum, a BYREF AS CONST result, a const method's own fields.

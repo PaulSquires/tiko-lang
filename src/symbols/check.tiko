@@ -1419,7 +1419,7 @@ private function TypeOfUncached_ _
         '' '@x.f' over a BYREF PROPERTY GETTER is its answer's address, 'integer ptr' (checkbase.tiko).
         '' ...BUT '@a[ i ]' IS THE ELEMENT'S: an N_INDEX's symbol is its UDT's 'operator []', and typing it as
         '' that procedure's pointer refused a 'ubyte ptr' overload (TKO0632/TKO0994) and '*(@a[ 0 ])' (TKO0634).
-        if (psym <> nullptr) andalso (psym->kind = cast( uint8, Tko.SYM_PROC )) andalso (c.ast->Kind( ap->operand ) <> Tko.N_INDEX) then
+        if (psym <> nullptr) andalso (psym->kind = cast( uint8, Tko.SYM_PROC )) andalso (c.ast->Kind( ap->operand ) <> Tko.N_INDEX) andalso (OperatorCall_( c, ap->operand, psym ) = false) then
             if ByrefPropOperand_( c, ap->operand, psym ) = false then t = ProcTypeOfSymbol_( c, psid )
         elseif psym = nullptr then
             t = RuntimeProcType_( c, ap->operand )   '' '@deallocate': bareruntime.tiko

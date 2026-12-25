@@ -524,6 +524,11 @@ declare function EmitRtl _
     declare sub Terminate _
         ( byref c as Ctx, byval k as MirTermKind, byval t1 as int32, _
           byval t2 as int32, byref cond as MirValue )
+    declare function UserOpValue_ _
+        ( byref c as Ctx, byval op as Tko.SymbolId, byval mt as MirType, byref r as MirValue ) as MirValue   '' lowerop.tiko
+    declare function ByrefCastLvalue_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean   '' lowerarr.tiko
+    declare function ByrefCastTo_( byref c as Ctx, byval op as Tko.NodeId, byval want as Tko.TypeId, byref outv as MirValue ) as boolean
+    declare function OpResultByref_( byref c as Ctx, byval e as Tko.NodeId ) as boolean   '' lowerop.tiko
     declare function IsUnsignedType _
         ( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     declare function LowerExprLoad _

@@ -744,7 +744,7 @@ function LowerExprIn_ _
 
         '' A user-defined unary operator is a call, as the binary one is.
         dim as MirValue uuv
-        if LowerUserUnaryOp_( c, id, up, mt, uuv ) then return uuv
+        if LowerUserUnaryOp_( c, id, up, mt, uuv ) then return UserOpValue_( c, c.info->RefOf( id ), mt, uuv )
 
         '' A UDT THAT ONLY CASTS TO A NUMBER IS THAT NUMBER HERE -- '-v' is a call to
         '' 'operator cast( ) as integer' and a negation of its result, measured. The
@@ -833,7 +833,7 @@ function LowerExprIn_ _
         '' A USER-DEFINED OPERATOR IS A CALL. Without it 'x - y' over two UDTs
         '' subtracted the raw aggregates as integers -- emitted, verified, wrong.
         dim as MirValue uov
-        if LowerUserBinaryOp_( c, id, bp, mt, uov ) then return uov
+        if LowerUserBinaryOp_( c, id, bp, mt, uov ) then return UserOpValue_( c, c.info->RefOf( id ), mt, uov )
 
         '' FLOAT CONSTANTS ARE REGROUPED AS fbc REGROUPS THEM -- lowerreassoc.tiko.
         dim as MirValue fcv

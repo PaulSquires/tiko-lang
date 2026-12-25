@@ -113,7 +113,9 @@ function LowerMathCall_ _
         if uop <> Tko.SYMBOL_NONE then
             dim as MirType urt = LowerType( c.info->TypeOf_( id ), *c.types )
             if urt = MT_VOID then urt = MT_F64
-            return LowerUserUnaryOpSym_( c, uop, a0, urt, outv )
+            if LowerUserUnaryOpSym_( c, uop, a0, urt, outv ) = false then return false
+            outv = UserOpValue_( c, uop, urt, outv )
+            return true
         end if
         '' ONLY FOR THE MATHS FAMILY: every call reaches this function, and converting first
         '' emitted the cast twice for 'wants( q )' over a user function -- once here, once

@@ -73,4 +73,34 @@ function IsUnsignedType _
     return false
 end function
 
+'' WHAT A USER OPERATOR HANDED BACK, AS A VALUE. One returning BYREF answers an address, and 'print -v',
+'' 'fix( v )' and 'u + v' printed it: fbc reads through it, whatever the operator (1.10.1 and 1.20,
+'' 2026-12-25). A UDT asked for as an address stays one, and so does a string, whose value is its
+'' descriptor's address -- as for a call (lowercall.tiko).
+function UserOpValue_ _
+    ( byref c as Ctx, byval op as Tko.SymbolId, byval mt as MirType, byref r as MirValue ) as MirValue
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( op )
+    if (s = nullptr) orelse (s->payload = 0) orelse (s->type_ = Tko.TYPE_NONE) then return r
+    if (r.kind = cast( uint8, MV_NONE )) orelse (mt = MT_VOID) then return r
+    if (c.ast->Flags( cast( Tko.NodeId, s->payload ) ) and Tko.NF_BYREF) = 0 then return r
+    dim as Tko.TypeId t = c.types->Unqualify( s->type_ )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if IsStringType( c, t ) then return r
+    dim as MirType vt = LowerType( t, *c.types )
+    if vt = MT_AGG then
+        if (mt <> MT_AGG) orelse (c.types->Kind( t ) <> Tko.TK_UDT) then return r
+        return LowerExprLoad( c, r, MT_AGG, SizeOfType( c, t ) )
+    end if
+    return LowerExprLoad( c, r, vt )
+end function
+
+'' Is this expression the answer of a user operator returning BYREF -- storage, as '*p' is?
+function OpResultByref_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( e ) )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC )) orelse (s->payload = 0) then return false
+    dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+    return (c.ast->Kind( pn ) = Tko.N_PROC) andalso (c.ast->StmtOf( pn )->op = cast( uint16, Tko.KW_OPERATOR )) andalso _
+           ((c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0)
+end function
+
 end namespace
