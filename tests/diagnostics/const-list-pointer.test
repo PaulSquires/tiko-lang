@@ -1,0 +1,16 @@
+'' TKO0747, fbc's 181: a pointer to const as a value of a list -- an array's, a type's, 'type<T>( )' -- whose
+'' slot is a plain pointer, and as an arm of IIF, whose result points at const whichever arm does. tiko took
+'' the list, and refused every IIF over the pair (TKO0655), also the ones fbc takes. Lines identical to fbc's.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/const-list-pointer.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: const-list-pointer.bas(17,1): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(18,1): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(19,17): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(8,28): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(9,32): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(10,28): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(11,16): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(12,24): error TKO0747
+'' EXPECT-OUT: const-list-pointer.bas(13,24): error TKO0747
+'' EXPECT-MAX-DIAG: 9

@@ -662,10 +662,10 @@ public function CountResults( byref rep as const DiagReport, byval haveReport as
     dim as ResultCounts c
     if haveReport then
         for i as long = 0 to rep.Records.Count( ) - 1
-            select case rep.Records[i].Kind
+            select case rep.Records.Item( i ).Kind
             case DiagKind.Error
                 c.Errors += 1
-                if ( rep.Records[i].Line > 0 ) andalso ( c.FirstError = -1 ) then c.FirstError = i
+                if ( rep.Records.Item( i ).Line > 0 ) andalso ( c.FirstError = -1 ) then c.FirstError = i
             case DiagKind.Warning
                 c.Warnings += 1
             case else

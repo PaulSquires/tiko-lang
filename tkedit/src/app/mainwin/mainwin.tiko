@@ -400,9 +400,9 @@ end function
 private function LaunchProgram( byref argv as const Array( of ustring ), byref workDir as const ustring, _
                                 byref env as const Array( of ustring ) ) as boolean
     if argv.Count( ) = 0 then return false
-    dim as process.Command c = process.Command( argv[0] )
+    dim as process.Command c = process.Command( argv.Item( 0 ) )
     for i as long = 1 to argv.Count( ) - 1
-        c.Arg( argv[i] )
+        c.Arg( argv.Item( i ) )
     next
     if len( workDir ) then c.Cwd( workDir )
     for each e as ustring in env

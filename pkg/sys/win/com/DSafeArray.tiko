@@ -47,12 +47,12 @@ PUBLIC TYPE DSafeArray
    DECLARE CONSTRUCTOR (BYREF strType AS STRING, BYVAL cDims AS UINT, BYVAL prgsabounds AS SAFEARRAYBOUND PTR)
    DECLARE CONSTRUCTOR (BYREF strType AS STRING, BYVAL cElements AS ULONG = 0, BYVAL lLBound AS LONG = 0)
    DECLARE CONSTRUCTOR (BYREF strType AS STRING, BYVAL cElements1 AS ULONG, BYVAL lLBound1 AS LONG, BYVAL cElements2 AS ULONG, BYVAL lLBound2 AS LONG)
-   DECLARE CONSTRUCTOR (BYREF dsa AS DSafeArray)
+   DECLARE CONSTRUCTOR (BYREF dsa AS CONST DSafeArray)
    DECLARE CONSTRUCTOR (BYVAL psa AS SAFEARRAY PTR)
    DECLARE CONSTRUCTOR (BYVAL psa AS SAFEARRAY PTR, BYVAL fAttach AS BOOLEAN)
    DECLARE CONSTRUCTOR (BYVAL pvar AS VARIANT PTR)
    DECLARE DESTRUCTOR
-   DECLARE OPERATOR Let (BYREF dsa AS DSafeArray)
+   DECLARE OPERATOR Let (BYREF dsa AS CONST DSafeArray)
    DECLARE OPERATOR Let (BYVAL psa AS SAFEARRAY PTR)
    DECLARE OPERATOR Let (BYVAL pvar AS VARIANT PTR)
    DECLARE FUNCTION GetPtr () AS SAFEARRAY PTR
@@ -301,7 +301,7 @@ END CONSTRUCTOR
 ' ========================================================================================
 ' Creates a safe array from another DSafeArray.
 ' ========================================================================================
-CONSTRUCTOR DSafeArray (BYREF dsa AS DSafeArray)
+CONSTRUCTOR DSafeArray (BYREF dsa AS CONST DSafeArray)
    ' // Copying an empty DSafeArray (e.g. a failed temporary) carries its result over
    IF dsa.m_psa THEN m_Result = this.CopyFrom(dsa.m_psa) ELSE m_Result = dsa.m_Result
 END CONSTRUCTOR
@@ -348,7 +348,7 @@ END DESTRUCTOR
 ' ========================================================================================
 ' Assigns a DSafeArray.
 ' ========================================================================================
-OPERATOR DSafeArray.Let (BYREF dsa AS DSafeArray)
+OPERATOR DSafeArray.Let (BYREF dsa AS CONST DSafeArray)
    ' // Assigning an empty DSafeArray empties this one (CopyFrom(NULL) would keep the old
    ' // array and fail); its result is carried over, as in the copy constructor
    IF dsa.m_psa THEN
@@ -393,7 +393,7 @@ END FUNCTION
 ' ========================================================================================
 ' Returns a pointer to the safe array descriptor.
 ' ========================================================================================
-PUBLIC OPERATOR * (BYREF dsa AS DSafeArray) AS SAFEARRAY PTR
+PUBLIC OPERATOR * (BYREF dsa AS CONST DSafeArray) AS SAFEARRAY PTR
    OPERATOR = dsa.m_psa
 END OPERATOR
 ' ========================================================================================

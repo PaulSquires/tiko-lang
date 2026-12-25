@@ -672,7 +672,7 @@ Microsoft Learn: [IDispatch::GetIDsOfNames](https://learn.microsoft.com/en-us/wi
 ### Operator * (dispatch pointer)
 
 ```freebasic
-operator *( byref cdi as CDispInvoke ) as IDispatch ptr
+operator *( byref cdi as const CDispInvoke ) as IDispatch ptr
 ```
 
 Returns `m_pDisp`, like [DispPtr](#dispptr). The reference stays with the `CDispInvoke`.

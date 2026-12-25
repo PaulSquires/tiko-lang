@@ -115,9 +115,9 @@ public type OrderedMap( of TK, TV )
 
     public:
     declare constructor( )
-    declare constructor( byref rhs as OrderedMap( of TK, TV ) )
+    declare constructor( byref rhs as const OrderedMap( of TK, TV ) )
     declare destructor( )
-    declare operator let( byref rhs as OrderedMap( of TK, TV ) )
+    declare operator let( byref rhs as const OrderedMap( of TK, TV ) )
 
     declare function Count( ) as long
     declare function IsEmpty( ) as boolean
@@ -151,7 +151,7 @@ public type OrderedMap( of TK, TV )
     declare sub RemoveNode( byval z as RBMapNode( of TK, TV ) ptr )
     declare sub FreeSubtree( byval n as RBMapNode( of TK, TV ) ptr )
     declare function CloneSubtree( byval n as RBMapNode( of TK, TV ) ptr, byval par as RBMapNode( of TK, TV ) ptr ) as RBMapNode( of TK, TV ) ptr
-    declare sub CopyFrom( byref rhs as OrderedMap( of TK, TV ) )
+    declare sub CopyFrom( byref rhs as const OrderedMap( of TK, TV ) )
     declare function BlackHeight( ) as long
 end type
 
@@ -160,7 +160,7 @@ constructor OrderedMap( of TK, TV )( )
     this.num = 0
 end constructor
 
-constructor OrderedMap( of TK, TV )( byref rhs as OrderedMap( of TK, TV ) )
+constructor OrderedMap( of TK, TV )( byref rhs as const OrderedMap( of TK, TV ) )
     this.root = nullptr
     this.num = 0
     this.CopyFrom( rhs )
@@ -172,7 +172,7 @@ destructor OrderedMap( of TK, TV )( )
     this.num = 0
 end destructor
 
-operator OrderedMap( of TK, TV ).let( byref rhs as OrderedMap( of TK, TV ) )
+operator OrderedMap( of TK, TV ).let( byref rhs as const OrderedMap( of TK, TV ) )
     '' Self-assignment would otherwise free the tree and then walk it.
     if( @rhs = @this ) then
         exit operator
@@ -189,7 +189,7 @@ end operator
 '' would rebuild a DIFFERENT tree -- inserting an already-sorted sequence gives
 '' a legal red-black tree, but not the same one, and the copy would then not be
 '' structurally identical to what it copied.
-sub OrderedMap( of TK, TV ).CopyFrom( byref rhs as OrderedMap( of TK, TV ) )
+sub OrderedMap( of TK, TV ).CopyFrom( byref rhs as const OrderedMap( of TK, TV ) )
     this.root = this.CloneSubtree( rhs.root, nullptr )
     this.num = rhs.num
 end sub

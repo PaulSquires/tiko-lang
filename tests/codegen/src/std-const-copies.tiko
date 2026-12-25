@@ -1,0 +1,167 @@
+'' std's copyable types take their source 'as const': copied from a const and from one that is not, as a
+'' local, a static, a shared, a field, an element, an argument, a result and an IIF's, each object they
+'' hold is released once.
+#import "std/memory"
+#import "std/containers"
+#import "std/json"
+#import "std/config"
+#import "std/async"
+#import "std/tasks"
+
+dim shared as int32 live
+type Item
+    as int32 v
+    declare constructor( )
+    declare constructor( byval n as int32 )
+    declare constructor( byref r as const Item )
+    declare destructor( )
+end type
+constructor Item( ) : live += 1 : end constructor
+constructor Item( byval n as int32 ) : live += 1 : v = n : end constructor
+constructor Item( byref r as const Item ) : live += 1 : v = r.v : end constructor
+destructor Item( )
+    if v = -99 then print "TWICE"
+    v = -99 : live -= 1
+end destructor
+operator =( byref a as const Item, byref b as const Item ) as boolean : return a.v = b.v : end operator
+operator <( byref a as const Item, byref b as const Item ) as boolean : return a.v < b.v : end operator
+
+'' 'Show_##NM' prints one value of type T_; 'Make_##NM' makes one.
+#macro COPIES( NM, T_ )
+type Holder_##NM
+    as int32 n
+    as T_ x
+end type
+dim shared as T_ shared_##NM
+function Back_##NM( byref r as const T_ ) as T_
+    return r
+end function
+sub Take_##NM( byval x as T_ )
+    print Show_##NM( x );
+end sub
+sub Static_##NM( byref r as const T_, byval drop as boolean )
+    static as T_ s
+    if drop then s = T_( ) else s = r : print Show_##NM( s );
+end sub
+sub From_##NM( byref c as const T_ )
+    dim as T_ r = Make_##NM( )
+    dim as int32 one = 1
+    dim as T_ a = c : a = c : a = a : print Show_##NM( a );
+    shared_##NM = c : print Show_##NM( shared_##NM );
+    Static_##NM( c, false )
+    dim as Holder_##NM h : h.x = c
+    dim as const Holder_##NM ch = h
+    dim as T_ hx = ch.x : print Show_##NM( hx );
+    dim as T_ e( 1 ) = { c, c } : e( 1 ) = c : print Show_##NM( e( 1 ) );
+    Take_##NM( c ) : Take_##NM( Back_##NM( c ) )
+    dim as T_ i = iif( one, c, r ) : i = iif( one, r, c ) : print Show_##NM( i );
+    dim as T_ ptr p = new T_( c ) : print Show_##NM( *p ) : delete p
+end sub
+sub Run_##NM( )
+    dim as int32 was = live
+    scope
+        dim as T_ v = Make_##NM( )
+        From_##NM( v )
+        dim as const T_ c = v
+        From_##NM( c )
+        shared_##NM = T_( ) : Static_##NM( c, true )
+    end scope
+    print #NM; live - was
+end sub
+Run_##NM( )
+#endmacro
+
+function Make_shared( ) as Memory.SharedPtr( of Item )
+    return Memory.SharedPtr( of Item )( new Item( 5 ) )
+end function
+function Show_shared( byref x as Memory.SharedPtr( of Item ) ) as string : return str( x.Get( )->v ) : end function
+COPIES( shared, Memory.SharedPtr( of Item ) )
+
+dim shared as Memory.SharedPtr( of Item ) keep
+keep = Make_shared( )
+function Make_weak( ) as Memory.WeakPtr( of Item )
+    return Memory.WeakPtr( of Item )( keep )
+end function
+function Show_weak( byref x as Memory.WeakPtr( of Item ) ) as string : return iif( x.Expired( ), "e", "w" ) : end function
+COPIES( weak, Memory.WeakPtr( of Item ) )
+
+function Make_list( ) as Containers.LinkedList( of Item )
+    dim as Containers.LinkedList( of Item ) l
+    l.PushBack( Item( 5 ) ) : l.PushBack( Item( 6 ) )
+    return l
+end function
+function Show_list( byref x as Containers.LinkedList( of Item ) ) as string : return str( x.Count( ) ) : end function
+COPIES( list, Containers.LinkedList( of Item ) )
+
+function Make_map( ) as Containers.OrderedMap( of int32, Item )
+    dim as Containers.OrderedMap( of int32, Item ) l
+    l.Put( 1, Item( 5 ) ) : l.Put( 2, Item( 6 ) )
+    return l
+end function
+function Show_map( byref x as Containers.OrderedMap( of int32, Item ) ) as string : return str( x.Count( ) ) : end function
+COPIES( map, Containers.OrderedMap( of int32, Item ) )
+
+function Make_set( ) as Containers.OrderedSet( of Item )
+    dim as Containers.OrderedSet( of Item ) l
+    l.Add( Item( 5 ) ) : l.Add( Item( 6 ) )
+    return l
+end function
+function Show_set( byref x as Containers.OrderedSet( of Item ) ) as string : return str( x.Count( ) ) : end function
+COPIES( set, Containers.OrderedSet( of Item ) )
+
+generator function Two( ) as Item
+    yield Item( 5 )
+    yield Item( 6 )
+end function
+function Make_iter( ) as Containers.GenIter( of Item )
+    var g = Two( )
+    return g.GetIterator( )
+end function
+function Show_iter( byref x as Containers.GenIter( of Item ) ) as string : return iif( x.IsValid( ), "y", "n" ) : end function
+COPIES( iter, Containers.GenIter( of Item ) )
+
+function Make_chan( ) as Tasks.Channel( of Item )
+    dim as Tasks.Channel( of Item ) l = Tasks.Channel( of Item )( 4 )
+    l.Send( Item( 5 ) ) : l.Send( Item( 6 ) )
+    return l
+end function
+function Show_chan( byref x as Tasks.Channel( of Item ) ) as string : return str( x.Count( ) ) : end function
+COPIES( chan, Tasks.Channel( of Item ) )
+
+function Make_ctx( ) as Tasks.Context
+    dim as Tasks.Context x
+    return x
+end function
+function Show_ctx( byref x as Tasks.Context ) as string : return iif( x.IsCancelled( ), "c", "r" ) : end function
+COPIES( ctx, Tasks.Context )
+
+async function Later( ) as Item
+    return Item( 5 )
+end function
+function Make_task( ) as async.Task( of Item )
+    return Later( )
+end function
+function Show_task( byref x as async.Task( of Item ) ) as string : return iif( x.IsCancelled( ), "c", "t" ) : end function
+COPIES( task, async.Task( of Item ) )
+
+async sub Plain( )
+end sub
+function Make_plain( ) as async.Task
+    return Plain( )
+end function
+function Show_plain( byref x as async.Task ) as string : return iif( x.IsCancelled( ), "c", "t" ) : end function
+COPIES( plain, async.Task )
+
+function Make_json( ) as json.JsonValue
+    return json.Parse( "[1,{""a"":""b""}]" ).Value( )
+end function
+function Show_json( byref x as json.JsonValue ) as string : return str( x.ToJson( ) ) : end function
+COPIES( json, json.JsonValue )
+
+function Make_toml( ) as config.TomlValue
+    dim as config.TomlValue t = config.TomlValue.NewTable( )
+    t.SetKey( "a", config.TomlValue.FromString( "text" ) )
+    return t
+end function
+function Show_toml( byref x as config.TomlValue ) as string : return str( x.Count( ) ) : end function
+COPIES( toml, config.TomlValue )

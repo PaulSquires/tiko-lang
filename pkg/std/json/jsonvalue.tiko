@@ -14,7 +14,7 @@ using outcome
 
 const JSON_INDEX_AT = 8
 
-sub JvCopy_( byref d as JsonValue, byref r as JsonValue )
+sub JvCopy_( byref d as JsonValue, byref r as const JsonValue )
     d.hKind = r.hKind
     d.hKey = r.hKey
     d.hStr = r.hStr
@@ -52,7 +52,7 @@ constructor JsonValue( )
     this.hIndex = 0
 end constructor
 
-constructor JsonValue( byref rhs as JsonValue )
+constructor JsonValue( byref rhs as const JsonValue )
     JvCopy_( this, rhs )
 end constructor
 
@@ -60,7 +60,7 @@ destructor JsonValue( )
     JvFree_( this )
 end destructor
 
-operator JsonValue.let( byref rhs as JsonValue )
+operator JsonValue.let( byref rhs as const JsonValue )
     if( @this = @rhs ) then exit operator
     '' rhs may live inside this tree (v = v[0]): copy it out before freeing.  The key is
     '' this value's place in its parent, so it stays.

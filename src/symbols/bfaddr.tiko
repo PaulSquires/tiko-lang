@@ -308,6 +308,34 @@ private sub JudgeOperator_( byref c as Ctx, byval sid as SymbolId, byval lhs as 
     next
 end sub
 
+'' A GLOBAL UNARY OPERATOR's operand, and what a global '->' is applied to: '-k', '*k' and 'k->n' over a
+'' const k and 'byref a as T' ran the operator, which changed k (fbc's 20 and 28). An operand its own cast
+'' turns into the parameter's type gives a temporary.
+private sub JudgeUnary_( byref c as Ctx, byval sid as SymbolId, byval v as NodeId )
+    dim as NodeId decl = CalleeDecl_( c, sid )
+    if (decl = NODE_NONE) orelse (v = NODE_NONE) then return
+    dim as NodeId prm = ProcDeclParam_( c.ast, decl, 0 )
+    if prm = NODE_NONE then return
+    dim as TypeId pt = c.types->Unqualify( ParamType_( c, prm ) ), vt = c.types->Unqualify( ThisValueType_( c, v, c.info->TypeOf_( v ) ) )
+    if c.types->Kind( pt ) = TK_REFERENCE then pt = c.types->Unqualify( c.types->Inner( pt ) )
+    if c.types->Kind( vt ) = TK_REFERENCE then vt = c.types->Unqualify( c.types->Inner( vt ) )
+    if (pt = vt) orelse (c.types->BaseDistance( vt, pt ) > 0) then JudgeOperator_( c, sid, v, v )
+end sub
+
+'' The global 'operator ->' a 'v->f' calls, or SYMBOL_NONE: not where v's own type has the field.
+private function ArrowOf_( byref c as Ctx, byval n as NodeId ) as SymbolId
+    dim as NodeId v = c.ast->BinaryOf( n )->lhs
+    if ((c.ast->Flags( n ) and NF_ARROW) = 0) orelse (v = NODE_NONE) then return SYMBOL_NONE
+    dim as TypeId vt = c.types->Unqualify( c.info->TypeOf_( v ) )
+    if c.types->Kind( vt ) = TK_REFERENCE then vt = c.types->Unqualify( c.types->Inner( vt ) )
+    if c.types->Kind( vt ) <> TK_UDT then return SYMBOL_NONE
+    dim as Symbol ptr f = c.syms->SymbolAt( c.info->RefOf( n ) )
+    if f = nullptr then return SYMBOL_NONE
+    dim as TypeId owner = EnclosingTypeOf_( c, f->parent )
+    if (owner = vt) orelse DerivesFrom_( c, vt, owner ) then return SYMBOL_NONE
+    return Tko.Check.ArrowOperatorFor( *c.types, *c.syms, *c.names, *c.ast, *c.info, vt )
+end function
+
 sub CheckBitfieldAddresses_( byref c as Ctx )
     '' Values a 'let' takes: the constructor recorded for one is not run.
     dim as containers.Map( of uint32, int32 ) letTaken
@@ -352,6 +380,10 @@ sub CheckBitfieldAddresses_( byref c as Ctx )
                 dim as BinaryPayload ptr bp = c.ast->BinaryOf( n )
                 JudgeOperator_( c, c.info->RefOf( n ), bp->lhs, bp->rhs )
             end if
+        case N_UNARY, N_DEREF
+            if c.info->RefOf( n ) <> SYMBOL_NONE then JudgeUnary_( c, c.info->RefOf( n ), c.ast->UnaryOf( n )->operand )
+        case N_MEMBER
+            if ArrowOf_( c, n ) <> SYMBOL_NONE then JudgeUnary_( c, ArrowOf_( c, n ), c.ast->BinaryOf( n )->lhs )
         case N_INDEX
             dim as ListPayload ptr xp = c.ast->ListOf( n )
             JudgeArgs_( c, c.info->RefOf( n ), n, xp->first, xp->count )

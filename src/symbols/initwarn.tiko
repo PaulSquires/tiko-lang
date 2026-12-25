@@ -48,6 +48,12 @@ sub SlotWarn_ ( byref c as Ctx, byval v as NodeId, byval t as TypeId, byval judg
     t = c.types->Unqualify( t )
     if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
     dim as TypeId vt = ThisValueType_( c, v, c.info->TypeOf_( v ) )
+    '' A POINTER TO CONST FOR A POINTER THAT IS NOT, '{ @k, 0 }' and '( strptr( s ), 1 )': fbc's 181, as in
+    '' an assignment. A write through the element changed the const object (2026-12-24).
+    if (c.types->Kind( t ) = TK_POINTER) andalso PtrConstDropped_( c, t, vt ) then
+        if Reported_( c, c.ast->Loc( v ), TKO0747 ) = false then c.diags->Report( TKO0747, PointRange( c.ast->Loc( v ) ) )
+        return
+    end if
     '' A STRING FOR A NUMBER OR A BOOLEAN, and the reverse: fbc's 24 in a parameter's default, a
     '' field's and an array's '{ "a" }', as in an assignment. tiko took it, or stopped on TKO0994.
     '' 'judged': the caller refuses the whole list for it.

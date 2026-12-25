@@ -118,7 +118,8 @@ function InitSourceAddr_( byref c as Ctx, byval n as Tko.NodeId ) as MirValue
     if BareCallObject_( c, n, a ) then return a
     a = LowerAddr( c, n )
     if IsThisPointerIdent_( c, n ) andalso (a.kind <> cast( uint8, MV_NONE )) then
-        return LowerExprLoad( c, a, MT_PTR )
+        a = LowerExprLoad( c, a, MT_PTR )
+        NoteConstSelf_( c, n, a )
     end if
     return a
 end function
@@ -170,7 +171,8 @@ function NoConvOperand_ _
     return op
 end function
 
-function LowerAddr _
+'' Called through 'LowerAddr', which notes a const object's (lowerconstself.tiko).
+function LowerAddrOf_ _
     ( byref c as Ctx, byval id as Tko.NodeId ) as MirValue
 
     dim as MirValue v

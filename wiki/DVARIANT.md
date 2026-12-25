@@ -216,7 +216,7 @@ Procedures that take a `DVARIANT`:
 
 ```freebasic
 constructor
-constructor( byref dv as DVARIANT )
+constructor( byref dv as const DVARIANT )
 constructor( byval v as VARIANT )
 constructor( byval pwsz as wstring ptr )
 constructor( byref ustr as ustring )
@@ -312,7 +312,7 @@ Microsoft Learn: [VariantClear](https://learn.microsoft.com/en-us/windows/win32/
 ### Let
 
 ```freebasic
-operator let( byref dv as DVARIANT )
+operator let( byref dv as const DVARIANT )
 operator let( byval v as VARIANT )
 operator let( byval pvar as VARIANT ptr )
 operator let( byval pwszStr as wstring ptr )
@@ -346,7 +346,7 @@ Microsoft Learn: [VariantCopy](https://learn.microsoft.com/en-us/windows/win32/a
 ### Cast
 
 ```freebasic
-operator cast() as VARIANT
+const operator cast() as VARIANT
 operator cast() as any ptr
 operator cast() as ustring
 ```

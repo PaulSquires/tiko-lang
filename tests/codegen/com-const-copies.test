@@ -1,0 +1,22 @@
+'' RUN: BSTRING, DVARIANT, CInt96 and DSafeArray take their source 'as const': copied from a const, each copy is
+'' its own and the const keeps its value. sys/win/com.
+'' TEST: cli
+'' HOSTS: windows
+'' ARGS: -target windows-x86_64 tests/codegen/src/com-const-copies.tiko -o tests/codegen/comconstcopies.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/comconstcopies.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: text text! text?
+'' EXPECT-RUN-OUT: variant variant
+'' EXPECT-RUN-OUT: 41 42 41
+'' EXPECT-RUN-OUT: 22
+'' EXPECT-RUN-OUT: text text! text?
+'' EXPECT-RUN-OUT: variant variant
+'' EXPECT-RUN-OUT: 41 42 41
+'' EXPECT-RUN-OUT: 22
+'' EXPECT-RUN-OUT: text text! text?
+'' EXPECT-RUN-OUT: variant variant
+'' EXPECT-RUN-OUT: 41 42 41
+'' EXPECT-RUN-OUT: 22
+'' EXPECT-RUN-OUT: text variant 412

@@ -70,8 +70,8 @@ end type
 public type GenIter( of T )
     as GenHeader ptr h
     declare constructor( )
-    declare constructor( byref rhs as GenIter( of T ) )
-    declare operator let( byref rhs as GenIter( of T ) )
+    declare constructor( byref rhs as const GenIter( of T ) )
+    declare operator let( byref rhs as const GenIter( of T ) )
     declare destructor( )
     declare function IsValid( ) as boolean
     declare function Value( ) byref as T
@@ -87,15 +87,16 @@ constructor GenIter( of T )( )
     this.h = 0
 end constructor
 
-constructor GenIter( of T )( byref rhs as GenIter( of T ) )
+constructor GenIter( of T )( byref rhs as const GenIter( of T ) )
     this.h = rhs.h
     if this.h <> 0 then this.h->refs += 1
 end constructor
 
-operator GenIter( of T ).let( byref rhs as GenIter( of T ) )
-    if rhs.h <> 0 then rhs.h->refs += 1
+operator GenIter( of T ).let( byref rhs as const GenIter( of T ) )
+    dim as GenHeader ptr g = rhs.h           '' read first: Release clears this.h, and 'b = b' is one object
+    if g <> 0 then g->refs += 1
     this.Release( )
-    this.h = rhs.h
+    this.h = g
 end operator
 
 destructor GenIter( of T )( )

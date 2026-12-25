@@ -1,0 +1,26 @@
+'' TKO0747, fbc's 181 (TKO0617, its 119, for a write): 'strptr( s )', 'sadd( s )', '@s[ 0 ]', 'varptr( s[ 0 ] )'
+'' and '@z' over a string of a const object -- in a const method, or 'c.s' -- point at const characters. tiko
+'' gave a writable pointer, and a write through it changed the object. A pointer to const takes them, a
+'' fixed-length string's STRPTR is a plain pointer, and CPTR drops the const. Lines identical to fbc's.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/const-string-pointer.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: const-string-pointer.bas(16,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(17,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(18,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(19,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(20,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(21,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(22,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(23,16): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(24,22): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(25,3): error TKO0617
+'' EXPECT-OUT: const-string-pointer.bas(26,14): error TKO0617
+'' EXPECT-OUT: const-string-pointer.bas(28,9): error TKO0617
+'' EXPECT-OUT: const-string-pointer.bas(29,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(45,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(46,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(47,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(48,3): error TKO0747
+'' EXPECT-OUT: const-string-pointer.bas(30,39): error TKO0747
+'' EXPECT-MAX-DIAG: 18

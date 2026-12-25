@@ -64,8 +64,8 @@ private:
 
     '' NON-COPYABLE.  A copy would be a second counter, and one of the two
     '' would never reach zero.  Pass it BYREF, or by pointer into a goroutine.
-    declare constructor( byref rhs as WaitGroup )
-    declare operator let( byref rhs as WaitGroup )
+    declare constructor( byref rhs as const WaitGroup )
+    declare operator let( byref rhs as const WaitGroup )
 
 public:
     declare constructor( )
@@ -257,9 +257,9 @@ public type Context
     as any ptr st
 
     declare constructor( )                             '' background
-    declare constructor( byref rhs as Context )
+    declare constructor( byref rhs as const Context )
     declare destructor( )
-    declare operator let( byref rhs as Context )
+    declare operator let( byref rhs as const Context )
 
     declare function IsCancelled( ) as boolean
     declare function Err( ) as string
@@ -393,7 +393,7 @@ constructor Context( )
     this.st = nullptr                        '' background: never cancelled
 end constructor
 
-constructor Context( byref rhs as Context )
+constructor Context( byref rhs as const Context )
     this.st = rhs.st
     if( this.st ) then
         dim as CtxState ptr s = cptr( CtxState ptr, this.st )
@@ -408,7 +408,7 @@ destructor Context( )
     this.st = nullptr
 end destructor
 
-operator Context.let( byref rhs as Context )
+operator Context.let( byref rhs as const Context )
     if( this.st = rhs.st ) then exit operator
     hCtxRelease( cptr( CtxState ptr, this.st ) )
     this.st = rhs.st

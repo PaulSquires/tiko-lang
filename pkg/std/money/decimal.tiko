@@ -409,7 +409,7 @@ end function
 '' Predicates and accessors
 '' ===========================================================================
 
-function hDecIsInv( byref d as Decimal ) as boolean
+function hDecIsInv( byref d as const Decimal ) as boolean
     function = ( d.scale_ = DECIMAL_INVALID_SCALE )
 end function
 
@@ -918,7 +918,7 @@ end operator
 ''        'exactly nothing'.  Cosmetic -- the values compare equal.
 '' ===========================================================================
 
-public operator - ( byref a as Decimal ) as Decimal
+public operator - ( byref a as const Decimal ) as Decimal
     if( hDecIsInv( a ) ) then return DecimalInvalid( )
     dim as Decimal d = a
     if( d.lo_ = 0 andalso d.mid_ = 0 andalso d.hi_ = 0 ) then

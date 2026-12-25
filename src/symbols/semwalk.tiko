@@ -509,7 +509,8 @@ private sub CheckIifArms_ ( byref c as Ctx, byval id as NodeId )
     if IsStringyType_( c, ua ) <> IsStringyType_( c, ub ) then bad = true
     dim as boolean pa = (c.types->Kind( ua ) = TK_POINTER)
     dim as boolean pb = (c.types->Kind( ub ) = TK_POINTER)
-    if pa andalso pb then bad = true
+    '' 'iif( k, p, cp )' over a pointer and a pointer to CONST of the same type is fine (intrinsics' IifConst_).
+    if pa andalso pb then bad = c.types->Unqualify( c.types->Inner( ua ) ) <> c.types->Unqualify( c.types->Inner( ub ) )
     '' A UDT ARM MUST MEET THE SAME UDT -- fbc error 24. Measured: two DIFFERENT types, a
     '' type and an integer, a type and a pointer, and even a BASE and its DERIVED are all
     '' refused, while two arms of the identical plain type are accepted (the 'ua = ub'
@@ -942,14 +943,9 @@ private sub CheckConstThisCall_ _
     if ps = nullptr then return
     if ps->kind <> cast( uint8, SYM_PROC ) then return
     if OwningType_( c, ps ) <> here then return
-    dim as NodeId decl = cast( NodeId, ps->payload )
-    if decl = NODE_NONE then return
-    if c.ast->Kind( decl ) <> N_PROC then return
-    dim as StmtPayload ptr dp = _
-        c.ast->StmtOf( decl )
-    '' A STATIC METHOD HAS NO 'this' at all, so its constness is not a question.
-    if (dp->extra and PF_STATIC) <> 0 then return
-    if (dp->extra and PF_CONST) <> 0 then return
+    '' Not a static one, which has no 'this', nor an OPERATOR: the keyword in 'cast( long, x )' has the
+    '' name of the type's 'operator cast'.
+    if NonConstMethod_( c, c.info->RefOf( callee ) ) = false then return
     c.diags->Report( TKO0665, PointRange( c.ast->Loc( id ) ), _
                      c.names->Spelling( ps->name ) )
 end sub
@@ -1210,6 +1206,7 @@ sub Walk_ _
     if (k = N_PROC) orelse (k = N_MODULE) then CheckSliceLock_( c, id ) : CheckOptAccess_( c, id )   '' semslice.tiko (RFC-0002 §6), semoptcheck.tiko
     if k = N_AMBIGUOUS then CheckConstThisWrite_( c, id, here, innerConst, innerWith )
     if k = N_CALL then CheckConstThisCall_( c, id, here, innerConst )
+    if innerConst andalso ((k = N_IDENT) orelse (k = N_MEMBER) orelse (k = N_AMBIGUOUS)) then CheckConstThisName_( c, id, here, innerWith )
     if k = N_MEMBER then CheckExplicitStructor_( c, id )
     if (k = N_CALL) orelse (k = N_INDEX) then CheckArraySubscript_( c, id )
     if (k = N_CALL) orelse (k = N_INDEX) then CheckSubscriptCount_( c, id )

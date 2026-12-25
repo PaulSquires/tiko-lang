@@ -13,10 +13,10 @@
 ''
 '' tiko ran the 'byref as T' one, which changed the const.
 ''
-'' NOT OVER A TYPE THAT WRITES A DESTRUCTOR, where fbc copies the bytes too: it owns something, and
-'' its 'byref as T' copy code is what counts the owners. 'Memory.SharedPtr( of T )', 'JsonValue' and
-'' 'Task( of T )' are written that way, and 'dim as SharedPtr( of N ) y = x' over a const x made two
-'' owners of one count: the object was freed under x, and once more after it.
+'' A DESTRUCTOR CHANGES NOTHING: a type that writes one and copies by 'byref as T' alone has its
+'' bytes copied from a const, and both objects are destroyed. A type that owns something therefore
+'' takes 'byref as const T' in its copy code, as every type in pkg/ does -- one that must not be
+'' copied declares it private.
 
 #import "std/containers"
 #include once "lowerctx.ti"
@@ -62,15 +62,6 @@ sub CopyOverloads_ _
     next
 end sub
 
-'' ...and a destructor written, on T or a base: T owns something its copy code shares or counts.
-private function WritesDtor_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
-    while t <> Tko.TYPE_NONE
-        if StructorOf( c, t, "__dtor" ) <> Tko.SYMBOL_NONE then return true
-        t = c.types->BaseOf( t )
-    wend
-    return false
-end function
-
 private sub RunCopy_( byref c as Ctx, byval op as Tko.SymbolId, byref dst as MirValue, byref src as MirValue )
     dim as containers.Array( of uint32 ) args
     args.Push( cast( uint32, src.kind ) ) : args.Push( cast( uint32, src.id ) )
@@ -102,7 +93,6 @@ function ConstCopyInto_ _
         RunCopy_( c, ctorC, dst, src )
         return true
     end if
-    if WritesDtor_( c, t ) then return false
     if how <> CCOPY_LET then
         dim as Tko.TypeId et = InitSourceType_( c, e )
         if et <> Tko.TYPE_NONE then et = c.types->Unqualify( et )

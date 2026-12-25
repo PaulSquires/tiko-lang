@@ -1,0 +1,67 @@
+'' constthis.tiko -- A METHOD NAMED IN A CONST METHOD, that is not const itself.
+''
+'' Measured on fbc 1.10.1 and 1.20 (2026-12-24), in 'const sub T.m( )', each error 276:
+''
+''     Set    Set 5    x = Get + 1    this.Set    with this : .Set 5       a call without parentheses
+''     ( this ).Set( )
+''     bSet( )    bSet    base.bSet( )    base.bSet                        one the base declares
+''
+'' and fine: 'this.bSet( )', the base's through 'this.', and '@Set' or 'procptr( T.Set )', which call
+'' nothing. 'Set( )' and 'this.Set( )' are semwalk.tiko's (CheckConstThisCall_), and were the only
+'' two tiko refused. A property is lowering's to judge: mir/lowerconstself.tiko.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+sub CheckConstThisName_ ( byref c as Ctx, byval id as NodeId, byval here as TypeId, byval withThis as boolean )
+    if here = TYPE_NONE then return
+    '' 'Set 5', a statement: what it calls is judged here, and passed over as a call's target below.
+    dim as boolean isStmt = (c.ast->Kind( id ) = N_AMBIGUOUS)
+    if isStmt then
+        if c.ast->StmtOf( id )->op <> 0 then return
+        id = c.ast->StmtOf( id )->a
+        if id = NODE_NONE then return
+        if (c.ast->Kind( id ) <> N_IDENT) andalso (c.ast->Kind( id ) <> N_MEMBER) then return
+    end if
+    dim as SymbolId sid = c.info->RefOf( id )
+    dim as boolean viaThis = false, viaBase = false, wrapped = false
+    if c.ast->Kind( id ) = N_MEMBER then
+        dim as BinaryPayload ptr mp = c.ast->BinaryOf( id )
+        if (sid = SYMBOL_NONE) andalso (mp->rhs <> NODE_NONE) then sid = c.info->RefOf( mp->rhs )
+        if mp->lhs = NODE_NONE then
+            if withThis = false then return
+            viaThis = true
+        else
+            dim as NodeId obj = Unparen3_( c, mp->lhs )
+            wrapped = (obj <> mp->lhs)
+            viaThis = IsThisBase_( c, obj )
+            if (viaThis = false) andalso (c.ast->Kind( obj ) = N_IDENT) then viaBase = (lcase( c.names->Spelling( c.ast->IdentOf( obj )->name ) ) = "base")
+            if (viaThis = false) andalso (viaBase = false) then return
+        end if
+    end if
+    if NonConstMethod_( c, sid ) = false then return
+    dim as Symbol ptr s = c.syms->SymbolAt( sid )
+    if c.ast->StmtOf( cast( NodeId, s->payload ) )->op = cast( uint16, KW_PROPERTY ) then return
+    dim as TypeId owner = EnclosingTypeOf_( c, s->parent )
+    if owner = TYPE_NONE then return
+    if owner = here then
+        '' 'Set( )' and 'this.Set( )'.
+        if (isStmt = false) andalso ((c.ast->Flags( id ) and NF_CALL_TARGET) <> 0) andalso (viaBase = false) andalso (wrapped = false) then return
+        '' 'Get = 5' in Get itself is its result.
+        dim as Symbol ptr me_ = c.syms->SymbolAt( c.info->RefOf( c.curProc ) )
+        if (c.ast->Kind( id ) = N_IDENT) andalso (me_ <> nullptr) andalso (me_->name = s->name) then return
+    elseif viaThis orelse (DerivesFrom_( c, here, owner ) = false) then
+        return
+    end if
+    if Reported_( c, c.ast->Loc( id ), TKO0665 ) then return
+    c.diags->Report( TKO0665, PointRange( c.ast->Loc( id ) ), c.names->Spelling( s->name ) )
+end sub
+
+end namespace

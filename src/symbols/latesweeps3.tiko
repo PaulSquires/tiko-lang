@@ -115,21 +115,21 @@ private sub CheckConstWriteTarget_ ( byref c as Ctx, byval id as NodeId )
     dim as StmtPayload ptr sp = _
         c.ast->StmtOf( id )
     if sp->a = NODE_NONE then return
-    dim as NodeKind k = c.ast->Kind( sp->a )
+    dim as NodeId at = Unparen3_( c, sp->a )       '' '( *pc ) = 5'
+    dim as NodeKind k = c.ast->Kind( at )
     dim as boolean judged = (k = N_DEREF) orelse (k = N_INDEX)
     if k = N_CALL then
         '' 'cast( const T, x ) = ...' -- a CAST is not a call, and its result type is
         '' what is being written. A real call on the left is a property or an array
         '' subscript and is somebody else's question.
-        dim as ListPayload ptr lp = _
-            c.ast->ListOf( sp->a )
+        dim as ListPayload ptr lp = c.ast->ListOf( at )
         if lp->target <> NODE_NONE then
             if c.ast->Kind( lp->target ) = N_IDENT then
-                '' A SUBSCRIPTED VARIABLE OR PARAMETER -- an array element -- is judged like an index.
+                '' A SUBSCRIPTED VARIABLE OR PARAMETER -- an array element -- is judged like an index, and a 'byref as const' result.
                 dim as Symbol ptr ts = c.syms->SymbolAt( c.info->RefOf( lp->target ) )
                 if ts <> nullptr then
                     dim as SymbolKind tk = cast( SymbolKind, ts->kind )
-                    judged = (tk = SYM_VARIABLE) orelse (tk = SYM_PARAMETER)
+                    judged = (tk = SYM_VARIABLE) orelse (tk = SYM_PARAMETER) orelse (tk = SYM_PROC)
                 end if
                 if c.info->RefOf( lp->target ) = SYMBOL_NONE then
                     dim as string cn = lcase( c.names->Spelling( _
@@ -168,8 +168,8 @@ private sub CheckConstWriteTarget_ ( byref c as Ctx, byval id as NodeId )
         end if
     end if
     if judged = false then return
-    if ConstDesignated_( c, sp->a ) = false then return
-    c.diags->Report( TKO0617, PointRange( c.ast->Loc( sp->a ) ), TargetSpelling_( c, sp->a ) )
+    if ConstDesignated_( c, at ) = false then return
+    c.diags->Report( TKO0617, PointRange( c.ast->Loc( sp->a ) ), TargetSpelling_( c, at ) )
 end sub
 
 '' SWAP WRITES BOTH OPERANDS, so a const on either side is fbc's 119. Measured both ways.

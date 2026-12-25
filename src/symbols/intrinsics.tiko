@@ -616,12 +616,11 @@ private function ExprIntrinsicType_ _
         '' initialiser coerces -- but it scored as NO MATCH in overload resolution,
         '' and fbx/fbxTreeView.inc calls 'fbxTreeView_GetItemText( h, hItem,
         '' strptr( ustr ), len( ustr ) )' over two overloads and matched neither.
-        '' A CONST VAR-LEN operand gives a CONST pointee: fbc types it 'CONST ZSTRING * 8 CONST
-        '' PTR', so a write through it is error 119 (const/strptr.bas). A fixed one does not.
-        dim as uint16 spq = iif( cbool( (ab = Tko.TY_STRING) orelse (ab = Tko.TY_USTRING) ) andalso c.types->IsConst( iif( c.types->Kind( a0 ) = Tko.TK_REFERENCE, c.types->Inner( a0 ), a0 ) ), Tko.TF_CONST, 0 )
-        if ab = Tko.TY_USTRING then return c.types->Pointer_( c.types->Qualify( c.types->Builtin( Tko.TY_USHORT ), spq ) )
+        '' A const var-len operand gives a const pointee, a fixed one does not (constfield.tiko).
+        dim as Tko.NodeId spn = cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) )
+        if ab = Tko.TY_USTRING then return StrPtrTo_( c, spn, a0, Tko.TY_USHORT )
         if ab = Tko.TY_WSTRING then return c.types->Pointer_( c.types->Builtin( Tko.TY_WSTRING ) )
-        return c.types->Pointer_( c.types->Qualify( c.types->Builtin( Tko.TY_ZSTRING ), spq ) )
+        return StrPtrTo_( c, spn, a0, Tko.TY_ZSTRING )
     case "varptr"
         if a0 = Tko.TYPE_NONE then return Tko.TYPE_NONE
         return c.types->Pointer_( ConstField_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ), a0 ) )
@@ -1327,6 +1326,8 @@ private function IntrinsicTableType_ _
         elseif bIsBool andalso (aIsBool = false) then
             if NumericBuiltin_( c, ta ) then return ta
         end if
+        dim as Tko.TypeId tcs = IifConst_( c, ta, tb )
+        if tcs <> Tko.TYPE_NONE then return tcs
         return IifResult( ta, tb, *c.types )   '' binresult.tiko: not '+'s promotion
     end if
 

@@ -98,7 +98,7 @@ largest: 79228162514264337593543950335
 
 ```freebasic
 constructor
-constructor( byref cSrc as CInt96 )
+constructor( byref cSrc as const CInt96 )
 constructor( byref decSrc as DECIMAL )
 constructor( byval nInteger as longint )
 constructor( byval nUInteger as ulongint )
@@ -149,7 +149,7 @@ end scope
 ### Let
 
 ```freebasic
-operator let( byref cSrc as CInt96 )
+operator let( byref cSrc as const CInt96 )
 operator let( byref decSrc as DECIMAL )
 operator let( byval n as longint )
 operator let( byval u as ulongint )
@@ -178,8 +178,8 @@ print n
 
 ```freebasic
 operator cast() as CURRENCY
-operator cast() as VARIANT
-operator cast() as string
+const operator cast() as VARIANT
+const operator cast() as string
 ```
 
 - To `CURRENCY`: the value scaled by 10 000, as `CURRENCY` stores it (12345 becomes an `int64`

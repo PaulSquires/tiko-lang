@@ -1,0 +1,29 @@
+'' BSTRING, DVARIANT, DSafeArray and CInt96 copied from a const: each copy is its own, and the const keeps its value.
+#import "sys/win/com"
+using com
+
+sub Copies( byref b as const BSTRING, byref v as const DVARIANT, byref n as const CInt96, byref a as const DSafeArray )
+    dim as BSTRING b2 = b, b3
+    b3 = b : b2.Append( "!" ) : b3.Append( "?" )
+    print str( *cast( wstring ptr, b.m_bstr ) ); " "; str( *cast( wstring ptr, b2.m_bstr ) ); " "; str( *cast( wstring ptr, b3.m_bstr ) )
+    dim as DVARIANT v2 = v, v3
+    v3 = v
+    print v2.ToStr( ); " "; v3.ToStr( )
+    dim as CInt96 n2 = n, n3
+    n3 = n : n2 += CInt96( 1 )
+    print str( n ); " "; str( n2 ); " "; str( n3 )
+    dim as DSafeArray a2 = a, a3
+    a3 = a
+    print a2.Count( ); a3.Count( )
+end sub
+
+sub Main_( )
+    dim as BSTRING b = "text"
+    dim as DVARIANT v = DVARIANT( "variant" )
+    dim as CInt96 n = CInt96( 41 )
+    dim as DSafeArray a = DSafeArray( "string" )
+    a.Append( BSTRING( "one" ) ) : a.Append( BSTRING( "two" ) )
+    for i as int32 = 1 to 3 : Copies( b, v, n, a ) : next
+    print str( *cast( wstring ptr, b.m_bstr ) ); " "; v.ToStr( ); " "; str( n ); a.Count( )
+end sub
+Main_( )

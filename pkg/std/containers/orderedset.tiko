@@ -61,9 +61,9 @@ public type OrderedSet( of T )
 
     public:
     declare constructor( )
-    declare constructor( byref rhs as OrderedSet( of T ) )
+    declare constructor( byref rhs as const OrderedSet( of T ) )
     declare destructor( )
-    declare operator let( byref rhs as OrderedSet( of T ) )
+    declare operator let( byref rhs as const OrderedSet( of T ) )
 
     declare function Count( ) as long
     declare function IsEmpty( ) as boolean
@@ -96,7 +96,7 @@ public type OrderedSet( of T )
     declare sub RemoveNode( byval z as RBSetNode( of T ) ptr )
     declare sub FreeSubtree( byval n as RBSetNode( of T ) ptr )
     declare function CloneSubtree( byval n as RBSetNode( of T ) ptr, byval par as RBSetNode( of T ) ptr ) as RBSetNode( of T ) ptr
-    declare sub CopyFrom( byref rhs as OrderedSet( of T ) )
+    declare sub CopyFrom( byref rhs as const OrderedSet( of T ) )
     declare function BlackHeight( ) as long
 end type
 
@@ -105,7 +105,7 @@ constructor OrderedSet( of T )( )
     this.num = 0
 end constructor
 
-constructor OrderedSet( of T )( byref rhs as OrderedSet( of T ) )
+constructor OrderedSet( of T )( byref rhs as const OrderedSet( of T ) )
     this.root = nullptr
     this.num = 0
     this.CopyFrom( rhs )
@@ -117,7 +117,7 @@ destructor OrderedSet( of T )( )
     this.num = 0
 end destructor
 
-operator OrderedSet( of T ).let( byref rhs as OrderedSet( of T ) )
+operator OrderedSet( of T ).let( byref rhs as const OrderedSet( of T ) )
     if( @rhs = @this ) then
         exit operator
     end if
@@ -129,7 +129,7 @@ end operator
 
 '' Rebuilt node for node, colours included, so the copy is structurally
 '' identical rather than merely equal -- see orderedmap.tiko.
-sub OrderedSet( of T ).CopyFrom( byref rhs as OrderedSet( of T ) )
+sub OrderedSet( of T ).CopyFrom( byref rhs as const OrderedSet( of T ) )
     this.root = this.CloneSubtree( rhs.root, nullptr )
     this.num = rhs.num
 end sub

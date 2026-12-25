@@ -152,7 +152,7 @@ constructor( byval vt as VARTYPE, byval cElements1 as ulong, byval lLBound1 as l
 constructor( byref strType as string, byval cDims as UINT, byval prgsabounds as SAFEARRAYBOUND ptr )
 constructor( byref strType as string, byval cElements as ulong = 0, byval lLBound as long = 0 )
 constructor( byref strType as string, byval cElements1 as ulong, byval lLBound1 as long, byval cElements2 as ulong, byval lLBound2 as long )
-constructor( byref dsa as DSafeArray )
+constructor( byref dsa as const DSafeArray )
 constructor( byval psa as SAFEARRAY ptr )
 constructor( byval psa as SAFEARRAY ptr, byval fAttach as boolean )
 constructor( byval pvar as VARIANT ptr )
@@ -220,7 +220,7 @@ Microsoft Learn: [SafeArrayDestroy](https://learn.microsoft.com/en-us/windows/wi
 ### Let
 
 ```freebasic
-operator let( byref dsa as DSafeArray )
+operator let( byref dsa as const DSafeArray )
 operator let( byval psa as SAFEARRAY ptr )
 operator let( byval pvar as VARIANT ptr )
 ```
@@ -1305,7 +1305,7 @@ a.PutVar( 0, dv )
 ### Operator * (descriptor)
 
 ```freebasic
-operator *( byref dsa as DSafeArray ) as SAFEARRAY ptr
+operator *( byref dsa as const DSafeArray ) as SAFEARRAY ptr
 ```
 
 Returns `m_psa`, like [GetPtr](#getptr).

@@ -84,9 +84,9 @@ WeakPtr( of T ) observes the same object **without** keeping it alive. It is the
 ```freebasic
 constructor( )                      ' null
 constructor( byval p as T ptr )     ' adopt a raw pointer
-constructor( byref rhs as SharedPtr( of T ) )
+constructor( byref rhs as const SharedPtr( of T ) )
 destructor( )
-operator let( byref rhs as SharedPtr( of T ) )
+operator let( byref rhs as const SharedPtr( of T ) )
 
 Get( ) as T ptr                     ' the raw pointer, 0 when null
 Ref( ) byref as T                   ' checked dereference; raises when null
@@ -99,11 +99,11 @@ Reset( )                            ' drop this handle
 
 ```freebasic
 constructor( )
-constructor( byref rhs as SharedPtr( of T ) )
-constructor( byref rhs as WeakPtr( of T ) )
+constructor( byref rhs as const SharedPtr( of T ) )
+constructor( byref rhs as const WeakPtr( of T ) )
 destructor( )
-operator let( byref rhs as WeakPtr( of T ) )
-operator let( byref rhs as SharedPtr( of T ) )
+operator let( byref rhs as const WeakPtr( of T ) )
+operator let( byref rhs as const SharedPtr( of T ) )
 
 Lock( ) as SharedPtr( of T )        ' null if the object is already gone
 Expired( ) as boolean
@@ -122,8 +122,8 @@ SpCast( of D, B )( byref s as SharedPtr( of D ) ) as SharedPtr( of B )
 ### Global Operators
 
 ```freebasic
-operator *  ( of T )( byref p as SharedPtr( of T ) ) byref as T
-operator -> ( of T )( byref p as SharedPtr( of T ) ) byref as T
+operator *  ( of T )( byref p as const SharedPtr( of T ) ) byref as T
+operator -> ( of T )( byref p as const SharedPtr( of T ) ) byref as T
 ```
 
 They are separately named rather than overloaded because a generic procedure cannot be overloaded: one name, one generic procedure.

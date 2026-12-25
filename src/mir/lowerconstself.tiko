@@ -1,0 +1,122 @@
+'' lowerconstself.tiko -- AN OPERATOR THAT MAY CHANGE ITS OBJECT, CALLED ON A CONST ONE.
+''
+'' Measured on fbc 1.10.1 and 1.20 (2026-12-24): where a value is wanted and T writes 'operator
+'' cast( ) as long' without CONST, 'n = c' over a const T is error 276, "Const UDT cannot invoke
+'' non-const method" -- and so in PRINT, '&', a condition, an index, FOR's limit, an argument, an
+'' initialiser, 'c[ 1 ]' over 'operator [ ]' and '@c' over 'operator @'; over a variable, a
+'' parameter, '*pc', an element, a field, a function's result and 'this' in a const method.
+'' tiko ran the operator, which changed the const.
+''
+'' CONST NEVER CHOOSES: with a plain cast to a long and a const one to a double, 'n = c' is still the
+'' cast to the long, and refused. So it is the operator picked that is judged, and lowering is
+'' what picks a cast -- some thirty places, each with its context's rule. They meet in
+'' EmitMemberCallArgs_, which has an address and not the expression: the address of a const object
+'' is noted as it is made, and taken off when a place that is not const makes the same one,
+'' '*cptr( T ptr, @c )'.
+''
+'' A PROPERTY IS TWO ACCESSORS UNDER ONE NAME, and lowering is what picks the setter: 'c.p = 5' over a
+'' const getter and a plain setter is 276, and 'c.p = 5' over a plain getter and a const setter is
+'' not. A METHOD'S name is written, and is judged before this (symbols/constcall.tiko, constthis.tiko).
+
+#import "std/containers"
+#include once "lowerctx.ti"
+#include once "lowerexpr.ti"
+#include once "symbols/memberconst.ti"
+#include once "diag/diagids.ti"
+
+namespace Tko.Mir
+
+private sub ReportConstSelf_( byref c as Ctx, byval at as Tko.SourceLoc, byref who as const string )
+    dim as Tko.DiagnosticEngine ptr de = cast( Tko.DiagnosticEngine ptr, c.diags )
+    for k as int32 = 0 to de->pending.Count - 1
+        if (de->pending[k].id = Tko.TKO0935) andalso (de->pending[k].range.first = at) then return
+    next
+    de->Report( Tko.TKO0935, Tko.PointRange( at ), who )
+end sub
+
+'' The expression 'e' is the object at V.
+sub NoteConstSelf_( byref c as Ctx, byval e as Tko.NodeId, byref v as MirValue )
+    if (e = Tko.NODE_NONE) orelse (v.kind = cast( uint8, MV_NONE )) then return
+    dim as Tko.TypeId t = c.info->TypeOf_( e )
+    if t = Tko.TYPE_NONE then return
+    dim as boolean isConst = false
+    dim as Tko.TypeId u = c.types->Unqualify( t )
+    if c.types->Kind( u ) = Tko.TK_REFERENCE then u = c.types->Unqualify( c.types->Inner( u ) )
+    select case c.types->Kind( u )
+    case Tko.TK_UDT
+        isConst = Tko.MemberConst.PlaceConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e )
+    case Tko.TK_POINTER
+        isConst = Tko.MemberConst.ThisConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e )
+        if isConst = false then return
+    case else
+        return
+    end select
+    if c.constSelfIn <> c.f then c.constSelf.Clear( ) : c.constSelfIn = c.f
+    for i as int32 = c.constSelf.Count - 3 to 0 step -3
+        if (c.constSelf[i] <> cast( uint32, v.kind )) orelse (c.constSelf[i + 1] <> v.id) then continue for
+        if isConst = false then c.constSelf[i] = cast( uint32, MV_NONE ) else c.constSelf[i + 2] = cast( uint32, c.ast->Loc( e ) )
+        return
+    next
+    if isConst = false then return
+    c.constSelf.Push( cast( uint32, v.kind ) ) : c.constSelf.Push( v.id )
+    c.constSelf.Push( cast( uint32, c.ast->Loc( e ) ) )
+end sub
+
+'' The member SYM, declared at PN, is about to be called on the object at SELF_.
+sub RefuseConstSelf_ _
+    ( byref c as Ctx, byval sym as Tko.SymbolId, byval pn as Tko.NodeId, byref self_ as MirValue )
+    if (c.diags = nullptr) orelse (c.constSelfIn <> c.f) then return
+    dim as Tko.StmtPayload ptr pp = c.ast->StmtOf( pn )
+    if pp->op <> cast( uint16, Tko.KW_OPERATOR ) then return
+    if (pp->extra and (Tko.PF_CONST or Tko.PF_STATIC)) <> 0 then return
+    dim as string nm = c.names->Spelling( c.names->Fold( c.syms->SymbolAt( sym )->name ) )
+    if nm = "let" then return                    '' an initialisation; a written '=' is TKO0617
+    for i as int32 = c.constSelf.Count - 3 to 0 step -3
+        if (c.constSelf[i] <> cast( uint32, self_.kind )) orelse (c.constSelf[i + 1] <> self_.id) then continue for
+        ReportConstSelf_( c, cast( Tko.SourceLoc, c.constSelf[i + 2] ), "operator " & nm )
+        return
+    next
+end sub
+
+'' The accessor SYM is about to be called for the property 'member', 'x.p' or a bare 'p'. One
+'' INHERITED through 'this.' is let through, as fbc does; named bare or through 'base.' it is not.
+sub RefuseConstProp_( byref c as Ctx, byval sym as Tko.SymbolId, byval member as Tko.NodeId )
+    if c.diags = nullptr then return
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sym )
+    if (c.ast->StmtOf( cast( Tko.NodeId, s->payload ) )->extra and (Tko.PF_CONST or Tko.PF_STATIC)) <> 0 then return
+    dim as boolean isConst = false
+    if c.ast->Kind( member ) = Tko.N_IDENT then
+        dim as Tko.Symbol ptr me_ = c.syms->SymbolAt( c.curProcSym )
+        if me_ = nullptr then return
+        dim as Tko.NodeId mn = cast( Tko.NodeId, me_->payload )
+        if (mn <> Tko.NODE_NONE) andalso (c.ast->Kind( mn ) = Tko.N_PROC) then isConst = ((c.ast->StmtOf( mn )->extra and Tko.PF_CONST) <> 0)
+    else
+        dim as Tko.NodeId obj = c.ast->BinaryOf( member )->lhs
+        if obj = Tko.NODE_NONE then return
+        obj = Unparen_( c, obj )
+        dim as Tko.TypeId t = c.info->TypeOf_( obj )
+        if t = Tko.TYPE_NONE then return
+        if Tko.MemberConst.ThisConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, obj ) then
+            dim as Tko.TypeId mine = c.types->Unqualify( t )
+            if c.types->Kind( mine ) = Tko.TK_POINTER then mine = c.types->Unqualify( c.types->Inner( mine ) )
+            isConst = (Tko.Text.LowerAscii( c.names->Spelling( c.ast->IdentOf( obj )->name ) ) = "base") orelse (OwnerType_( c, sym ) = mine)
+        else
+            t = c.types->Unqualify( t )
+            if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+            if c.types->Kind( t ) = Tko.TK_POINTER then
+                isConst = c.types->IsConst( c.types->Inner( t ) )
+            else
+                isConst = Tko.MemberConst.PlaceConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, obj )
+            end if
+        end if
+    end if
+    if isConst then ReportConstSelf_( c, c.ast->Loc( member ), c.names->Spelling( s->name ) )
+end sub
+
+function LowerAddr( byref c as Ctx, byval id as Tko.NodeId ) as MirValue
+    dim as MirValue v = LowerAddrOf_( c, id )
+    NoteConstSelf_( c, id, v )
+    return v
+end function
+
+end namespace

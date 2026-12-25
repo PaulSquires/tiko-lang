@@ -90,8 +90,8 @@ end function
 public type AsyncIter( of T )
     as TaskHeader ptr h
     declare constructor( )
-    declare constructor( byref rhs as AsyncIter( of T ) )
-    declare operator let( byref rhs as AsyncIter( of T ) )
+    declare constructor( byref rhs as const AsyncIter( of T ) )
+    declare operator let( byref rhs as const AsyncIter( of T ) )
     declare destructor( )
     '' Awaited: to the next element (true) or the end (false).
     declare function MoveNextAsync( ) as StreamNext
@@ -103,12 +103,12 @@ constructor AsyncIter( of T )( )
     this.h = 0
 end constructor
 
-constructor AsyncIter( of T )( byref rhs as AsyncIter( of T ) )
+constructor AsyncIter( of T )( byref rhs as const AsyncIter( of T ) )
     this.h = rhs.h
     if this.h <> 0 then this.h->refs += 1
 end constructor
 
-operator AsyncIter( of T ).let( byref rhs as AsyncIter( of T ) )
+operator AsyncIter( of T ).let( byref rhs as const AsyncIter( of T ) )
     if rhs.h <> 0 then rhs.h->refs += 1
     TaskRelease( this.h )
     this.h = rhs.h

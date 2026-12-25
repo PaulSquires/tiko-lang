@@ -224,9 +224,9 @@ public type SharedPtr( of T )
 
     declare constructor( )
     declare constructor( byval p as T ptr )
-    declare constructor( byref rhs as SharedPtr( of T ) )
+    declare constructor( byref rhs as const SharedPtr( of T ) )
     declare destructor( )
-    declare operator let( byref rhs as SharedPtr( of T ) )
+    declare operator let( byref rhs as const SharedPtr( of T ) )
 
     declare function Get( ) as T ptr
     declare function Ref( ) byref as T
@@ -246,11 +246,11 @@ public type WeakPtr( of T )
 
     public:
     declare constructor( )
-    declare constructor( byref rhs as SharedPtr( of T ) )
-    declare constructor( byref rhs as WeakPtr( of T ) )
+    declare constructor( byref rhs as const SharedPtr( of T ) )
+    declare constructor( byref rhs as const WeakPtr( of T ) )
     declare destructor( )
-    declare operator let( byref rhs as WeakPtr( of T ) )
-    declare operator let( byref rhs as SharedPtr( of T ) )
+    declare operator let( byref rhs as const WeakPtr( of T ) )
+    declare operator let( byref rhs as const SharedPtr( of T ) )
 
     declare function Lock( ) as SharedPtr( of T )
     declare function Expired( ) as boolean
@@ -281,7 +281,7 @@ end constructor
 
 '' BYREF, and it has to be: a constructor taking its own type BYVAL is rejected
 '' outright (a copy constructor that copies to call itself cannot terminate).
-constructor SharedPtr( of T )( byref rhs as SharedPtr( of T ) )
+constructor SharedPtr( of T )( byref rhs as const SharedPtr( of T ) )
     this.ctl = rhs.ctl
     if( this.ctl ) then
         hRefInc( @this.ctl->strong )
@@ -301,7 +301,7 @@ end destructor
 '' The release comes last, through a local, and 'this' is not touched after it:
 '' the destructor it runs may assign this very handle, or the handle may live in
 '' the object it destroys.
-operator SharedPtr( of T ).let( byref rhs as SharedPtr( of T ) )
+operator SharedPtr( of T ).let( byref rhs as const SharedPtr( of T ) )
     dim as SpCtl ptr c = rhs.ctl
     if( this.ctl = c ) then
         exit operator
@@ -389,14 +389,14 @@ constructor WeakPtr( of T )( )
     this.ctl = nullptr
 end constructor
 
-constructor WeakPtr( of T )( byref rhs as SharedPtr( of T ) )
+constructor WeakPtr( of T )( byref rhs as const SharedPtr( of T ) )
     this.ctl = rhs.ctl
     if( this.ctl ) then
         hRefInc( @this.ctl->weak )
     end if
 end constructor
 
-constructor WeakPtr( of T )( byref rhs as WeakPtr( of T ) )
+constructor WeakPtr( of T )( byref rhs as const WeakPtr( of T ) )
     this.ctl = rhs.ctl
     if( this.ctl ) then
         hRefInc( @this.ctl->weak )
@@ -408,7 +408,7 @@ destructor WeakPtr( of T )( )
     this.ctl = nullptr
 end destructor
 
-operator WeakPtr( of T ).let( byref rhs as WeakPtr( of T ) )
+operator WeakPtr( of T ).let( byref rhs as const WeakPtr( of T ) )
     if( this.ctl = rhs.ctl ) then
         exit operator
     end if
@@ -419,7 +419,7 @@ operator WeakPtr( of T ).let( byref rhs as WeakPtr( of T ) )
     end if
 end operator
 
-operator WeakPtr( of T ).let( byref rhs as SharedPtr( of T ) )
+operator WeakPtr( of T ).let( byref rhs as const SharedPtr( of T ) )
     if( this.ctl = rhs.ctl ) then
         exit operator
     end if
@@ -483,11 +483,11 @@ end function
 '' the call site already has is the wrong trade.  Use Ref( ) for the checked
 '' form.
 
-public operator * ( of T )( byref p as SharedPtr( of T ) ) byref as T
+public operator * ( of T )( byref p as const SharedPtr( of T ) ) byref as T
     return *cptr( T ptr, p.ctl->obj )
 end operator
 
-public operator -> ( of T )( byref p as SharedPtr( of T ) ) byref as T
+public operator -> ( of T )( byref p as const SharedPtr( of T ) ) byref as T
     return *cptr( T ptr, p.ctl->obj )
 end operator
 

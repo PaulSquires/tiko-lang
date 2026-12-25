@@ -757,20 +757,20 @@ function Database.ChainTypeRef( byref parts as const Array( of ustring ), byref 
     dim as SymRef none_
     if parts.Count( ) = 0 then return none_
     dim as ustring nm, applied
-    SplitPart( parts[0], nm, applied )
+    SplitPart( parts.Item( 0 ), nm, applied )
     dim as long at = 1
     dim as SymRef t = this.TypeRefOf( nm, file, ln )
     if (t.IsValid( ) = false) andalso (len( applied ) = 0) andalso (parts.Count( ) > 1) then
         ' "ns.var": the root is a namespace
         dim as ustring ns = nm
-        SplitPart( parts[1], nm, applied )
+        SplitPart( parts.Item( 1 ), nm, applied )
         t = this.TypeRefOf( nm, file, ln, ns )
         at = 2
     end if
     t = Applied_( this, t, applied )
     for i as long = at to parts.Count( ) - 1
         if t.IsValid( ) = false then return none_
-        SplitPart( parts[i], nm, applied )
+        SplitPart( parts.Item( i ), nm, applied )
         dim as SymRef m
         for each r as SymRef in this.Members( t )
             if Key( this.Item( r ).Name ) = Key( nm ) then
@@ -796,8 +796,8 @@ function Database.ChainMemberItems( byref parts as const Array( of ustring ), by
     for each p as ustring in parts
         if (right( p, 1 ) = ")") orelse (right( p, 1 ) = "]") then plain = false
     next
-    if plain andalso (parts.Count( ) = 1) then return this.MemberItems( parts[0], file, ln )
-    if plain andalso (parts.Count( ) = 2) then return this.MemberItems( parts[1], file, ln, parts[0] )
+    if plain andalso (parts.Count( ) = 1) then return this.MemberItems( parts.Item( 0 ), file, ln )
+    if plain andalso (parts.Count( ) = 2) then return this.MemberItems( parts.Item( 1 ), file, ln, parts.Item( 0 ) )
     dim as SymRef t = this.ChainTypeRef( parts, file, ln )
     if t.IsValid( ) = false then return found
     for each m as SymRef in this.Members( t )

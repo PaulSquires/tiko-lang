@@ -85,7 +85,7 @@ same text
 
 ```freebasic
 constructor
-constructor( byref bs as BSTRING )
+constructor( byref bs as const BSTRING )
 constructor( byref ustr AS USTRING )
 ```
 
@@ -206,7 +206,7 @@ Microsoft Learn: [CoTaskMemAlloc](https://learn.microsoft.com/en-us/windows/win3
 ### Let
 
 ```freebasic
-operator let( byref bs as BSTRING )
+operator let( byref bs as const BSTRING )
 operator let( byref ustr as USTRING )
 ```
 
@@ -223,8 +223,8 @@ b2 = b1   ' b2 now holds its own copy of "first"
 ### Cast
 
 ```freebasic
-operator cast() byref as const wstring
-operator cast() as any ptr
+const operator cast() byref as const wstring
+const operator cast() as any ptr
 ```
 
 The first form gives the text as a wide string, which is how a `BSTRING` turns into a `ustring`
@@ -308,7 +308,7 @@ Microsoft Learn: [SysStringLen](https://learn.microsoft.com/en-us/windows/win32/
 ### Operator * (handle)
 
 ```freebasic
-operator *( byref bs as BSTRING ) as wstring ptr
+operator *( byref bs as const BSTRING ) as wstring ptr
 ```
 
 Returns the `BSTR` handle, `m_bstr`, typed as a `wstring ptr`. `**bs` is the text. Use it to

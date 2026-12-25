@@ -7,18 +7,75 @@
 
 namespace Tko.Check
 
+'' Is 'e' a place in a const object -- a field, an element, a character of one -- reached by '.'?
+private function InConst_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    if Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) then return true
+    for guard as int32 = 0 to 31
+        if e = Tko.NODE_NONE then return false
+        select case c.ast->Kind( e )
+        case Tko.N_PAREN, Tko.N_INDEX, Tko.N_CALL
+        case else : return false
+        end select
+        e = Tko.MemberConst.PartOf( *c.ast, *c.syms, *c.types, *c.info, e )
+        if Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) then return true
+    next
+    return false
+end function
+
 '' T, or 'const T' where 'e' is part of a const object (memberconst.ti). T is e's own type.
+''
+'' A fixed-length string is an ARRAY type here, and '@z' in a const method is fbc's 'const zstring * 8
+'' ptr'; '@s[ 0 ]' is 'const ubyte ptr' (1.20, 2026-12-24). A real array has no address of its own.
 function ConstField_( byref c as Ctx, byval e as Tko.NodeId, byval t as Tko.TypeId ) as Tko.TypeId
     if (t = Tko.TYPE_NONE) orelse c.types->IsConst( t ) then return t
-    select case c.types->Kind( c.types->Unqualify( t ) )
-    case Tko.TK_ARRAY, Tko.TK_PROC, Tko.TK_REFERENCE : return t
+    dim as Tko.TypeId u = c.types->Unqualify( t )
+    select case c.types->Kind( u )
+    case Tko.TK_PROC, Tko.TK_REFERENCE : return t
+    case Tko.TK_ARRAY
+        if c.types->Kind( c.types->Unqualify( c.types->Inner( u ) ) ) <> Tko.TK_BUILTIN then return t
+        select case c.types->BuiltinOf( c.types->Unqualify( c.types->Inner( u ) ) )
+        case Tko.TY_FIXSTR, Tko.TY_ZSTRING, Tko.TY_WSTRING, Tko.TY_FIXUSTR
+        case else : return t
+        end select
     case Tko.TK_POINTER
         if Tko.MemberConst.ThisConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) then
-            return c.types->Pointer_( c.types->Qualify( c.types->Inner( c.types->Unqualify( t ) ), Tko.TF_CONST ) )
+            return c.types->Pointer_( c.types->Qualify( c.types->Inner( u ), Tko.TF_CONST ) )
         end if
     end select
-    if Tko.MemberConst.OfConst( *c.ast, *c.syms, *c.types, *c.info, *c.names, e ) = false then return t
+    if InConst_( c, e ) = false then return t
     return c.types->Qualify( t, Tko.TF_CONST )
+end function
+
+'' What STRPTR and SADD point at: 'pointee', const over a CONST VAR-LEN operand -- fbc types it 'CONST
+'' ZSTRING * 8 CONST PTR', so a write through it is error 119 (const/strptr.bas) and a 'zstring ptr'
+'' does not take it (181). A field of a const object is one: 'p = strptr( s )' in a const method let
+'' 'p[ 0 ] = 65' change the object. A FIXED operand gives a plain pointer, const or not.
+function StrPtrTo_( byref c as Ctx, byval e as Tko.NodeId, byval t as Tko.TypeId, byval pointee as Tko.BuiltinType ) as Tko.TypeId
+    dim as Tko.TypeId p = c.types->Builtin( pointee )
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Inner( t )
+    if c.types->Kind( c.types->Unqualify( t ) ) = Tko.TK_BUILTIN then
+        select case c.types->BuiltinOf( c.types->Unqualify( t ) )
+        case Tko.TY_STRING, Tko.TY_USTRING
+            if c.types->IsConst( ConstField_( c, e, t ) ) then p = c.types->Qualify( p, Tko.TF_CONST )
+        end select
+    end if
+    return c.types->Pointer_( p )
+end function
+
+'' TWO ARMS THAT DIFFER ONLY IN CONST: a UDT, or a pointer by what it points at. fbc's result is the CONST
+'' one whichever arm it is, 'CONST M' and 'CONST ZSTRING * 8 PTR' (1.20, 2026-12-24). Left untyped, 'dim i
+'' as M = iif( f, c, r )' over a const 'c' copied the temporary's bytes and released its buffer twice, and
+'' 'p = iif( f, cp, p )' took the pointer to const. TYPE_NONE for any other pair.
+function IifConst_( byref c as Ctx, byval ta as Tko.TypeId, byval tb as Tko.TypeId ) as Tko.TypeId
+    if c.types->Kind( ta ) = Tko.TK_REFERENCE then ta = c.types->Inner( ta )
+    if c.types->Kind( tb ) = Tko.TK_REFERENCE then tb = c.types->Inner( tb )
+    dim as Tko.TypeId ua = c.types->Unqualify( ta ), ub = c.types->Unqualify( tb )
+    if (ua = ub) andalso (c.types->Kind( ua ) = Tko.TK_UDT) then return iif( c.types->IsConst( ta ), ta, tb )
+    if (c.types->Kind( ua ) <> Tko.TK_POINTER) orelse (c.types->Kind( ub ) <> Tko.TK_POINTER) then return Tko.TYPE_NONE
+    dim as Tko.TypeId pa = c.types->Inner( ua ), pb = c.types->Inner( ub )
+    if (pa = Tko.TYPE_NONE) orelse (pb = Tko.TYPE_NONE) then return Tko.TYPE_NONE
+    if c.types->Unqualify( pa ) <> c.types->Unqualify( pb ) then return Tko.TYPE_NONE
+    return iif( c.types->IsConst( pa ), ua, ub )
 end function
 
 end namespace
