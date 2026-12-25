@@ -1,0 +1,37 @@
+'' An MPEG program stream made here: a pack header, a system header with one video stream, a packet
+'' whose length is less than its own header, and two whole ones, a second apart, of 5 bytes each.
+#import "vendor/pl_mpeg"
+
+dim shared as uint8 b( 0 to 255 )
+dim shared as int32 n = 0
+
+sub AddHex( byref hexes as const string )
+    for i as int32 = 1 to len( hexes ) step 2
+        b( n ) = valint( "&h" & mid( hexes, i, 2 ) ) : n += 1
+    next
+end sub
+
+function Demuxer( byval shortPacket as boolean ) as plm_demux_t ptr
+    n = 0
+    AddHex( "000001BA" & "2100010001800001" )
+    AddHex( "000001BB" & "0006" & "8000010001FF" )
+    if shortPacket then AddHex( "000001E0" & "0001" & "2100010001" )   '' length 1, header 5
+    AddHex( "000001E0" & "000A" & "2100010001" & "FFFFFFFFFF" )        '' at 0 s
+    AddHex( "000001000008" )                                           '' an intra picture, in no packet
+    AddHex( "000001E0" & "000A" & "210005BF21" & "FFFFFFFFFF" )        '' at 1 s
+    AddHex( "000001000008" )
+    for i as int32 = 1 to 32 : AddHex( "FF" ) : next
+    return plm_demux_create( plm_buffer_create_with_memory( @b( 0 ), n, 0 ), 1 )
+end function
+
+dim as plm_demux_t ptr dmx = Demuxer( true )
+dim as int32 packets = 0
+for i as int32 = 1 to 10
+    if plm_demux_decode( dmx ) <> nullptr then packets += 1
+next
+print "packets: " & packets
+plm_demux_destroy( dmx )
+
+dmx = Demuxer( false )
+print "seek found nothing: " & iif( plm_demux_seek( dmx, 0, PLM_DEMUX_PACKET_VIDEO_1, 1 ) = nullptr, "yes", "no" )
+plm_demux_destroy( dmx )
