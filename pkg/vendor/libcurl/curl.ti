@@ -1,6 +1,6 @@
 '' =============================================================================
-'' curl.ti -- tiko header translated by c2t (tiko 0.1.8) from the C header "curl.h"
-''   source sha256 : 78030914bb41dc2cf8618eecd93f329b2a6321036a0b51387b9693063523052e
+'' curl.ti -- tiko header translated by c2t (tiko 0.2.3) from the C header "curl.h"
+''   source sha256 : 79e4f81937c6cd4c53eeff460fb40ff62776b2750cdb711454ded5570f9535fc
 ''   clang         : clang version 23.1.5 (https://github.com/llvm/llvm-project 392dfff97d29b59d77e5cac6d4b6ef2585fe7117)
 ''   passes        : x86_64-pc-windows-msvc, x86_64-pc-linux-gnu, arm64-apple-macosx13.0
 ''   options       : -I .. -D CURL_DISABLE_TYPECHECK --sysroot //wsl.localhost/Ubuntu --macos-sysroot ../../macos-libc --verify
@@ -1810,9 +1810,9 @@ enum
    '/
   CURLOPT_HTTPGET = 80
 
-  /' Set if we should verify the Common name from the peer certificate in SSL
-   * handshake, set 1 to check existence, 2 to ensure that it matches the
-   * provided hostname. '/
+  /' Set to 1 or 2 to check if some name in the peer certificate in the SSL
+     handshake matches the provided hostname. Set to 0 to disable this security
+     check. It is enabled by default. '/
   CURLOPT_SSL_VERIFYHOST = 81
 
   /' Specify which filename to write all known cookies in after completed
@@ -2392,9 +2392,9 @@ enum
      set 1 to verify. '/
   CURLOPT_PROXY_SSL_VERIFYPEER = 248
 
-  /' Set if we should verify the Common name from the proxy certificate in SSL
-   * handshake, set 1 to check existence, 2 to ensure that it matches
-   * the provided hostname. '/
+  /' Set to 1 or 2 to check if some name in the proxy certificate in the SSL
+     handshake matches the provided hostname. Set to 0 to disable this security
+     check. It is enabled by default. '/
   CURLOPT_PROXY_SSL_VERIFYHOST = 249
 
   /' What version to specifically try to use for proxy.
@@ -2924,9 +2924,9 @@ enum
    '/
   CURLOPT_HTTPGET = 80
 
-  /' Set if we should verify the Common name from the peer certificate in SSL
-   * handshake, set 1 to check existence, 2 to ensure that it matches the
-   * provided hostname. '/
+  /' Set to 1 or 2 to check if some name in the peer certificate in the SSL
+     handshake matches the provided hostname. Set to 0 to disable this security
+     check. It is enabled by default. '/
   CURLOPT_SSL_VERIFYHOST = 81
 
   /' Specify which filename to write all known cookies in after completed
@@ -3506,9 +3506,9 @@ enum
      set 1 to verify. '/
   CURLOPT_PROXY_SSL_VERIFYPEER = 248
 
-  /' Set if we should verify the Common name from the proxy certificate in SSL
-   * handshake, set 1 to check existence, 2 to ensure that it matches
-   * the provided hostname. '/
+  /' Set to 1 or 2 to check if some name in the proxy certificate in the SSL
+     handshake matches the provided hostname. Set to 0 to disable this security
+     check. It is enabled by default. '/
   CURLOPT_PROXY_SSL_VERIFYHOST = 249
 
   /' What version to specifically try to use for proxy.
@@ -5035,7 +5035,7 @@ declare function curl_easy_ssls_import( byval curl as CURL ptr, _
  *
  '/
 declare function curl_easy_ssls_export( byval curl as CURL ptr, _
-                                        byval export_fn as function cdecl( byval as CURL ptr, byval as any ptr, byval as const zstring ptr, byval as const uint8 ptr, byval as uinteger, byval as const uint8 ptr, byval as uinteger, byval as curl_off_t, byval as int32, byval as const zstring ptr, byval as uinteger ) as CURLcode ptr, _
+                                        byval export_fn as typeof( function cdecl( byval as CURL ptr, byval as any ptr, byval as const zstring ptr, byval as const uint8 ptr, byval as uinteger, byval as const uint8 ptr, byval as uinteger, byval as curl_off_t, byval as int32, byval as const zstring ptr, byval as uinteger ) as CURLcode ) ptr, _
                                         byval userptr as any ptr ) as CURLcode
 
 end extern

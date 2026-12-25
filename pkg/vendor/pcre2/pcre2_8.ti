@@ -1,14 +1,16 @@
 '' =============================================================================
-'' pcre2_8.ti -- tiko header translated by c2t (tiko 0.1.3) from the C header "pcre2_8.h"
-''   source sha256 : d23f85c583ea48f9bc4421f155e6c90b87cf76042aee96874e0521ebb05ff7c8
-''   clang         : Homebrew clang version 23.1.5
+'' pcre2_8.ti -- tiko header translated by c2t (tiko 0.2.3) from the C header "pcre2_8.h"
+''   source sha256 : 217c5e822e6c7dd162e107cf6b5ead48ef0866599bf22c233494b78268d019cb
+''   clang         : clang version 23.1.5 (https://github.com/llvm/llvm-project 392dfff97d29b59d77e5cac6d4b6ef2585fe7117)
 ''   passes        : x86_64-pc-windows-msvc, x86_64-pc-linux-gnu, arm64-apple-macosx13.0
-''   options       : --macos-sysroot /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk --verify
+''   options       : --macos-sysroot empty-sysroot --verify
 ''
 '' Generated from C. Search for C2T-TODO and translate those parts by hand.
 ''
-'' 1 item needs manual translation:
-''   line 64  pcre2_8.h:52  C2T-TODO(macro)  PCRE2_DATE
+'' Renamed:
+''   parameter  pcre2_substring_free_8.string -> pcre2_substring_free_8.string_   (tiko reserved word)
+''
+'' Nothing needs manual translation.
 '' =============================================================================
 
 /'************************************************
@@ -59,15 +61,14 @@ macros expanded in place and its ## names spelled out. Not PCRE2's own file. '/
 /' The current PCRE version information. '/
 
 #define PCRE2_MAJOR 10
-#define PCRE2_MINOR 49
+#define PCRE2_MINOR 50
 #define PCRE2_PRERELEASE
-'' C2T-TODO(macro) pcre2_8.h:52 -- 'PCRE2_DATE': integer literal '09'
-'' #define PCRE2_DATE            2026-09-28
+#define PCRE2_DATE ((2026 - 12) - 14)
 
 /' When an application links to a PCRE2 DLL in Windows, the symbols that are
 imported have to be identified as such. When building PCRE2, the appropriate
-export setting is defined in pcre2_internal.h, which includes this file. So, we
-don't change existing definitions of PCRE2_EXP_DECL.
+export setting is defined in pcre2_internal.h, which includes this file. So,
+we don't change existing definitions of PCRE2_EXP_DECL.
 
 By default, we use the standard "extern" declarations. '/
 
@@ -86,9 +87,9 @@ not be set unless you know you need it. '/
 
 '' c2t: export macro PCRE2_CALL_CONVENTION (decoration, stripped where used)
 
-/' Have to include limits.h, stdlib.h, and inttypes.h to ensure that size_t and
-uint8_t, UCHAR_MAX, etc are defined. Some systems that do have inttypes.h do
-not have stdint.h, which is why we use inttypes.h, which according to the C
+/' Have to include limits.h, stdlib.h, and inttypes.h to ensure that size_t
+and uint8_t, UCHAR_MAX, etc are defined. Some systems that do have inttypes.h
+do not have stdint.h, which is why we use inttypes.h, which according to the C
 standard is a superset of stdint.h. If inttypes.h is not available the build
 will break and the relevant values must be provided by some other means. '/
 
@@ -152,27 +153,27 @@ D   is inspected during pcre2_dfa_match() execution
 
 /' An additional compile options word is available in the compile context. '/
 
-#define PCRE2_EXTRA_ALLOW_SURROGATE_ESCAPES &h00000001u   /' C '/
-#define PCRE2_EXTRA_BAD_ESCAPE_IS_LITERAL &h00000002u     /' C '/
-#define PCRE2_EXTRA_MATCH_WORD &h00000004u                /' C '/
-#define PCRE2_EXTRA_MATCH_LINE &h00000008u                /' C '/
-#define PCRE2_EXTRA_ESCAPED_CR_IS_LF &h00000010u          /' C '/
-#define PCRE2_EXTRA_ALT_BSUX &h00000020u                  /' C '/
-#define PCRE2_EXTRA_ALLOW_LOOKAROUND_BSK &h00000040u      /' C '/
-#define PCRE2_EXTRA_CASELESS_RESTRICT &h00000080u         /' C '/
-#define PCRE2_EXTRA_ASCII_BSD &h00000100u                 /' C '/
-#define PCRE2_EXTRA_ASCII_BSS &h00000200u                 /' C '/
-#define PCRE2_EXTRA_ASCII_BSW &h00000400u                 /' C '/
-#define PCRE2_EXTRA_ASCII_POSIX &h00000800u               /' C '/
-#define PCRE2_EXTRA_ASCII_DIGIT &h00001000u               /' C '/
-#define PCRE2_EXTRA_PYTHON_OCTAL &h00002000u              /' C '/
-#define PCRE2_EXTRA_NO_BS0 &h00004000u                    /' C '/
-#define PCRE2_EXTRA_NEVER_CALLOUT &h00008000u             /' C '/
-#define PCRE2_EXTRA_TURKISH_CASING &h00010000u            /' C '/
+#define PCRE2_EXTRA_ALLOW_SURROGATE_ESCAPES &h00000001u /' C '/
+#define PCRE2_EXTRA_BAD_ESCAPE_IS_LITERAL &h00000002u   /' C '/
+#define PCRE2_EXTRA_MATCH_WORD &h00000004u              /' C '/
+#define PCRE2_EXTRA_MATCH_LINE &h00000008u              /' C '/
+#define PCRE2_EXTRA_ESCAPED_CR_IS_LF &h00000010u        /' C '/
+#define PCRE2_EXTRA_ALT_BSUX &h00000020u                /' C '/
+#define PCRE2_EXTRA_ALLOW_LOOKAROUND_BSK &h00000040u    /' C '/
+#define PCRE2_EXTRA_CASELESS_RESTRICT &h00000080u       /' C '/
+#define PCRE2_EXTRA_ASCII_BSD &h00000100u               /' C '/
+#define PCRE2_EXTRA_ASCII_BSS &h00000200u               /' C '/
+#define PCRE2_EXTRA_ASCII_BSW &h00000400u               /' C '/
+#define PCRE2_EXTRA_ASCII_POSIX &h00000800u             /' C '/
+#define PCRE2_EXTRA_ASCII_DIGIT &h00001000u             /' C '/
+#define PCRE2_EXTRA_PYTHON_OCTAL &h00002000u            /' C '/
+#define PCRE2_EXTRA_NO_BS0 &h00004000u                  /' C '/
+#define PCRE2_EXTRA_NEVER_CALLOUT &h00008000u           /' C '/
+#define PCRE2_EXTRA_TURKISH_CASING &h00010000u          /' C '/
 
 /' These are for pcre2_jit_compile(). '/
 
-#define PCRE2_JIT_COMPLETE &h00000001u         /' For full matching '/
+#define PCRE2_JIT_COMPLETE &h00000001u     /' For full matching '/
 #define PCRE2_JIT_PARTIAL_SOFT &h00000002u
 #define PCRE2_JIT_PARTIAL_HARD &h00000004u
 #define PCRE2_JIT_INVALID_UTF &h00000100u
@@ -186,23 +187,23 @@ pcre2_jit_match() ignores the latter since it bypasses all sanity checks). '/
 
 #define PCRE2_NOTBOL &h00000001u
 #define PCRE2_NOTEOL &h00000002u
-#define PCRE2_NOTEMPTY &h00000004u                     /' ) These two must be kept '/
-#define PCRE2_NOTEMPTY_ATSTART &h00000008u             /' ) adjacent to each other. '/
+#define PCRE2_NOTEMPTY &h00000004u                    /' ) These two must be kept '/
+#define PCRE2_NOTEMPTY_ATSTART &h00000008u            /' ) adjacent to each other. '/
 #define PCRE2_PARTIAL_SOFT &h00000010u
 #define PCRE2_PARTIAL_HARD &h00000020u
-#define PCRE2_DFA_RESTART &h00000040u                  /' pcre2_dfa_match() only '/
-#define PCRE2_DFA_SHORTEST &h00000080u                 /' pcre2_dfa_match() only '/
-#define PCRE2_SUBSTITUTE_GLOBAL &h00000100u            /' pcre2_substitute() only '/
-#define PCRE2_SUBSTITUTE_EXTENDED &h00000200u          /' pcre2_substitute() only '/
-#define PCRE2_SUBSTITUTE_UNSET_EMPTY &h00000400u       /' pcre2_substitute() only '/
-#define PCRE2_SUBSTITUTE_UNKNOWN_UNSET &h00000800u     /' pcre2_substitute() only '/
-#define PCRE2_SUBSTITUTE_OVERFLOW_LENGTH &h00001000u   /' pcre2_substitute() only '/
-#define PCRE2_NO_JIT &h00002000u                       /' not for pcre2_dfa_match() '/
+#define PCRE2_DFA_RESTART &h00000040u                 /' pcre2_dfa_match() only '/
+#define PCRE2_DFA_SHORTEST &h00000080u                /' pcre2_dfa_match() only '/
+#define PCRE2_SUBSTITUTE_GLOBAL &h00000100u           /' pcre2_substitute() only '/
+#define PCRE2_SUBSTITUTE_EXTENDED &h00000200u         /' pcre2_substitute() only '/
+#define PCRE2_SUBSTITUTE_UNSET_EMPTY &h00000400u      /' pcre2_substitute() only '/
+#define PCRE2_SUBSTITUTE_UNKNOWN_UNSET &h00000800u    /' pcre2_substitute() only '/
+#define PCRE2_SUBSTITUTE_OVERFLOW_LENGTH &h00001000u  /' pcre2_substitute() only '/
+#define PCRE2_NO_JIT &h00002000u                      /' not for pcre2_dfa_match() '/
 #define PCRE2_COPY_MATCHED_SUBJECT &h00004000u
-#define PCRE2_SUBSTITUTE_LITERAL &h00008000u           /' pcre2_substitute() only '/
-#define PCRE2_SUBSTITUTE_MATCHED &h00010000u           /' pcre2_substitute() only '/
-#define PCRE2_SUBSTITUTE_REPLACEMENT_ONLY &h00020000u  /' pcre2_substitute() only '/
-#define PCRE2_DISABLE_RECURSELOOP_CHECK &h00040000u    /' not for pcre2_dfa_match() or pcre2_jit_match() '/
+#define PCRE2_SUBSTITUTE_LITERAL &h00008000u          /' pcre2_substitute() only '/
+#define PCRE2_SUBSTITUTE_MATCHED &h00010000u          /' pcre2_substitute() only '/
+#define PCRE2_SUBSTITUTE_REPLACEMENT_ONLY &h00020000u /' pcre2_substitute() only '/
+#define PCRE2_DISABLE_RECURSELOOP_CHECK &h00040000u   /' not for pcre2_dfa_match() or pcre2_jit_match() '/
 
 /' Options for pcre2_pattern_convert(). '/
 
@@ -399,14 +400,14 @@ order. Originally they were in alphabetical order too, but now that PCRE2 is
 released, the numbers must not be changed. '/
 
 #define PCRE2_ERROR_BADDATA (-29)
-#define PCRE2_ERROR_MIXEDTABLES (-30)        /' Name was changed '/
+#define PCRE2_ERROR_MIXEDTABLES (-30)         /' Name was changed '/
 #define PCRE2_ERROR_BADMAGIC (-31)
 #define PCRE2_ERROR_BADMODE (-32)
 #define PCRE2_ERROR_BADOFFSET (-33)
 #define PCRE2_ERROR_BADOPTION (-34)
 #define PCRE2_ERROR_BADREPLACEMENT (-35)
 #define PCRE2_ERROR_BADUTFOFFSET (-36)
-#define PCRE2_ERROR_CALLOUT (-37)            /' Never used by PCRE2 itself '/
+#define PCRE2_ERROR_CALLOUT (-37)
 #define PCRE2_ERROR_DFA_BADRESTART (-38)
 #define PCRE2_ERROR_DFA_RECURSE (-39)
 #define PCRE2_ERROR_DFA_UCOND (-40)
@@ -423,7 +424,7 @@ released, the numbers must not be changed. '/
 #define PCRE2_ERROR_NULL (-51)
 #define PCRE2_ERROR_RECURSELOOP (-52)
 #define PCRE2_ERROR_DEPTHLIMIT (-53)
-#define PCRE2_ERROR_RECURSIONLIMIT (-53)     /' Obsolete synonym '/
+#define PCRE2_ERROR_RECURSIONLIMIT (-53)      /' Obsolete synonym '/
 #define PCRE2_ERROR_UNAVAILABLE (-54)
 #define PCRE2_ERROR_UNSET (-55)
 #define PCRE2_ERROR_BADOFFSETLIMIT (-56)
@@ -447,6 +448,16 @@ released, the numbers must not be changed. '/
 #define PCRE2_ERROR_DIFFSUBSOPTIONS (-74)
 #define PCRE2_ERROR_BAD_BACKSLASH_K (-75)
 #define PCRE2_ERROR_PARTIALSUBS (-76)
+#define PCRE2_ERROR_BADOFFSETLIMITVALUE (-77)
+#define PCRE2_ERROR_FRESHMATCHDATA (-78)
+
+
+/' The maximum error code that a match callout may return for
+application-defined errors. Match callout return values from here downwards
+are passed unchanged to the caller of the matching function (as are also
+PCRE2_ERROR_CALLOUT and PCRE2_ERROR_NOMATCH). '/
+
+#define PCRE2_ERROR_CALLOUT_MAX (-1000)
 
 
 /' Request types for pcre2_pattern_info() '/
@@ -473,7 +484,7 @@ released, the numbers must not be changed. '/
 #define PCRE2_INFO_NAMETABLE 19
 #define PCRE2_INFO_NEWLINE 20
 #define PCRE2_INFO_DEPTHLIMIT 21
-#define PCRE2_INFO_RECURSIONLIMIT 21        /' Obsolete synonym '/
+#define PCRE2_INFO_RECURSIONLIMIT 21 /' Obsolete synonym '/
 #define PCRE2_INFO_SIZE 22
 #define PCRE2_INFO_HASBACKSLASHC 23
 #define PCRE2_INFO_FRAMESIZE 24
@@ -490,8 +501,8 @@ released, the numbers must not be changed. '/
 #define PCRE2_CONFIG_NEWLINE 5
 #define PCRE2_CONFIG_PARENSLIMIT 6
 #define PCRE2_CONFIG_DEPTHLIMIT 7
-#define PCRE2_CONFIG_RECURSIONLIMIT 7           /' Obsolete synonym '/
-#define PCRE2_CONFIG_STACKRECURSE 8             /' Obsolete '/
+#define PCRE2_CONFIG_RECURSIONLIMIT 7      /' Obsolete synonym '/
+#define PCRE2_CONFIG_STACKRECURSE 8        /' Obsolete '/
 #define PCRE2_CONFIG_UNICODE 9
 #define PCRE2_CONFIG_UNICODE_VERSION 10
 #define PCRE2_CONFIG_VERSION 11
@@ -542,270 +553,438 @@ define special values to indicate zero-terminated strings and unset offsets in
 the offset vector (ovector). '/
 
 type PCRE2_SIZE as uinteger /' flatten.py: pcre2.h's #define, as a typedef '/
-'' C2T-NOTE(value) pcre2_8.h:544 -- clang's value; 'SIZE_MAX' is nothing tiko declares
+'' C2T-NOTE(value) pcre2_8.h:553 -- clang's value; 'SIZE_MAX' is nothing tiko declares
 #define PCRE2_SIZE_MAX 18446744073709551615ull
-'' C2T-NOTE(value) pcre2_8.h:545 -- clang's value; a cast, which tiko's preprocessor does not evaluate
+'' C2T-NOTE(value) pcre2_8.h:554 -- clang's value; a cast, which tiko's preprocessor does not evaluate
 #define PCRE2_ZERO_TERMINATED 18446744073709551615ull
-'' C2T-NOTE(value) pcre2_8.h:546 -- clang's value; a cast, which tiko's preprocessor does not evaluate
+'' C2T-NOTE(value) pcre2_8.h:555 -- clang's value; a cast, which tiko's preprocessor does not evaluate
 #define PCRE2_UNSET 18446744073709551615ull
 
 /' Generic types for opaque structures and JIT callback functions. These
 declarations are defined in a macro that is expanded for each width later. '/
 
-type pcre2_real_general_context_8__fwd as pcre2_real_general_context_8
-type pcre2_general_context_8 as pcre2_real_general_context_8
+  type pcre2_real_general_context_8__fwd as pcre2_real_general_context_8
+  type pcre2_general_context_8 as pcre2_real_general_context_8
 
-type pcre2_real_compile_context_8__fwd as pcre2_real_compile_context_8
-type pcre2_compile_context_8 as pcre2_real_compile_context_8
+  type pcre2_real_compile_context_8__fwd as pcre2_real_compile_context_8
+  type pcre2_compile_context_8 as pcre2_real_compile_context_8
 
-type pcre2_real_match_context_8__fwd as pcre2_real_match_context_8
-type pcre2_match_context_8 as pcre2_real_match_context_8
+  type pcre2_real_match_context_8__fwd as pcre2_real_match_context_8
+  type pcre2_match_context_8 as pcre2_real_match_context_8
 
-type pcre2_real_convert_context_8__fwd as pcre2_real_convert_context_8
-type pcre2_convert_context_8 as pcre2_real_convert_context_8
+  type pcre2_real_convert_context_8__fwd as pcre2_real_convert_context_8
+  type pcre2_convert_context_8 as pcre2_real_convert_context_8
 
-type pcre2_real_code_8__fwd as pcre2_real_code_8
-type pcre2_code_8 as pcre2_real_code_8
+  type pcre2_real_code_8__fwd as pcre2_real_code_8
+  type pcre2_code_8 as pcre2_real_code_8
 
-type pcre2_real_match_data_8__fwd as pcre2_real_match_data_8
-type pcre2_match_data_8 as pcre2_real_match_data_8
+  type pcre2_real_match_data_8__fwd as pcre2_real_match_data_8
+  type pcre2_match_data_8 as pcre2_real_match_data_8
 
-type pcre2_real_jit_stack_8__fwd as pcre2_real_jit_stack_8
-type pcre2_jit_stack_8 as pcre2_real_jit_stack_8
+  type pcre2_real_jit_stack_8__fwd as pcre2_real_jit_stack_8
+  type pcre2_jit_stack_8 as pcre2_real_jit_stack_8
 
-type pcre2_jit_callback_8 as function cdecl( byval as any ptr ) as pcre2_jit_stack_8 ptr
+  type pcre2_jit_callback_8 as function cdecl( byval as any ptr ) as pcre2_jit_stack_8 ptr
 
 
-/' The structures for passing out data via callout functions. We use structures
-so that new fields can be added on the end in future versions, without changing
-the API of the function, thereby allowing old clients to work without
-modification. Define the generic versions in a macro; the width-specific
-versions are generated from this macro below. '/
+/' The structures for passing out data via callout functions. We use
+structures so that new fields can be added on the end in future versions,
+without changing the API of the function, thereby allowing old clients to work
+without modification. Define the generic versions in a macro; the
+width-specific versions are generated from this macro below. '/
 
 /' Flags for the callout_flags field. These are cleared after a callout. '/
 
-#define PCRE2_CALLOUT_STARTMATCH &h00000001u     /' Set for each bumpalong '/
-#define PCRE2_CALLOUT_BACKTRACK &h00000002u      /' Set after a backtrack '/
+#define PCRE2_CALLOUT_STARTMATCH &h00000001u /' Set for each bumpalong '/
+#define PCRE2_CALLOUT_BACKTRACK &h00000002u  /' Set after a backtrack '/
 
-type pcre2_callout_block_8
-  version as uint32                /' Identifies version of block '/
-  /' ------------------------ Version 0 ------------------------------- '/
-  callout_number as uint32         /' Number compiled into pattern '/
-  capture_top as uint32            /' Max current capture '/
-  capture_last as uint32           /' Most recently closed capture '/
-  offset_vector as PCRE2_SIZE ptr  /' The offset vector '/
-  mark as PCRE2_SPTR8               /' Pointer to current mark or NULL '/
-  subject as PCRE2_SPTR8            /' The subject being matched '/
-  subject_length as PCRE2_SIZE     /' The length of the subject '/
-  start_match as PCRE2_SIZE        /' Offset to start of this match attempt '/
-  current_position as PCRE2_SIZE   /' Where we currently are in the subject '/
-  pattern_position as PCRE2_SIZE   /' Offset to next item in the pattern '/
-  next_item_length as PCRE2_SIZE   /' Length of next item in the pattern '/
-  /' ------------------- Added for Version 1 -------------------------- '/
-  callout_string_offset as PCRE2_SIZE  /' Offset to string within pattern '/
-  callout_string_length as PCRE2_SIZE  /' Length of string compiled into pattern '/
-  callout_string as PCRE2_SPTR8     /' String compiled into pattern '/
-  /' ------------------- Added for Version 2 -------------------------- '/
-  callout_flags as uint32          /' See above for list '/
-  /' ------------------------------------------------------------------ '/
-end type
+  type pcre2_callout_block_8
+    version as uint32    /' Identifies version of block '/
+    /' ------------------------ Version 0 ------------------------------- '/
+    callout_number as uint32    /' Number compiled into pattern '/
+    capture_top as uint32       /' Max current capture '/
+    capture_last as uint32      /' Most recently closed capture '/
+    offset_vector as PCRE2_SIZE ptr  /' The offset vector '/
+    mark as PCRE2_SPTR8          /' Pointer to current mark or NULL '/
+    subject as PCRE2_SPTR8       /' The subject being matched '/
+    subject_length as PCRE2_SIZE /' The length of the subject '/
+    start_match as PCRE2_SIZE   /' Offset to start of this match attempt '/
+    current_position as PCRE2_SIZE /' Where we currently are in the '/
+                                  /' subject '/
+    pattern_position as PCRE2_SIZE /' Offset to next item in the pattern '/
+    next_item_length as PCRE2_SIZE /' Length of next item in the pattern '/
+    /' ------------------- Added for Version 1 -------------------------- '/
+    callout_string_offset as PCRE2_SIZE /' Offset to string within pattern '/
+    callout_string_length as PCRE2_SIZE /' Length of string compiled into '/
+                                       /' the pattern '/
+    callout_string as PCRE2_SPTR8       /' String compiled into pattern '/
+    /' ------------------- Added for Version 2 -------------------------- '/
+    callout_flags as uint32    /' See above for list '/
+    /' ------------------------------------------------------------------ '/
+  end type
 
-type pcre2_callout_enumerate_block_8
-  version as uint32                /' Identifies version of block '/
-  /' ------------------------ Version 0 ------------------------------- '/
-  pattern_position as PCRE2_SIZE   /' Offset to next item in the pattern '/
-  next_item_length as PCRE2_SIZE   /' Length of next item in the pattern '/
-  callout_number as uint32         /' Number compiled into pattern '/
-  callout_string_offset as PCRE2_SIZE  /' Offset to string within pattern '/
-  callout_string_length as PCRE2_SIZE  /' Length of string compiled into pattern '/
-  callout_string as PCRE2_SPTR8     /' String compiled into pattern '/
-  /' ------------------------------------------------------------------ '/
-end type
+  type pcre2_callout_enumerate_block_8
+    version as uint32   /' Identifies version of block '/
+    /' ------------------------ Version 0 ------------------------------- '/
+    pattern_position as PCRE2_SIZE /' Offset to next item in the pattern '/
+    next_item_length as PCRE2_SIZE /' Length of next item in the pattern '/
+    callout_number as uint32     /' Number compiled into pattern '/
+    callout_string_offset as PCRE2_SIZE /' Offset to string within pattern '/
+    callout_string_length as PCRE2_SIZE /' Length of string compiled into '/
+                                      /' the pattern '/
+    callout_string as PCRE2_SPTR8      /' String compiled into pattern '/
+    /' ------------------------------------------------------------------ '/
+  end type
 
-type pcre2_substitute_callout_block_8
-  version as uint32                /' Identifies version of block '/
-  /' ------------------------ Version 0 ------------------------------- '/
-  input as PCRE2_SPTR8              /' Pointer to input subject string '/
-  output as PCRE2_SPTR8             /' Pointer to output buffer '/
-  output_offsets(0 to 1) as PCRE2_SIZE /' Changed portion of the output '/
-  ovector as PCRE2_SIZE ptr        /' Pointer to current ovector '/
-  oveccount as uint32              /' Count of pairs set in ovector '/
-  subscount as uint32              /' Substitution number '/
-  /' ------------------------------------------------------------------ '/
-end type
+  type pcre2_substitute_callout_block_8
+    version as uint32    /' Identifies version of block '/
+    /' ------------------------ Version 0 ------------------------------- '/
+    input as PCRE2_SPTR8            /' Pointer to input subject string '/
+    output as PCRE2_SPTR8           /' Pointer to output buffer '/
+    output_offsets(0 to 1) as PCRE2_SIZE /' Changed portion of the output '/
+    ovector as PCRE2_SIZE ptr      /' Pointer to current ovector '/
+    oveccount as uint32            /' Count of pairs set in ovector '/
+    subscount as uint32            /' Substitution number '/
+    /' ------------------------------------------------------------------ '/
+  end type
 
 
 /' List the generic forms of all other functions in macros, which will be
 expanded for each width below. Start with functions that give general
 information. '/
 
-declare function pcre2_config_8( byval as uint32, byval as any ptr ) as int32
+  declare function pcre2_config_8( byval what as uint32, byval where as any ptr ) as int32
 
 
 /' Functions for manipulating contexts. '/
 
-declare function pcre2_general_context_copy_8( byval as pcre2_general_context_8 ptr ) as pcre2_general_context_8 ptr
-declare function pcre2_general_context_create_8( byval as function cdecl( byval as uinteger, byval as any ptr ) as any ptr, _
-  _
-    byval as sub cdecl( byval as any ptr, byval as any ptr ), byval as any ptr ) as pcre2_general_context_8 ptr
-declare sub pcre2_general_context_free_8( byval as pcre2_general_context_8 ptr )
+  declare function pcre2_general_context_copy_8( byval gcontext as pcre2_general_context_8 ptr ) as pcre2_general_context_8 ptr
 
-declare function pcre2_compile_context_copy_8( byval as pcre2_compile_context_8 ptr ) as pcre2_compile_context_8 ptr
-declare function pcre2_compile_context_create_8( byval as pcre2_general_context_8 ptr ) as pcre2_compile_context_8 ptr
-declare sub pcre2_compile_context_free_8( byval as pcre2_compile_context_8 ptr )
-declare function pcre2_set_bsr_8( byval as pcre2_compile_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_character_tables_8( byval as pcre2_compile_context_8 ptr, byval as const uint8 ptr ) as int32
-declare function pcre2_set_compile_extra_options_8( byval as pcre2_compile_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_max_pattern_length_8( byval as pcre2_compile_context_8 ptr, byval as PCRE2_SIZE ) as int32
-declare function pcre2_set_max_pattern_compiled_length_8( byval as pcre2_compile_context_8 ptr, byval as PCRE2_SIZE ) as int32
-declare function pcre2_set_max_varlookbehind_8( byval as pcre2_compile_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_newline_8( byval as pcre2_compile_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_parens_nest_limit_8( byval as pcre2_compile_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_compile_recursion_guard_8( byval as pcre2_compile_context_8 ptr, _
+  declare function pcre2_general_context_create_8( byval private_malloc as function cdecl( byval as uinteger, byval as any ptr ) as any ptr, _
   _
-    byval as function cdecl( byval as uint32, byval as any ptr ) as int32, byval as any ptr ) as int32
-declare function pcre2_set_optimize_8( byval as pcre2_compile_context_8 ptr, byval as uint32 ) as int32
+      _
+      byval private_free as sub cdecl( byval as any ptr, byval as any ptr ), _
+      byval memory_data as any ptr ) as pcre2_general_context_8 ptr
 
-declare function pcre2_match_context_copy_8( byval as pcre2_match_context_8 ptr ) as pcre2_match_context_8 ptr
-declare function pcre2_match_context_create_8( byval as pcre2_general_context_8 ptr ) as pcre2_match_context_8 ptr
-declare sub pcre2_match_context_free_8( byval as pcre2_match_context_8 ptr )
-declare function pcre2_set_callout_8( byval as pcre2_match_context_8 ptr, _
-  _
-    byval as function cdecl( byval as pcre2_callout_block_8 ptr, byval as any ptr ) as int32, byval as any ptr ) as int32
-declare function pcre2_set_substitute_callout_8( byval as pcre2_match_context_8 ptr, _
-  _
-    byval as function cdecl( byval as pcre2_substitute_callout_block_8 ptr, byval as any ptr ) as int32, byval as any ptr ) as int32
-declare function pcre2_set_substitute_case_callout_8( byval as pcre2_match_context_8 ptr, _
-  _
-    byval as function cdecl( byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as PCRE2_UCHAR8 ptr, byval as PCRE2_SIZE, byval as int32, byval as any ptr ) as PCRE2_SIZE, _
-                   _
-    byval as any ptr ) as int32
-declare function pcre2_set_depth_limit_8( byval as pcre2_match_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_heap_limit_8( byval as pcre2_match_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_match_limit_8( byval as pcre2_match_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_offset_limit_8( byval as pcre2_match_context_8 ptr, byval as PCRE2_SIZE ) as int32
-declare function pcre2_set_recursion_limit_8( byval as pcre2_match_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_recursion_memory_management_8( byval as pcre2_match_context_8 ptr, _
-  _
-    byval as function cdecl( byval as uinteger, byval as any ptr ) as any ptr, byval as sub cdecl( byval as any ptr, byval as any ptr ), byval as any ptr ) as int32
+  declare sub pcre2_general_context_free_8( byval gcontext as pcre2_general_context_8 ptr )
 
-declare function pcre2_convert_context_copy_8( byval as pcre2_convert_context_8 ptr ) as pcre2_convert_context_8 ptr
-declare function pcre2_convert_context_create_8( byval as pcre2_general_context_8 ptr ) as pcre2_convert_context_8 ptr
-declare sub pcre2_convert_context_free_8( byval as pcre2_convert_context_8 ptr )
-declare function pcre2_set_glob_escape_8( byval as pcre2_convert_context_8 ptr, byval as uint32 ) as int32
-declare function pcre2_set_glob_separator_8( byval as pcre2_convert_context_8 ptr, byval as uint32 ) as int32
+  declare function pcre2_compile_context_copy_8( byval ccontext as pcre2_compile_context_8 ptr ) as pcre2_compile_context_8 ptr
+
+  declare function pcre2_compile_context_create_8( byval gcontext as pcre2_general_context_8 ptr ) as pcre2_compile_context_8 ptr
+
+  declare sub pcre2_compile_context_free_8( byval ccontext as pcre2_compile_context_8 ptr )
+
+  declare function pcre2_get_bsr_8( byval ccontext as pcre2_compile_context_8 ptr, byval value as uint32 ptr ) as int32
+
+  declare function pcre2_get_max_pattern_length_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                               byval length as PCRE2_SIZE ptr ) as int32
+
+  declare function pcre2_get_newline_8( byval ccontext as pcre2_compile_context_8 ptr, byval newline as uint32 ptr ) as int32
+
+  declare function pcre2_get_parens_nest_limit_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                              byval limit as uint32 ptr ) as int32
+
+  declare function pcre2_set_bsr_8( byval ccontext as pcre2_compile_context_8 ptr, byval value as uint32 ) as int32
+
+  declare function pcre2_set_character_tables_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                             byval tables as const uint8 ptr ) as int32
+
+  declare function pcre2_set_compile_extra_options_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                                  byval options as uint32 ) as int32
+
+  declare function pcre2_set_compile_recursion_guard_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+      _
+      byval guard as function cdecl( byval as uint32, byval as any ptr ) as int32, _
+      byval user_data as any ptr ) as int32
+
+  declare function pcre2_set_max_pattern_compiled_length_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                                        byval length as PCRE2_SIZE ) as int32
+
+  declare function pcre2_set_max_pattern_length_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                               byval length as PCRE2_SIZE ) as int32
+
+  declare function pcre2_set_max_varlookbehind_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                              byval limit as uint32 ) as int32
+
+  declare function pcre2_set_newline_8( byval ccontext as pcre2_compile_context_8 ptr, byval newline as uint32 ) as int32
+
+  declare function pcre2_set_optimize_8( byval ccontext as pcre2_compile_context_8 ptr, byval directive as uint32 ) as int32
+
+  declare function pcre2_set_parens_nest_limit_8( byval ccontext as pcre2_compile_context_8 ptr, _
+  _
+                              byval limit as uint32 ) as int32
+
+  declare function pcre2_get_depth_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ptr ) as int32
+
+  declare function pcre2_get_heap_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ptr ) as int32
+
+  declare function pcre2_get_match_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ptr ) as int32
+
+  declare function pcre2_get_offset_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as PCRE2_SIZE ptr ) as int32
+
+  declare function pcre2_match_context_copy_8( byval mcontext as pcre2_match_context_8 ptr ) as pcre2_match_context_8 ptr
+
+  declare function pcre2_match_context_create_8( byval gcontext as pcre2_general_context_8 ptr ) as pcre2_match_context_8 ptr
+
+  declare sub pcre2_match_context_free_8( byval mcontext as pcre2_match_context_8 ptr )
+
+  declare function pcre2_set_callout_8( byval mcontext as pcre2_match_context_8 ptr, _
+  _
+      _
+      byval callout as function cdecl( byval as pcre2_callout_block_8 ptr, byval as any ptr ) as int32, _
+                     _
+      byval callout_data as any ptr ) as int32
+
+  declare function pcre2_set_depth_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ) as int32
+
+  declare function pcre2_set_heap_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ) as int32
+
+  declare function pcre2_set_match_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ) as int32
+
+  declare function pcre2_set_offset_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as PCRE2_SIZE ) as int32
+
+  declare function pcre2_set_recursion_limit_8( byval mcontext as pcre2_match_context_8 ptr, byval limit as uint32 ) as int32
+
+  declare function pcre2_set_recursion_memory_management_8( byval mcontext as pcre2_match_context_8 ptr, _
+  _
+      _
+      byval mymalloc as function cdecl( byval as uinteger, byval as any ptr ) as any ptr, _
+      byval myfree as sub cdecl( byval as any ptr, byval as any ptr ), _
+      byval mydata as any ptr ) as int32
+
+  declare function pcre2_set_substitute_callout_8( byval mcontext as pcre2_match_context_8 ptr, _
+  _
+      _
+      byval substitute_callout as function cdecl( byval as pcre2_substitute_callout_block_8 ptr, byval as any ptr ) as int32, _
+          _
+          _
+      byval substitute_callout_data as any ptr ) as int32
+
+  declare function pcre2_set_substitute_case_callout_8( byval mcontext as pcre2_match_context_8 ptr, _
+  _
+      _
+      byval substitute_case_callout as function cdecl( byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as PCRE2_UCHAR8 ptr, byval as PCRE2_SIZE, byval as int32, byval as any ptr ) as PCRE2_SIZE, _
+          _
+          _
+          _
+      byval substitute_case_callout_data as any ptr ) as int32
+
+  declare function pcre2_convert_context_copy_8( byval ccontext as pcre2_convert_context_8 ptr ) as pcre2_convert_context_8 ptr
+
+  declare function pcre2_convert_context_create_8( byval gcontext as pcre2_general_context_8 ptr ) as pcre2_convert_context_8 ptr
+
+  declare sub pcre2_convert_context_free_8( byval ccontext as pcre2_convert_context_8 ptr )
+
+  declare function pcre2_set_glob_escape_8( byval ccontext as pcre2_convert_context_8 ptr, _
+  _
+                        byval escape_char as uint32 ) as int32
+
+  declare function pcre2_set_glob_separator_8( byval ccontext as pcre2_convert_context_8 ptr, _
+  _
+                           byval separator_char as uint32 ) as int32
 
 
 /' Functions concerned with compiling a pattern to PCRE internal code. '/
 
-declare function pcre2_compile_8( byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as uint32, byval as int32 ptr, byval as PCRE2_SIZE ptr, _
+  declare function pcre2_code_copy_8( byval code as const pcre2_code_8 ptr ) as pcre2_code_8 ptr
+
+  declare function pcre2_code_copy_with_tables_8( byval code as const pcre2_code_8 ptr ) as pcre2_code_8 ptr
+
+  declare sub pcre2_code_free_8( byval code as pcre2_code_8 ptr )
+
+  declare function pcre2_compile_8( byval pattern as PCRE2_SPTR8, byval patlen as PCRE2_SIZE, byval options as uint32, _
   _
-    byval as pcre2_compile_context_8 ptr ) as pcre2_code_8 ptr
-declare sub pcre2_code_free_8( byval as pcre2_code_8 ptr )
-declare function pcre2_code_copy_8( byval as const pcre2_code_8 ptr ) as pcre2_code_8 ptr
-declare function pcre2_code_copy_with_tables_8( byval as const pcre2_code_8 ptr ) as pcre2_code_8 ptr
+                byval errorptr as int32 ptr, byval erroroffset as PCRE2_SIZE ptr, _
+                byval ccontext as pcre2_compile_context_8 ptr ) as pcre2_code_8 ptr
 
 
 /' Functions that give information about a compiled pattern. '/
 
-declare function pcre2_pattern_info_8( byval as const pcre2_code_8 ptr, byval as uint32, byval as any ptr ) as int32
-declare function pcre2_callout_enumerate_8( byval as const pcre2_code_8 ptr, _
+  declare function pcre2_callout_enumerate_8( byval code as const pcre2_code_8 ptr, _
   _
-    byval as function cdecl( byval as pcre2_callout_enumerate_block_8 ptr, byval as any ptr ) as int32, byval as any ptr ) as int32
+      _
+      byval callback as function cdecl( byval as pcre2_callout_enumerate_block_8 ptr, byval as any ptr ) as int32, _
+                      _
+      byval callout_data as any ptr ) as int32
+
+  declare function pcre2_pattern_info_8( byval code as const pcre2_code_8 ptr, byval what as uint32, byval where as any ptr ) as int32
 
 
 /' Functions for running a match and inspecting the result. '/
 
-declare function pcre2_match_data_create_8( byval as uint32, byval as pcre2_general_context_8 ptr ) as pcre2_match_data_8 ptr
-declare function pcre2_match_data_create_from_pattern_8( byval as const pcre2_code_8 ptr, _
+  declare function pcre2_dfa_match_8( byval code as const pcre2_code_8 ptr, byval subject as PCRE2_SPTR8, _
   _
-    byval as pcre2_general_context_8 ptr ) as pcre2_match_data_8 ptr
-declare sub pcre2_match_data_free_8( byval as pcre2_match_data_8 ptr )
-declare function pcre2_dfa_match_8( byval as const pcre2_code_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as PCRE2_SIZE, _
+                  byval length as PCRE2_SIZE, byval start_offset as PCRE2_SIZE, _
+                  byval options as uint32, byval match_data as pcre2_match_data_8 ptr, _
+                  byval mcontext as pcre2_match_context_8 ptr, byval workspace as int32 ptr, _
+                  byval wscount as PCRE2_SIZE ) as int32
+
+  declare function pcre2_get_mark_8( byval match_data as pcre2_match_data_8 ptr ) as PCRE2_SPTR8
+
+  declare function pcre2_get_match_data_heapframes_size_8( byval match_data as pcre2_match_data_8 ptr ) as PCRE2_SIZE
+
+  declare function pcre2_get_match_data_size_8( byval match_data as pcre2_match_data_8 ptr ) as PCRE2_SIZE
+
+  declare function pcre2_get_ovector_count_8( byval match_data as pcre2_match_data_8 ptr ) as uint32
+
+  declare function pcre2_get_ovector_pointer_8( byval match_data as pcre2_match_data_8 ptr ) as PCRE2_SIZE ptr
+
+  declare function pcre2_get_startchar_8( byval match_data as pcre2_match_data_8 ptr ) as PCRE2_SIZE
+
+  declare function pcre2_get_subject_8( byval match_data as pcre2_match_data_8 ptr, byval lengthptr as PCRE2_SIZE ptr ) as PCRE2_SPTR8
+
+  declare function pcre2_match_8( byval code as const pcre2_code_8 ptr, byval subject as PCRE2_SPTR8, byval length as PCRE2_SIZE, _
   _
-    byval as uint32, byval as pcre2_match_data_8 ptr, byval as pcre2_match_context_8 ptr, byval as int32 ptr, byval as PCRE2_SIZE ) as int32
-declare function pcre2_match_8( byval as const pcre2_code_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as PCRE2_SIZE, _
+              byval start_offset as PCRE2_SIZE, byval options as uint32, _
+              byval match_data as pcre2_match_data_8 ptr, byval mcontext as pcre2_match_context_8 ptr ) as int32
+
+  declare function pcre2_match_data_create_8( byval oveccount as uint32, _
   _
-    byval as uint32, byval as pcre2_match_data_8 ptr, byval as pcre2_match_context_8 ptr ) as int32
-declare function pcre2_get_mark_8( byval as pcre2_match_data_8 ptr ) as PCRE2_SPTR8
-declare function pcre2_get_match_data_size_8( byval as pcre2_match_data_8 ptr ) as PCRE2_SIZE
-declare function pcre2_get_match_data_heapframes_size_8( byval as pcre2_match_data_8 ptr ) as PCRE2_SIZE
-declare function pcre2_get_ovector_count_8( byval as pcre2_match_data_8 ptr ) as uint32
-declare function pcre2_get_ovector_pointer_8( byval as pcre2_match_data_8 ptr ) as PCRE2_SIZE ptr
-declare function pcre2_get_startchar_8( byval as pcre2_match_data_8 ptr ) as PCRE2_SIZE
-declare function pcre2_next_match_8( byval as pcre2_match_data_8 ptr, byval as PCRE2_SIZE ptr, byval as uint32 ptr ) as int32
+                          byval gcontext as pcre2_general_context_8 ptr ) as pcre2_match_data_8 ptr
+
+  declare function pcre2_match_data_create_from_pattern_8( byval code as const pcre2_code_8 ptr, _
+  _
+                                       byval gcontext as pcre2_general_context_8 ptr ) as pcre2_match_data_8 ptr
+
+  declare sub pcre2_match_data_free_8( byval match_data as pcre2_match_data_8 ptr )
+
+  declare function pcre2_next_match_8( byval match_data as pcre2_match_data_8 ptr, byval pstart_offset as PCRE2_SIZE ptr, _
+  _
+                   byval poptions as uint32 ptr ) as int32
 
 
 /' Convenience functions for handling matched substrings. '/
 
-declare function pcre2_substring_copy_byname_8( byval as pcre2_match_data_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_UCHAR8 ptr, _
+  declare function pcre2_substring_copy_byname_8( byval match_data as pcre2_match_data_8 ptr, _
   _
-    byval as PCRE2_SIZE ptr ) as int32
-declare function pcre2_substring_copy_bynumber_8( byval as pcre2_match_data_8 ptr, byval as uint32, byval as PCRE2_UCHAR8 ptr, _
+                              byval stringname as PCRE2_SPTR8, byval buffer as PCRE2_UCHAR8 ptr, _
+                              byval sizeptr as PCRE2_SIZE ptr ) as int32
+
+  declare function pcre2_substring_copy_bynumber_8( byval match_data as pcre2_match_data_8 ptr, _
   _
-    byval as PCRE2_SIZE ptr ) as int32
-declare sub pcre2_substring_free_8( byval as PCRE2_UCHAR8 ptr )
-declare function pcre2_substring_get_byname_8( byval as pcre2_match_data_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_UCHAR8 ptr ptr, _
+                                byval stringnumber as uint32, byval buffer as PCRE2_UCHAR8 ptr, _
+                                byval sizeptr as PCRE2_SIZE ptr ) as int32
+
+  declare sub pcre2_substring_free_8( byval string_ as PCRE2_UCHAR8 ptr )
+
+  declare function pcre2_substring_get_byname_8( byval match_data as pcre2_match_data_8 ptr, _
   _
-    byval as PCRE2_SIZE ptr ) as int32
-declare function pcre2_substring_get_bynumber_8( byval as pcre2_match_data_8 ptr, byval as uint32, byval as PCRE2_UCHAR8 ptr ptr, _
+                             byval stringname as PCRE2_SPTR8, byval stringptr as PCRE2_UCHAR8 ptr ptr, _
+                             byval sizeptr as PCRE2_SIZE ptr ) as int32
+
+  declare function pcre2_substring_get_bynumber_8( byval match_data as pcre2_match_data_8 ptr, _
   _
-    byval as PCRE2_SIZE ptr ) as int32
-declare function pcre2_substring_length_byname_8( byval as pcre2_match_data_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_SIZE ptr ) as int32
-declare function pcre2_substring_length_bynumber_8( byval as pcre2_match_data_8 ptr, byval as uint32, byval as PCRE2_SIZE ptr ) as int32
-declare function pcre2_substring_nametable_scan_8( byval as const pcre2_code_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_SPTR8 ptr, _
+                               byval stringnumber as uint32, _
+                               byval stringptr as PCRE2_UCHAR8 ptr ptr, _
+                               byval sizeptr as PCRE2_SIZE ptr ) as int32
+
+  declare function pcre2_substring_length_byname_8( byval match_data as pcre2_match_data_8 ptr, _
   _
-    byval as PCRE2_SPTR8 ptr ) as int32
-declare function pcre2_substring_number_from_name_8( byval as const pcre2_code_8 ptr, byval as PCRE2_SPTR8 ) as int32
-declare sub pcre2_substring_list_free_8( byval as PCRE2_UCHAR8 ptr ptr )
-declare function pcre2_substring_list_get_8( byval as pcre2_match_data_8 ptr, byval as PCRE2_UCHAR8 ptr ptr ptr, byval as PCRE2_SIZE ptr ptr ) as int32
+                                byval stringname as PCRE2_SPTR8, byval sizeptr as PCRE2_SIZE ptr ) as int32
+
+  declare function pcre2_substring_length_bynumber_8( byval match_data as pcre2_match_data_8 ptr, _
+  _
+                                  byval stringnumber as uint32, _
+                                  byval sizeptr as PCRE2_SIZE ptr ) as int32
+
+  declare sub pcre2_substring_list_free_8( byval list as PCRE2_UCHAR8 ptr ptr )
+
+  declare function pcre2_substring_list_get_8( byval match_data as pcre2_match_data_8 ptr, _
+  _
+                           byval listptr as PCRE2_UCHAR8 ptr ptr ptr, byval lengthsptr as PCRE2_SIZE ptr ptr ) as int32
+
+  declare function pcre2_substring_nametable_scan_8( byval code as const pcre2_code_8 ptr, _
+  _
+                                 byval stringname as PCRE2_SPTR8, _
+                                 byval firstptr as PCRE2_SPTR8 ptr, byval lastptr as PCRE2_SPTR8 ptr ) as int32
+
+  declare function pcre2_substring_number_from_name_8( byval code as const pcre2_code_8 ptr, _
+  _
+                                   byval stringname as PCRE2_SPTR8 ) as int32
 
 
 /' Functions for serializing / deserializing compiled patterns. '/
 
-declare function pcre2_serialize_encode_8( byval as const pcre2_code_8 ptr ptr, byval as int32, byval as uint8 ptr ptr, _
+  declare function pcre2_serialize_decode_8( byval codes as pcre2_code_8 ptr ptr, byval number_of_codes as int32, _
   _
-    byval as PCRE2_SIZE ptr, byval as pcre2_general_context_8 ptr ) as int32
-declare function pcre2_serialize_decode_8( byval as pcre2_code_8 ptr ptr, byval as int32, byval as const uint8 ptr, _
+                         byval bytes as const uint8 ptr, _
+                         byval gcontext as pcre2_general_context_8 ptr ) as int32
+
+  declare function pcre2_serialize_encode_8( byval codes as const pcre2_code_8 ptr ptr, byval number_of_codes as int32, _
   _
-    byval as pcre2_general_context_8 ptr ) as int32
-declare function pcre2_serialize_get_number_of_codes_8( byval as const uint8 ptr ) as int32
-declare sub pcre2_serialize_free_8( byval as uint8 ptr )
+                         byval serialized_bytes as uint8 ptr ptr, _
+                         byval serialized_size as PCRE2_SIZE ptr, _
+                         byval gcontext as pcre2_general_context_8 ptr ) as int32
+
+  declare sub pcre2_serialize_free_8( byval bytes as uint8 ptr )
+
+  declare function pcre2_serialize_get_number_of_codes_8( byval bytes as const uint8 ptr ) as int32
 
 
 /' Convenience function for match + substitute. '/
 
-declare function pcre2_substitute_8( byval as const pcre2_code_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as PCRE2_SIZE, _
+  declare function pcre2_substitute_8( byval code as const pcre2_code_8 ptr, byval subject as PCRE2_SPTR8, _
   _
-    byval as uint32, byval as pcre2_match_data_8 ptr, byval as pcre2_match_context_8 ptr, byval as PCRE2_SPTR8, _
-    byval as PCRE2_SIZE, byval as PCRE2_UCHAR8 ptr, byval as PCRE2_SIZE ptr ) as int32
+                   byval length as PCRE2_SIZE, byval start_offset as PCRE2_SIZE, _
+                   byval options as uint32, byval match_data as pcre2_match_data_8 ptr, _
+                   byval mcontext as pcre2_match_context_8 ptr, byval replacement as PCRE2_SPTR8, _
+                   byval rlength as PCRE2_SIZE, byval buffer as PCRE2_UCHAR8 ptr, _
+                   byval blength as PCRE2_SIZE ptr ) as int32
 
 
 /' Functions for converting pattern source strings. '/
 
-declare function pcre2_pattern_convert_8( byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as uint32, byval as PCRE2_UCHAR8 ptr ptr, _
+  declare sub pcre2_converted_pattern_free_8( byval converted as PCRE2_UCHAR8 ptr )
+
+  declare function pcre2_pattern_convert_8( byval pattern as PCRE2_SPTR8, byval plength as PCRE2_SIZE, _
   _
-    byval as PCRE2_SIZE ptr, byval as pcre2_convert_context_8 ptr ) as int32
-declare sub pcre2_converted_pattern_free_8( byval as PCRE2_UCHAR8 ptr )
+                        byval options as uint32, byval buffptr as PCRE2_UCHAR8 ptr ptr, _
+                        byval bufflenptr as PCRE2_SIZE ptr, _
+                        byval ccontext as pcre2_convert_context_8 ptr ) as int32
 
 
 /' Functions for JIT processing '/
 
-declare function pcre2_jit_compile_8( byval as pcre2_code_8 ptr, byval as uint32 ) as int32
-declare function pcre2_jit_match_8( byval as const pcre2_code_8 ptr, byval as PCRE2_SPTR8, byval as PCRE2_SIZE, byval as PCRE2_SIZE, _
+  declare function pcre2_jit_compile_8( byval code as pcre2_code_8 ptr, byval options as uint32 ) as int32
+
+  declare sub pcre2_jit_free_unused_memory_8( byval gcontext as pcre2_general_context_8 ptr )
+
+  declare function pcre2_jit_match_8( byval code as const pcre2_code_8 ptr, byval subject as PCRE2_SPTR8, _
   _
-    byval as uint32, byval as pcre2_match_data_8 ptr, byval as pcre2_match_context_8 ptr ) as int32
-declare sub pcre2_jit_free_unused_memory_8( byval as pcre2_general_context_8 ptr )
-declare function pcre2_jit_stack_create_8( byval as uinteger, byval as uinteger, byval as pcre2_general_context_8 ptr ) as pcre2_jit_stack_8 ptr
-declare sub pcre2_jit_stack_assign_8( byval as pcre2_match_context_8 ptr, byval as pcre2_jit_callback_8, byval as any ptr )
-declare sub pcre2_jit_stack_free_8( byval as pcre2_jit_stack_8 ptr )
+                  byval length as PCRE2_SIZE, byval start_offset as PCRE2_SIZE, _
+                  byval options as uint32, byval match_data as pcre2_match_data_8 ptr, _
+                  byval mcontext as pcre2_match_context_8 ptr ) as int32
+
+  declare sub pcre2_jit_stack_assign_8( byval mcontext as pcre2_match_context_8 ptr, _
+  _
+                         byval callback as pcre2_jit_callback_8, byval callback_data as any ptr )
+
+  declare function pcre2_jit_stack_create_8( byval startsize as uinteger, byval maxsize as uinteger, _
+  _
+                         byval gcontext as pcre2_general_context_8 ptr ) as pcre2_jit_stack_8 ptr
+
+  declare sub pcre2_jit_stack_free_8( byval jit_stack as pcre2_jit_stack_8 ptr )
 
 
 /' Other miscellaneous functions. '/
 
-declare function pcre2_get_error_message_8( byval as int32, byval as PCRE2_UCHAR8 ptr, byval as PCRE2_SIZE ) as int32
-declare function pcre2_maketables_8( byval as pcre2_general_context_8 ptr ) as const uint8 ptr
-declare sub pcre2_maketables_free_8( byval as pcre2_general_context_8 ptr, byval as const uint8 ptr )
+  declare function pcre2_get_error_message_8( byval errorcode as int32, byval buffer as PCRE2_UCHAR8 ptr, _
+  _
+                          byval bufflen as PCRE2_SIZE ) as int32
+
+  declare function pcre2_maketables_8( byval gcontext as pcre2_general_context_8 ptr ) as const uint8 ptr
+
+  declare sub pcre2_maketables_free_8( byval gcontext as pcre2_general_context_8 ptr, _
+  _
+                        byval tables as const uint8 ptr )
 
 /' The generic names, as pcre2.h gives them with PCRE2_CODE_UNIT_WIDTH 8. '/
 
@@ -851,16 +1030,25 @@ declare sub pcre2_maketables_free_8( byval as pcre2_general_context_8 ptr, byval
 #define pcre2_general_context_copy pcre2_general_context_copy_8
 #define pcre2_general_context_create pcre2_general_context_create_8
 #define pcre2_general_context_free pcre2_general_context_free_8
+#define pcre2_get_bsr pcre2_get_bsr_8
+#define pcre2_get_depth_limit pcre2_get_depth_limit_8
 #define pcre2_get_error_message pcre2_get_error_message_8
+#define pcre2_get_heap_limit pcre2_get_heap_limit_8
 #define pcre2_get_mark pcre2_get_mark_8
 #define pcre2_get_match_data_heapframes_size pcre2_get_match_data_heapframes_size_8
 #define pcre2_get_match_data_size pcre2_get_match_data_size_8
-#define pcre2_get_ovector_pointer pcre2_get_ovector_pointer_8
+#define pcre2_get_match_limit pcre2_get_match_limit_8
+#define pcre2_get_max_pattern_length pcre2_get_max_pattern_length_8
+#define pcre2_get_newline pcre2_get_newline_8
+#define pcre2_get_offset_limit pcre2_get_offset_limit_8
 #define pcre2_get_ovector_count pcre2_get_ovector_count_8
+#define pcre2_get_ovector_pointer pcre2_get_ovector_pointer_8
+#define pcre2_get_parens_nest_limit pcre2_get_parens_nest_limit_8
 #define pcre2_get_startchar pcre2_get_startchar_8
+#define pcre2_get_subject pcre2_get_subject_8
 #define pcre2_jit_compile pcre2_jit_compile_8
-#define pcre2_jit_match pcre2_jit_match_8
 #define pcre2_jit_free_unused_memory pcre2_jit_free_unused_memory_8
+#define pcre2_jit_match pcre2_jit_match_8
 #define pcre2_jit_stack_assign pcre2_jit_stack_assign_8
 #define pcre2_jit_stack_create pcre2_jit_stack_create_8
 #define pcre2_jit_stack_free pcre2_jit_stack_free_8
@@ -890,13 +1078,13 @@ declare sub pcre2_maketables_free_8( byval as pcre2_general_context_8 ptr, byval
 #define pcre2_set_glob_separator pcre2_set_glob_separator_8
 #define pcre2_set_heap_limit pcre2_set_heap_limit_8
 #define pcre2_set_match_limit pcre2_set_match_limit_8
-#define pcre2_set_max_varlookbehind pcre2_set_max_varlookbehind_8
-#define pcre2_set_max_pattern_length pcre2_set_max_pattern_length_8
 #define pcre2_set_max_pattern_compiled_length pcre2_set_max_pattern_compiled_length_8
+#define pcre2_set_max_pattern_length pcre2_set_max_pattern_length_8
+#define pcre2_set_max_varlookbehind pcre2_set_max_varlookbehind_8
 #define pcre2_set_newline pcre2_set_newline_8
-#define pcre2_set_parens_nest_limit pcre2_set_parens_nest_limit_8
 #define pcre2_set_offset_limit pcre2_set_offset_limit_8
 #define pcre2_set_optimize pcre2_set_optimize_8
+#define pcre2_set_parens_nest_limit pcre2_set_parens_nest_limit_8
 #define pcre2_set_substitute_callout pcre2_set_substitute_callout_8
 #define pcre2_set_substitute_case_callout pcre2_set_substitute_case_callout_8
 #define pcre2_substitute pcre2_substitute_8
@@ -907,8 +1095,8 @@ declare sub pcre2_maketables_free_8( byval as pcre2_general_context_8 ptr, byval
 #define pcre2_substring_get_bynumber pcre2_substring_get_bynumber_8
 #define pcre2_substring_length_byname pcre2_substring_length_byname_8
 #define pcre2_substring_length_bynumber pcre2_substring_length_bynumber_8
-#define pcre2_substring_list_get pcre2_substring_list_get_8
 #define pcre2_substring_list_free pcre2_substring_list_free_8
+#define pcre2_substring_list_get pcre2_substring_list_get_8
 #define pcre2_substring_nametable_scan pcre2_substring_nametable_scan_8
 #define pcre2_substring_number_from_name pcre2_substring_number_from_name_8
 

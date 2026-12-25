@@ -1,0 +1,60 @@
+'' An Ogg Vorbis file whose first codebook has 32513 entries of 33025 dimensions -- 2^30 + 1 values,
+'' 4 bytes in an int -- and glyphs that ask for a font atlas of 65536 x 65536, 0 in an int.
+'' Neither needs a window or a sound card.
+#import "vendor/raylib6"
+
+dim shared as uint8 ogg( 0 to 1023 ), pack( 0 to 255 )
+dim shared as int32 n = 0, bits = 0, sequence = 0
+
+sub PutBits( byval value as uint32, byval count as int32 )          '' lowest bit first, as Vorbis
+    for i as int32 = 0 to count - 1
+        if ( value shr i ) and 1 then pack( bits shr 3 ) or= 1 shl ( bits and 7 )
+        bits += 1
+    next
+end sub
+
+sub PutKind( byval kind as int32 )
+    PutBits( kind, 8 )
+    for i as int32 = 0 to 5 : PutBits( asc( "vorbis", i + 1 ), 8 ) : next
+end sub
+
+sub EndPage( )                                                      '' one packet, one page
+    dim as int32 size = ( bits + 7 ) shr 3
+    ogg( n ) = asc( "O" ) : ogg( n + 1 ) = asc( "g" ) : ogg( n + 2 ) = asc( "g" ) : ogg( n + 3 ) = asc( "S" )
+    ogg( n + 5 ) = iif( sequence = 0, 2, 0 )                        '' first page
+    ogg( n + 14 ) = 1 : ogg( n + 18 ) = sequence
+    ogg( n + 26 ) = 1 : ogg( n + 27 ) = size
+    n += 28
+    for i as int32 = 0 to size - 1 : ogg( n + i ) = pack( i ) : pack( i ) = 0 : next
+    n += size : sequence += 1 : bits = 0
+end sub
+
+PutKind( 1 ) : PutBits( 0, 32 ) : PutBits( 1, 8 ) : PutBits( 44100, 32 )
+PutBits( 0, 32 ) : PutBits( 0, 32 ) : PutBits( 0, 32 ) : PutBits( &hB8, 8 ) : PutBits( 1, 8 )
+EndPage( )
+PutKind( 3 ) : PutBits( 0, 32 ) : PutBits( 0, 32 ) : PutBits( 1, 8 )
+EndPage( )
+PutKind( 5 ) : PutBits( 0, 8 )                                      '' one codebook
+PutBits( &h564342, 24 ) : PutBits( 33025, 16 ) : PutBits( 32513, 24 )
+PutBits( 1, 1 ) : PutBits( 15, 5 ) : PutBits( 32513, 15 )           '' ordered: all 16 bits long
+PutBits( 1, 4 ) : PutBits( 0, 32 ) : PutBits( 0, 32 ) : PutBits( 0, 4 ) : PutBits( 0, 1 )
+for i as int32 = 1 to 64 : PutBits( 0, 8 ) : next
+EndPage( )
+
+SetTraceLogLevel( LOG_NONE )
+dim as Wave w = LoadWaveFromMemory( ".ogg", @ogg( 0 ), n )
+print "damaged Ogg refused: " & iif( w.data = nullptr, "yes", "no" )
+
+dim as uint8 pixels( 0 to 255 )
+dim as GlyphInfo glyphs( 0 to 1 )
+glyphs( 0 ).image.width = 16 : glyphs( 0 ).image.height = 16 : glyphs( 0 ).image.data = @pixels( 0 )
+glyphs( 1 ).image.width = 40000
+dim as Rectangle ptr recs
+dim as Image atlas = GenImageFontAtlas( @glyphs( 0 ), @recs, 2, 40000, 0, 0 )
+print "atlas: " & atlas.width & " x " & atlas.height & ", rectangles: " & iif( recs <> nullptr, "yes", "no" )
+
+'' and an atlas of an ordinary size is as it was
+UnloadImage( atlas ) : MemFree( recs )
+glyphs( 1 ).image.width = 0
+atlas = GenImageFontAtlas( @glyphs( 0 ), @recs, 2, 16, 4, 0 )
+print "atlas: " & atlas.width & " x " & atlas.height & ", first glyph at " & recs[0].x & "," & recs[0].y
