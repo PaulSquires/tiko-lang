@@ -105,6 +105,8 @@ sub BitSet.Resize( byval nbits as long )
             erase this.words
         else
             redim preserve this.words( 0 to nw - 1 )
+            '' no memory: keep the length there was
+            if( ubound( this.words ) + 1 < nw ) then exit sub
         end if
     end if
     if( nw > 0 ) then
@@ -116,8 +118,10 @@ sub BitSet.Resize( byval nbits as long )
     this.nbits = nbits
 end sub
 
+'' The highest index is 2147483646: a set holding 2147483647 would need a length the long
+'' nbits cannot hold. Set, Reset and Flip ignore it, as they do a negative one.
 sub BitSet.Set( byval i as long, byval v as boolean )
-    if( i < 0 ) then
+    if( ( i < 0 ) orelse ( i = &h7FFFFFFF ) ) then
         exit sub
     end if
     if( i >= this.nbits ) then
@@ -126,6 +130,7 @@ sub BitSet.Set( byval i as long, byval v as boolean )
             exit sub
         end if
         this.Resize( i + 1 )
+        if( i >= this.nbits ) then exit sub
     end if
     if( v ) then
         this.words( i shr 6 ) or= ( 1ull shl ( i and 63 ) )
@@ -139,11 +144,12 @@ sub BitSet.Reset( byval i as long )
 end sub
 
 sub BitSet.Flip( byval i as long )
-    if( i < 0 ) then
+    if( ( i < 0 ) orelse ( i = &h7FFFFFFF ) ) then
         exit sub
     end if
     if( i >= this.nbits ) then
         this.Resize( i + 1 )
+        if( i >= this.nbits ) then exit sub
     end if
     this.words( i shr 6 ) xor= ( 1ull shl ( i and 63 ) )
 end sub

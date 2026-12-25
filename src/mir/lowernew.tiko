@@ -6,6 +6,49 @@
 '' Split out of lowerintr.tiko at the 1500-line cap and included from it in the same
 '' place. Nothing in them changed in the move.
 
+'' THE BYTE COUNT 'new T[n]' ASKS FOR, or all ones when n * esz + extra does not fit. fbc
+'' multiplies and asks for whatever is left, so a count read from a file could get a tiny
+'' block for a huge array. All ones is a size no allocator has, so the pointer is null and
+'' the constructor loop is skipped, as when memory runs out. A negative count is a huge
+'' unsigned one. A constant count that fits costs nothing.
+private function CapNewBytes_ _
+    ( byref c as Ctx, byref cnt as MirValue, byref bytes_ as MirValue, _
+      byval esz as int32, byval extra as int32, byval zt as MirType ) as MirValue
+
+    dim as int64 top = iif( zt = MT_I32, &h7FFFFFFFll, &h7FFFFFFFFFFFFFFFll )
+    dim as int64 maxCnt = (top - extra) \ esz
+
+    dim as MirBlock ptr b = @c.f->blocks[c.curBlock]
+    for i as int32 = 0 to b->insts.Count - 1
+        if (cnt.kind = cast( uint8, MV_TEMP )) andalso (b->insts[i].result = cnt.id) then
+            if (b->insts[i].op = cast( uint16, M_CONST )) andalso (b->insts[i].imm >= 0) _
+               andalso (b->insts[i].imm <= maxCnt) then return bytes_
+            exit for
+        end if
+    next
+
+    dim as MirInst over
+    over.op = cast( uint16, M_ICMP_UGT )
+    over.ty = cast( uint8, MT_I8 )
+    over.a = cnt
+    over.b = ConstInt( c, maxCnt, zt )
+    dim as MirInst wide
+    wide.op = cast( uint16, M_ZEXT )
+    wide.ty = cast( uint8, zt )
+    wide.a = Emit( c, over )
+    dim as MirInst mask
+    mask.op = cast( uint16, M_SUB )
+    mask.ty = cast( uint8, zt )
+    mask.a = ConstInt( c, 0, zt )
+    mask.b = Emit( c, wide )
+    dim as MirInst r
+    r.op = cast( uint16, M_OR )
+    r.ty = cast( uint8, zt )
+    r.a = bytes_
+    r.b = Emit( c, mask )
+    return Emit( c, r )
+end function
+
 '' 'new T[n]' -- THE ARRAY FORM.
 ''
 '' Measured from what fbc emits for 'new C[3]' over a type with a constructor:
@@ -95,6 +138,10 @@ private function LowerNewArray_ _
         hdr.a = bytes_
         hdr.b = ConstInt( c, ckBytes, zt )
         bytes_ = Emit( c, hdr )
+        if bytes_.kind = cast( uint8, MV_NONE ) then return false
+    end if
+    if isPlace = false then
+        bytes_ = CapNewBytes_( c, cnt, bytes_, esz, iif( cookie, ckBytes, 0 ), zt )
         if bytes_.kind = cast( uint8, MV_NONE ) then return false
     end if
 

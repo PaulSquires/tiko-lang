@@ -805,6 +805,8 @@ function tkort_StrRepeat alias "fb_StrRepeat" _
 
 	if( count <= 0 ) then return TKORT_NULLSTR( )
 	if( sl <= 0 ) then return TKORT_NULLSTR( )
+	'' A length that does not fit in an integer: nothing, as an allocation that fails gives.
+	if( count > cast( integer, cuint( -1 ) shr 1 ) \ sl ) then return TKORT_NULLSTR( )
 
 	dim as integer n = count * sl
 	dim as FBSTRING ptr dst = hStrTempAlloc( n, @outbuf )

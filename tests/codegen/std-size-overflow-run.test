@@ -1,0 +1,12 @@
+'' RUN: strings.Repeat, MemoryStream and BitSet with a count, position or index too large: an empty
+'' string, an error, no change. The sizes wrapped.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/std-size-overflow.tiko -o tests/codegen/stdsizeoverflow.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/codegen/stdsizeoverflow.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: repeat 0 0 0 ababab 1234567812345678
+'' EXPECT-RUN-OUT: seek true write false -1 length 4
+'' EXPECT-RUN-OUT: past the top false false true 7
+'' EXPECT-RUN-OUT: bits 6 1 true

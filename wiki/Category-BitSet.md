@@ -24,7 +24,7 @@ Use it for "seen" flags in a graph search, free-slot maps, sieves, or any set of
 
 ## Growth And Length
 
-Indices start at 0. `Set( i )` grows the set as needed. `Length( )` is the number of addressable bits — one more than the highest bit ever touched — not the number of bits set; `CountOnes( )` is that. `Test` beyond `Length( )` is `false`.
+Indices start at 0. `Set( i )` grows the set as needed. `Length( )` is the number of addressable bits — one more than the highest bit ever touched — not the number of bits set; `CountOnes( )` is that. `Test` beyond `Length( )` is `false`. The highest index is 2147483646; `Set`, `Reset` and `Flip` ignore a larger or a negative one.
 
 `BitSet( n )` starts with `n` clear bits; `Resize( n )` grows or shrinks, and shrinking clears the bits that fall off.
 
