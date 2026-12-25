@@ -235,6 +235,19 @@ private function CopyBeside_ _
     return true
 end function
 
+'' A NAME READ OUT OF A LIBRARY THAT IS ONE FILE'S NAME: what joins it to the output directory
+'' stays in it. Whoever made the library chose the bytes -- '..\..\x' or 'C:\x' names a file
+'' somewhere else, 'x:y' a stream of another file (GHSA-3gpj-9q6j-fr87).
+private function OneFileName_( byref nm as string ) as boolean
+    if (len( nm ) = 0) orelse (nm = ".") orelse (nm = "..") then return false
+    for i as int32 = 0 to len( nm ) - 1
+        select case nm[i]
+        case 0 to 31, 127, asc( "/" ), asc( "\" ), asc( ":" ) : return false
+        end select
+    next
+    return true
+end function
+
 '' A VENDOR PACKAGE'S DYNAMIC LIBRARIES, BESIDE THE OUTPUT (tiko-vendor RFC-0002 V13). The
 '' library stays in the toolchain's pkg/vendor/<module>/lib, where neither Windows' loader nor
 '' an ELF $ORIGIN or a Mach-O @loader_path looks, so a 'link dynamic' program would not
@@ -244,10 +257,11 @@ end function
 '' store or the project's own package (K4's natives) -- is copied
 '' into the output's directory, unless a copy there has the same size and is no older.
 '' Then each file of ctx.runtimeFiles, under its own name. False at the first copy that fails,
-'' naming it.
+'' naming it (TKO0171), or at a library whose own name is no file name (TKO1438).
 function CopyVendorLibs _
     ( byref ctx as Tko.CompilerContext, byref outPath as string, _
-      byref failSrc as string, byref failDst as string ) as boolean
+      byref failSrc as string, byref failDst as string, byref failId as Tko.DiagId ) as boolean
+    failId = Tko.TKO0171
     dim as string pk = PkgDir_( ctx )
     dim as string vdir = ""
     if len( pk ) > 0 then vdir = NormPath( AbsPath( JoinPath( pk, "vendor" ) ) ) & "/"
@@ -298,6 +312,14 @@ function CopyVendorLibs _
         elseif (right( lrun, 3 ) = ".so") orelse (instr( lrun, ".so." ) > 0) then
             dim as string son = Tko.Codegen.ElfSoname( run_ )
             if len( son ) > 0 then nm = son
+        end if
+        '' A DLL imported, or an .so recorded as NEEDED, by such a name is not found beside the
+        '' program whatever is copied there, so it is refused rather than copied by its file's name.
+        if OneFileName_( nm ) = false then
+            failSrc = run_
+            failDst = nm
+            failId = Tko.TKO1438
+            return false
         end if
         if CopyBeside_( ctx, run_, outDir, outSpelled, nm, failSrc, failDst ) = false then return false
     next

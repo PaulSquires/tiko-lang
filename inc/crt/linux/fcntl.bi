@@ -30,16 +30,26 @@ extern "C"
 #define O_SYNC		&o4010000
 #define O_FSYNC		O_SYNC
 #define O_ASYNC		&o20000
-#define O_DIRECTORY	&o200000
-#define O_NOFOLLOW	&o400000
+'' ARM has its own four values (asm/fcntl.h), 32- and 64-bit alike: x86's O_NOFOLLOW is
+'' O_LARGEFILE there, and an open( ) with it followed the link.
+#ifdef __FB_ARM__
+	#define O_DIRECTORY	&o40000
+	#define O_NOFOLLOW	&o100000
+	#define O_DIRECT	&o200000
+#else
+	#define O_DIRECTORY	&o200000
+	#define O_NOFOLLOW	&o400000
+	#define O_DIRECT	&o40000
+#endif
 #define O_CLOEXEC	&o2000000
-#define O_DIRECT	&o40000
 #define O_NOATIME	&o1000000
 #define O_PATH		&o10000000
 #define O_DSYNC		&o10000
 #define O_RSYNC		O_SYNC
 #ifdef __FB_64BIT__
 	#define O_LARGEFILE	0
+#elseif defined(__FB_ARM__)
+	#define O_LARGEFILE	&o400000
 #else
 	#define O_LARGEFILE	&o100000
 #endif

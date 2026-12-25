@@ -73,6 +73,7 @@ const PP_OPTION_STACK_MAX = 32
 type PpEngine
     '' How deep PpReadArgs' eager expansion is nested -- see its use in macro.tiko.
     as int32 argNest
+    as int32 argHeld       '' ...and the tokens the invocations around it have collected so far
     as SourceManager ptr src
     as Interner ptr      names
     as KeywordMap ptr    kw
@@ -919,6 +920,15 @@ private sub WarnIgnoredSuffix( byref e as PpEngine, byref t as Token )
     ReportIgnoredSuffix_( e, t )
 end sub
 
+'' THE TOKEN-VOLUME CAP: true, with TKO0372 reported and the engine stopped, once 'n' tokens are
+'' held in one place -- the output, a macro's arguments (once uncounted), a body with them put in.
+private function OverVolume_( byref e as PpEngine, byval n as int32, byval at as SourceLoc ) as boolean
+    dim as int32 capT = iif( e.cfg->maxTokens > 0, e.cfg->maxTokens, PP_MAX_TOKENS )
+    if n < capT then return false
+    if e.stopped = false then Report( e, TKO0372, at, str( capT ) )
+    e.stopped = true : return true
+end function
+
 private sub EmitTok( byref e as PpEngine, byref t as Token )
     WarnIgnoredSuffix( e, t )
     '' A KEYWORD THAT HAS BEEN '#undef'ED leaves as an identifier. Done on the way
@@ -960,11 +970,7 @@ private sub EmitTok( byref e as PpEngine, byref t as Token )
         e.eatNextEol = false
         return
     end if
-    dim as int32 capT = iif( e.cfg->maxTokens > 0, e.cfg->maxTokens, PP_MAX_TOKENS )
-    if e.outp->tokens.Count >= capT then
-        if e.stopped = false then Report( e, TKO0372, t.loc, str( capT ) )
-        e.stopped = true : return
-    end if
+    if OverVolume_( e, e.outp->tokens.Count, t.loc ) then return
     e.outp->tokens.Push( t )
 end sub
 

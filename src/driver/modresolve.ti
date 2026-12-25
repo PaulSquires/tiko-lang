@@ -94,10 +94,10 @@ declare sub RuntimeFilesOf _
     ( byref ctx as Tko.CompilerContext, byref name_ as string, byref chain as string, _
       byref dir_ as string, byref entries as Tko.StrVec, byref paths as Tko.StrVec )
 '' The linked vendor packages' .dll / .so (RFC-0002 V13), and ctx.runtimeFiles, copied beside
-'' 'outPath'; false, with the pair that failed, when a copy did.
+'' 'outPath'; false, with the diagnostic and its two arguments, when a copy failed or was refused.
 declare function CopyVendorLibs _
     ( byref ctx as Tko.CompilerContext, byref outPath as string, _
-      byref failSrc as string, byref failDst as string ) as boolean
+      byref failSrc as string, byref failDst as string, byref failId as Tko.DiagId ) as boolean
 
 declare function ResolveImport _
     ( byref ctx as Tko.CompilerContext, byref rec as Tko.PpImport, _

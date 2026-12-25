@@ -27,6 +27,10 @@
 	#error "target not supported; this header is for GNU/Linux glibc"
 #endif
 
+#ifdef __FB_DARWIN__
+	#include once "crt/darwin/pthread.bi"
+#else
+
 #if defined(__FB_64BIT__) and (not defined(__FB_ARM__))
 	#include once "crt/long.bi"
 #endif
@@ -292,3 +296,5 @@ declare function pthread_getcpuclockid(byval __thread_id as pthread_t, byval __c
 declare function pthread_atfork(byval __prepare as sub(), byval __parent as sub(), byval __child as sub()) as long
 
 end extern
+
+#endif  '' not __FB_DARWIN__

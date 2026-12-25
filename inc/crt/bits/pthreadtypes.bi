@@ -27,6 +27,10 @@
 	#error "target not supported; this header is for GNU/Linux glibc"
 #endif
 
+#ifdef __FB_DARWIN__
+	#include once "crt/darwin/pthreadtypes.bi"
+#else
+
 #include once "crt/long.bi"
 #include once "crt/bits/wordsize.bi"
 
@@ -193,6 +197,11 @@ end union
 #endif
 
 union pthread_mutexattr_t
+	'' bionic's is a long on every 64-bit target; glibc's x86-64 one is 4 bytes.
+	#if defined(__FB_ANDROID__) and defined(__FB_64BIT__) and (not defined(__FB_ARM__))
+		__size_bionic as zstring * 8
+	#endif
+
 	#if (defined(__FB_64BIT__) and (not defined(__FB_ARM__))) or (not defined(__FB_64BIT__))
 		__size as zstring * 4
 	#endif
@@ -231,6 +240,10 @@ union pthread_cond_t
 end union
 
 union pthread_condattr_t
+	#if defined(__FB_ANDROID__) and defined(__FB_64BIT__) and (not defined(__FB_ARM__))
+		__size_bionic as zstring * 8
+	#endif
+
 	#if defined(__FB_64BIT__) and defined(__FB_ARM__)
 		__size as zstring * 8
 	#else
@@ -329,3 +342,5 @@ union pthread_barrierattr_t
 
 	__align as long
 end union
+
+#endif  '' not __FB_DARWIN__

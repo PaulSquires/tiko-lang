@@ -32,12 +32,23 @@
 
 extern "C"
 
-const SCHED_OTHER = 0
-const SCHED_FIFO = 1
-const SCHED_RR = 2
+#ifdef __FB_DARWIN__
+	const SCHED_OTHER = 1
+	const SCHED_FIFO = 4
+	const SCHED_RR = 2
+#else
+	const SCHED_OTHER = 0
+	const SCHED_FIFO = 1
+	const SCHED_RR = 2
+#endif
 
 type sched_param
 	__sched_priority as long
+
+	'' macOS's is 8 bytes: pthread_getschedparam writes them all.
+	#ifdef __FB_DARWIN__
+		__opaque(0 to 4-1) as ubyte
+	#endif
 end type
 
 const __defined_schedparam = 1

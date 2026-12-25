@@ -1,0 +1,9 @@
+'' CONTROL BYTES IN A MESSAGE'S TEXT AND IN A PATH (GHSA-j38g-x9c8-5mf3): '#print' and '#error' pass
+'' their text through and an '#include' names a file, each with an ESC here. Only the source line
+'' was cleaned (diag-control-bytes.test); every C0 byte is '?' in the message too.
+'' TEST: cli
+'' ARGS: --check tests/diagnostics/src/diag-control-bytes-text.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: note TKO0315: #print red?[31mX
+'' EXPECT-OUT: cannot open include file 'no?[2Jsuch.bi'
+'' EXPECT-OUT: error TKO0309: #error: stop?]0;t? here

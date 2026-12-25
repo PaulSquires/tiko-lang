@@ -1,0 +1,12 @@
+'' TWO TYPES OF ONE NAME IN TWO FILES (GHSA-m73f-7c5h-43hw): the hidden procedures were weak and the
+'' linker kept one 'Item's for both, and the same for 'containers.Array( of Item )' and a generic
+'' of each file's own. They are internal now, as fbc's are; a type from a shared header still links.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/mir/src/onename/one.bas tests/mir/src/onename/two.bas -o tests/mir/onenamefilesrun.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/mir/onenamefilesrun.exe
+'' EXPECT-RUN-OUT: one 1 1 32 one1 10
+'' EXPECT-RUN-OUT: one closure 12
+'' EXPECT-RUN-OUT: two 2 2 72 two2 10
+'' EXPECT-RUN-OUT: two closure 22

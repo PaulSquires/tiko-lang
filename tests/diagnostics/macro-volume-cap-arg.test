@@ -1,0 +1,9 @@
+'' A DOUBLING MACRO IN AN ARGUMENT LIST (GHSA-j38g-x9c8-5mf3). An argument is expanded while it is
+'' read, before anything reaches the output, and only the output was counted: 'F( M29 )' collected
+'' 2^30 tokens. macro-volume-cap.test's cap holds there too, and for the body the arguments go in.
+'' TEST: cli
+'' ARGS: --check tests/diagnostics/src/macro-volume-cap-arg.bas
+'' ENV: TIKO_PP_MAX_TOKENS=100000
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: error TKO0372: the preprocessed program exceeded 100000 tokens; a macro is expanding without bound
+'' EXPECT-MAX-DIAG: 1

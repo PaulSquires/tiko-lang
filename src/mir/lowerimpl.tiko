@@ -1308,8 +1308,10 @@ private sub EmitOneImplicit_ _
     '' emitted by every translation unit that needs one, so two modules using the same
     '' UDT each define it and the linker sees duplicates -- twenty of them on the
     '' bootstrap, all constructors, copy constructors, assignment operators and
-    '' destructors that nobody wrote. COMDAT folds them.
+    '' destructors that nobody wrote. COMDAT folds them -- a module's type's and a shared
+    '' instance's: a plain type's are internal, as fbc's are (lowerown.tiko).
     f->isWeak = true
+    f->isPrivate = HiddenIsPrivate_( c, t )
     f->AddParam( MT_PTR )
     if twoArgs then f->AddParam( MT_PTR )
 
