@@ -1,0 +1,47 @@
+'' std/tasks: WithTimeout's timer sleeps on its pool worker's parker, which may still hold a permit
+'' from the goroutine that ran there before. LeavePermit stands for that goroutine.
+#import "std/tasks"
+#include once "fbpark.bi"
+using FB
+
+const N = 32
+
+dim shared as tasks.CancelContext cs( 1 to N )
+dim shared as tasks.WaitGroup wg
+
+sub LeavePermit( )
+    sleep 50, 1                       '' keep this worker busy, so that each one runs on its own
+    Unpark( ParkerSelf( ) )
+    wg.Done( )
+end sub
+
+function Unexpired( ) as int32
+    dim as int32 count
+    for i as int32 = 1 to N
+        if cs( i ).Err( ) <> "deadline exceeded" then count += 1
+    next
+    return count
+end function
+
+wg.Add( N )
+for i as int32 = 1 to N
+    spawn LeavePermit( )
+next
+wg.Wait( )
+
+dim as tasks.Context bg
+for i as int32 = 1 to N
+    cs( i ) = tasks.WithTimeout( bg, 1000 )
+next
+dim as tasks.CancelContext byhand = tasks.WithTimeout( bg, 60000 )
+sleep 100, 1
+print "early:"; N - Unexpired( )
+byhand.Cancel( )
+
+for i as int32 = 1 to 100
+    if Unexpired( ) = 0 then exit for
+    sleep 100, 1
+next
+print "never expired:"; Unexpired( )
+print byhand.Err( )
+print "end"

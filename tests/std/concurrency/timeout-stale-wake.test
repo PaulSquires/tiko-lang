@@ -1,0 +1,12 @@
+'' A permit left on a pool worker's parker does not end a WithTimeout timer: the context then never
+'' expired. Every context reports its deadline, and Cancel still ends one early.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 -mt -i toolchains/tiko-windows/inc tests/std/concurrency/timeout-stale-wake.tiko -o tests/std/concurrency/timeout-stale-wake.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' RUN: tests/std/concurrency/timeout-stale-wake.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: early: 0
+'' EXPECT-RUN-OUT: never expired: 0
+'' EXPECT-RUN-OUT: cancelled
+'' EXPECT-RUN-OUT: end

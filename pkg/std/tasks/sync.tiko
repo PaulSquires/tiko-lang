@@ -491,9 +491,19 @@ sub hCtxTimerProc( byval p as any ptr )
     MutexUnlock( s->lok )
 
     if( already = FALSE ) then
-        if( ParkTimed( parker, ms ) = 0 ) then
-            hCtxCancel( s, TRUE )              '' the deadline expired
-        end if
+        '' A wake is not a cancel: the worker's last goroutine may have left a permit.
+        dim as double deadline = tkg_Clock( ) / tkg_ClockRate( ) + ms / 1000
+        dim as ulong leftms = ms
+        do while( ParkTimed( parker, leftms ) <> 0 )
+            MutexLock( s->lok )
+            already = s->cancelled
+            MutexUnlock( s->lok )
+            if( already ) then exit do
+            dim as double remaining = ( deadline - tkg_Clock( ) / tkg_ClockRate( ) ) * 1000
+            if( remaining < 1 ) then exit do
+            if( remaining < leftms ) then leftms = culng( remaining )
+        loop
+        if( already = FALSE ) then hCtxCancel( s, TRUE )      '' the deadline expired
     end if
 
     MutexLock( s->lok )
