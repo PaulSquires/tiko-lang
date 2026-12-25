@@ -1,5 +1,6 @@
 '' A CHARACTER -- '*zp', 'zp[ 1 ]', a 'byref as zstring' -- UNDER EVERY SELF OPERATOR but '&=': its code, unsigned, the
-'' result cut to the character. All were TKO0820 or, for 'andalso=', TKO0994. The same for a wstring. Output is fbc's, 1.10.1 and 1.20 alike.
+'' result cut to the character. All were TKO0820 or, for 'andalso=', TKO0994. The same for a wstring. Output is fbc's, 1.10.1 and 1.20 alike;
+'' a negative wstring character wraps at 2 bytes on Windows and at 4 on Linux (fbc 1.10.1 there, 2026-12-25).
 '' TEST: cli
 '' ARGS: -target windows-x86_64 tests/codegen/src/char-selfop.bas -o tests/codegen/charselfop4s.exe
 '' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
@@ -15,12 +16,16 @@
 '' EXPECT-RUN-OUT: 12671267
 '' EXPECT-RUN-OUT: 696767696767
 '' EXPECT-RUN-OUT: 686567686567
-'' EXPECT-RUN-OUT: 18719067654676547067
-'' EXPECT-RUN-OUT: 19119167654716547167
+'' EXPECT-RUN-OUT[windows]: 18719067654676547067
+'' EXPECT-RUN-OUT[linux]: 187190674294967227429496723067
+'' EXPECT-RUN-OUT[windows]: 19119167654716547167
+'' EXPECT-RUN-OUT[linux]: 191191674294967231429496723167
 '' EXPECT-RUN-OUT: 321667208052867
 '' EXPECT-RUN-OUT: 28672867
-'' EXPECT-RUN-OUT: 25525567655356553567
-'' EXPECT-RUN-OUT: 25525567655356553567
+'' EXPECT-RUN-OUT[windows]: 25525567655356553567
+'' EXPECT-RUN-OUT[linux]: 255255674294967295429496729567
+'' EXPECT-RUN-OUT[windows]: 25525567655356553567
+'' EXPECT-RUN-OUT[linux]: 255255674294967295429496729567
 '' EXPECT-RUN-OUT: @BC
 '' EXPECT-RUN-OUT: ACC 1
 '' EXPECT-RUN-OUT: BAC
