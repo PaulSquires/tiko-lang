@@ -1182,14 +1182,8 @@ function BindAliasStorage _
     '' and reads through it like any other reference. Asking LowerAddr alone left
     '' both declarations declining.
     if ra.kind = cast( uint8, MV_NONE ) then
-        dim as Tko.NodeId li = Unparen_( c, init_ )
-        if c.ast->Kind( li ) = Tko.N_STRING_LIT then
-            ra.kind = cast( uint8, MV_GLOBAL )
-            ra.ty = cast( uint8, MT_PTR )
-            ra.id = c.m->AddStringLiteral( StringLitText_( c, li ), *c.names )
-        end if
+        if TextPlaceAddr_( c, init_, ra ) = false then return false
     end if
-    if ra.kind = cast( uint8, MV_NONE ) then return false
     StoreThrough( c, dst, Coerce( c, ra, MT_PTR ) )
     return true
 end function

@@ -217,7 +217,7 @@ sub BackpatchTypedefs( byref c as Ctx )
         '' ...AND THE BYREF RESULT KEEPS ITS REFERENCE, as the first pass would have
         '' given it -- see PF_BYREF_RESULT above.
         if (psp2->extra and Tko.PF_BYREF_RESULT) <> 0 then
-            rt4 = c.types->Reference( rt4 )
+            rt4 = c.types->Reference( c.types->ByrefTarget( rt4 ) )
         end if
         c.types->SetProcResult( cast( Tko.TypeId, c.pendProcTypeId[i] ), rt4 )
     next

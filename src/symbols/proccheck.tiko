@@ -107,6 +107,22 @@ sub CheckNonMemberOperator_ ( byref c as Ctx, byval id as NodeId )
     end select
 end sub
 
+'' A GLOBAL OPERATOR IS FOR A TYPE OF THE PROGRAM'S OWN -- fbc's error 137, where no parameter is a
+'' TYPE, UNION or ENUM: numbers, texts, and any pointer, 'T ptr' as well (1.10.1 and 1.20, 2026-12-26).
+'' tiko took each one, and never called it. A type this does not know is not judged.
+private sub CheckOperatorOperands_ ( byref c as Ctx, byval id as NodeId, byref nm as string )
+    dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+    for i as int32 = 0 to sp->count - 1
+        dim as NodeId prm = c.ast->ChildAt( sp->first, i )
+        if c.ast->Kind( prm ) <> N_PARAM then continue for
+        dim as TypeId t = ValueType_( c, c.info->TypeOf_( c.ast->StmtOf( prm )->a ) )
+        if t = TYPE_NONE then return
+        if Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE then continue for
+        if (c.types->Kind( t ) <> TK_BUILTIN) andalso (c.types->Kind( t ) <> TK_POINTER) then return
+    next
+    c.diags->Report( TKO1440, PointRange( c.ast->Loc( id ) ), nm )
+end sub
+
 '' AN OPERATOR TAKES AS MANY OPERANDS AS IT HAS -- fbc error 1, "Argument count mismatch".
 '' A MEMBER's own object is implicit: 'let' and the compound assignments, '[]', 'new',
 '' 'new[]', 'delete' and 'delete[]' take one; 'cast' none; 'for' and 'step' at most one;
@@ -154,7 +170,10 @@ sub CheckOperatorArity_ ( byref c as Ctx, byval id as NodeId )
         end select
     end if
     if lo < 0 then return
-    if (n >= lo) andalso (n <= hi) then return
+    if (n >= lo) andalso (n <= hi) then
+        if isMember = false then CheckOperatorOperands_( c, id, nm )
+        return
+    end if
     dim as string want = str( lo )
     if hi <> lo then want &= " or " & str( hi )
     c.diags->Report( TKO0789, PointRange( c.ast->Loc( id ) ), nm, want )

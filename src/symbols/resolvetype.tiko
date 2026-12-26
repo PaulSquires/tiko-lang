@@ -214,7 +214,7 @@ function ProcTypeParamType_ _
     if pWritten = false then pWritten = ((pfl and Tko.NF_BYVAL_WRITTEN) <> 0)
     if pWritten = false then pWritten = ((pfl and Tko.NF_ARRAY) <> 0)
     if (pWritten = false) andalso (pt <> Tko.TYPE_NONE) then
-        dim as Tko.TypeId pbare = c.types->Unqualify( pt )
+        dim as Tko.TypeId pbare = c.types->ByrefTarget( c.types->Unqualify( pt ) )
         '' A FORWARD-DECLARED TYPE COUNTS AS A UDT HERE. Measured: fbc
         '' mangles 'sub( as FWDREF1 )' over 'type FWDREF1 as FWDREF1_' as
         '' 'PFvR8FWDREF1_E', with the R, exactly as it does a complete one.
@@ -245,7 +245,7 @@ function ProcTypeParamType_ _
         pt = c.types->Reference( _
             c.types->DynArrayOf( pt, cast( int32, pp->extra ) ) )
     elseif pRef then
-        pt = c.types->Reference( pt )
+        pt = c.types->Reference( c.types->ByrefTarget( pt ) )
     end if
     return pt
 end function
@@ -540,7 +540,7 @@ function ResolveTypeRefAt_ _
         '' function -- where the PROC NODE carries the flag -- lowered. Measured, fbc:
         '' 'int32* vr$2 = (PICK$0)( &LO$0, &HI$0 ); R$0 = vr$2;'.
         if (sp->extra and Tko.PF_BYREF_RESULT) <> 0 then
-            if ret <> Tko.TYPE_NONE then ret = c.types->Reference( ret )
+            if ret <> Tko.TYPE_NONE then ret = c.types->Reference( c.types->ByrefTarget( ret ) )
         end if
         dim as Tko.TypeIdVec2 ps
         dim as boolean pVariadic = false
@@ -1240,6 +1240,7 @@ function BindParamType_ _
         if written = false then
             dim as Tko.TypeId bare = c.types->Unqualify( t )
             dim as boolean wantsRef = (c.types->Kind( bare ) = Tko.TK_UDT)
+            bare = c.types->ByrefTarget( bare )   '' 'a as Z8', byref as a zstring is
             if wantsRef = false then
                 if c.types->Kind( bare ) = Tko.TK_BUILTIN then
                     select case c.types->BuiltinOf( bare )
@@ -1280,7 +1281,7 @@ function BindParamType_ _
 
     if (t <> Tko.TYPE_NONE) andalso _
        ((c.ast->Flags( id ) and Tko.NF_BYREF) <> 0) then
-        t = c.types->Reference( t )
+        t = c.types->Reference( c.types->ByrefTarget( t ) )
     elseif c.types->CvaListDecays( t ) then
         '' A BYVAL cva_list ON linux-x86_64 IS THE CALLER'S LIST. SysV's va_list is an
         '' ARRAY, '__va_list_tag[1]', so C's 'void f(int, va_list ap)' receives a pointer
@@ -1338,7 +1339,7 @@ function ProcResultType_ _
         if (t = Tko.TYPE_NONE) andalso (retRef <> Tko.NODE_NONE) then return Tko.TYPE_NONE
         return AsyncCallType_( c, id, here )
     end if
-    return t
+    return iif( (c.ast->Flags( id ) and Tko.NF_BYREF) <> 0, c.types->ByrefTarget( t ), t )
 end function
 
 '' 'implements' LISTS (docs/tiko-interfaces §7.2): the side table AstArena.implementsLists, which

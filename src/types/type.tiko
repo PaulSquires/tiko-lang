@@ -405,6 +405,20 @@ function TypeContext.Pointer_( byval pointee as TypeId ) as TypeId
     return this.Find( TK_POINTER, pointee, TF_COMPLETE, 0 )
 end function
 
+'' WHAT 'byref r as T' REFERS TO. A 'zstring * N' or 'wstring * N' that a NAME stands for -- 'type Z8 as
+'' zstring * 8', 'typeof( z )' -- is the plain text there: no bound, and sizeof 1 or 2 (fbc 1.10.1 and
+'' 1.20). A 'string * N' keeps its length. One spelled in place is refused: CheckFixLenParams_.
+function TypeContext.ByrefTarget( byval t as TypeId ) as TypeId
+    if t = TYPE_NONE then return t
+    dim as TypeId u = Unqualify( t )
+    if (Kind( u ) <> TK_ARRAY) orelse IsDynArray( u ) then return t
+    dim as TypeId e = Inner( u )
+    if Kind( e ) <> TK_BUILTIN then return t
+    if (BuiltinOf( e ) <> TY_ZSTRING) andalso (BuiltinOf( e ) <> TY_WSTRING) then return t
+    dim as TypeId r = Builtin( BuiltinOf( e ) )
+    return iif( IsConst( t ) orelse IsConst( e ), Qualify( r, TF_CONST ), r )
+end function
+
 function TypeContext.Reference( byval referent as TypeId ) as TypeId
     return this.Find( TK_REFERENCE, referent, TF_COMPLETE, 0 )
 end function

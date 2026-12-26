@@ -1,0 +1,32 @@
+'' A LENGTH WRITTEN AFTER 'byref', a named one by value or as a result, and a reference bound to a text of another kind. 'type Z8 as
+'' zstring * 8 : dim byref r as Z8 = z' is taken: byref-named-text-runs.
+'' fbc's error by line, 1.20 and 1.10.1, 2026-12-26: 324 on 8-11, 59 on 12-13, 55 on 14, 324 on 15, 55 on 16, 324 on 17, 59 on 18, 55 on 19, 59 on 20, 24 on 21-29, 318 on 31/34/37.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/byref-named-text-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: byref-named-text-refused.bas(31,12): error TKO0667
+'' EXPECT-OUT: byref-named-text-refused.bas(34,16): error TKO0667
+'' EXPECT-OUT: byref-named-text-refused.bas(37,12): error TKO0667
+'' EXPECT-OUT: byref-named-text-refused.bas(17,13): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(18,13): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(19,23): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(20,13): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(8,11): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(9,11): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(10,11): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(11,17): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(12,17): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(13,17): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(14,9): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(15,9): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(16,9): error TKO0636
+'' EXPECT-OUT: byref-named-text-refused.bas(21,22): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(22,26): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(23,22): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(24,22): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(25,22): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(26,26): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(27,30): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(28,27): error TKO0729
+'' EXPECT-OUT: byref-named-text-refused.bas(29,30): error TKO0643
+'' EXPECT-MAX-DIAG: 25

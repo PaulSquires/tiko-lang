@@ -771,17 +771,13 @@ private sub CheckByrefInitShapes_ ( byref c as Ctx )
                 continue for
             end if
         end if
-        '' A STRING LITERAL INTO 'byref as STRING' is error 24 -- while into 'byref as
-        '' zstring' (CheckByrefBinding_) and 'var byref' it is accepted. Measured.
-        if (ik = N_STRING_LIT) andalso (ip->a <> NODE_NONE) andalso (s->type_ <> TYPE_NONE) then
-            dim as TypeId sdt = ValueType_( c, s->type_ )
-            if c.types->Kind( sdt ) = TK_BUILTIN then
-                if c.types->BuiltinOf( sdt ) = TY_STRING then
-                    c.diags->Report( TKO0729, PointRange( c.ast->Loc( init ) ), _
-                                     c.names->Spelling( s->name ) )
-                end if
+        '' A TEXT KNOWN HERE is a zstring or a wstring in memory: byrefrvalue.tiko.
+        dim as int32 textIs = ConstTextPlace_( c, init )
+        if textIs <> 0 then
+            if (ip->a <> NODE_NONE) andalso (TextFitsRef_( c, s->type_, textIs ) = false) then
+                c.diags->Report( TKO0729, PointRange( c.ast->Loc( init ) ), c.names->Spelling( s->name ) )
             end if
-            continue for
+            if (ip->a = NODE_NONE) orelse (ik = N_STRING_LIT) orelse IsStringyType_( c, ValueType_( c, s->type_ ) ) then continue for
         end if
         '' A BITFIELD HAS NO ADDRESS -- fbc error 24 for 'dim byref y as integer = x.n'
         '' over an 'n:1 as integer'. A plain field of the same type binds fine.

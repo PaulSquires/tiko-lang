@@ -194,10 +194,20 @@ private function ByrefName_( byref c as Ctx, byval n as NodeId ) as boolean
     return (s->type_ <> TYPE_NONE) andalso (c.types->Kind( c.types->Unqualify( s->type_ ) ) = TK_REFERENCE)
 end function
 
+'' 'err' is a value fbc reads for itself and no procedure, where '@timer' is one (24). '@err( )' is a name
+'' by now (addrcall.tiko), and 'varptr( err( ) )' TKO1420's.
+private function IsErrValue_( byref c as Ctx, byval o as NodeId ) as boolean
+    if (c.ast->Kind( o ) <> N_IDENT) orelse (Text.LowerAscii( SpellOf_( c, o ) ) <> "err") then return false
+    '' The prelude's, and no 'err' of the program's own.
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( o ) )
+    return (s = nullptr) orelse c.srcMgr->IsBuiltin( s->loc )
+end function
+
 '' A VALUE HAS NO ADDRESS: 'o' under an '@' or a VARPTR.
 function IsAddrValue_( byref c as Ctx, byval o as NodeId ) as boolean
     o = Unparen3_( c, o )
     if o = NODE_NONE then return false
+    if IsErrValue_( c, o ) then return true
     select case c.ast->Kind( o )
     case N_INT_LIT, N_FLOAT_LIT : return true
     case N_ADDROF : return (ByrefName_( c, c.ast->UnaryOf( o )->operand ) = false)

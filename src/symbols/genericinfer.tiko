@@ -144,7 +144,7 @@ function ProcPtrTypeOfName_ _
         '' ...AND ITS BYREF, as a written 'function( ) byref as long' has it: dropped, 'ga( @GR )' over
         '' 'sub ga( of T )( f as T )' made T a pointer to a byval function, which GR is not (TKO0632).
         pp = StmtOf( c, pn )
-        if ((c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0) orelse ((pp->extra and Tko.PF_BYREF_RESULT) <> 0) then ret = c.types->Reference( ret )
+        if ((c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0) orelse ((pp->extra and Tko.PF_BYREF_RESULT) <> 0) then ret = c.types->Reference( c.types->ByrefTarget( ret ) )
     end if
     '' AN ASYNC LAMBDA (or generator) IS CALLED FOR ITS Task( of T ), not the T its body returns
     '' (resolveasync.tiko): 'var t = f( 1 )' over it then fed WhenAll's 'Task( of A )' an int32.
@@ -160,7 +160,7 @@ function ProcPtrTypeOfName_ _
         dim as Tko.TypeId pt = ResolveTypeRef( c, StmtOf( c, prm )->a, psc )
         if pt = Tko.TYPE_NONE then return Tko.TYPE_NONE
         if (c.ast->Flags( prm ) and Tko.NF_BYREF) <> 0 then
-            pt = c.types->Reference( pt )
+            pt = c.types->Reference( c.types->ByrefTarget( pt ) )
         end if
         ps.Push( cast( uint32, pt ) )
     next

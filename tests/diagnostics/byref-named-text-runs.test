@@ -1,0 +1,25 @@
+'' RUN: 'dim byref r as Z8', Z8 a name for a 'zstring * 8', is a plain zstring's reference: variables, parameters, results, procedure types.
+'' A text known here, a constant or 'chr( 65 )', is a place for one. fbc 1.20 and 1.10.1 print the same, 2026-12-26.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/diagnostics/src/byref-named-text-runs.bas -o tests/diagnostics/byref-named-text-runs.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/diagnostics/byref-named-text-runs.exe
+'' RUN: tests/diagnostics/byref-named-text-runs.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: XYZ XYZ shared 1
+'' EXPECT-RUN-OUT: XYZ 3 1
+'' EXPECT-RUN-OUT: XYZ 3 1
+'' EXPECT-RUN-OUT: wide 4
+'' EXPECT-RUN-OUT: DYZ
+'' EXPECT-RUN-OUT: DYZ literal
+'' EXPECT-RUN-OUT: again
+'' EXPECT-RUN-OUT: field field
+'' EXPECT-RUN-OUT: again own
+'' EXPECT-RUN-OUT: again 5 1
+'' EXPECT-RUN-OUT: literal
+'' EXPECT-RUN-OUT: Ww 2
+'' EXPECT-RUN-OUT: 83
+'' EXPECT-RUN-OUT: AB ab constant w AB Ab 2 constant ab
+'' EXPECT-RUN-OUT: constant Ab 2 ab constant Ab
+'' EXPECT-RUN-OUT: -1

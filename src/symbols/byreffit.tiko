@@ -75,6 +75,10 @@ private function Fits_( byref c as Ctx, byval dt as TypeId, byval st as TypeId, 
             end select
         end if
     end if
+    '' A 'string * N' is bound by another alone, of any length: a string, a zstring and a number are 24.
+    if (depth = 0) andalso (Tko.Check.FixedStringElem( du, *c.types ) <> TYPE_NONE) then
+        return iif( Tko.Check.FixedStringElem( du, *c.types ) = Tko.Check.FixedStringElem( su, *c.types ), 1, 0 )
+    end if
     if (FitJudged_( c, du ) = false) orelse (FitJudged_( c, su ) = false) then return -1
     dim as int32 db = FitIntBits_( c, du )
     if (db > 0) andalso (db = FitIntBits_( c, su )) then return 1

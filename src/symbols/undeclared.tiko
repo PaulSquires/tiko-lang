@@ -108,19 +108,28 @@ private function TasksQualOf_( byref ast as Tko.AstArena, byval id as Tko.NodeId
 end function
 
 '' A value, no procedure's name: not 'procptr( f( ) )', which is f, nor 'rnd( )' and the like.
-private function NoProcedure_( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as boolean
+private function NoProcedure_( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref src as Tko.SourceManager, byval n as Tko.NodeId ) as boolean
     while (ast.Kind( n ) = Tko.N_PAREN) andalso (ast.ListOf( n )->count = 1)
         n = cast( Tko.NodeId, ast.ChildSlot( ast.ListOf( n )->first ) )
         if n = Tko.NODE_NONE then return false
     wend
-    if (ast.Kind( n ) = Tko.N_IDENT) orelse (ast.Kind( n ) = Tko.N_MEMBER) then return false
+    if (ast.Kind( n ) = Tko.N_IDENT) orelse (ast.Kind( n ) = Tko.N_MEMBER) then
+        '' 'procptr( err )', 'procptr( (v) )'.
+        dim as Tko.Symbol ptr ns = syms.SymbolAt( info.RefOf( n ) )
+        if ns = nullptr then return false
+        return (ns->kind <> cast( uint8, Tko.SYM_PROC )) orelse (src.IsBuiltin( ns->loc ) andalso (IdentSpelled_( ast, names, n ) = "err"))
+    end if
     if ast.Kind( n ) <> Tko.N_CALL then return true
     dim as Tko.NodeId tg = ast.ListOf( n )->target
     if tg = Tko.NODE_NONE then return false
     dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( tg ) )
-    if s = nullptr then return (ast.Kind( tg ) = Tko.N_IDENT) andalso (BuiltinProcName_( IdentSpelled_( ast, names, tg ) ) = false)
+    if s = nullptr then
+        '' ...but 'getkey( )' is one with a name of its own, as 'timer( )' is.
+        dim as string bn = IdentSpelled_( ast, names, tg )
+        return (ast.Kind( tg ) = Tko.N_IDENT) andalso (BuiltinProcName_( bn ) = false) andalso ((bn <> "getkey") orelse (ast.ListOf( n )->count > 0))
+    end if
     '' A built-in one given arguments is its value ('procptr( F( 1 ) )' is addrcall.tiko's).
-    if s->kind = cast( uint8, Tko.SYM_PROC ) then return (ast.ListOf( n )->count > 0)
+    if s->kind = cast( uint8, Tko.SYM_PROC ) then return (ast.ListOf( n )->count > 0) orelse (src.IsBuiltin( s->loc ) andalso (IdentSpelled_( ast, names, tg ) = "err"))
     return (s->kind <> cast( uint8, Tko.SYM_UDT ))
 end function
 
@@ -204,12 +213,11 @@ sub ReportUndeclared _
                     diags.Report( Tko.TKO0791, Tko.PointRange( ast.Loc( pa ) ) )
                 case Tko.N_IDENT, Tko.N_MEMBER
                     dim as Tko.Symbol ptr ps = syms.SymbolAt( info.RefOf( pa ) )
-                    if ps <> nullptr then
-                        if ps->kind <> cast( uint8, Tko.SYM_PROC ) then
-                            diags.Report( Tko.TKO0785, Tko.PointRange( ast.Loc( pa ) ), _
-                                          names.Spelling( ps->name ) )
-                        end if
-                    elseif (ast.Kind( pa ) = Tko.N_MEMBER) andalso (cp->count = 1) then
+                    if (ps <> nullptr) andalso (ps->kind <> cast( uint8, Tko.SYM_PROC )) then
+                        diags.Report( Tko.TKO0785, Tko.PointRange( ast.Loc( pa ) ), names.Spelling( ps->name ) )
+                    elseif NoProcedure_( ast, syms, names, info, src, pa ) then
+                        diags.Report( Tko.TKO0791, Tko.PointRange( ast.Loc( pa ) ) )
+                    elseif (ps = nullptr) andalso (ast.Kind( pa ) = Tko.N_MEMBER) andalso (cp->count = 1) then
                         '' 'procptr( T.zz )' over a TYPE with no member zz: fbc's error 8.
                         '' Only with no second argument -- 'procptr( T.m, virtual )' and a
                         '' signature that selected nothing are Check's to leave unbound.
@@ -227,7 +235,7 @@ sub ReportUndeclared _
                 case else
                     '' 'procptr( a( 0 ) )', 'procptr( l + 1 )', 'procptr( chr( 65 ) )': 24 or 8, and tiko
                     '' stopped on TKO0994. A call of a procedure is taken, or refused by its own rules.
-                    if (info.TypeOf_( pa ) <> Tko.TYPE_NONE) andalso NoProcedure_( ast, syms, names, info, pa ) then diags.Report( Tko.TKO0791, Tko.PointRange( ast.Loc( pa ) ) )
+                    if (info.TypeOf_( pa ) <> Tko.TYPE_NONE) andalso NoProcedure_( ast, syms, names, info, src, pa ) then diags.Report( Tko.TKO0791, Tko.PointRange( ast.Loc( pa ) ) )
                 end select
             end if
         case Tko.N_AMBIGUOUS

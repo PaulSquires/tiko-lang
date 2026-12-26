@@ -411,6 +411,31 @@ function ConstTextAddr_( byref c as Ctx, byval opnd as Tko.NodeId, byref outv as
     return true
 end function
 
+'' THE CHARACTERS A REFERENCE BINDS where its initialiser is a text known here, narrow or wide by the
+'' text's own type: 'dim byref as zstring r = chr( 65 )', 'return wstr( "a" )' (Sem's ConstTextPlace_).
+function TextPlaceAddr_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue ) as boolean
+    e = Unparen_( c, e )
+    dim as int32 chars, g = -1
+    if LitHasUnicodeEscape_( c, e ) then
+        g = WideLitGlobal_( c, e, chars )
+    elseif IsWstrCall_( c, e ) then
+        '' A literal is read whole, for its escapes.
+        dim as Tko.NodeId inner = Unparen_( c, c.ast->ChildAt( c.ast->ListOf( e )->first, 0 ) )
+        g = WideLitGlobal_( c, iif( c.ast->Kind( inner ) = Tko.N_STRING_LIT, inner, e ), chars )
+        if g < 0 then g = ConstTextGlobal_( c, e )
+    elseif IsWideString_( c, c.info->TypeOf_( e ) ) then
+        g = WideLitGlobal_( c, e, chars )
+        if g < 0 then g = ConstTextGlobal_( c, e )
+    else
+        return ConstTextAddr_( c, e, outv )
+    end if
+    if g < 0 then return false
+    outv.kind = cast( uint8, MV_GLOBAL )
+    outv.ty = cast( uint8, MT_PTR )
+    outv.id = g
+    return true
+end function
+
 '' A NARROW STRING CONSTANT AS A WIDE LITERAL -- its text folded and widened at compile
 '' time, for a wide operand. 'w = iif( n, LS, LL )' into a 'wstring * 260' declined on
 '' both arms after the iif had branched, so the then-arm's text reached the target

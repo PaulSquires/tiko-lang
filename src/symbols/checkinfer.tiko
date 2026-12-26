@@ -236,12 +236,17 @@ private sub InferUnusedVarTypes_( byref c as Ctx )
         '' NOT VISIBLE TO ANY EXISTING INSTRUMENT: it lowers, it verifies, it links,
         '' and --dump-ir stops before the emitter. build/goldenrun.sh is what found
         '' it, by RUNNING the test's own source against fbc.
-        if c.ast->Kind( ip->b ) = Tko.N_STRING_LIT then
-            if (s->flags and Tko.SYMF_BYREF) <> 0 then
-                vt = c.types->Builtin( Tko.TY_ZSTRING )
-            else
-                vt = c.types->Builtin( Tko.TY_STRING )
+        if (s->flags and Tko.SYMF_BYREF) <> 0 then
+            '' ...so is any text known here, 'chr( 65 )' or a constant, and '!"\u0041"' is a WSTRING.
+            if LitHasUnicodeEscape( *c.ast, *c.syms, *c.info, *c.src, ip->b ) then
+                vt = c.types->Builtin( Tko.TY_WSTRING )
+            elseif vt <> Tko.TYPE_NONE then
+                if c.types->Unqualify( vt ) = c.types->Builtin( Tko.TY_STRING ) then
+                    if ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.src, ip->b, 0 ) then vt = c.types->Builtin( Tko.TY_ZSTRING )
+                end if
             end if
+        elseif c.ast->Kind( ip->b ) = Tko.N_STRING_LIT then
+            vt = c.types->Builtin( Tko.TY_STRING )
         end if
 
         '' 'var s = *pz' OVER A 'zstring ptr' IS A STRING. Measured with fbc's own

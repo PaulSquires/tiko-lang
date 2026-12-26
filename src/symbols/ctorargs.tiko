@@ -55,7 +55,7 @@ private sub CheckCtorArgsOf_ _
         if pref = NODE_NONE then continue for
         dim as TypeId pt = c.info->TypeOf_( pref )
         if pt = TYPE_NONE then continue for
-        if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then pt = c.types->Reference( pt )
+        if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then pt = c.types->Reference( c.types->ByrefTarget( pt ) )
         if ProcPtrArgBad_( c, pt, warg ) orelse ExplicitArgBad_( c, pt, warg ) then
             c.diags->Report( TKO0698, PointRange( c.ast->Loc( warg ) ) )
             return
@@ -201,7 +201,7 @@ private function InitArgFit_ _
     dim as TypeId pt = c.info->TypeOf_( pref )
     if pt = TYPE_NONE then return -1
     dim as boolean isRef = ((c.ast->Flags( prm ) and NF_BYREF) <> 0)
-    if isRef then pt = c.types->Reference( pt )
+    if isRef then pt = c.types->Reference( c.types->ByrefTarget( pt ) )
     dim as TypeId pv = c.types->Unqualify( pt )
     if c.types->Kind( pv ) = TK_REFERENCE then pv = c.types->Unqualify( c.types->Inner( pv ) )
     dim as TypeId av = c.types->Unqualify( c.info->TypeOf_( arg ) )

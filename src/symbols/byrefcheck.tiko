@@ -72,17 +72,10 @@ sub CheckByrefResultType_ _
     '' fbc's real rule here is wider than identity for those shapes and this pass cannot
     '' model it, so they are declined rather than guessed at. A CLEAN CORPUS SCAN IS NOT
     '' PROOF: 1222 files said nothing about any of the four.
-    '' A STRING LITERAL INTO A 'byref as STRING' RESULT -- fbc error 318 -- while the same
-    '' literal into a 'byref as zstring' result is accepted (above). Measured both.
-    if c.ast->Kind( rv ) = N_STRING_LIT then
-        dim as TypeId lrt = resultType
-        if lrt = TYPE_NONE then return
-        if c.types->Kind( lrt ) = TK_REFERENCE then lrt = c.types->Inner( lrt )
-        lrt = c.types->Unqualify( lrt )
-        if c.types->Kind( lrt ) <> TK_BUILTIN then return
-        if c.types->BuiltinOf( lrt ) = TY_STRING then
-            c.diags->Report( TKO0667, PointRange( c.ast->Loc( rv ) ) )
-        end if
+    '' A TEXT KNOWN HERE, "lit" or a constant, is a zstring or a wstring in memory: byrefrvalue.tiko.
+    dim as int32 textIs = ConstTextPlace_( c, rv )
+    if textIs <> 0 then
+        if TextFitsRef_( c, resultType, textIs ) = false then c.diags->Report( TKO0667, PointRange( c.ast->Loc( rv ) ) )
         return
     end if
     if ByrefResultUdtBad_( c, rv, resultType ) orelse ((len( ByvalCallName_( c, Unparen3_( c, rv ) ) ) = 0) andalso ConstToRef_( c, resultType, rv )) then

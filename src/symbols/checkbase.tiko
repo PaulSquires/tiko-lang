@@ -579,7 +579,7 @@ private function ProcTypeOfSymbol_ _
     '' measured, fbc's '#print typeof( @GR )' is 'FUNCTION() BYREF AS LONG'. Left out, '@GR' was
     '' typed to answer a LONG where the procedure answers its address.
     if (((c.ast->Flags( pn ) and Tko.NF_BYREF) <> 0) orelse ((pp->extra and Tko.PF_BYREF_RESULT) <> 0)) _
-       andalso (c.types->Kind( ret ) <> Tko.TK_REFERENCE) then ret = c.types->Reference( ret )
+       andalso (c.types->Kind( ret ) <> Tko.TK_REFERENCE) then ret = c.types->Reference( c.types->ByrefTarget( ret ) )
     dim as Tko.TypeIdVec2 ps
 
     '' AN INSTANCE MEMBER'S SIGNATURE STARTS WITH ITS RECEIVER. Measured:
@@ -624,7 +624,7 @@ private function ProcTypeOfSymbol_ _
         if pt = Tko.TYPE_NONE then return Tko.TYPE_NONE
         dim as uint16 pfl = c.ast->Flags( prm )  '' an ARRAY parameter, as ProcTypeParamType_
         typedVar = ((pfl and Tko.NF_VARIADIC) <> 0)
-        if (pfl and Tko.NF_ARRAY) <> 0 then pt = c.types->Reference( c.types->DynArrayOf( pt, cast( int32, sp2->extra ) ) ) else if (pfl and Tko.NF_BYREF) <> 0 then pt = c.types->Reference( pt )
+        if (pfl and Tko.NF_ARRAY) <> 0 then pt = c.types->Reference( c.types->DynArrayOf( pt, cast( int32, sp2->extra ) ) ) else if (pfl and Tko.NF_BYREF) <> 0 then pt = c.types->Reference( c.types->ByrefTarget( pt ) )
         ps.Push( cast( uint32, pt ) )
     next
     return c.types->Pointer_( c.types->ProcType( ret, ps, variadic, (pp->extra and Tko.PF_PASCAL) <> 0, typedVar ) )
