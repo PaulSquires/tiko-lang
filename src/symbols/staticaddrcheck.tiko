@@ -36,7 +36,7 @@ function LenReads_ ( byref c as Ctx, byval e as NodeId ) as int32
     if t = TYPE_NONE then return 0
     t = c.types->Unqualify( t )
     if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
-    '' The operator Check picked for the operand's type (checkdecide.tiko LenOperatorFor_).
+    '' The operator Check picked for the operand's type (unaryop.tiko LenOperatorFor_).
     if (c.types->Kind( t ) = TK_UDT) andalso IsOperatorLen_( c, c.syms->SymbolAt( c.info->DecisionOf( e ) ) ) then return 2
     if Tko.Slices.IsBorrowType( *c.types, *c.names, t ) then return 2
     dim as TypeId fe = Tko.Check.FixedStringElem( t, *c.types )
