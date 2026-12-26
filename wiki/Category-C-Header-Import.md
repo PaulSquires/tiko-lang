@@ -102,7 +102,7 @@ A tool with its own parser — the [tiko language server](https://github.com/Pau
    "error":"unable to import C header missing.h: ..."}]}
 ```
 
-`file` is the file that wrote the directive — an `#include`d `.bi` names itself — and `line` is 1-based. A header that cannot be imported has `binding` empty and an `error`, and its diagnostic still goes to standard error; the exit code is 1 then, but the JSON is printed either way. Under `-cnocache` the binding exists only in memory, so there is no file to name: `binding` is empty and `error` says so. Nothing is parsed, and `#import` is passed over (tiko-lang `tests/cimport/print-cincludes*.test`).
+`file` is the file that wrote the directive — an `#include`d `.bi` names itself — and `line` is 1-based. A header that cannot be imported has `binding` empty and an `error`, and its diagnostic still goes to standard error; the exit code is 1 then, but the JSON is printed either way. Under `-cnocache` the binding exists only in memory, so there is no file to name: `binding` is empty and `error` says so. Nothing is parsed, and `#import` is passed over (tiko-lang `tests/cimport/print-cincludes*.test`). An editor adds [`--look-only`](Category-Tiko-Build#looking-at-a-project---look-only), so that no header on another machine is opened because the source names one.
 
 ## What comes across
 

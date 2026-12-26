@@ -24,7 +24,7 @@ tiko build    [<target>...] [--profile <p>] [-j <n>] [--options "<flags>"] [--ma
 tiko run      [<target>] [build options] [-- <program arguments>]
 tiko check    [<target>...] [build options]
 tiko clean    [<target>...] [--profile <p>] [--manifest <path>]
-tiko metadata [--manifest <path>] [--format json] [-target <t>] [--options "<flags>"]
+tiko metadata [--manifest <path>] [--format json] [--look-only] [-target <t>] [--options "<flags>"]
 tiko test     [<dirs> | <x_test.tiko>...] [--timeout <s>] [--filter <text>] [--no-run] [build options] [-- <args>]
 tiko doc      [<dirs>...] [-o <dir>] [--manifest <path>] [-target <t>]
 ```
@@ -353,7 +353,16 @@ Copy the matcher into a `tiko check` task to get the same list without building.
 }
 ```
 
-The [tiko language server](https://github.com/PaulSquires/tiko-lsp), given `initializationOptions.compilerPath`, runs `tiko metadata` to learn where a project's imports resolve and answers `tiko/metadata` with its targets. It also runs `tiko --print-cincludes` on each file that has a `#cinclude`, and indexes the bindings it names (see [C Header Import](Category-C-Header-Import)).
+The [tiko language server](https://github.com/PaulSquires/tiko-lsp), given `initializationOptions.compilerPath`, runs `tiko metadata --look-only` to learn where a project's imports resolve and answers `tiko/metadata` with its targets. It also runs `tiko --look-only --print-cincludes` on each file that has a `#cinclude`, and indexes the bindings it names (see [C Header Import](Category-C-Header-Import)).
+
+### Looking at a project: `--look-only`
+
+A tool that opens a project somebody has not decided to build yet passes `--look-only`, to `tiko metadata` or beside `--print-cincludes`, `--print-graph` or `--dump-scan`:
+
+- nothing is fetched, and `tiko.lock` is read but not written. A dependency that is not in the package store is `TKO1361`, and the rest of the answer is still printed;
+- a path on another machine is not opened when the project names it, in a manifest, a source file, a `#cmdline` or a C header. One on a share that the command line or the environment names is.
+
+Anything that does more than look, a build included, is `TKO0154` with it.
 
 ## Diagnostics of these commands
 

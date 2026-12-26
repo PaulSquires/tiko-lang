@@ -1,0 +1,14 @@
+'' --look-only: --print-cincludes OPENS NOTHING ON ANOTHER MACHINE that the source names -- in '#include'
+'' or '#foreignlib', or in a C header, which clang would open -- and says so; the headers on this one are
+'' imported as ever. A '-i' from '#cmdline' is the source's word too, not the user's.
+'' TEST: cli
+'' HOSTS: windows
+'' ARGS: --look-only --print-cincludes -ccachedir build/.pcl/cache tests/cimport/src/printcinc/lookonly.bas
+'' CLEAN: build/.pcl
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: TKO0301: cannot open include file '//127.0.0.1/none/a.bi'
+'' EXPECT-OUT: note: another machine's file is not opened by an editor scan
+'' EXPECT-OUT: (another machine's file is not opened by an editor scan)
+'' EXPECT-OUT: "header":"lookonly-names.h","binding":"","error":"unable to import C header lookonly-names.h: another machine's file is not opened by an editor scan"}
+'' EXPECT-OUT: "header":"../ci/a.h","binding":"
+'' EXPECT-NOT: import C header ../ci/a.h

@@ -163,7 +163,12 @@ namespace Tko.Scan
     declare sub Finish( byref ctx as Tko.CompilerContext )
     '' Before the inputs load: registers the unsaved buffers, and turns a '#module' root into its directory.
     declare sub PrepareInputs( byref ctx as Tko.CompilerContext, byref srcInputs as Tko.StrVec, byref modDirs as Tko.StrVec )
-    declare sub LookOnly( byref ctx as Tko.CompilerContext )
+    '' Before anything is opened, for a scan and for '--look-only'. 'trusted': SourceManager.netShares
+    '' of the run that started this one, or null when the command line is the user's own. FALSE,
+    '' reported: '--look-only' with something that does more than look, or a path it may not open.
+    declare function LookOnly( byref ctx as Tko.CompilerContext, byval trusted as Tko.StrVec ptr = nullptr ) as boolean
+    '' One word the user typed, or an environment variable's: a path, 'file://' one, or '-option=path'.
+    declare sub TrustGiven( byref ctx as Tko.CompilerContext, byref w as string )
     declare sub ScanImports( byref ctx as Tko.CompilerContext, byval srcCount as int32, byref linkObjs as Tko.StrVec, _
                              byref tempObjs as Tko.StrVec, byref toolExit as int32 )
 

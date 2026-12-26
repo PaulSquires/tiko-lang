@@ -1080,6 +1080,7 @@ function Parse _
         case Tko.OPT_DUMPTOML : opts.pkgDump = "toml:" & value
         case Tko.OPT_OFFLINE : opts.pkgOffline = true
         case Tko.OPT_LOCKED : opts.pkgLocked = true
+        case Tko.OPT_LOOKONLY : opts.lookOnly = true
         case Tko.OPT_PKGVERIFY : opts.pkgVerify = true
         case Tko.OPT_PKGDEV : opts.pkgDev = true
         case Tko.OPT_ALLOWUNLOWERED : opts.allowUnlowered = true
@@ -1133,7 +1134,7 @@ function Parse _
     if (opts.app = false) andalso (len( opts.appId & opts.appLabel & opts.appAssets & opts.appVersion & _
                                         opts.appIcon & opts.appKey & opts.appPermissions ) > 0 orelse opts.appBundle) then
         appOpt = "-app*" : appWhy = "-appid, -applabel, -appassets, -appversion, -appicon, -appkey, -apppermission and -appbundle need -app"
-    elseif opts.app then
+    elseif opts.app andalso (opts.lookOnly = false) then        '' it asks the disk for the icon and the key
         AppOptionsOk_( opts, appOpt, appWhy )
     end if
     if len( appWhy ) > 0 then

@@ -260,7 +260,13 @@ end function
 '' A root or resource must be a FILE: a module directory is reached through #import (TKO0161),
 '' and anything else that is not there is TKO0162.
 private function CheckInput_ _
-    ( byref tname as string, byref p as string, byref diags as Tko.DiagnosticEngine ) as boolean
+    ( byref a as BuildArgs, byref tname as string, byref p as string, byref diags as Tko.DiagnosticEngine ) as boolean
+    if a.looking <> nullptr then
+        if a.looking->RefusesPath( p ) then
+            diags.ReportGlobal( Tko.TKO0001, p, "it is on another machine" )
+            return false
+        end if
+    end if
     if fs.IsDir( p ) then
         diags.ReportGlobal( Tko.TKO0161, tname, p )
         return false
@@ -366,11 +372,11 @@ function PlanTarget _
         p.roots.Push( Rel( mdir, s ) )
     next
     for each r as string in p.roots
-        if CheckInput_( tname, r, diags ) = false then ok = false
+        if CheckInput_( a, tname, r, diags ) = false then ok = false
     next
     for i as int32 = 0 to p.resources.Count - 1
         p.resources[i] = Rel( mdir, p.resources[i] )
-        if CheckInput_( tname, p.resources[i], diags ) = false then ok = false
+        if CheckInput_( a, tname, p.resources[i], diags ) = false then ok = false
     next
     if ProfileFlags( m, profile, p.flags, diags ) = false then ok = false
     if ok = false then return false
@@ -471,6 +477,7 @@ function PlanImplicit _
             d.Push( x )
         next
         if len( a.target ) > 0 then d.Push( "-target" ) : d.Push( a.target )
+        if a.lookOnly then d.Push( "--look-only" )
         dim as Tko.DriverOptions o
         if Tko.Cmdline.Parse( d, o, diags ) = false then return false
         '' A '-x' among them names it; otherwise the driver's own default does.

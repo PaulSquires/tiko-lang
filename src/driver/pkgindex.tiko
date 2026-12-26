@@ -121,6 +121,10 @@ function IndexFile _
     ( byref ctx as Tko.CompilerContext, byref storeRoot as string, byref written as string, _
       byref rel as string, byref text_ as string, byref why as string ) as int32
     dim as string base_ = IndexBase( written )
+    if (left( base_, 7 ) = "file://") andalso ctx.sources.RefusesPath( mid( base_, 8 ) ) then
+        why = "it is on another machine"
+        return -1
+    end if
     dim as int32 r = OneFile_( storeRoot, base_, rel, text_, why, ctx.options.pkgOffline )
     if r = 0 then why = ""      '' a 404 is an answer, not a failure
     if (r < 0) andalso (base_ = PKG_DEFAULT_INDEX) then

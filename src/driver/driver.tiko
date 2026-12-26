@@ -750,13 +750,12 @@ end function
 '' through Cmdline.Parse like any others, a '#cmdline' naming a '.rc' becomes an input
 '' file and one naming an option tiko does not have becomes its usual error.
 private function RestartWith_ _
-    ( byref args as Tko.StrVec, byref injected as Tko.StrVec, _
+    ( byref ctx as Tko.CompilerContext, byref args as Tko.StrVec, byref injected as Tko.StrVec, _
       byval depth as int32, byval buildOut as any ptr, byval scanOut as any ptr = nullptr ) as int32
-
     dim as Tko.StrVec again
     RestartArgsOf( args, injected, again )
     '' An editor's scan restarts into its own result (H5 stage 4); '--dump-scan' has its own.
-    return Run( again, depth + 1, scanOut, buildOut )
+    return Run( again, depth + 1, scanOut, buildOut, @ctx.sources.netShares )
 end function
 
 function DefaultOutput( byref o as Tko.DriverOptions ) as string
@@ -765,7 +764,7 @@ end function
 
 function Run _
     ( byref args as Tko.StrVec, byval restartDepth as int32 = 0, _
-      byval scanOut as any ptr = nullptr, byval buildOut as any ptr = nullptr ) as int32
+      byval scanOut as any ptr = nullptr, byval buildOut as any ptr = nullptr, byval trusted as Tko.StrVec ptr = nullptr ) as int32
 
     dim as float64 tRunStart = timer
     dim as Tko.CompilerContext ctx
@@ -788,6 +787,7 @@ function Run _
 
     dim as boolean cmdOk = Tko.Cmdline.Parse( args, ctx.options, ctx.diags )
     ApplyDiagPolicy( ctx )
+    if (scanOut <> nullptr) orelse ctx.options.dumpScan orelse ctx.options.lookOnly then cmdOk = Tko.Scan.LookOnly( ctx, trusted ) andalso cmdOk
     '' Before the command-line check, so a bad option still reaches the file -- Parse
     '' reads the whole line whatever it finds, so the path is known either way.
     if Tko.DiagOut.Start( ctx ) = false then cmdOk = false
@@ -808,7 +808,6 @@ function Run _
     end if
     dim as boolean scanning = (ctx.scan <> nullptr)
     dim as boolean scanQuiet = (scanOut <> nullptr)
-    if scanning then Tko.Scan.LookOnly( ctx )
     ctx.diags.muted = scanQuiet
     '' A scan harvests the whole unit, so the error cap never stops one.
     ctx.diags.stopAtCap = (scanning = false)
@@ -999,7 +998,7 @@ function Run _
                 for k as int32 = 0 to r.cmdlineArgs.Count - 1
                     again.Push( r.cmdlineArgs[k] )
                 next
-                return RestartWith_( args, again, restartDepth, buildOut )
+                return RestartWith_( ctx, args, again, restartDepth, buildOut )
             end if
         next
         print Tko.CImportDriver.PrintJson( ctx )
@@ -1155,7 +1154,7 @@ function Run _
             ctx.diags.RollBack( hp0, he0, hw0, hs0 )
             if hpr.cmdlineArgs.Count > 0 then
                 KillTemps_( ctx, tempObjs )
-                return RestartWith_( args, hpr.cmdlineArgs, restartDepth, buildOut )
+                return RestartWith_( ctx, args, hpr.cmdlineArgs, restartDepth, buildOut )
             end if
         end if
         if builds then
@@ -1231,7 +1230,7 @@ function Run _
                 '' pass's may still be being written.
                 DrainObjects( ctx )
                 KillTemps_( ctx, tempObjs )
-                return RestartWith_( args, restartArgs, restartDepth, buildOut, scanOut )
+                return RestartWith_( ctx, args, restartArgs, restartDepth, buildOut, scanOut )
             end if
             Tko.UnitCache.Report( ctx, ucs, i, Tko.UnitCache.After( ctx, ucs, i, ukey, um, linkObjs ) )
         next
@@ -1361,7 +1360,7 @@ function Run _
             dim as boolean dumpRestarting = _
                 (pr.cmdlineArgs.Count > 0) andalso (restartDepth = 0)
             if dumpRestarting then _
-                return RestartWith_( args, pr.cmdlineArgs, restartDepth, buildOut )
+                return RestartWith_( ctx, args, pr.cmdlineArgs, restartDepth, buildOut )
 
             nodes += ast.Count( )
             astBytes += AstBytes_( ast )

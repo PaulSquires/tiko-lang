@@ -17,6 +17,7 @@
 #include once "driver/modcache.ti"
 #include once "driver/modresolve.ti"
 #include once "driver/pkglock.ti"
+#include once "driver/scan.ti"
 #include once "support/spawn.ti"
 #include once "support/diskcache.ti"
 #include once "support/text.ti"
@@ -145,6 +146,13 @@ private function ParseArgs_ _
             a.verbose = true
         case "--no-run"
             a.noRun = true
+        '' FOR AN EDITOR, which looks at a project nobody has agreed to build yet.
+        case "--look-only"
+            a.lookOnly = true
+            if a.verb <> "metadata" then
+                diags.ReportGlobal( Tko.TKO0154, w, "tiko " & a.verb )
+                ok = false
+            end if
         '' THE PACKAGE STORE (PACKAGES-0.2.1 §3.2): passed on to every run, which does the lock step.
         case "--offline", "--locked"
             a.extra.Push( w )
@@ -577,8 +585,10 @@ private function Metadata_ _
         next
         if len( a.target ) > 0 then g.Push( "-target" ) : g.Push( a.target )
         g.Push( "--print-graph" )
+        if a.lookOnly then g.Push( "--look-only" )
         obs.includesJson = "[]" : obs.definesJson = "[]"
-        dim as int32 grc = Tko.Driver.Run( g, 0, nullptr, @obs )
+        '' The flags are the manifest's as much as the user's, so what is trusted was settled in Entry.
+        dim as int32 grc = Tko.Driver.Run( g, 0, nullptr, @obs, @ctx.sources.netShares )
         if grc <> Tko.EXIT_OK then rc = grc
         for each r as string in p.roots
             uj &= iif( len( uj ) > 0, ",", "" ) & "{""target"":" & JsonStr( p.name ) & ",""root"":" & JsonStr( r ) & _
@@ -699,6 +709,18 @@ function Entry( byref args as Tko.StrVec ) as int32
     end if
     ctx.options.diagFile = a.diagFile
     if Tko.DiagOut.Start( ctx ) = false then ok = false
+
+    if a.lookOnly then
+        TKO_DISCARD Tko.Scan.LookOnly( ctx )
+        Tko.Scan.TrustGiven( ctx, a.manifest )
+        for each x as string in a.words
+            Tko.Scan.TrustGiven( ctx, x )
+        next
+        for each x as string in a.extra
+            Tko.Scan.TrustGiven( ctx, x )
+        next
+        a.looking = @ctx.sources
+    end if
 
     '' THE MANIFEST: '--manifest' -- project.toml / tiko.toml or the directory holding it -- else
     '' the nearest one at or above the current directory, if any. Paths in it stay relative to it.

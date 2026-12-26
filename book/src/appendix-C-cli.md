@@ -84,6 +84,7 @@ A subcommand is the first word on the command line. It builds a project from its
 | `--package-root ‹dir›` | the root of the package the inputs belong to when no project.toml/tiko.toml names one |
 | `--offline` | fetch nothing: url and git dependencies come from the package store or fail |
 | `--locked` | refuse to change tiko.lock: a lock out of date with the manifests is an error |
+| `--look-only` | for an editor, with --print-graph, --print-cincludes or --dump-scan: open nothing on another machine that the command line does not name, fetch nothing, leave tiko.lock alone |
 | `--verify-packages` | hash every fetched dependency in the store again before building |
 | `--index ‹url›` | the package index (else TIKO_INDEX, else https://index.tiko-lang.net/) |
 | `--dev-dependencies` | take [dev-dependencies] too ('tiko test' passes it) |
