@@ -104,7 +104,7 @@ sub NoteClosureSig _
     dim as Tko.StmtPayload ptr pp = ast.StmtOf( pn )
     dim as Tko.TypeId ret = ps->type_
     if ret = Tko.TYPE_NONE then ret = types.Builtin( Tko.TY_VOID )
-    if (pp->extra and Tko.PF_BYREF_RESULT) <> 0 then ret = types.Reference( ret )
+    if (pp->extra and Tko.PF_BYREF_RESULT) <> 0 then ret = types.Reference( types.ByrefTarget( ret ) )
     dim as Tko.TypeIdVec2 prms
     dim as boolean typedVar = false
     dim as int32 seen = 0
@@ -122,7 +122,7 @@ sub NoteClosureSig _
         if (pfl and Tko.NF_ARRAY) <> 0 then
             pt = types.Reference( types.DynArrayOf( pt, cast( int32, sp2->extra ) ) )
         elseif (pfl and Tko.NF_BYREF) <> 0 then
-            pt = types.Reference( pt )
+            pt = types.Reference( types.ByrefTarget( pt ) )
         end if
         prms.Push( cast( uint32, pt ) )
     next

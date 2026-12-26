@@ -67,6 +67,15 @@ private sub RefuseByref_( byref c as Ctx, byval arg as NodeId, byval at as NodeI
     dim as Symbol ptr f = BitfieldNamed_( c, arg )
     dim as SourceLoc loc = c.ast->Loc( at )
     if f = nullptr then
+        '' A 'type U8 as ustring * 8' parameter takes one of those: a literal or a USTRING is 58.
+        dim as TypeId el = iif( pt = TYPE_NONE, TYPE_NONE, Tko.Check.FixedStringElem( ValueType_( c, pt ), *c.types ) )
+        dim as TypeId wt = c.info->TypeOf_( arg )
+        if (el <> TYPE_NONE) andalso (wt <> TYPE_NONE) then
+            if (c.types->BuiltinOf( el ) = TY_FIXUSTR) andalso (Tko.Check.FixedStringElem( ValueType_( c, wt ), *c.types ) <> el) then
+                if Reported_( c, loc, TKO0698 ) = false then c.diags->Report( TKO0698, PointRange( loc ) )
+                return
+            end if
+        end if
         '' 'f str( ks )' is reported at ks already (constout.tiko).
         if ConstToRef_( c, pt, arg ) andalso (Reported_( c, c.ast->Loc( TextArg_( c, arg ) ), TKO0699 ) = false) then RefuseConstRef_( c, loc )
         return

@@ -62,7 +62,50 @@ sub CheckNestedStatics_( byref c as Ctx )
     next
 end sub
 
+'' 'zstring * 8', written out: a name for one, 'Z8' or 'typeof( z )', is another matter below.
+private function SpelledText_( byref c as Ctx, byval tr as NodeId ) as boolean
+    if tr = NODE_NONE then return false
+    if (c.ast->Kind( tr ) <> N_TYPEREF) orelse ((c.ast->Flags( tr ) and (NF_PTR or NF_PROC_TYPE)) <> 0) then return false
+    if c.ast->StmtOf( tr )->c = NODE_NONE then return false
+    select case cast( TokenKind, c.ast->StmtOf( tr )->op )
+    case KW_ZSTRING, KW_WSTRING, KW_STRING, KW_USTRING : return true
+    end select
+    return false
+end function
+
+'' A PROCEDURE TYPE'S parameters and result follow the same rule: 'sub( byref a as Z8 )' is taken,
+'' 'sub( byref a as zstring * 8 )', 'sub( byval a as Z8 )' and 'function( ) as Z8' are not (324, 59, 55).
+private sub CheckFixLenProcTypes_( byref c as Ctx )
+    for i as int32 = 1 to c.ast->Count( )
+        dim as NodeId id = cast( NodeId, i )
+        if (c.ast->Kind( id ) <> N_TYPEREF) orelse ((c.ast->Flags( id ) and NF_PROC_TYPE) = 0) then continue for
+        dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+        for k as int32 = -1 to sp->count - 1
+            dim as NodeId tr = sp->a, at_ = tr
+            dim as boolean isRef = ((sp->extra and PF_BYREF_RESULT) <> 0)
+            dim as string nm = "result"
+            if k >= 0 then
+                at_ = c.ast->ChildAt( sp->first, k )
+                if (c.ast->Kind( at_ ) <> N_PARAM) orelse ((c.ast->Flags( at_ ) and NF_ARRAY) <> 0) then continue for
+                tr = c.ast->StmtOf( at_ )->a
+                isRef = ((c.ast->Flags( at_ ) and NF_BYREF) <> 0)
+                nm = c.names->Spelling( c.ast->StmtOf( at_ )->name )
+                if len( nm ) = 0 then nm = str( k + 1 )
+            end if
+            if tr = NODE_NONE then continue for
+            dim as TypeId el = c.info->TypeOf_( tr )
+            if el <> TYPE_NONE then el = Tko.Check.FixedStringElem( c.types->Unqualify( el ), *c.types )
+            if el = TYPE_NONE then continue for
+            if isRef andalso (SpelledText_( c, tr ) = false) andalso (c.types->BuiltinOf( el ) <> TY_FIXSTR) then
+                if (k >= 0) orelse (c.types->BuiltinOf( el ) <> TY_FIXUSTR) then continue for
+            end if
+            if Reported_( c, c.ast->Loc( at_ ), TKO0636 ) = false then c.diags->Report( TKO0636, PointRange( c.ast->Loc( at_ ) ), nm )
+        next
+    next
+end sub
+
 sub CheckFixLenParams_( byref c as Ctx )
+    CheckFixLenProcTypes_( c )
     for i as int32 = 0 to c.syms->symbols.Count - 1
         dim as Symbol ptr s = @c.syms->symbols[i]
         dim as SymbolKind sk = cast( SymbolKind, s->kind )
@@ -88,6 +131,23 @@ sub CheckFixLenParams_( byref c as Ctx )
         if c.types->Kind( u ) = TK_REFERENCE then
             u = c.types->Unqualify( c.types->Inner( u ) )
         end if
+        '' ...UNLESS A NAME STANDS FOR IT: 'type Z8 as zstring * 8 : dim byref r as Z8 = z' is a plain
+        '' zstring's reference (ByrefTarget, types/type.tiko), and 'byref r as zstring * 8' its error 324. A
+        '' 'string * N' so named may be a variable's, and neither a parameter's nor a result's (59, 55).
+        dim as NodeId dn = cast( NodeId, s->payload ), tr = NODE_NONE
+        if dn <> NODE_NONE then
+            select case c.ast->Kind( dn )
+            case N_VAR_ITEM, N_PARAM, N_PROC : tr = c.ast->StmtOf( dn )->a
+            end select
+        end if
+        dim as boolean spelled = SpelledText_( c, tr )
+        if spelled andalso (c.types->Kind( u ) = TK_BUILTIN) andalso ((c.ast->Flags( dn ) and NF_ARRAY) = 0) then
+            if (c.types->BuiltinOf( u ) = TY_ZSTRING) orelse (c.types->BuiltinOf( u ) = TY_WSTRING) then
+                c.diags->Report( TKO0636, PointRange( s->loc ), c.names->Spelling( s->name ) )
+                continue for
+            end if
+        end if
+        if (sk = SYM_VARIABLE) andalso (tr <> NODE_NONE) andalso (spelled = false) then continue for
         '' A FIXED-LENGTH string is an ARRAY of a character builtin -- that is what
         '' distinguishes it from the plain 'zstring' a byref parameter may take.
         if c.types->Kind( u ) <> TK_ARRAY then continue for
@@ -104,7 +164,13 @@ sub CheckFixLenParams_( byref c as Ctx )
         '' ...AND SO IS TY_USTRING (T23): a 'ustring' is var-length, and 'a( ) as ustring' is an
         '' ARRAY OF USTRINGS, which fbc takes as a parameter. A 'ustring * N' is TY_FIXUSTR.
         select case c.types->BuiltinOf( el )
-        case TY_ZSTRING, TY_WSTRING, TY_FIXSTR, TY_FIXUSTR
+        case TY_ZSTRING, TY_WSTRING, TY_FIXSTR
+        case TY_FIXUSTR
+            '' 'type U8 as ustring * 8' may be a byref parameter's (1.20). fbc takes it for a byref result
+            '' too, which lowering here does not read: refused.
+            if (spelled = false) andalso (sk = SYM_PARAMETER) andalso (dn <> NODE_NONE) then
+                if (c.ast->Flags( dn ) and NF_BYREF) <> 0 then continue for
+            end if
         case else
             continue for
         end select
@@ -605,7 +671,7 @@ private sub CheckCallArgs_ _
         dim as TypeId pt = c.info->TypeOf_( pref )
         if pt = TYPE_NONE then continue for
         if (c.ast->Flags( prm ) and NF_BYREF) <> 0 then
-            pt = c.types->Reference( pt )
+            pt = c.types->Reference( c.types->ByrefTarget( pt ) )
         end if
         if ProcPtrArgBad_( c, pt, warg ) then
             if Reported_( c, c.ast->Loc( warg ), TKO0698 ) = false then c.diags->Report( TKO0698, PointRange( c.ast->Loc( warg ) ) )

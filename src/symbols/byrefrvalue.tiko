@@ -17,6 +17,61 @@
 '' Included from latechecks.tiko, before CheckByrefBinding_, which asks it after its own
 '' literal and call shapes.
 
+'' A TEXT KNOWN HERE IS A PLACE, the literal's own characters: 1 a zstring, 2 a wstring, 0 when 'e' is
+'' no such text. Measured, fbc 1.10.1 and 1.20, 2026-12-26, 'dim byref as T r = x' and 'return x' alike,
+'' error 24 (318 for a result) where marked:
+''
+''     zstring <- "ab"  ( "ab" )  "a" "b"  a string constant  chr( 65 )  str( 5 )  __function__     OK
+''     wstring <- wstr( "ab" )  wchr( 65, 66 )  wstr( 5 )  !"\u0041"  a constant of one             OK
+''     wstring <- "ab"    zstring <- wstr( "ab" )    string, 'string * N' <- either                 24
+''     any <- "a" + "b"                                                                             3
+''
+'' and 'var byref' takes the text's own type.
+function ConstTextPlace_ ( byref c as Ctx, byval e as NodeId ) as int32
+    e = Unparen3_( c, e )
+    if e = NODE_NONE then return 0
+    if c.ast->Kind( e ) = N_BINARY then return 0
+    if Tko.Check.LitHasUnicodeEscape( *c.ast, *c.syms, *c.info, *c.srcMgr, e ) then return 2
+    if c.ast->Kind( e ) = N_CALL then
+        dim as ListPayload ptr lp = c.ast->ListOf( e )
+        if (lp->target = NODE_NONE) orelse (lp->count < 1) orelse (c.info->RefOf( e ) <> SYMBOL_NONE) then return 0
+        if (c.ast->Kind( lp->target ) <> N_IDENT) orelse (c.info->RefOf( lp->target ) <> SYMBOL_NONE) then return 0
+        dim as string nm = Tko.Text.LowerAscii( c.names->Spelling( c.ast->IdentOf( lp->target )->name ) )
+        if (nm = "wchr") orelse ((nm = "wstr") andalso (lp->count = 1)) then
+            for i as int32 = 0 to lp->count - 1
+                dim as NodeId a = c.ast->ChildAt( lp->first, i )
+                if (nm = "wstr") andalso Tko.Check.ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.srcMgr, a, 0 ) then continue for
+                if Tko.Check.ConstOf( *c.ast, a, *c.srcMgr, *c.names, c.types->target.pointerBits, c.syms, c.info->ScopeOf( a ), 0, c.types, c.info ).known = false then return 0
+            next
+            return 2
+        end if
+    end if
+    if Tko.Check.ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.srcMgr, e, 0 ) = false then return 0
+    dim as TypeId t = ValueType_( c, c.info->TypeOf_( e ) )
+    if t = TYPE_NONE then return 0
+    if Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE then t = Tko.Check.FixedStringElem( t, *c.types )
+    if c.types->Kind( t ) <> TK_BUILTIN then return 0
+    select case c.types->BuiltinOf( t )
+    case TY_STRING, TY_ZSTRING : return 1
+    case TY_WSTRING : return 2
+    end select
+    return 0
+end function
+
+'' Does a 'byref as dt' take that text? True for a 'dt' that is no text: other rules refuse it.
+function TextFitsRef_ ( byref c as Ctx, byval dt as TypeId, byval text as int32 ) as boolean
+    if dt = TYPE_NONE then return true
+    dt = ValueType_( c, c.types->ByrefTarget( ValueType_( c, dt ) ) )
+    if Tko.Check.FixedStringElem( dt, *c.types ) <> TYPE_NONE then return false
+    if c.types->Kind( dt ) <> TK_BUILTIN then return true
+    select case c.types->BuiltinOf( dt )
+    case TY_ZSTRING : return (text = 1)
+    case TY_WSTRING : return (text = 2)
+    case TY_STRING, TY_USTRING : return false
+    end select
+    return true
+end function
+
 function ByrefInitIsValue_ ( byref c as Ctx, byval e as NodeId ) as boolean
     for depth as int32 = 0 to 15
         if e = NODE_NONE then return false
@@ -44,6 +99,8 @@ function ByrefInitIsValue_ ( byref c as Ctx, byval e as NodeId ) as boolean
             select case bn
             case "varptr", "strptr", "sadd", "procptr", "iif"
                 return true
+            case "wstr", "wchr", "str", "chr"
+                return (ConstTextPlace_( c, e ) = 0)
             case "cast", "cptr"
                 if lp->count <> 2 then return false
                 dim as NodeId opnd = cast( NodeId, c.ast->ChildSlot( lp->first + 1 ) )

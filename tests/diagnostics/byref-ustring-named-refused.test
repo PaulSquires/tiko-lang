@@ -1,0 +1,11 @@
+'' 'type U8 as ustring * 8' IS A BYREF PARAMETER'S, and takes one of those only. fbc 1.10.1 has no such type.
+'' fbc's error by line, 1.20, 2026-12-26: 59 on 3, 324 on 4, 58 on 7-9.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/byref-ustring-named-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: byref-ustring-named-refused.bas(3,16): error TKO0636
+'' EXPECT-OUT: byref-ustring-named-refused.bas(4,16): error TKO0636
+'' EXPECT-OUT: byref-ustring-named-refused.bas(7,4): error TKO0698
+'' EXPECT-OUT: byref-ustring-named-refused.bas(8,4): error TKO0698
+'' EXPECT-OUT: byref-ustring-named-refused.bas(9,4): error TKO0698
+'' EXPECT-MAX-DIAG: 5

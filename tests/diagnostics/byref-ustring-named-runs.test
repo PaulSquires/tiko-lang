@@ -1,0 +1,15 @@
+'' RUN: a 'type U8 as ustring * 8' passed byref: a variable, an element, a field.
+'' fbc 1.20 prints the same, 2026-12-26; 1.10.1 has no 'ustring * 8'.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/diagnostics/src/byref-ustring-named-runs.bas -o tests/diagnostics/byref-ustring-named-runs.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/diagnostics/byref-ustring-named-runs.exe
+'' RUN: tests/diagnostics/byref-ustring-named-runs.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: u 1
+'' EXPECT-RUN-OUT: el 2
+'' EXPECT-RUN-OUT: fld 3
+'' EXPECT-RUN-OUT: u
+'' EXPECT-RUN-OUT: put 3
+'' EXPECT-RUN-OUT: ref

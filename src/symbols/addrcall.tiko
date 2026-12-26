@@ -103,7 +103,16 @@ sub AddrOfNamedCall_( byref c as Ctx, byval id as Tko.NodeId )
     dim as int32 taFirst, taCount
     if c.ast->CallTypeArgsOf( o, taFirst, taCount ) then exit sub
     dim as Tko.SymbolId sid = NamedProc_( c, tgt )
-    if sid = Tko.SYMBOL_NONE then exit sub
+    if sid = Tko.SYMBOL_NONE then
+        '' 'procptr( getkey( ) )' is 'procptr( getkey )', and GETKEY no symbol.
+        if (c.ast->Kind( id ) <> Tko.N_CALL) orelse (lp->count <> 0) orelse (c.ast->Kind( tgt ) <> Tko.N_IDENT) orelse (c.info->RefOf( tgt ) <> Tko.SYMBOL_NONE) then exit sub
+        if lcase( c.names->Spelling( IdentNameOf( c, tgt ) ) ) <> "getkey" then exit sub
+        c.ast->SetKind( o, cast( uint16, Tko.N_IDENT ) )
+        c.ast->SetData( o, c.ast->DataOf( tgt ) )
+        c.ast->SetLoc( o, c.ast->Loc( tgt ) )
+        c.ast->OrFlags( o, c.ast->Flags( tgt ) or Tko.NF_CALL_TARGET )
+        exit sub
+    end if
     if lp->count <> 0 then
         '' A builtin's call is its value: 'str( 5 )' has no name to take.
         if c.srcMgr->IsBuiltin( c.syms->SymbolAt( sid )->loc ) then exit sub

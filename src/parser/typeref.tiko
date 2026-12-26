@@ -723,6 +723,7 @@ private function TypeRefAt_( byref p as Tko.ParserState ) as Tko.NodeId
     '' '= "x"' as a comparison: 5,089 corpus statements stopped lowering, every one of
     '' them in a wstring or zstring test, for a change that was meant to widen what
     '' parses.
+    dim as boolean lengthRead = false
     if Peek( p ) = Tko.TK_STAR then
         dim as int32 save = p.pos
         Advance( p )
@@ -747,6 +748,7 @@ private function TypeRefAt_( byref p as Tko.ParserState ) as Tko.NodeId
         end if
         if startsLen then
             sp.c = Expression( p, Tko.PREC_CONCAT )
+            lengthRead = true
         else
             p.pos = save
         end if
@@ -786,7 +788,18 @@ private function TypeRefAt_( byref p as Tko.ParserState ) as Tko.NodeId
         Advance( p )
         dim as Tko.StmtPayload up
         up.a = n
-        n = MakeStmt( p, Tko.N_TYPEREF, t.loc, up )
+        '' NO POINTER TO A LENGTH: 'zstring * 8 ptr' is fbc's error 3, and 'A ptr' over a 'type A as
+        '' zstring * 8' is fine. Taken, it stepped 8 bytes at a time.
+        dim as Tko.SourceLoc at_ = iif( lengthRead, p.toks->At( p.pos - 1 ).loc, t.loc )
+        n = MakeStmt( p, Tko.N_TYPEREF, at_, up )
+        if lengthRead then
+            if p.silent then
+                p.varargPending.Push( cast( uint32, n ) ) : p.varargPending.Push( cast( uint32, Tko.TKO0404 ) ) : p.varargPending.Push( 0 )
+            else
+                p.diags->Report( Tko.TKO0404, Tko.PointRange( at_ ) )
+            end if
+            lengthRead = false
+        end if
         p.ast->OrFlags( n, Tko.NF_PTR )
         if pendingConst then
             p.ast->OrFlags( n, Tko.NF_CONST )

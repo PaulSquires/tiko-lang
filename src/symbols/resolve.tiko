@@ -1076,7 +1076,7 @@ sub WalkStmt _
                 (c.ast->Flags( id ) or _
                  c.ast->Flags( item ))
             if (brf and Tko.NF_BYREF) <> 0 then
-                if t <> Tko.TYPE_NONE then t = c.types->Reference( t )
+                if t <> Tko.TYPE_NONE then t = c.types->Reference( c.types->ByrefTarget( t ) )
             end if
             '' ...AND A TYPE BUILT OVER SOMETHING NOT RESOLVED YET is revisited too.
             '' See TypeIsIncomplete_.
