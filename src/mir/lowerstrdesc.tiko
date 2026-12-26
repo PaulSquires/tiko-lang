@@ -335,6 +335,8 @@ function StrDescriptorOf_ _
             if outv.kind <> cast( uint8, MV_NONE ) then return true
         end if
     end if
+    '' '-w' AND 'w + w' OVER A USER OPERATOR THAT ANSWERS A STRING: 'len( -w )', 'ucase( w + w )'.
+    if LowerStrOperandOp_( c, id, outv ) then return (outv.kind <> cast( uint8, MV_NONE ))
     '' A CONCATENATION, before any type test: a concat IS string-typed, so the
     '' IsStringType branch above would claim it and ask for an address it has not got.
     dim as MirValue ccv

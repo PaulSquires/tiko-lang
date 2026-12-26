@@ -8,6 +8,7 @@
 #include once "lowerstr.ti"
 #include once "lowercall.ti"
 #include once "lowerexpr.ti"
+#include once "mir/lowerctl.ti"
 
 namespace Tko.Mir
 
@@ -66,6 +67,15 @@ private function IsBareZstr_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
     t = c.types->Unqualify( t )
     if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
     return (c.types->Kind( t ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( t ) = Tko.TY_ZSTRING)
+end function
+
+'' A UDT's 'byref as zstring' cast is 1 and a 'byref as wstring' one 2; 0 without either.
+private function CharRefWidth_( byref c as Ctx, byval it as Tko.NodeId ) as int32
+    dim as Tko.TypeId t = CastSrcType_( c, it ), chT
+    if c.types->Kind( t ) = Tko.TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->Kind( t ) <> Tko.TK_UDT then return 0
+    if Tko.Check.CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, t, chT ) = Tko.SYMBOL_NONE then return 0
+    return iif( c.types->BuiltinOf( chT ) = Tko.TY_UBYTE, 1, 2 )
 end function
 
 '' TWO ENTRY SHAPES, one body. 'print using f; a; b' puts the format on the STATEMENT
@@ -234,8 +244,7 @@ function LowerPrintUsing _
         '' same shapes UsingOne_ does or it refuses the whole statement first.
         if itemOk = false then
             if c.types->Kind( c.types->Unqualify( itT ) ) = Tko.TK_UDT then
-                itemOk = (UserCastNumOverload_( c, c.types->Unqualify( itT ) ) <> _
-                          Tko.SYMBOL_NONE)
+                itemOk = (UserCastNumOverload_( c, c.types->Unqualify( itT ) ) <> Tko.SYMBOL_NONE) orelse (CharRefWidth_( c, it ) <> 0)
             end if
         end if
         '' A USTRING CHAIN is a ustring item, and Check types every '&' as STRING --
@@ -382,6 +391,25 @@ private function UsingOne_ _
                 end if
             end if
         end if
+        '' ...OR, WITH NO NUMBER, ITS TEXT: a 'byref as zstring' or 'byref as wstring' cast.
+        dim as int32 crw = CharRefWidth_( c, it )
+        if crw <> 0 then
+            dim as MirValue cv
+            dim as boolean craw = false
+            if iif( crw = 1, UserCastToStr_( c, it, cv, craw ), UserCastToWide_( c, it, cv ) ) = false then return false
+            if cv.kind = cast( uint8, MV_NONE ) then return false
+            if craw then
+                dim as containers.Array( of uint32 ) ra
+                ra.Push( cast( uint32, cv.kind ) ) : ra.Push( cast( uint32, cv.id ) )
+                cv = EmitRtl( c, RTL_STR_TEMPZ_NOLEN, ra )
+            end if
+            dim as containers.Array( of uint32 ) ca
+            ca.Push( cast( uint32, chan.kind ) ) : ca.Push( cast( uint32, chan.id ) )
+            ca.Push( cast( uint32, cv.kind ) ) : ca.Push( cast( uint32, cv.id ) )
+            PushConst( ca, mask )
+            EmitRtl( c, iif( crw = 1, RTL_USING_STR, RTL_USING_WSTR ), ca )
+            return true
+        end if
     end if
 
     dim as RtlId which = UsingRtlFor( c, t, isWide )
@@ -425,6 +453,7 @@ private function UsingOne_ _
             ta.Push( cast( uint32, MV_CONST_INT ) )
             ta.Push( cast( uint32, len( litText ) ) )
             desc = EmitRtl( c, RTL_STR_TEMPZ, ta )
+        elseif LowerStrOperandOp_( c, Unparen_( c, it ), desc ) then      '' '-w', a user operator's string
         elseif NamesProc_( c, it ) then
             '' A PAREN-LESS CALL IS A CALL -- see the FORMAT above. Measured, fbc
             '' passes the result: 'vr = _ZN1T4GETSEi( &O$0, 0 ); fb_PrintUsingStr( 0,

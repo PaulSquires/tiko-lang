@@ -123,14 +123,54 @@ sub CheckUdtStrIntrinsic_ ( byref c as Ctx, byval id as NodeId )
     if bad then c.diags->Report( TKO0938, PointRange( c.ast->Loc( a ) ), nm, c.types->Name( c.types->Unqualify( at ) ) )
 end sub
 
+'' Is the field the 'nth' item of 'print using <fmt>' meets known to be a number's? Under '&', '!' and '\ \' a
+'' type casting 'byref as zstring' or 'byref as wstring' prints its text, and under '#' fbc prints rubbish
+'' (1.10.1 and 1.20, 2026-12-25). Only a literal, or a constant that is one, is known.
+private function UsingNumberField_( byref c as Ctx, byval fmt as NodeId, byval nth as int32 ) as boolean
+    fmt = Unparen3_( c, fmt )
+    if fmt = NODE_NONE then return false
+    if c.ast->Kind( fmt ) = N_IDENT then
+        dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( fmt ) )
+        if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_CONSTANT )) orelse (s->payload = 0) then return false
+        if (s->flags and SYMF_BUILTIN) <> 0 then return false
+        fmt = Unparen3_( c, c.ast->StmtOf( cast( NodeId, s->payload ) )->b )
+        if fmt = NODE_NONE then return false
+    end if
+    if c.ast->Kind( fmt ) <> N_STRING_LIT then return false
+    dim as LiteralPayload lit = *c.ast->LiteralOf( fmt )
+    dim as SourceFile ptr sf = c.srcMgr->FileAt( cast( FileId, lit.strFile ) )
+    if (sf = nullptr) orelse (lit.strKind = cast( uint8, STRK_ESCAPED )) orelse (lit.strOffset + lit.strLength > sf->text.Count) then return false
+    dim as string f, kinds
+    for k as int32 = 0 to lit.strLength - 1 : f += chr( sf->text[lit.strOffset + k] ) : next
+    dim as int32 i = 1
+    while i <= len( f )
+        select case mid( f, i, 1 )
+        case "_"      : i += 1
+        case "&", "!" : kinds += "t"
+        case "\"
+            dim as int32 j = i + 1
+            while mid( f, j, 1 ) = " " : j += 1 : wend
+            if mid( f, j, 1 ) = "\" then kinds += "t" : i = j
+        case "#"
+            kinds += "n"
+            while (i < len( f )) andalso (instr( "#,.^+-", mid( f, i + 1, 1 ) ) > 0) : i += 1 : wend
+        end select
+        i += 1
+    wend
+    if len( kinds ) = 0 then return false
+    return (mid( kinds, (nth mod len( kinds )) + 1, 1 ) = "n")
+end function
+
 sub CheckUdtPrintUsing_ ( byref c as Ctx, byval id as NodeId )
     dim as StmtPayload ptr sp = c.ast->StmtOf( id )
     if cast( TokenKind, sp->op ) <> KW_PRINT then return
     if sp->extra = 0 then return
     '' The format is not one of the children; every child is an item or a separator.
+    dim as int32 nth = -1
     for i as int32 = 0 to sp->count - 1
         dim as NodeId it = c.ast->ChildAt( sp->first, i )
         if c.ast->Kind( it ) = N_PRINT_SEP then continue for
+        nth += 1
         dim as TypeId at = ThisValueType_( c, it, c.info->TypeOf_( it ) )
         if at = TYPE_NONE then continue for
         '' A POINTER is no value to format, nor a record with no number: fbc's 24 and 58. One casting 'byref
@@ -139,6 +179,8 @@ sub CheckUdtPrintUsing_ ( byref c as Ctx, byval id as NodeId )
         dim as boolean none = (c.types->Kind( au ) = TK_POINTER) andalso (IsThisBase_( c, it ) = false)
         if CuPlain_( c, au ) andalso (ExtendsText_( c, au ) = false) then
             none = (Tko.Check.NumericCastPick( *c.syms, *c.types, *c.names, au, TYPE_NONE ) = SYMBOL_NONE) orelse CastsOnlyToEnum_( c, au )
+            dim as TypeId chT
+            if none andalso (Tko.Check.CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, au, chT ) <> SYMBOL_NONE) then none = UsingNumberField_( c, sp->c, nth )
         end if
         if none then
             c.diags->Report( TKO0938, PointRange( c.ast->Loc( it ) ), "print using", c.types->Name( c.types->Unqualify( at ) ) )

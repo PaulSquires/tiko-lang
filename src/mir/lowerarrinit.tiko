@@ -229,6 +229,8 @@ function LowerArrayInit _
             ev = LowerNumArg_( c, e, emt )
         elseif udtPtr andalso UserConvToScalar_( c, e, el, ev ) then
             udtNum = true   '' converted: stored as it is
+        elseif CharResultNum_( c, e, el, ev ) then
+            udtNum = true   '' '{ zr( ) }', a 'byref as zstring' result
         else
             ev = LowerExpr( c, e )
         end if

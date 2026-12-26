@@ -986,7 +986,7 @@ function UserConvToScalar_ _
     end if
     if c.types->Kind( d ) = Tko.TK_UDT then return false
     dim as Tko.TypeId st = CastSrcType_( c, id )
-    if c.types->Kind( st ) <> Tko.TK_UDT then return false
+    if c.types->Kind( st ) <> Tko.TK_UDT then return CharResultNum_( c, id, d, outv )
     dim as MirType dm = LowerType( d, *c.types )
     if (dm = MT_VOID) orelse (dm = MT_AGG) then return false
     '' A POINTER DESTINATION WANTS THE POINTER-RETURNING OVERLOAD. UserCastToNum_
@@ -1119,6 +1119,7 @@ function LowerExprN_( byref c as Ctx, byval e as Tko.NodeId ) as MirValue
         if UserCastToNum_( c, e, v ) then return v
         if UserCastCharRef_( c, e, v ) then return v      '' 'poke double, p, z': its first character
     end if
+    dim as MirValue cr : if IsCharResult_( c, e ) andalso CharArg_( c, e, cr ) then return cr
     return LowerExpr( c, e )
 end function
 
@@ -1131,6 +1132,7 @@ function NumSrcType_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.TypeId
         dim as Tko.TypeId chT
         if Tko.Check.CharRefCastPick( *c.ast, *c.syms, *c.types, *c.names, t, chT ) <> Tko.SYMBOL_NONE then return c.types->Builtin( Tko.TY_LONG )
     end if
+    if IsCharResult_( c, e ) then return c.types->Builtin( Tko.TY_LONG )
     return c.info->TypeOf_( e )
 end function
 
@@ -1159,10 +1161,11 @@ function LowerNumArg_ _
         if bitDst <> Tko.TYPE_NONE then return BitVal_( c, v, c.syms->SymbolAt( nc )->type_, bitDst )
         return CoerceTy( c, v, mt, c.syms->SymbolAt( nc )->type_ )
     end if
-    v = LowerExpr( c, e )
+    dim as Tko.TypeId vt = c.types->Builtin( Tko.TY_LONGINT )
+    if CharResultNum_( c, e, vt, v ) = false then vt = c.info->TypeOf_( e ) : v = LowerExpr( c, e )   '' 'for i = zr( )'
     if v.kind = cast( uint8, MV_NONE ) then return v
-    if bitDst <> Tko.TYPE_NONE then return BitVal_( c, v, c.info->TypeOf_( e ), bitDst )
-    return CoerceTy( c, v, mt, c.info->TypeOf_( e ) )
+    if bitDst <> Tko.TYPE_NONE then return BitVal_( c, v, vt, bitDst )
+    return CoerceTy( c, v, mt, vt )
 end function
 
 function UdtMemberNamed_ _

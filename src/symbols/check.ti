@@ -87,6 +87,9 @@ namespace Tko.Check
     '' swallowed: measured, offered 'h( integer )' and 'h( double )' against a UDT that
     '' casts to integer, fbc picks the DOUBLE overload, so the second step still ranks.
     const CONV_USERDEF  as int32 = 200000
+    '' AN INTEGER FOR A POINTER, in a set: past any user conversion -- 's4 5' over { long ptr, byval H } takes
+    '' H, built from a long -- yet short of two steps of one: IntForPtr, structpick.tiko.
+    const CONV_INT_PTR  as int32 = 224000
     const CONV_NONE     as int32 = 999999
     '' A TYPED VARIADIC'S EXPANSION, added once to a candidate that PACKS its arguments, so one
     '' that matches without packing always wins (docs/tiko-params/RFC-0001). Above CONV_NONE on
@@ -273,6 +276,9 @@ namespace Tko.Check
     declare function UdtHasTextCast( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval udt as Tko.TypeId ) as boolean
     declare function AliasMathArg( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, byref nm as string, byval n as Tko.NodeId, byval t as Tko.TypeId ) as Tko.TypeId
     declare function Atan2Single( byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byval t as Tko.TypeId ) as boolean
+    declare function IifCharPtr( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as Tko.TypeId
+    declare function ConstTextAddr( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref srcMgr as Tko.SourceManager, byval n as Tko.NodeId, byval depth as int32 ) as boolean
+    declare function IntForPtr( byref types as Tko.TypeContext, byval at as Tko.TypeId, byval pt as Tko.TypeId ) as boolean
     declare function AliasAsChar _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
           byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as Tko.TypeId

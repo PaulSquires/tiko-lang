@@ -202,6 +202,11 @@ private function WriteOne_ _
         dim as MirValue ucv
         dim as boolean ucRaw = false
         if UserCastToStr_( c, it, ucv, ucRaw ) then
+            if ucRaw andalso (ucv.kind <> cast( uint8, MV_NONE )) then      '' a 'byref as zstring' cast: characters
+                dim as containers.Array( of uint32 ) ta
+                ta.Push( cast( uint32, ucv.kind ) ) : ta.Push( cast( uint32, ucv.id ) )
+                ucv = EmitRtl( c, RTL_STR_TEMPZ_NOLEN, ta )
+            end if
             if ucv.kind <> cast( uint8, MV_NONE ) then
                 args.Push( cast( uint32, ucv.kind ) )
                 args.Push( cast( uint32, ucv.id ) )

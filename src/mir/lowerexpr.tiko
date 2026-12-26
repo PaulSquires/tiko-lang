@@ -462,16 +462,10 @@ function LowerExprIn_ _
         if c.ast->Kind( litOp ) = Tko.N_STRING_LIT then
             return LowerStringLitAddr( c, litOp )
         end if
-        if c.ast->Kind( litOp ) = Tko.N_STRCAT then
-            dim as string sctx
-            if ConstStringTextOf_( c, litOp, sctx ) then return LowerTextAddr( c, sctx )
-        end if
-        '' ...AND '@str( FS )' OVER A STRING CONSTANT, which fbc folds to the literal:
-        '' 'printf( @str( FormatString ), ... )' declined (fbc-examples r3ice03).
-        if (c.ast->Kind( litOp ) = Tko.N_CALL) andalso IsStringType( c, c.info->TypeOf_( litOp ) ) then
-            dim as string cctx
-            if ConstStringTextOf_( c, litOp, cctx ) then return LowerTextAddr( c, cctx )
-        end if
+        '' ...AND '@str( FS )' OVER A STRING CONSTANT, '@chr( 65 )', '@( "a" & 5 )', '@wstr( 5 )', which fbc
+        '' folds to the literal (fbc-examples r3ice03).
+        dim as MirValue ctg
+        if ConstTextAddr_( c, litOp, ctg ) then return ctg
         '' ...AND SO IS '@S' OVER A STRING CONSTANT. 'const s = "abc"' emits no
         '' variable -- it folds -- so LowerAddr had nothing to take and
         '' 'dim as byte ptr p = @s' declined. Measured, fbc hands back the
@@ -534,6 +528,7 @@ function LowerExprIn_ _
             end if
         end if
 
+        if NamesProc_( c, ap->operand ) then return LowerAddrOf_( c, ap->operand )      '' '@zr': lowerconstself.tiko
         dim as MirValue wrv
         if WideOperand_( c, ap->operand, wrv ) then
             if wrv.kind <> cast( uint8, MV_NONE ) then return wrv
@@ -1133,7 +1128,7 @@ function LowerExprIn_ _
         if rWider then
             opTy = cast( MirType, r.ty )
         end if
-        if IsFloatTy( cast( MirType, r.ty ) ) then opTy = cast( MirType, r.ty )
+        if IsFloatTy( cast( MirType, r.ty ) ) andalso (IsFloatTy( opTy ) = false) then opTy = cast( MirType, r.ty )   '' a double beside a single stays one
         '' ...NOR IS A CAST'S FLOAT, whose UDT operand says nothing above: 'd + 1' over 'd.cast( ) as double'
         '' was worked as integers, 3 where fbc prints 3.5.
         if lCast andalso IsFloatTy( cast( MirType, l.ty ) ) andalso ((IsFloatTy( opTy ) = false) orelse (TyWidth( cast( MirType, l.ty ) ) > TyWidth( opTy ))) then opTy = cast( MirType, l.ty )
@@ -1145,12 +1140,12 @@ function LowerExprIn_ _
         ''
         '' '^' is POWER and answers a double, and XOR over it converts to an INTEGER
         '' first. Widening to the float operand emitted 'xor double', which is not an
-        '' instruction: clang refused the module and tests/parser/src/prec.bas -- 121
-        '' lines of exactly these pairings -- produced no executable at all.
-        ''
-        '' Check ALREADY answers INTEGER for the expression, so the node's own type
-        '' is the width to use; MT_I64 only if the node has none.
-        if (IsBitwiseTk_( tk ) orelse IsShiftTk_( tk )) andalso IsFloatTy( opTy ) then
+        '' instruction: clang refused the module (tests/parser/src/prec.bas).
+        '' The node's own type is the width to use; MT_I64 only if it has none.
+        '' '\' and 'mod' are integer too, and '/' over a single and an integer is a DOUBLE's: each side goes there itself.
+        if (tk = Tko.TK_SLASH) andalso (mt = MT_F64) andalso (opTy = MT_F32) then opTy = mt
+        if ((tk = Tko.KW_IMP) orelse (tk = Tko.KW_EQV)) andalso (IsFloatTy( mt ) = false) andalso (TyWidth( mt ) > TyWidth( opTy )) then opTy = mt   '' 'b imp ui' is a longint's
+        if (IsBitwiseTk_( tk ) orelse IsShiftTk_( tk ) orelse (tk = Tko.TK_BACKSLASH) orelse (tk = Tko.KW_MOD)) andalso IsFloatTy( opTy ) then
             if (mt <> MT_VOID) andalso (IsFloatTy( mt ) = false) then
                 opTy = mt
             else

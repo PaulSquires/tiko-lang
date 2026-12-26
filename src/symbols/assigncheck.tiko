@@ -850,9 +850,9 @@ private function ByrefChar_( byref c as Ctx, byval n as NodeId ) as boolean
     if s = nullptr then return false
     select case s->kind
     case cast( uint8, SYM_VARIABLE ), cast( uint8, SYM_PARAMETER )
-        if c.ast->Kind( n ) <> N_IDENT then return false
+        if c.ast->Kind( n ) = N_MEMBER then return false      '' a call is through a pointer: 'fp( )'
     case cast( uint8, SYM_PROC )
-        if c.ast->Kind( n ) <> N_CALL then return false
+        '' 'zr( )', and the bare 'zr' and 't.p' of a call with no brackets
     case else
         return false
     end select
@@ -870,7 +870,7 @@ function CharAccess_ _
     n = Unparen3_( c, n )                      '' '( *zp ) = 5' as '*zp = 5'
     dim as NodeKind k = c.ast->Kind( n )
     if c.types->Kind( u ) <> TK_BUILTIN then return false
-    if (k = N_IDENT) orelse (k = N_CALL) then return ByrefChar_( c, n )
+    if (k = N_IDENT) orelse (k = N_CALL) orelse (k = N_MEMBER) then return ByrefChar_( c, n )
     if (k <> N_DEREF) andalso (k <> N_INDEX) then return false
     if CastAwayChar_( c, n ) then return false   '' charudt.tiko
     if k = N_DEREF then                        '' '*@z' over a 'zstring * N' is z, and no character

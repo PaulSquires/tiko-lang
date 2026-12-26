@@ -59,6 +59,30 @@ function CharArg_( byref c as Ctx, byval e as Tko.NodeId, byref outv as MirValue
     return (outv.kind <> cast( uint8, MV_NONE ))
 end function
 
+'' Is 'e' a call that answers 'byref as zstring' or 'byref as wstring'?
+function IsCharResult_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
+    if CharType_( c, e ) = Tko.TYPE_NONE then return false
+    return CallReturnsByref_( c, Unparen_( c, e ) ) orelse NamesProc_( c, e )
+end function
+
+'' 'l = zr( )', zr ANSWERING 'byref as zstring': the character it names, in the number's own type. Only a
+'' call -- a variable, '*p' and 'p[i]' have their own path. False, emitting nothing, for the rest.
+function CharResultNum_( byref c as Ctx, byval e as Tko.NodeId, byval d as Tko.TypeId, byref outv as MirValue ) as boolean
+    if IsCharResult_( c, e ) = false then return false
+    if c.types->Kind( d ) = Tko.TK_BUILTIN then
+        if IsStringType( c, d ) orelse IsWideString_( c, d ) orelse IsUStringType( c, d ) then return false
+        if c.types->BuiltinOf( d ) = Tko.TY_ZSTRING then return false
+    elseif c.types->Kind( d ) <> Tko.TK_ENUM then
+        return false
+    end if
+    dim as MirType dm = LowerType( d, *c.types )
+    if (dm = MT_VOID) orelse (dm = MT_AGG) orelse (dm = MT_PTR) then return false
+    dim as MirValue v
+    if CharArg_( c, e, v ) = false then return false
+    outv = CoerceTy( c, v, dm, c.types->Builtin( Tko.TY_LONG ), d )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
 '' That character's own type, unsigned: 'ubyte', or 'ushort' for a wide one ('ulong' on Linux). TYPE_NONE
 '' for everything else.
 function CharType_( byref c as Ctx, byval e as Tko.NodeId ) as Tko.TypeId

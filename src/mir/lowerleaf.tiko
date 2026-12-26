@@ -304,11 +304,16 @@ end function
 '' conversion of its own ('operator let'): the caller's other ways. -1: nothing converts it.
 private function ConvertObject_ _
     ( byref c as Ctx, byval t as Tko.TypeId, byval off as int32, byval e as Tko.NodeId, _
-      byval alone as boolean, byref landT as Tko.TypeId, byref outv as MirValue ) as int32
+      byval alone as boolean, byref landT as Tko.TypeId, byref outv as MirValue, _
+      byval leafT as Tko.TypeId, byval leafM as MirType ) as int32
+    dim as boolean unsure = false
+    if IsCharResult_( c, e ) then            '' '( zr( ) )' over a number's field: the character's code
+        landT = iif( leafM = MT_VOID, c.types->Builtin( Tko.TY_LONG ), leafT )
+        return iif( CharResultNum_( c, e, landT, outv ), 1, 0 )
+    end if
     dim as Tko.TypeId vt = ObjType_( c, e )
     if vt = Tko.TYPE_NONE then return 0
     if c.types->Kind( vt ) <> Tko.TK_UDT then return 0
-    dim as boolean unsure = false
     landT = LandAt_( c, t, off, vt, unsure, 0 )
     '' ONE VALUE for the whole list may also convert to the type itself: 'type<N>( cn )'.
     if (landT = Tko.TYPE_NONE) andalso alone then

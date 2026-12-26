@@ -437,9 +437,9 @@ private function UdtConvTemp_ _
         return true
     end if
 
-    '' THE ARGUMENT'S OWN CAST, when the parameter's type has no constructor for it.
-    '' Asked in that order so every call that works today keeps the constructor it has;
-    '' this is the case that had no path at all.
+    pt = c.types->Unqualify( pt )      '' 'byval as const H'
+    '' THE ARGUMENT'S OWN CAST, when the parameter's type has no constructor for it: asked in
+    '' that order so every call that works today keeps the constructor it has.
     ''
     '' The temporary is NOT registered for destruction: UdtCastArgOk_ has already
     '' refused every destination that would need it.

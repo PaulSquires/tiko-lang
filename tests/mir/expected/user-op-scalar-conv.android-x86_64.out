@@ -46,8 +46,8 @@ func f64 _ZmiR3FOOf(ptr $0, f32 $1) {
   local agg $abi3 size 8
   local agg $abi4 size 8
   entry0:
-    %16 = alloca ptr $abi3
-    %18 = alloca ptr $abi4
+    %14 = alloca ptr $abi3
+    %16 = alloca ptr $abi4
     %1 = alloca ptr $tmp0
     %2 = call.rtl ptr memset(@$tmp0, 0, 8)
     %3 = alloca ptr l
@@ -58,21 +58,19 @@ func f64 _ZmiR3FOOf(ptr $0, f32 $1) {
     %6 = field.addr %5, 0
     %7 = load %6
     %8 = load @r
-    %9 = fptrunc %7
-    %10 = fpext %9
-    %11 = fpext %8
-    %12 = sub %10, %11
-    %13 = field.addr @$tmp0, 0
-    store %13, %12
-    %14 = load @$tmp0
-    store @$abi3, %14
-    %17 = load @$abi3
-    ret %17
+    %9 = fpext %8
+    %10 = sub %7, %9
+    %11 = field.addr @$tmp0, 0
+    store %11, %10
+    %12 = load @$tmp0
+    store @$abi3, %12
+    %15 = load @$abi3
+    ret %15
   after1:
-    %15 = load @$tmp0
-    store @$abi4, %15
-    %19 = load @$abi4
-    ret %19
+    %13 = load @$tmp0
+    store @$abi4, %13
+    %17 = load @$abi4
+    ret %17
 }
 declare ptr memset(ptr $0, i32 $1, i64 $2)
 func f64 _ZplfR3FOO(f32 $0, ptr $1) {
@@ -213,4 +211,4 @@ declare i32 fb_PrintUsingDouble(i32 $0, f64 $1, i32 $2)
 declare i32 fb_PrintUsingEnd(i32 $0)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 6 functions, 9 blocks, 116 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 6 functions, 9 blocks, 114 insts, 0 statements not lowered, 0 scope imbalance

@@ -749,7 +749,7 @@ function LowerNew_ _
         elseif scalarInit then
             dim as Tko.NodeId ive = cast( Tko.NodeId, c.ast->ChildSlot( argFirst ) )
             dim as MirValue iv
-            if IsUdtValue_( c, ive ) then
+            if IsUdtValue_( c, ive ) orelse (CharType_( c, ive ) <> Tko.TYPE_NONE) then
                 iv = LowerNumArg_( c, ive, LowerType( el, *c.types ) )   '' 'new long( m )': its numeric cast
             else
                 iv = LowerExpr( c, ive )
