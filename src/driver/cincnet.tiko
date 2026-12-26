@@ -154,15 +154,47 @@ private sub Find_ _
     next
 end sub
 
+sub COptPaths( byref copts as Tko.StrVec, byref paths as Tko.StrVec )
+    dim as string words( 0 to 5 ) = { "-isystem", "-iquote", "-idirafter", "-include", "-imacros", "-I" }
+    dim as int32 i = 0
+    while i < copts.Count
+        for w as int32 = 0 to 5
+            if left( copts[i], len( words( w ) ) ) <> words( w ) then continue for
+            dim as string v = mid( copts[i], len( words( w ) ) + 1 )
+            if (len( v ) = 0) andalso (i + 1 < copts.Count) then i += 1 : v = copts[i]
+            if len( v ) > 0 then paths.Push( v )
+            exit for
+        next
+        i += 1
+    wend
+end sub
+
 function ScanRefusesImport _
     ( byref ctx as Tko.CompilerContext, byref headers as Tko.StrVec, byref dirs as Tko.StrVec ) as string
 
-    dim as Tko.StrVec files
+    '' clang asks each directory for every header, so one on another machine is refused outright.
+    if ctx.sources.RefusesPath( ctx.options.cSysroot ) then return NET_WHY
+    for i as int32 = 0 to ctx.options.cIncludes.Count - 1
+        if ctx.sources.RefusesPath( ctx.options.cIncludes[i] ) then return NET_WHY
+    next
+    for i as int32 = 0 to dirs.Count - 1
+        if ctx.sources.RefusesPath( dirs[i] ) then return NET_WHY
+    next
+    dim as Tko.StrVec files, all_, more
+    for i as int32 = 0 to dirs.Count - 1
+        all_.Push( dirs[i] )
+    next
+    COptPaths( ctx.options.cOpts, more )
+    for i as int32 = 0 to more.Count - 1
+        if ctx.sources.RefusesPath( more[i] ) then return NET_WHY
+        all_.Push( more[i] )
+        Queue_( ctx, files, more[i] )
+    next
     for i as int32 = 0 to headers.Count - 1
         dim as string h = headers[i]
         if (left( h, 1 ) = "<") andalso (right( h, 1 ) = ">") then h = mid( h, 2, len( h ) - 2 )
         if ctx.sources.RefusesPath( h ) then return NET_WHY
-        Find_( ctx, h, curdir( ), dirs, files )
+        Find_( ctx, h, curdir( ), all_, files )
     next
     dim as int32 k = 0
     while k < files.Count
@@ -173,7 +205,7 @@ function ScanRefusesImport _
         dim as string why = Names_( ctx, Spliced_( t ), names )
         if len( why ) > 0 then return why
         for i as int32 = 0 to names.Count - 1
-            Find_( ctx, names[i], here, dirs, files )
+            Find_( ctx, names[i], here, all_, files )
         next
         k += 1
     wend

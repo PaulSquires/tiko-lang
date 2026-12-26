@@ -167,6 +167,7 @@ end sub
 
 '' fs.IsDir, remembered while the build graph is built (CompilerContext.probeMemo).
 private function IsDir_( byref ctx as Tko.CompilerContext, byref p as string ) as boolean
+    if ctx.sources.RefusesPath( p ) then return false
     if ctx.probeMemoOn = false then return fs.IsDir( p )
     dim as int32 v = 0
     if ctx.probeMemo.TryGet( p, v ) then return (v <> 0)

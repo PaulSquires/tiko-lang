@@ -1,0 +1,12 @@
+'' 'tiko metadata --look-only' FETCHES NOTHING: with a program's dependencies not in the store it runs no
+'' git, reads no index and writes no tiko.lock, and it still answers. Without it, metadata fetches.
+'' TEST: cli
+'' ENV: TIKO_PKGSTORE=build/.pkgt/metaf/store
+'' CLEAN: build/.pkgt/metaf
+'' COPY: tests/packages/src => build/.pkgt/metaf
+'' ARGS: metadata --look-only --manifest build/.pkgt/metaf/app1 build/.pkgt/metaf/app1/main.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: TKO1361
+'' EXPECT-OUT: {"format":1,"package":{"name":"app1"
+'' EXPECT-NO-FILE: build/.pkgt/metaf/app1/tiko.lock
+'' EXPECT-NO-FILE: build/.pkgt/metaf/store/_git/fx/scratch/2903c43750015f65e59c621dce589fed2141b44f.tree

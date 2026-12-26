@@ -182,7 +182,7 @@ private function Import_ _
         if len( croot ) then
             ckey = CacheKey( *ctx, s->api, key )
             dim as string bpath, btext, bstate
-            if CacheLookup( croot, ckey, bpath, btext, bstate ) then
+            if CacheLookup( *ctx, croot, ckey, bpath, btext, bstate ) then
                 dim as ustring why
                 dim as Tko.FileId cfid = ctx->sources.LoadFile( bpath, why )
                 if cfid <> Tko.FILE_NONE then
@@ -196,7 +196,7 @@ private function Import_ _
         end if
     end if
     '' LOOKING AT A FILE CONTACTS NO OTHER MACHINE, and clang opens whatever a header names.
-    if (hit < 0) andalso (ctx->scan <> nullptr) then
+    if (hit < 0) andalso ctx->sources.noNetwork then
         dim as string refused = ScanRefusesImport( *ctx, chain, dirs )
         if len( refused ) > 0 then
             ctx->diags.Report( Tko.TKO0336, Tko.PointRange( at ), header )

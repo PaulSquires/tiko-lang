@@ -19,6 +19,9 @@
 #import "std/fs"
 #include once "driver/scan.ti"
 #include once "driver/unit.ti"
+#include once "driver/cimportmode.ti"
+#include once "driver/cincnet.ti"
+#include once "driver/pkgindex.ti"
 #include once "driver/modiface.ti"
 #include once "driver/modbuild.ti"
 #include once "driver/modresolve.ti"
@@ -1040,31 +1043,102 @@ private function OpensAsModule_( byref s as string ) as boolean
     return false
 end function
 
+sub TrustGiven( byref ctx as Tko.CompilerContext, byref w as string )
+    dim as string p = w
+    dim as int32 eq = instr( p, "=" )
+    if (left( p, 1 ) = "-") andalso (eq > 0) then p = mid( p, eq + 1 )
+    if lcase( left( p, 5 ) ) = "file:" then p = mid( Tko.Pkg.IndexBase( p ), 8 )
+    if len( p ) = 0 then return
+    dim as fs.FsResultUStr a = fs.AbsolutePath( p )
+    if a.IsOk( ) then ctx.sources.TrustPath( a.Value( ) )
+end sub
+
+'' '--look-only' IS FOR THE MODES THAT ONLY LOOK: the first option asked for that does more, "" when
+'' there is none. A manifest's options reach a 'tiko metadata' run, so each is refused by name.
+private function DoesMore_( byref o as Tko.DriverOptions ) as string
+    if o.showVersion orelse o.showHelp then return ""
+    if Tko.CImportDriver.Asked( o ) then return "-cimport"
+    if len( o.pkgDump ) > 0 then return "--dump-toml"
+    if o.cleanModuleCache then return "--clean-module-cache"
+    if o.emitTki then return "--emit-tki"
+    if len( o.emitDoc ) > 0 then return "--emit-doc"
+    if o.verifySelfTest orelse o.ctfeSelfTest then return "a self-test"
+    if o.printGraph orelse o.printCIncludes orelse o.dumpScan then return ""
+    return "a build"
+end function
+
 '' LOOKING AT A PROJECT FETCHES NOTHING AND CONTACTS NO OTHER MACHINE: opening its source in an editor
 '' runs no git, asks no host and writes no tiko.lock -- a build does -- and what the source names on
 '' another host is left alone (SourceManager.noNetwork). Before any manifest is read, so that every path trusted here is the
-'' editor's own or this machine's settings', never the project's.
-sub LookOnly( byref ctx as Tko.CompilerContext )
+'' editor's own or this machine's settings', never the project's. A run made with the project's words
+'' in its arguments takes 'trusted' instead of reading them.
+function LookOnly( byref ctx as Tko.CompilerContext, byval trusted as Tko.StrVec ptr = nullptr ) as boolean
     ctx.options.pkgOffline = true
     ctx.options.pkgKeepLock = true
     ctx.sources.noNetwork = true
-    for each p as string in ctx.options.inputs
-        dim as fs.FsResultUStr a = fs.AbsolutePath( p )
-        if a.IsOk( ) then ctx.sources.TrustPath( a.Value( ) )
+    if trusted <> nullptr then
+        for each s as string in *trusted
+            ctx.sources.netShares.Push( s )
+        next
+    else
+        for each p as string in ctx.options.inputs
+            TrustGiven( ctx, p )
+        next
+        for each p as string in ctx.options.includePaths
+            ctx.sources.TrustPath( p )
+        next
+        for each p as string in ctx.options.cIncludes
+            ctx.sources.TrustPath( p )
+        next
+        dim as Tko.StrVec copts
+        Tko.CImportDriver.COptPaths( ctx.options.cOpts, copts )
+        for each p as string in copts
+            ctx.sources.TrustPath( p )
+        next
+        ctx.sources.TrustPath( ctx.options.cSysroot )
+        ctx.sources.TrustPath( ctx.options.pkgDir )
+        ctx.sources.TrustPath( ctx.options.diagFile )
+        TrustGiven( ctx, ctx.options.pkgIndex )
+        ctx.sources.TrustPath( exepath( ) )
+        ctx.sources.TrustPath( curdir( ) )
+        TrustGiven( ctx, environ( "TIKO_INDEX" ) )
+        dim as string vars( 0 to 7 ) = { "TIKO_PKG", "TIKO_PKGSTORE", "TIKO_PATH", "TIKO_MODCACHE", "TIKO_INCLUDE", "LOCALAPPDATA", "USERPROFILE", "TEMP" }
+        for i as int32 = 0 to 7
+            '' TIKO_PATH is a list; none of the others has a ';' in it.
+            dim as string v = environ( vars( i ) )
+            while len( v ) > 0
+                dim as int32 e = instr( v, ";" )
+                if e = 0 then e = len( v ) + 1
+                ctx.sources.TrustPath( left( v, e - 1 ) )
+                v = mid( v, e + 1 )
+            wend
+        next
+    end if
+
+    '' WHAT THE PROJECT'S WORDS NAME: an input or an output is an error, a search path is not searched.
+    dim as boolean ok = true
+    for i as int32 = ctx.options.inputs.Count - 1 to 0 step -1
+        if ctx.sources.RefusesPath( ctx.options.inputs[i] ) = false then continue for
+        ctx.diags.ReportGlobal( Tko.TKO0001, ctx.options.inputs[i], "it is on another machine" )
+        ctx.options.inputs.Remove( i )
+        ok = false
     next
-    for each p as string in ctx.options.includePaths
-        ctx.sources.TrustPath( p )
+    if ctx.sources.RefusesPath( ctx.options.diagFile ) then
+        ctx.diags.ReportGlobal( Tko.TKO0117, ctx.options.diagFile )
+        ctx.options.diagFile = ""
+        ok = false
+    end if
+    for i as int32 = ctx.options.includePaths.Count - 1 to 0 step -1
+        if ctx.sources.RefusesPath( ctx.options.includePaths[i] ) = false then continue for
+        ctx.options.includePaths.Remove( i )
+        if i < ctx.options.userIncludeCount then ctx.options.userIncludeCount -= 1
     next
-    for each p as string in ctx.options.cIncludes
-        ctx.sources.TrustPath( p )
-    next
-    ctx.sources.TrustPath( ctx.options.pkgDir )
-    ctx.sources.TrustPath( exepath( ) )
-    dim as string vars( 0 to 6 ) = { "TIKO_PKG", "TIKO_PKGSTORE", "TIKO_PATH", "TIKO_MODCACHE", "LOCALAPPDATA", "USERPROFILE", "TEMP" }
-    for i as int32 = 0 to 6
-        ctx.sources.TrustPath( environ( vars( i ) ) )
-    next
-end sub
+    if ctx.options.lookOnly then
+        dim as string more = DoesMore_( ctx.options )
+        if len( more ) > 0 then ctx.diags.ReportGlobal( Tko.TKO0154, "--look-only", more ) : ok = false
+    end if
+    return ok
+end function
 
 '' Before the inputs are loaded: the unsaved buffers go to the source manager, and a root that
 '' opens '#module' becomes its directory -- a module file alone cannot see its other files.

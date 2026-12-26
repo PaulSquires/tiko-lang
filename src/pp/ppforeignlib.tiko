@@ -63,6 +63,8 @@ private sub ForeignLibExts_ _
     end select
 end sub
 
+const PP_NO_NETWORK = "another machine's file is not opened by an editor scan"
+
 '' One spec to a file on disk, or "" if nothing matched. 'tried' collects every
 '' candidate so the diagnostic can list them -- fbc's does, and a probe that fails
 '' silently on four variants times three extensions is a bad afternoon.
@@ -133,12 +135,14 @@ private function ForeignLibResolve_ _
     for v as int32 = 0 to variants.Count - 1
         for x as int32 = 0 to exts.Count - 1
             dim as string cand = dirPart & variants[v] & exts[x]
-            dim as int32 fh = freefile
-            if open( cand for input as #fh ) = 0 then
+            dim as boolean far_ = e.src->RefusesPath( cand )
+            dim as int32 fh = freefile, orc = -1
+            if far_ = false then orc = open( cand for input as #fh )
+            if orc = 0 then
                 close #fh
                 return cand
             end if
-            tried += "    " & cand & chr( 10 )
+            tried += "    " & cand & iif( far_, " (" & PP_NO_NETWORK & ")", "" ) & chr( 10 )
         next
     next
     return ""
@@ -220,8 +224,6 @@ private function PpQuotedCandidates_ _
     next
     return e.src->DropRefused( cands )
 end function
-
-const PP_NO_NETWORK = "another machine's file is not opened by an editor scan"
 
 '' '[public] #embed NAME "file"'. 'public' arrives as cincPublic, set by PpModPublicCInclude.
 private sub PpEmbed( byref e as PpEngine, byval at as SourceLoc )
