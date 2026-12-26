@@ -74,6 +74,15 @@ sub CheckAssignTarget_ ( byref c as Ctx, byval id as NodeId )
         '' "UNIONs are not allowed" -- a union has one value, not a sequence of them.
         if sp->b <> NODE_NONE then
             dim as TypeId ut = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
+            '' ...NOR FROM A NUMBER OR AN ADDRESS: 'let( a, b ) = 3' is 24. A text or a pointer into one
+            '' name is refused as 'a = "x"' is.
+            if (ut <> TYPE_NONE) andalso ((c.ast->Flags( sp->a ) and NF_LET_LIST) <> 0) then
+                dim as TypeId lv = ValueType_( c, ut )
+                select case c.types->Kind( lv )
+                case TK_BUILTIN, TK_ENUM, TK_POINTER
+                    if (c.ast->Kind( sp->a ) = N_TUPLE) orelse ((OperandClass_( c, lv ) = 1) andalso (c.types->Kind( lv ) <> TK_POINTER)) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( sp->b ) ) ) : return
+                end select
+            end if
             if (ut <> TYPE_NONE) andalso (c.types->Kind( ut ) = TK_UDT) then
                 dim as ScopeId uds = cast( ScopeId, c.types->DeclScopeOf( ut ) )
                 dim as SymbolId usid = c.syms->LookupLocalTyped( uds, c.types->NameOf( ut ), true )

@@ -113,6 +113,15 @@ private function TextPointee_( byref types as Tko.TypeContext, byval t as Tko.Ty
     return iif( el <> Tko.TYPE_NONE, el, t )
 end function
 
+'' Where a pointer type says CONST: 1 on what it points to, 2 on itself.
+private function ConstsOf_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as int32
+    dim as int32 r = iif( types.IsConst( t ), 2, 0 )
+    t = types.Inner( types.Unqualify( t ) )
+    if types.IsConst( t ) then return r or 1
+    if FixedStringElem( types.Unqualify( t ), types ) <> Tko.TYPE_NONE then if types.IsConst( types.Inner( types.Unqualify( t ) ) ) then return r or 1
+    return r
+end function
+
 '' IS THE TEXT 'n', a '*p' OR A 'p[ k ]', A VARIABLE TO fbc, AND NO CHARACTER? p an address it folds: '@z',
 '' '@z + 1', '@ub( i )', 'varptr( z )', 'strptr( z )', and any 'cast' or 'cptr' of one (1.10.1 and 1.20,
 '' 2026-12-25). fbc drops the casts, and reads what is there as the whole text -- so beside a number it
@@ -122,13 +131,19 @@ end function
 ''     cast( ubyte ptr, @z ) + 1     an offset over a cast to another type; 'cast( zstring ptr, @ub( 0 ) )[ 1 ]'
 ''     @s + 1, @sa( 1 )              s and sa SHARED, STATIC or a namespace's, off its start
 ''     @r                            r bound byref
+''     cast( const zstring ptr, @z )    a cast that changes no more than a CONST, either way
+''
+'' 'peek( zstring, @z )' is folded the same, and never by its own type. 'cond' is asked of the whole of an
+'' IF, WHILE, UNTIL or IIF's condition: there '@s + 1' is a text as well, unless a cast changed the type
+'' (1.10.1 and 1.20, 2026-12-26). 'at' answers what is read there: z, whatever is added to its address.
 function FoldedText _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
-      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as boolean
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval n as Tko.NodeId, _
+      byval cond as boolean = false, byval at as Tko.NodeId ptr = nullptr ) as boolean
     n = OnlyIn_( ast, n )
     if n = Tko.NODE_NONE then return false
     dim as Tko.NodeId p = Tko.NODE_NONE
-    dim as boolean offs, moved, indexed, stat, zero
+    dim as boolean offs, moved, indexed, stat, zero, retyped
     if ast.Kind( n ) = Tko.N_DEREF then
         p = ast.UnaryOf( n )->operand
     elseif ast.Kind( n ) = Tko.N_INDEX then
@@ -168,7 +183,7 @@ function FoldedText _
         case Tko.N_CALL
             dim as Tko.ListPayload ptr lp = ast.ListOf( p )
             if (lp->target = Tko.NODE_NONE) orelse (lp->count < 1) orelse (lp->count > 2) then return false
-            if (ast.Kind( lp->target ) <> Tko.N_IDENT) orelse ((ast.Flags( lp->target ) and Tko.NF_PEEK_CAST) <> 0) then return false
+            if ast.Kind( lp->target ) <> Tko.N_IDENT then return false
             dim as string nm = lcase( names.Spelling( ast.IdentOf( lp->target )->name ) )
             '' 'cast' is bound to the 'operator cast' of the type it stands in.
             if (nm <> "cast") andalso (info.RefOf( lp->target ) <> Tko.SYMBOL_NONE) then return false
@@ -187,9 +202,12 @@ function FoldedText _
                 end if
             end select
             if conv then
-                if moved then
-                    dim as Tko.TypeId was = TextPointee_( types, info.TypeOf_( a ) )
-                    if (was = Tko.TYPE_NONE) orelse (was <> TextPointee_( types, info.TypeOf_( p ) )) then return false
+                dim as Tko.TypeId was = TextPointee_( types, info.TypeOf_( a ) )
+                dim as boolean same = (was <> Tko.TYPE_NONE) andalso (was = TextPointee_( types, info.TypeOf_( p ) ))
+                if moved andalso (same = false) then return false
+                if same = false then retyped = true
+                if same andalso ((ast.Flags( lp->target ) and Tko.NF_PEEK_CAST) = 0) then
+                    if ConstsOf_( types, info.TypeOf_( a ) ) <> ConstsOf_( types, info.TypeOf_( p ) ) then return false
                 end if
                 p = a
                 continue for
@@ -197,7 +215,9 @@ function FoldedText _
         end select
         if place = Tko.NODE_NONE then return false
         if PlaceOf_( ast, syms, types, info, place, stat, offs ) = false then return false
-        return ((stat andalso offs) = false)
+        if at <> nullptr then *at = OnlyIn_( ast, place )
+        if stat andalso offs then return (cond andalso (retyped = false))
+        return true
     next
     return false
 end function

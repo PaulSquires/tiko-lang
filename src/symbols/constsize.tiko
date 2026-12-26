@@ -706,6 +706,31 @@ function MeasuredProc( byref c as SizeCtx, byval a as Tko.NodeId, byref missing 
     return nullptr
 end function
 
+'' '*p' AND 'p[ i ]' OVER 'var p = @z', and an 'r' of 'dim byref r as zstring = z', are one character to
+'' fbc, which has one 'zstring ptr'; tiko knows the '* 8' of z there. A '*@z' is z, though, and so is a
+'' '*cast( zstring ptr, @l )' the LONG: 'at' (charalias.tiko; 1.10.1 and 1.20, 2026-12-26).
+private function ReadsOneChar_( byref c as SizeCtx, byval a as Tko.NodeId, byref at as Tko.NodeId ) as boolean
+    at = Tko.NODE_NONE
+    dim as Tko.NodeId p = Tko.NODE_NONE
+    select case c.ast->Kind( a )
+    case Tko.N_IDENT
+        dim as Tko.Symbol ptr s = SzSym_( c, a )
+        if s = nullptr then return false
+        return (s->kind = cast( uint8, Tko.SYM_VARIABLE )) andalso ((s->flags and Tko.SYMF_BYREF) <> 0)
+    case Tko.N_DEREF : p = c.ast->UnaryOf( a )->operand
+    case Tko.N_INDEX : p = c.ast->ListOf( a )->target
+    end select
+    if p = Tko.NODE_NONE then return false
+    if c.info->TypeOf_( p ) = Tko.TYPE_NONE then
+        '' Before Check: by its shape.
+        p = SzUnparen_( c, p )
+        return (c.ast->Kind( p ) = Tko.N_IDENT) orelse (c.ast->Kind( p ) = Tko.N_MEMBER)
+    end if
+    if FoldedText( *c.ast, *c.syms, *c.types, *c.names, *c.info, a, false, @at ) then return false
+    at = Tko.NODE_NONE
+    return true
+end function
+
 '' 'sizeof( x )' AND 'len( x )' OVER AN EXPRESSION.
 function ConstOperandSize( byref c as SizeCtx, byval callE as Tko.NodeId, byval isSizeof as boolean ) as int64
     if (c.types = nullptr) orelse (c.info = nullptr) orelse (c.syms = nullptr) then return -1
@@ -730,6 +755,11 @@ function ConstOperandSize( byref c as SizeCtx, byval callE as Tko.NodeId, byval 
         return iif( unit > 0, unit, BytesOf_( c, t ) )
     end if
     dim as Tko.BuiltinType se = StringElem_( c, t )
+    if isSizeof andalso ((se = Tko.TY_ZSTRING) orelse (se = Tko.TY_WSTRING)) then
+        dim as Tko.NodeId at
+        if ReadsOneChar_( c, a, at ) then return iif( se = Tko.TY_WSTRING, c.types->target.wcharBytes, 1 )
+        if at <> Tko.NODE_NONE then t = SzValueType_( c, OperandType_( c, at, 0 ) ) : se = StringElem_( c, t )
+    end if
     if se <> Tko.TY_ANY then
         if (se = Tko.TY_FIXSTR) andalso (c.types->Kind( t ) = Tko.TK_ARRAY) then return c.types->ElemCount( t )
         return iif( isSizeof, BytesOf_( c, t ), -1 )

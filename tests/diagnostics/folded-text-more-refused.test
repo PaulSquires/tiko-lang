@@ -1,0 +1,28 @@
+'' A TEXT WHERE A NUMBER OR A CONDITION GOES: 'peek( zstring, @z )' is z, a cast to a 'const zstring ptr' is folded as another is, and
+'' in a condition '@gz + 1' over a SHARED or STATIC text is a text too. 'ws & s & v', v casting to a string, is no '&'. Accepted before.
+'' fbc's error by line, 1.20 and 1.10.1, 2026-12-26: 24 on 6-11, 20 on 12-13, 24 on 14, 181 on 15-16, 20 on 17-19, 24 on 20, 20 on 21-26.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/folded-text-more-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: folded-text-more-refused.bas(6,4): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(7,7): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(8,17): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(9,12): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(10,4): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(11,4): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(12,27): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(13,7): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(14,10): error TKO0928
+'' EXPECT-OUT: folded-text-more-refused.bas(15,1): error TKO0702
+'' EXPECT-OUT: folded-text-more-refused.bas(16,1): error TKO0702
+'' EXPECT-OUT: folded-text-more-refused.bas(17,33): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(18,44): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(19,39): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(20,4): error TKO0966
+'' EXPECT-OUT: folded-text-more-refused.bas(21,17): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(22,19): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(23,19): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(24,24): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(25,13): error TKO0820
+'' EXPECT-OUT: folded-text-more-refused.bas(26,1): error TKO0820
+'' EXPECT-MAX-DIAG: 21

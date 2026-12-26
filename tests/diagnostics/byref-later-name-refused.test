@@ -1,0 +1,12 @@
+'' 'byref' AFTER THE FIRST NAME OF A DIM IS THAT NAME'S OWN, and is refused as the first one's is. No array of references, and no FOR
+'' counter that is one.
+'' fbc's error by line, 1.20 and 1.10.1, 2026-12-26: 320 on 2, 3 on 4, 4 on 5, 322 on 6, 52 on 8.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/byref-later-name-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: byref-later-name-refused.bas(5,27): error TKO0406
+'' EXPECT-OUT: byref-later-name-refused.bas(8,5): error TKO0953
+'' EXPECT-OUT: byref-later-name-refused.bas(2,22): error TKO0644
+'' EXPECT-OUT: byref-later-name-refused.bas(4,37): error TKO0643
+'' EXPECT-OUT: byref-later-name-refused.bas(6,22): error TKO0729
+'' EXPECT-MAX-DIAG: 5

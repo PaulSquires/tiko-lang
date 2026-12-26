@@ -79,8 +79,8 @@ end function
 '' even 'w & 5' are WSTRING. The narrow answer was returned for all of them, which put
 '' a wide value through the narrow runtime.
 ''
-'' Mixing the two WIDE flavours -- a wstring with a ustring -- is not measured against
-'' anything, so it has no answer here rather than a guessed one.
+'' A WSTRING with a USTRING is a USTRING: 'w + u & "a"' (fbc 1.20, 2026-12-26). It had no type
+'' here, and stopped on TKO0994.
 private function ConcatResult_ _
     ( byref types as Tko.TypeContext, byval lb as Tko.BuiltinType, _
       byval rb as Tko.BuiltinType ) as Tko.TypeId
@@ -88,7 +88,6 @@ private function ConcatResult_ _
     dim as boolean rw = (rb = Tko.TY_WSTRING)
     dim as boolean lu = (lb = Tko.TY_USTRING)
     dim as boolean ru = (rb = Tko.TY_USTRING)
-    if (lu orelse ru) andalso (lw orelse rw) then return Tko.TYPE_NONE
     if lu orelse ru then return types.Builtin( Tko.TY_USTRING )
     if lw orelse rw then return types.Builtin( Tko.TY_WSTRING )
     return types.Builtin( Tko.TY_STRING )

@@ -1030,7 +1030,7 @@ sub CheckUdtCompound_ ( byref c as Ctx, byval id as NodeId )
             if StructorOf_( c, lt, "cast" ) <> nullptr then return
         end if
     elseif rUdt then
-        if StructorOf_( c, rt, "cast" ) <> nullptr then return
+        if (StructorOf_( c, rt, "cast" ) <> nullptr) andalso ((selfNm <> "&=") orelse (WideAmpBad_( c, sp->a, rt ) = false)) then return
     else
         return
     end if
