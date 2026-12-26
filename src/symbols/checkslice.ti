@@ -128,6 +128,11 @@ namespace Tko.Slices
     declare function SpanArrayRank( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as int32
     '' Whether 'x(...)' INDEXES a span: x is span-typed and is no procedure -- a function's name
     '' is typed as its result, so 'F( a )' with F returning a span is a call, not 'v(i)'.
+    '' Is 'callee( ... )' an element: an array's, or a span's?
+    declare function IsElementCallee _
+        ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, _
+          byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, _
+          byval callee as Tko.NodeId ) as boolean
     declare function IsSpanIndexCallee _
         ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, _
           byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, _

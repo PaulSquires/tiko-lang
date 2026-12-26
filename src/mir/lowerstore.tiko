@@ -731,10 +731,12 @@ private function GlobalPtrArrayInit_ _
 end function
 
 private function GlobalRelocInit_ _
-    ( byref c as Ctx, byval g as int32, byval init as Tko.NodeId, byval vscope as Tko.ScopeId ) as boolean
+    ( byref c as Ctx, byval g as int32, byval init as Tko.NodeId, byval vscope as Tko.ScopeId, _
+      byval place as boolean = false ) as boolean
     dim as int32 kind, bias
     dim as uint32 ref
-    if AddrWordOf_( c, init, kind, ref, bias, vscope ) = false then return false
+    if AddrWordOf_( c, init, kind, ref, bias, vscope, place ) = false then return false
+    if place andalso (kind <> 1) then return false
     if kind = 1 then
         c.m->globals[g].initReloc = cast( int32, ref )
         c.m->globals[g].initRelocOff = bias
@@ -1141,10 +1143,30 @@ end function
 '' read, write and '@' goes through the indirection.
 ''
 '' A SHARED or STATIC alias is module storage holding an address, and fbc initialises it
-'' STATICALLY -- 'int64* RG$ = &G$;'. A MIR global carries an integer, a float or a byte
-'' image, none of which is a relocation, so the address is stored where the declaration
-'' is instead. Same value either way: the referent is module storage too, so its address
-'' does not change between passes.
+'' STATICALLY -- 'int64* RG$ = &G$;' -- so the line itself does nothing: '@r = p' in a procedure
+'' still holds at its next call. StaticAliasInit_ writes that; what it cannot is stored here.
+'' THE ADDRESS IN THE ALIAS'S OWN IMAGE. A reference bound to another shared one starts where that one
+'' starts, whatever '@' has done to it since: fbc copies its initialiser (1.10.1 and 1.20, 2026-12-26).
+function StaticAliasInit_( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId ) as boolean
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if (s = nullptr) orelse (s->type_ = Tko.TYPE_NONE) orelse (c.types->Kind( s->type_ ) <> Tko.TK_REFERENCE) then return false
+    dim as int32 g = GlobalFor( c, sid )
+    if g < 0 then return false
+    if GlobalRelocInit_( c, g, init_, VarScopeOf_( c, sid ), true ) then return true
+    dim as Tko.NodeId n = Unparen_( c, init_ )
+    if (c.ast->Kind( n ) <> Tko.N_IDENT) andalso (c.ast->Kind( n ) <> Tko.N_MEMBER) then return false
+    dim as Tko.SymbolId fsid = c.info->RefOf( n )
+    dim as Tko.Symbol ptr fs = c.syms->SymbolAt( fsid )
+    if (fs = nullptr) orelse (fs->kind <> cast( uint8, Tko.SYM_VARIABLE )) orelse ((fs->flags and Tko.SYMF_BYREF) = 0) then return false
+    if (IsSharedVar( c, fsid ) = false) andalso (IsStaticLocal( c, fsid ) = false) then return false
+    dim as int32 fg = GlobalFor( c, fsid )
+    if (fg < 0) orelse (c.m->globals[fg].initReloc < 0) then return false
+    c.m->globals[g].initReloc = c.m->globals[fg].initReloc
+    c.m->globals[g].initRelocOff = c.m->globals[fg].initRelocOff
+    c.m->globals[g].hasInit = true
+    return true
+end function
+
 function BindAliasStorage _
     ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId, _
       byval inModule as boolean ) as boolean

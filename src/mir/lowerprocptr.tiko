@@ -104,6 +104,39 @@ function BareAnswerAddr_( byref c as Ctx, byval e as Tko.NodeId, byref outv as M
     return false
 end function
 
+'' THE PLACE THAT '@r' AND 'varptr( r )' ARE OVER A REFERENCE: the slot holding the address r stands for.
+'' A store there rebinds r (RefPlace_, symbols/charudt.tiko). 'this' has such a slot as well.
+function RefSlot_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as Tko.NodeId o = Tko.NODE_NONE
+    if c.ast->Kind( id ) = Tko.N_ADDROF then
+        o = Unparen_( c, c.ast->UnaryOf( id )->operand )
+    elseif c.ast->Kind( id ) = Tko.N_CALL then
+        dim as Tko.ListPayload ptr lp = c.ast->ListOf( id )
+        if (lp->count <> 1) orelse (lp->target = Tko.NODE_NONE) orelse (c.ast->Kind( lp->target ) <> Tko.N_IDENT) then return false
+        if c.info->RefOf( lp->target ) <> Tko.SYMBOL_NONE then return false
+        if LowerSpelling_( c.ix, *c.names, c.ast->IdentOf( lp->target )->name ) <> "varptr" then return false
+        o = Unparen_( c, cast( Tko.NodeId, c.ast->ChildSlot( lp->first ) ) )
+    end if
+    if (o = Tko.NODE_NONE) orelse ((c.ast->Kind( o ) <> Tko.N_IDENT) andalso (c.ast->Kind( o ) <> Tko.N_MEMBER)) then return false
+    if IsThisPointerIdent_( c, o ) then
+        outv = LowerAddr( c, o )
+        return (outv.kind <> cast( uint8, MV_NONE ))
+    end if
+    dim as Tko.SymbolId sid = c.info->RefOf( o )
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if (s = nullptr) orelse (s->type_ = Tko.TYPE_NONE) orelse (s->kind = cast( uint8, Tko.SYM_PROC )) then return false
+    if c.types->Kind( s->type_ ) <> Tko.TK_REFERENCE then return false
+    '' An 'operator @' answers instead.
+    dim as Tko.TypeId u = c.types->Unqualify( c.types->Inner( s->type_ ) )
+    if (c.ast->Kind( id ) = Tko.N_ADDROF) andalso (c.types->Kind( u ) = Tko.TK_UDT) andalso (UdtMemberNamed_( c, u, "@" ) <> Tko.SYMBOL_NONE) then return false
+    dim as boolean inModule = IsSharedVar( c, sid ) orelse IsStaticLocal( c, sid )
+    outv.id = iif( inModule, GlobalFor( c, sid ), LocalFor( c, sid ) )
+    if outv.id < 0 then outv.kind = cast( uint8, MV_NONE ) : return false
+    outv.kind = cast( uint8, iif( inModule, MV_GLOBAL, MV_LOCAL ) )
+    outv.ty = cast( uint8, MT_PTR )
+    return true
+end function
+
 '' '@B.R' AND '@N.R' OVER A BYREF FUNCTION OR ANY PROPERTY NAMED THROUGH ITS TYPE OR NAMESPACE, and
 '' a property's bare '@V' inside a method, are the procedure's address, as '@R' is; through an
 '' object, '@o.R', the answer's. The paren-less call this is otherwise lowered as ran it and stored

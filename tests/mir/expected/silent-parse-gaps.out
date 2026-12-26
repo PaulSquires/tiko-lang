@@ -1,5 +1,5 @@
 global var i64 g = 2
-global var ptr rg
+global var ptr rg = @g
 func i32 main(i32 $0, ptr $1) {
   local i32 $tmp0
   local i64 a
@@ -15,7 +15,6 @@ func i32 main(i32 $0, ptr $1) {
     store @a, %5
     %6 = alloca ptr rb
     store @rb, @a
-    store @@rg, @@g
     %7 = const i64 0
     call.rtl void fb_PrintLongint(0, %7, 2)
     %8 = const i64 0
@@ -31,4 +30,4 @@ declare void fb_Init(i32 $0, ptr $1, i32 $2)
 declare void fb_PrintLongint(i32 $0, i64 $1, i32 $2)
 declare void fb_End(i32 $0)
 verify: ok
-lowered: 1 functions, 1 blocks, 20 insts, 0 statements not lowered, 0 scope imbalance
+lowered: 1 functions, 1 blocks, 19 insts, 0 statements not lowered, 0 scope imbalance

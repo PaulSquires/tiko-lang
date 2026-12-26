@@ -182,16 +182,59 @@ private function ConstTextCall_( byref c as Ctx, byval n as NodeId ) as boolean
 end function
 
 '' '@( @a )', a bound byref: the place that holds its address, which fbc takes for a parameter and a
-'' variable alike. Not for a field of one, nor a function's byref result.
+'' variable alike, 'N.r' and a type's static 'T.r' too. Not for a field of one, nor a function's byref result.
 private function ByrefName_( byref c as Ctx, byval n as NodeId ) as boolean
     n = Unparen3_( c, n )
     if n = NODE_NONE then return false
-    if c.ast->Kind( n ) <> N_IDENT then return false
+    if (c.ast->Kind( n ) <> N_IDENT) andalso (c.ast->Kind( n ) <> N_MEMBER) then return false
     if IsThisBase_( c, n ) then return true
     dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
     if s = nullptr then return false
     if (s->flags and SYMF_BYREF) <> 0 then return true
     return (s->type_ <> TYPE_NONE) andalso (c.types->Kind( c.types->Unqualify( s->type_ ) ) = TK_REFERENCE)
+end function
+
+'' '@r' AND 'varptr( r )' OVER A REFERENCE ARE A PLACE, the pointer that 'r' is: '@r = p' rebinds 'r', and
+'' so may 'swap @r, p' and a 'byref as T ptr' parameter given '@r'. Measured on fbc 1.10.1 and 1.20,
+'' 2026-12-26, which agree:
+''
+''     @r = @b   @r = p   @r = 0   @r += 1   swap @r, p   varptr( r ) = p   cast( T ptr, @r ) = p      OK
+''         r a 'dim byref', shared, static, a type's static one, a 'for each byref', a byref parameter
+''     @this = p, in a const method too                                                              OK
+''     @r = @d, d no T      as 'p = @d' over a 'T ptr' p: a warning, and 181 for a const or a base T
+''     @r *= 2   @r += p    20
+''     @x = p   @x.f = p   @r.f = p   @f( ) = p   @5 = p      24: x no reference
+''     @r = p, T with an 'operator @'     3: '@r' calls it
+''     @v = p, v a BYVAL parameter        24, but over a string or a type with a destructor it compiles:
+''                                        v is passed by address there. tiko refuses every one.
+function RefPlace_( byref c as Ctx, byval n as NodeId ) as boolean
+    n = Unparen3_( c, n )
+    if n = NODE_NONE then return false
+    if c.ast->Kind( n ) = N_CALL then
+        if BuiltinCall_( c, n, 1 ) <> "varptr" then return false
+        return ByrefName_( c, c.ast->ChildAt( c.ast->ListOf( n )->first, 0 ) )
+    end if
+    if (c.ast->Kind( n ) <> N_ADDROF) orelse (c.ast->UnaryOf( n )->op <> cast( uint16, TK_AT )) then return false
+    dim as NodeId o = c.ast->UnaryOf( n )->operand
+    if ByrefName_( c, o ) = false then return false
+    dim as TypeId t = ValueType_( c, c.info->TypeOf_( o ) )
+    if (t = TYPE_NONE) orelse (c.types->Kind( t ) <> TK_UDT) then return true
+    return (StructorOf_( c, t, "@" ) = nullptr)
+end function
+
+'' 'static byref r as T = n', n A PARAMETER, A FIELD OF 'this' OR A LOCAL ARRAY'S ELEMENT: the next call's
+'' is another place, and fbc's 11 (1.10.1 and 1.20, 2026-12-26). A local variable is TKO0730's.
+function RefPlaceMoves_( byref c as Ctx, byval n as NodeId ) as boolean
+    dim as boolean elem = (c.ast->Kind( n ) = N_CALL)
+    if elem then n = c.ast->ListOf( n )->target
+    if (n = NODE_NONE) orelse (c.ast->Kind( n ) <> N_IDENT) then return false
+    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
+    if s = nullptr then return false
+    if (s->flags and (SYMF_SHARED or SYMF_STATIC or SYMF_EXTERN or SYMF_COMMON)) <> 0 then return false
+    if s->kind <> cast( uint8, SYM_VARIABLE ) then return (s->kind = cast( uint8, SYM_PARAMETER )) orelse (s->kind = cast( uint8, SYM_FIELD ))
+    if elem = false then return false
+    dim as SymScope ptr sc = c.syms->ScopeAt( s->parent )
+    return (sc = nullptr) orelse ((sc->kind <> cast( uint8, SCOPEK_NAMESPACE )) andalso (sc->kind <> cast( uint8, SCOPEK_TYPE )))
 end function
 
 '' 'err' is a value fbc reads for itself and no procedure, where '@timer' is one (24). '@err( )' is a name

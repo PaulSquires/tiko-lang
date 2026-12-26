@@ -23,6 +23,11 @@ declare sub StaticAddrOf _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
       byref names as Tko.Interner, byref src as Tko.SourceManager, byref info as Tko.SemanticInfo, _
       byval e as Tko.NodeId, byval scope_ as Tko.ScopeId, byref a as StaticAddr )
+'' ...and of the PLACE 'e' itself, which a shared or static reference is bound to: 'dim shared byref r as T = e'.
+declare sub StaticPlaceOf _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref src as Tko.SourceManager, byref info as Tko.SemanticInfo, _
+      byval e as Tko.NodeId, byval scope_ as Tko.ScopeId, byref a as StaticAddr )
 '' A pointer, or an integer as wide as one: what a relocation may be stored in.
 declare function HoldsAddress( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as boolean
 

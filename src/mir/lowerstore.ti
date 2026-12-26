@@ -68,6 +68,7 @@ declare sub EmitDynIndexCheck_ _
     '' The static members a type alone defines in this unit -- lowermodinit.tiko (ADR 0021).
     declare sub FoldImplicitStatics_( byref c as Ctx )
     declare function GlobalFor( byref c as Ctx, byval sid as Tko.SymbolId ) as int32
+    declare function StaticAliasInit_( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId ) as boolean
     declare function BindAliasStorage _
         ( byref c as Ctx, byval sid as Tko.SymbolId, byval init_ as Tko.NodeId, _
           byval inModule as boolean ) as boolean
@@ -117,7 +118,7 @@ declare sub EmitDynIndexCheck_ _
     '' lowerstaticaddr.tiko -- the address an initialiser holds, as a pointer-table entry.
     declare function AddrWordOf_ _
         ( byref c as Ctx, byval e as Tko.NodeId, byref kind as int32, byref ref as uint32, _
-          byref bias as int32, byval vscope as Tko.ScopeId = Tko.SCOPE_NONE ) as boolean
+          byref bias as int32, byval vscope as Tko.ScopeId = Tko.SCOPE_NONE, byval place as boolean = false ) as boolean
     declare function StaticFloatOf_ _
         ( byref c as Ctx, byval e as Tko.NodeId, byval vscope as Tko.ScopeId, byref outd as float64 ) as boolean
     declare function StaticIntOf_ _

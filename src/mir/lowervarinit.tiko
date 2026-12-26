@@ -83,20 +83,22 @@ sub LowerVarItem_ _
     if IsStaticLocal( c, sid ) then inModule = true
     if inModule then
         '' A SHARED OR STATIC ALIAS is module storage holding an address, and
-        '' fbc initialises it statically -- 'int64* RG$ = &G$;'. A MIR global
-        '' carries an integer, a float or a byte image, none of which is a
-        '' RELOCATION, so the address is stored where the declaration is
-        '' instead. Same value: the referent is module storage too, so its
-        '' address is the same on every pass through this line.
+        '' fbc initialises it statically -- 'int64* RG$ = &G$;' -- so a '@rg = p'
+        '' made in a call is still there at the next. See StaticAliasInit_; any
+        '' other is bound where the declaration is, a static one ONCE.
         if isByrefLocal then
             '' 'extern byref ri as integer' BINDS NOTHING: it declares the alias, and the
             '' 'dim shared byref ri as integer = i' that defines it binds it (fbc's
             '' dim/byref2.bas). With no referent to take the address of, it declined.
             if ip->b = Tko.NODE_NONE then return
+            if StaticAliasInit_( c, sid, ip->b ) then return
+            dim as int32 onceB = -1
+            if IsStaticLocal( c, sid ) andalso ((c.ast->Flags( item ) and Tko.NF_QUALIFIED) = 0) then onceB = StaticOnceBegin_( c, GlobalFor( c, sid ), "$bind" )
             if BindAliasStorage( c, sid, ip->b, true ) = false then
                 SkipHere( c )
                 c.st->varByref += 1
             end if
+            if onceB >= 0 then StaticOnceEnd_( c, onceB )
             return
         end if
         '' A STATIC LOCAL OBJECT is constructed LAZILY, where it is declared:

@@ -1,0 +1,37 @@
+'' A rebound reference as an assignment's target, in 'move' and at the end of a scope. See the .test.
+dim shared as long g = 1, h = 2
+type Own
+    as long ptr p
+    declare constructor( byval v as long = 0 )
+    declare destructor( )
+    declare operator let( byref o as Own )
+end type
+constructor Own( byval v as long ) : p = new long( v ) : end constructor
+destructor Own( ) : print "~"; *p : delete p : end destructor
+operator Own.let( byref o as Own ) : *p = *o.p : end operator
+type Bare
+    as string s
+end type
+function mk( byval v as long ) as Own : return Own( v ) : end function
+function mb( byref t as const string ) as Bare : dim b as Bare : b.s = t : return b : end function
+scope
+    dim as Own a = Own( 1 ), b = Own( 2 )
+    dim byref r as Own = a
+    @r = @b
+    r = mk( 5 )
+    print *a.p; *b.p
+end scope
+scope
+    dim as Bare x, y
+    dim byref r as Bare = x
+    x.s = "x" : y.s = "y"
+    @r = @y
+    r = mb( "new" )
+    print x.s; " "; y.s
+    r = move( x )
+    print "["; x.s; "] "; y.s
+    @r = @x
+    r.s = "again"
+    dim z as Bare = move( r )
+    print z.s; " ["; x.s; "]"
+end scope

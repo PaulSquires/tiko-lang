@@ -8,6 +8,7 @@
 
 #import "std/containers"
 #include once "symbols/checkslice.ti"
+#include once "symbols/check.ti"
 #include once "symbols/mangle.ti"
 #include once "support/text.ti"
 
@@ -103,6 +104,19 @@ function IsSpanIndexCallee _
     '' A NAME WITH NO SYMBOL is 'span( of T )' itself, constructing one (resolvetype.tiko).
     if s = nullptr then return ast.Kind( callee ) <> Tko.N_IDENT
     return s->kind <> cast( uint8, Tko.SYM_PROC )
+end function
+
+'' A 'ustring * N' IS AN ARRAY TOO, so 'function f( ) byref as U8' has an array's type: 'f( )' calls it.
+function IsElementCallee _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, _
+      byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, _
+      byval callee as Tko.NodeId ) as boolean
+
+    dim as Tko.TypeId t = info.TypeOf_( callee )
+    if (t = Tko.TYPE_NONE) orelse (types.Kind( t ) <> Tko.TK_ARRAY) then return IsSpanIndexCallee( ast, syms, types, info, callee )
+    if Tko.Check.FixedStringElem( t, types ) = Tko.TYPE_NONE then return true
+    dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( callee ) )
+    return (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC ))
 end function
 
 function SpanFitsArrayParam _

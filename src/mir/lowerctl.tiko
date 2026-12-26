@@ -466,6 +466,7 @@ sub LowerSelect( byref c as Ctx, byval id as Tko.NodeId )
     elseif strMode >= 0 then
         dim as MirValue sv
         dim as boolean got = false
+        dim as int32 fixSlot = -1
         if strMode = 1 then
             got = WideOperand_( c, subjE, sv )
             if got andalso watch andalso (again = Tko.NODE_NONE) andalso (c.wstrTemps.Count = swmark) then
@@ -474,6 +475,11 @@ sub LowerSelect( byref c as Ctx, byval id as Tko.NodeId )
         elseif subjProbed then
             sv = subjProbe
             got = true
+        elseif UFixDestTemp_( c, subjE, sv, fixSlot ) then
+            '' A 'ustring * N' HAS NO DESCRIPTOR: a copy, released by the SELECT's scope.
+            got = true
+            c.cleanupNode.Push( 0 ) : c.cleanupSlot.Push( fixSlot ) : c.cleanupType.Push( 0 )
+            c.f->locals[fixSlot].frontendType = c.types->Builtin( Tko.TY_USTRING )
         else
             got = StrDescriptorOf_( c, subjE, sv )
         end if
@@ -510,7 +516,7 @@ sub LowerSelect( byref c as Ctx, byval id as Tko.NodeId )
         '' ...AND A USTRING CHAIN IS ALWAYS ITS fb_UStrConcat TEMPORARY. StrArgOwnDescriptor_
         '' saw Check's STRING against the USTRING subject and said "owns it", so the first
         '' case value released it: 'case "Ux", "Uy"' missed. fbc: fb_UStrInit into TMP.
-        dim as boolean copySubj = (strMode = 0)
+        dim as boolean copySubj = (strMode = 0) andalso (fixSlot < 0)
         dim as boolean askOwn = copySubj andalso (c.udtTemps.Count = smark)
         '' ...AND A STRING SLICE IS ALWAYS A POOL DESCRIPTOR over its bytes (LowerSliceCast).
         '' StrArgOwnDescriptor_ answers "owns it" for anything that is not a string, so the

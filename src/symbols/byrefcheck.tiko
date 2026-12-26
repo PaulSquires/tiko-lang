@@ -82,6 +82,13 @@ sub CheckByrefResultType_ _
         c.diags->Report( TKO0667, PointRange( c.ast->Loc( rv ) ) )
         return
     end if
+    '' A NAMED 'ustring * 8' BINDS ANOTHER 'ustring * N' ALONE: a ustring, a string or a number is 318 (1.20, 2026-12-26).
+    dim as TypeId fixT = ValueType_( c, resultType )
+    if Tko.Check.FixedStringElem( fixT, *c.types ) <> TYPE_NONE then
+        dim as TypeId fv = ValueType_( c, c.info->TypeOf_( rv ) )
+        if (fv <> TYPE_NONE) andalso (ByrefTypeFits_( c, fixT, fv ) = false) then c.diags->Report( TKO0667, PointRange( c.ast->Loc( rv ) ) )
+        return
+    end if
     '' ...and a BYREF CALL's result is storage of its own type, judged as a name is.
     if (c.ast->Kind( rv ) <> N_IDENT) andalso (ByrefCallValue_( c, rv ) = false) then return
     dim as TypeId rt = resultType
@@ -272,7 +279,10 @@ sub CheckByrefResultValue_ _
     ''     function = type<UDT>( 123 )  error 24
     '' ...and 'function = "also good"' in a 'byref as zstring' function is ACCEPTED,
     '' so a string literal is left alone.
+    if RefPlace_( c, rv ) then return      '' 'return @r', r a reference: charudt.tiko
     select case c.ast->Kind( rv )
+    case N_IDENT, N_MEMBER                  '' a number's constant
+        if ByrefInitIsValue_( c, rv ) then c.diags->Report( TKO0711, PointRange( c.ast->Loc( rv ) ) ) : return
     case N_INT_LIT, N_FLOAT_LIT, N_ADDROF, N_BINARY, N_IIF
         c.diags->Report( TKO0711, PointRange( c.ast->Loc( rv ) ) )
         return
@@ -384,8 +394,9 @@ sub CheckByrefResultValue_ _
         return
     end if
     if s->kind <> cast( uint8, SYM_VARIABLE ) then return
+    '' ...and a local REFERENCE is what it is bound to: 'dim byref r as T = a : return r'.
     if (s->flags and (SYMF_SHARED or SYMF_STATIC or SYMF_EXTERN or _
-                      SYMF_COMMON)) <> 0 then return
+                      SYMF_COMMON or SYMF_BYREF)) <> 0 then return
     c.diags->Report( TKO0650, PointRange( c.ast->Loc( rv ) ), _
                      c.names->Spelling( s->name ) )
 end sub

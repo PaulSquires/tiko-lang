@@ -1335,7 +1335,7 @@ function LowerBareProcCall_ _
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
     if s = nullptr then return false
     if s->kind <> cast( uint8, Tko.SYM_PROC ) then return false
-    if s->type_ = Tko.TYPE_NONE then return false          '' a SUB has no value
+    if (s->type_ = Tko.TYPE_NONE) orelse IsFixUStr_( c, s->type_ ) then return false   '' a SUB has no value; 'byref as U8' is a place
 
     '' EVERY PARAMETER MUST HAVE A DEFAULT. ParamDefaultAt answers for each, and a
     '' variadic tail is not something a bare name can fill.

@@ -661,6 +661,35 @@ function PpTypeofGroupErr_( byref p as Tko.ParserState ) as Tko.DiagId
     return Tko.TKO0401
 end function
 
+'' '@r = p' AND 'varptr( r ) = p' REBIND A REFERENCE: 'n' is what is written to, and 'r' goes into
+'' AstArena.rebound. By name, for a generic's body is parsed long before the instance that rebinds.
+sub NoteRebound_( byref p as Tko.ParserState, byval n as Tko.NodeId )
+    dim as boolean addr = false
+    for guard as int32 = 0 to 15
+        if n = Tko.NODE_NONE then return
+        select case p.ast->Kind( n )
+        case Tko.N_ADDROF
+            n = p.ast->UnaryOf( n )->operand : addr = true
+        case Tko.N_PAREN, Tko.N_CALL
+            dim as Tko.ListPayload ptr lp = p.ast->ListOf( n )
+            if lp->count < 1 then return
+            '' ...of a call, the last argument: 'cast( long ptr, @r ) = p' too.
+            if p.ast->Kind( n ) = Tko.N_CALL then
+                if (lp->target = Tko.NODE_NONE) orelse (p.ast->Kind( lp->target ) <> Tko.N_IDENT) then return
+                if Tko.Text.LowerAscii( p.names->Spelling( p.ast->IdentOf( lp->target )->name ) ) = "varptr" then addr = true
+            end if
+            n = cast( Tko.NodeId, p.ast->ChildSlot( lp->first + lp->count - 1 ) )
+        case Tko.N_MEMBER
+            n = p.ast->BinaryOf( n )->rhs
+        case Tko.N_IDENT
+            if addr then p.ast->rebound.Push( cast( uint32, p.names->Fold( p.ast->IdentOf( n )->name ) ) )
+            return
+        case else
+            return
+        end select
+    next
+end sub
+
 '' Intern the text of the string literal at the cursor, WITHOUT advancing. The
 '' literal pool records the span with the quotes already stripped, and the case is
 '' preserved: an ALIAS keeps exactly the spelling that was written. Moved here from

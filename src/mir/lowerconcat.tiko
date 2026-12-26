@@ -171,6 +171,36 @@ private function PropUStrCatAssign_ _
     return PropertySetValue_( c, target, rdst )
 end function
 
+'' 'g &= v' OVER A 'ustring * N' is 'g = g & v', built in a temporary and cut to N; g's place is found once.
+private function FixUStrCatAssign_( byref c as Ctx, byval target as Tko.NodeId, byval value as Tko.NodeId, byval tag as int64 ) as boolean
+    if HasCall_( c, target ) then
+        dim as MirValue place = LowerAddr( c, target )
+        if place.kind = cast( uint8, MV_NONE ) then return false
+        PinPlace_( c, target, place )
+    end if
+    dim as containers.Array( of uint32 ) chain
+    chain.Push( cast( uint32, target ) )
+    FlattenConcat( c, value, chain )
+    dim as int32 rslot = NewTempLocal( c, MT_AGG, c.types->target.stringBytes )
+    if rslot < 0 then return false
+    dim as MirValue rdst
+    rdst.kind = cast( uint8, MV_LOCAL ) : rdst.ty = cast( uint8, MT_PTR ) : rdst.id = rslot
+    ZeroStrDescriptor( c, rdst )
+    if LowerUStrChain( c, rdst, true, chain, false ) = false then return false
+    c.f->locals[rslot].frontendType = c.types->Builtin( Tko.TY_USTRING )
+    c.strTemps.Push( cast( uint32, rslot ) )
+    dim as MirValue dst = LowerAddr( c, target )
+    if dst.kind = cast( uint8, MV_NONE ) then return false
+    dim as containers.Array( of uint32 ) args
+    args.Push( cast( uint32, dst.kind ) ) : args.Push( cast( uint32, dst.id ) )
+    PushStrLen_( c, args, tag )
+    args.Push( cast( uint32, rdst.kind ) ) : args.Push( cast( uint32, rdst.id ) )
+    PushStrLen_( c, args, -1 )
+    args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
+    EmitRtl( c, RTL_USTR_ASSIGN, args )
+    return true
+end function
+
 function LowerConcatAssignStmt _
     ( byref c as Ctx, byval target as Tko.NodeId, byval value as Tko.NodeId, _
       byval op as Tko.TokenKind ) as boolean
@@ -189,6 +219,8 @@ function LowerConcatAssignStmt _
         if StrTermFlavour_( c, value ) = STF_WIDE then return false
         return PropStrCatAssign_( c, target, value )
     end if
+    dim as int64 fixN
+    if StrSwapKind_( c, tt, fixN ) = 4 then return FixUStrCatAssign_( c, target, value, fixN )
     if IsStringType( c, tt ) then
         dim as MirValue dst = LowerAddr( c, target )
         if dst.kind = cast( uint8, MV_NONE ) then return false

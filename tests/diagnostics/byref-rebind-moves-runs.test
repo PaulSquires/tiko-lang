@@ -1,0 +1,16 @@
+'' RUN: A REBOUND REFERENCE IS THE NEW OBJECT for an assignment, for 'move( r )' and at the end of a scope: each
+'' destructor runs once, over what its variable owns.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/diagnostics/src/byref-rebind-moves-runs.tiko -o tests/diagnostics/byref-rebind-moves-runs.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/diagnostics/byref-rebind-moves-runs.exe
+'' RUN: tests/diagnostics/byref-rebind-moves-runs.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: ~ 5
+'' EXPECT-RUN-OUT: 1 5
+'' EXPECT-RUN-OUT: ~ 5
+'' EXPECT-RUN-OUT: ~ 1
+'' EXPECT-RUN-OUT: x new
+'' EXPECT-RUN-OUT: [] x
+'' EXPECT-RUN-OUT: again []

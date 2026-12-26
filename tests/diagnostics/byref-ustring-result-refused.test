@@ -1,0 +1,14 @@
+'' A 'ustring * N' RESULT BY VALUE OR WRITTEN OUT, and one bound to anything but another 'ustring * N'. fbc 1.20's error
+'' by line, 2026-12-26: 55 on 5, 324 on 6, 318 on 7-8, 272 on 9, 119 on 11. Line 14's cast runs in fbc; its readers here
+'' want a descriptor, so it is refused. 1.10.1 has no such type.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/byref-ustring-result-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: byref-ustring-result-refused.bas(7,37): error TKO0667
+'' EXPECT-OUT: byref-ustring-result-refused.bas(8,37): error TKO0667
+'' EXPECT-OUT: byref-ustring-result-refused.bas(9,51): error TKO0650
+'' EXPECT-OUT: byref-ustring-result-refused.bas(11,3): error TKO0617
+'' EXPECT-OUT: byref-ustring-result-refused.bas(5,1): error TKO0636
+'' EXPECT-OUT: byref-ustring-result-refused.bas(6,1): error TKO0636
+'' EXPECT-OUT: byref-ustring-result-refused.bas(14,13): error TKO0636
+'' EXPECT-MAX-DIAG: 7
