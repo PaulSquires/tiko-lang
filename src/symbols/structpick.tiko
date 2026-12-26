@@ -11,6 +11,20 @@
 
 namespace Tko.Check
 
+'' Is an integer or an enum offered for a pointer? fbc takes it only when nothing else in the set fits: over
+'' { any ptr, H } with 'H( long )', '5' and '0' both build an H (1.10.1 and 1.20, 2026-12-25).
+function IntForPtr( byref types as Tko.TypeContext, byval at as Tko.TypeId, byval pt as Tko.TypeId ) as boolean
+    if (at = Tko.TYPE_NONE) orelse (pt = Tko.TYPE_NONE) then return false
+    at = types.Unqualify( at ) : pt = types.Unqualify( pt )
+    if (types.Kind( pt ) <> Tko.TK_POINTER) andalso (types.Kind( pt ) <> Tko.TK_PROC) then return false
+    if types.Kind( at ) = Tko.TK_ENUM then return true
+    if types.Kind( at ) <> Tko.TK_BUILTIN then return false
+    select case types.BuiltinOf( at )
+    case Tko.TY_BYTE, Tko.TY_UBYTE, Tko.TY_SHORT, Tko.TY_USHORT, Tko.TY_LONG, Tko.TY_ULONG, Tko.TY_INTEGER, Tko.TY_UINTEGER, Tko.TY_LONGINT, Tko.TY_ULONGINT : return true
+    end select
+    return false
+end function
+
 private function SpStmt_( byref ast as Tko.AstArena, byval n as Tko.NodeId ) as Tko.StmtPayload ptr
     return ast.StmtOf( n )
 end function

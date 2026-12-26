@@ -12,6 +12,45 @@ namespace Tko.Mir
 
 using Tko
 
+'' A NUMBER'S CONSTANT TEXT, 'str( n )'s.
+private function NumberTextOf_( byref c as Ctx, byval a0 as Tko.NodeId, byref outText as string, byval scope_ as Tko.ScopeId ) as boolean
+    '' A FLOAT ARGUMENT RENDERS THROUGH StrOfDouble, which is the same
+    '' sixteen-significant-digit expansion fbc's own STR( ) produces and the one
+    '' check-str gates. Reading it as an integer instead would answer 1 for 1.5.
+    dim as Tko.TypeId at0 = c.types->Unqualify( c.info->TypeOf_( a0 ) )
+    dim as boolean isFlt = false
+    if c.types->Kind( at0 ) = Tko.TK_BUILTIN then
+        select case c.types->BuiltinOf( at0 )
+        case Tko.TY_SINGLE, Tko.TY_DOUBLE : isFlt = true
+        end select
+    end if
+    if isFlt then
+        dim as float64 fd = 0
+        if Tko.Check.ConstFloatTyped( *c.ast, a0, fd, *c.srcMgr, *c.names, c.syms, scope_, c.types, c.info ) = false then
+            return false
+        end if
+        outText = iif( c.types->BuiltinOf( at0 ) = Tko.TY_SINGLE, Tko.Text.StrOfSingle( cast( float32, fd ) ), Tko.Text.StrOfDouble( fd ) )
+        return true
+    end if
+    '' WITH THE ARGUMENT'S OWN SCOPE. Passing none left scope 0, so a NAMED
+    '' constant argument was never found: 'const cs as string = str( b )'
+    '' folded to nothing, and it is every USE of cs that then declined --
+    '' numbers/const_op.bas writes it 8 times and the lines that gave up
+    '' never mention str. 'str( 5 )' folded, which is why this looked fine.
+    dim as Tko.Check.ConstVal iv = Tko.Check.ConstOf128( _
+        *c.ast, a0, *c.srcMgr, *c.names, c.types->target.pointerBits, _
+        c.syms, scope_, 0, c.types, c.info )
+    if iv.known = false then return false
+    if (c.types->Kind( at0 ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( at0 ) = Tko.TY_BOOLEAN) then outText = iif( iv.value <> 0, "true", "false" ) : return true
+    if iv.bits = 128 then outText = Tko.Text.Dec128( cast( uint64, iv.hi ), cast( uint64, iv.value ), iv.uns = false ) : return true
+    '' FreeBASIC's STR( ) writes no leading blank for a positive number --
+    '' measured, '"16"' with length 3 including the terminator. That is not QB's
+    '' STR$.
+    dim as int64 n64 = Tko.Check.ConstTo64( iv )
+    outText = iif( iv.uns, trim( str( cast( uint64, n64 ) ) ), trim( str( n64 ) ) )
+    return true
+end function
+
 '' THE TEXT OF A STRING CONSTANT, folded here because the constant evaluator cannot
 '' carry one: ConstVal.value is a longint, so 'const F = "f.txt"' has no value it can
 '' return and every use of F declined -- the assignment, the PRINT, and the filename of
@@ -196,57 +235,20 @@ function ConstStringTextOf_ _
             return true
         end if
 
-        if wnm = "str" then
+        '' 'wstr( 5 )' IS str's TEXT, WIDENED; 'wstr( "ab" )' the argument's own.
+        if (wnm = "str") orelse (wnm = "wstr") then
             if wp->count <> 1 then return false
             dim as Tko.NodeId a0 = cast( Tko.NodeId, c.ast->ChildSlot( wp->first ) )
+            if wnm = "wstr" then if ConstStringTextOf_( c, a0, outText, depth + 1, scope_ ) then return true
             '' 'str( "text" )' IS THE TEXT: fbc folds 'const UP = str( "User:Pw" )' to the
             '' literal, and '@UP' then declined here (fbc-examples r3ice03, Base64.bas).
             if IsStringType( c, c.info->TypeOf_( a0 ) ) then
                 return ConstStringTextOf_( c, a0, outText, depth + 1, scope_ )
             end if
-            '' A FLOAT ARGUMENT RENDERS THROUGH StrOfDouble, which is the same
-            '' sixteen-significant-digit expansion fbc's own STR( ) produces and the one
-            '' check-str gates. Reading it as an integer instead would answer 1 for 1.5.
-            dim as Tko.TypeId at0 = c.types->Unqualify( c.info->TypeOf_( a0 ) )
-            dim as boolean isFlt = false
-            if c.types->Kind( at0 ) = Tko.TK_BUILTIN then
-                select case c.types->BuiltinOf( at0 )
-                case Tko.TY_SINGLE, Tko.TY_DOUBLE : isFlt = true
-                end select
-            end if
-            if isFlt then
-                dim as float64 fd = 0
-                if Tko.Check.ConstFloatTyped( *c.ast, a0, fd, *c.srcMgr, *c.names, c.syms, scope_, c.types, c.info ) = false then
-                    return false
-                end if
-                outText = iif( c.types->BuiltinOf( at0 ) = Tko.TY_SINGLE, Tko.Text.StrOfSingle( cast( float32, fd ) ), Tko.Text.StrOfDouble( fd ) )
-                return true
-            end if
-            '' WITH THE ARGUMENT'S OWN SCOPE. Passing none left scope 0, so a NAMED
-            '' constant argument was never found: 'const cs as string = str( b )'
-            '' folded to nothing, and it is every USE of cs that then declined --
-            '' numbers/const_op.bas writes it 8 times and the lines that gave up
-            '' never mention str. 'str( 5 )' folded, which is why this looked fine.
-            dim as Tko.Check.ConstVal iv = Tko.Check.ConstOf128( _
-                *c.ast, a0, *c.srcMgr, *c.names, c.types->target.pointerBits, _
-                c.syms, scope_, 0, c.types, c.info )
-            if iv.known = false then return false
-            if (c.types->Kind( at0 ) = Tko.TK_BUILTIN) andalso (c.types->BuiltinOf( at0 ) = Tko.TY_BOOLEAN) then outText = iif( iv.value <> 0, "true", "false" ) : return true
-            if iv.bits = 128 then outText = Tko.Text.Dec128( cast( uint64, iv.hi ), cast( uint64, iv.value ), iv.uns = false ) : return true
-            '' FreeBASIC's STR( ) writes no leading blank for a positive number --
-            '' measured, '"16"' with length 3 including the terminator. That is not QB's
-            '' STR$.
-            dim as int64 n64 = Tko.Check.ConstTo64( iv )
-            outText = iif( iv.uns, trim( str( cast( uint64, n64 ) ) ), trim( str( n64 ) ) )
-            return true
+            return NumberTextOf_( c, a0, outText, scope_ )
         end if
 
-        '' 'const S = wstr( "ab" )' -- A WIDE STRING CONSTANT. The text is the call's own
-        '' argument: the conversion changes the WIDTH, not the characters.
-        if wnm <> "wstr" then return false
-        if wp->count <> 1 then return false
-        return ConstStringTextOf_( c, cast( Tko.NodeId, c.ast->ChildSlot( wp->first ) ), _
-                                   outText, depth + 1, scope_ )
+        return false
 
     case Tko.N_IDENT, Tko.N_MEMBER
         '' A DOTTED PATH TO A CONSTANT IS STILL A CONSTANT -- 'T.zs' over a 'const zs =
@@ -326,6 +328,32 @@ function LitOnlyChain_( byref c as Ctx, byval id as Tko.NodeId, byval depth as i
     return false
 end function
 
+'' A constant text with numbers in its '&' chain, '"a" & 5' (fbc folds it whole).
+private function ChainTextOf_( byref c as Ctx, byval id as Tko.NodeId, byref txt as string, byval depth as int32, byval scope_ as Tko.ScopeId ) as boolean
+    if ConstStringTextOf_( c, id, txt, 0, scope_ ) then return true
+    id = Unparen_( c, id )
+    if (c.ast->Kind( id ) = Tko.N_IDENT) orelse (c.ast->Kind( id ) = Tko.N_MEMBER) then     '' 'const K = "a" & 5'
+        dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( id ) )
+        if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_CONSTANT )) orelse (s->payload = 0) orelse ((s->flags and Tko.SYMF_BUILTIN) <> 0) then return false
+        if c.ast->Kind( cast( Tko.NodeId, s->payload ) ) <> Tko.N_VAR_ITEM then return false
+        return (depth < 4096) andalso ChainTextOf_( c, StmtOf( c, cast( Tko.NodeId, s->payload ) )->b, txt, depth + 1, s->parent )
+    end if
+    if (c.ast->Kind( id ) <> Tko.N_BINARY) orelse (depth > 4096) then return false
+    dim as Tko.BinaryPayload bp = *c.ast->BinaryOf( id )
+    if (bp.op <> cast( uint16, Tko.TK_AMP )) andalso (bp.op <> cast( uint16, Tko.TK_PLUS )) then return false
+    dim as string part
+    txt = ""
+    for i as int32 = 0 to 1
+        dim as Tko.NodeId e = iif( i = 0, bp.lhs, bp.rhs )
+        if ChainTextOf_( c, e, part, depth + 1, scope_ ) = false then
+            if IsStringType( c, c.info->TypeOf_( e ) ) orelse (bp.op <> cast( uint16, Tko.TK_AMP )) then return false
+            if NumberTextOf_( c, e, part, scope_ ) = false then return false
+        end if
+        txt += part
+    next
+    return true
+end function
+
 '' '@<CONSTANT TEXT>' IS THE LITERAL'S OWN GLOBAL, whatever spells the text: adjacent literals
 '' ('@"ab" "cd"'), a string constant, 'str( "x" )', and '@wstr( <text> )' as a WIDE literal. fbc emits
 '' 'static char* G$[] = { "abcd" }' and '(uint16*)L"xy"'. Only a bare literal was taken, so these
@@ -336,21 +364,51 @@ function ConstTextGlobal_( byref c as Ctx, byval opnd as Tko.NodeId ) as int32
     if IsWstrCall_( c, opnd ) then
         dim as Tko.ListPayload ptr wlp = c.ast->ListOf( opnd )
         if wlp->count <> 1 then return -1
-        if ConstStringTextOf_( c, cast( Tko.NodeId, c.ast->ChildSlot( wlp->first ) ), txt ) = false then return -1
-        return c.m->AddWideStringLiteral( txt, *c.names )
+        dim as Tko.NodeId site = cast( Tko.NodeId, c.ast->ChildSlot( wlp->first ) )
+        if (ConstStringTextOf_( c, site, txt ) = false) andalso (ConstStringTextOf_( c, opnd, txt ) = false) then return -1
+        dim as Tko.TypeId st = c.info->TypeOf_( site )
+        if (IsStringType( c, st ) = false) andalso (IsWideString_( c, st ) = false) then return c.m->AddWideStringLiteral( txt, *c.names )
+        dim as int32 chars
+        return WideFoldedText_( c, site, txt, chars )      '' a UTF-8 source's characters, not its bytes
     end if
     select case c.ast->Kind( opnd )
     case Tko.N_STRING_LIT, Tko.N_STRCAT, Tko.N_CALL, Tko.N_BINARY
-    case Tko.N_IDENT
+    case Tko.N_IDENT, Tko.N_MEMBER
         if IsConstNameRef_( c, opnd ) = false then return -1
     case else
         return -1
     end select
     if IsStringType( c, c.info->TypeOf_( opnd ) ) = false then
+        if IsWideString_( c, c.info->TypeOf_( opnd ) ) andalso IsConstNameRef_( c, opnd ) then      '' 'const W = wstr( "ab" )', '@W'
+            dim as int32 chars
+            return iif( ConstStringTextOf_( c, opnd, txt ), WideFoldedText_( c, opnd, txt, chars ), -1 )
+        end if
         if c.ast->Kind( opnd ) <> Tko.N_STRCAT then return -1
     end if
-    if ConstStringTextOf_( c, opnd, txt ) = false then return -1
+    if ChainTextOf_( c, opnd, txt, 0, Tko.SCOPE_GLOBAL ) = false then return -1
     return c.m->AddStringLiteral( txt, *c.names )
+end function
+
+'' ...as the address '@' of it is, '@__function__' too. '@wstr( <text> )' is WideOperand_'s, which knows the
+'' escapes; only '@wstr( 5 )' is taken here.
+function ConstTextAddr_( byref c as Ctx, byval opnd as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as Tko.Symbol ptr fs
+    if c.ast->Kind( opnd ) = Tko.N_IDENT then fs = c.syms->SymbolAt( c.info->RefOf( opnd ) )
+    dim as int32 g = -1
+    if IsWstrCall_( c, Unparen_( c, opnd ) ) then
+        dim as string t
+        if ConstStringTextOf_( c, c.ast->ChildAt( c.ast->ListOf( Unparen_( c, opnd ) )->first, 0 ), t ) then return false
+    end if
+    if (fs <> nullptr) andalso ((fs->flags and Tko.SYMF_FUNCNAME) <> 0) then
+        g = c.m->AddStringLiteral( Tko.Mangle.ProcNameOrMain( *c.syms, c.curProcSym, *c.names ), *c.names )
+    else
+        g = ConstTextGlobal_( c, opnd )
+    end if
+    if g < 0 then return false
+    outv.kind = cast( uint8, MV_GLOBAL )
+    outv.ty = cast( uint8, MT_PTR )
+    outv.id = g
+    return true
 end function
 
 '' A NARROW STRING CONSTANT AS A WIDE LITERAL -- its text folded and widened at compile

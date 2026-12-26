@@ -100,7 +100,7 @@ function LowerUStrInto_( byref c as Ctx, byval target as Tko.NodeId, byval t as 
     dim as Tko.TypeId fe = Tko.Check.FixedStringElem( vt, *c.types )
     if fe <> Tko.TYPE_NONE then vt = fe
     if c.types->Kind( vt ) <> Tko.TK_BUILTIN then return false
-    if (c.types->BuiltinOf( vt ) <> Tko.TY_USTRING) andalso (c.types->BuiltinOf( vt ) <> Tko.TY_FIXUSTR) then return false
+    if (c.types->BuiltinOf( vt ) <> Tko.TY_USTRING) andalso (c.types->BuiltinOf( vt ) <> Tko.TY_FIXUSTR) andalso (IsUStrChain_( c, value ) = false) then return false
     if StructorOf( c, c.types->Unqualify( t ), "let" ) <> Tko.SYMBOL_NONE then return false
     dim as MirValue dst
     if sretSlot >= 0 then

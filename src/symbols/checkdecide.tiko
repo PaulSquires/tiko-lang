@@ -39,7 +39,7 @@ private function IndexOperatorFor_ _
             dim as Tko.TypeId cpu = c.types->Unqualify( cpt )
             if c.types->Kind( cpu ) = Tko.TK_REFERENCE then cpu = c.types->Unqualify( c.types->Inner( cpu ) )
             dim as int32 cst = SetConvCost( at0, cpt, *c.types )
-            if (cst >= CONV_NONE) andalso IsUdtOperand_( c, at0 ) then cst = UserConvCost_( c, at0, cpt, 0, true )
+            if cst >= CONV_NONE then cst = UserConvCost_( c, at0, cpt, 0, true )
             if c.types->Kind( cpu ) <> Tko.TK_UDT then
                 allUdt = false
             elseif Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, cpu, "__ctor" ) <> Tko.SYMBOL_NONE then

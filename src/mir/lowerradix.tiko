@@ -274,6 +274,8 @@ function LowerRadixCall_ _
         v0 = Coerce( c, v0, MT_I64 )                      '' fb_F2L ...
         if v0.kind = cast( uint8, MV_NONE ) then return false
         v0 = Coerce( c, v0, MT_I32 )                      '' ... then (uint32)
+    elseif IsBooleanType( c, at ) andalso (c.types->IsConst( iif( c.types->Kind( at ) = Tko.TK_REFERENCE, c.types->Inner( at ), at ) ) = false) then
+        v0 = CoerceTy( c, v0, amt, at, c.types->Builtin( Tko.TY_BYTE ) )      '' true is -1: hex( b ) is FF, and 1 over a 'const boolean'
     else
         v0 = Coerce( c, v0, amt, true )
     end if

@@ -500,8 +500,8 @@ private sub CheckIifArms_ ( byref c as Ctx, byval id as NodeId )
     dim as TypeId ta = c.info->TypeOf_( cast( NodeId, c.ast->ChildSlot( lp->first + 1 ) ) )
     dim as TypeId tb = c.info->TypeOf_( cast( NodeId, c.ast->ChildSlot( lp->first + 2 ) ) )
     if (ta = TYPE_NONE) orelse (tb = TYPE_NONE) then return
-    dim as TypeId ua = c.types->Unqualify( ta )
-    dim as TypeId ub = c.types->Unqualify( tb )
+    dim as TypeId ua = Tko.Check.IifCharPtr( *c.types, c.types->Unqualify( ta ) )      '' '@z' meets a 'zstring ptr'
+    dim as TypeId ub = Tko.Check.IifCharPtr( *c.types, c.types->Unqualify( tb ) )
     if ua = ub then return
     '' A UDT THAT EXTENDS A STRING MEETS THAT STRING -- see IifStringUdtArm_.
     if IifArmsMeet_( c, id, ua, ub ) then return   '' latechecks.tiko

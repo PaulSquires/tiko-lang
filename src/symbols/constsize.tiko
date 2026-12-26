@@ -561,6 +561,12 @@ private function OperandType_( byref c as SizeCtx, byval e as Tko.NodeId, byval 
     return t
 end function
 
+function ConstBuiltinOf( byref c as SizeCtx, byval e as Tko.NodeId ) as Tko.BuiltinType
+    dim as Tko.TypeId t = SzValueType_( c, OperandType_( c, e, 0 ) )
+    if (t = Tko.TYPE_NONE) orelse (c.types->Kind( t ) <> Tko.TK_BUILTIN) then return Tko.TY_NONE
+    return c.types->BuiltinOf( t )
+end function
+
 private function StringElem_( byref c as SizeCtx, byval t as Tko.TypeId ) as Tko.BuiltinType
     dim as Tko.TypeId fe = FixedStringElem( t, *c.types )
     if fe <> Tko.TYPE_NONE then return c.types->BuiltinOf( fe )

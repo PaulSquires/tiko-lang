@@ -632,7 +632,7 @@ private function ExprIntrinsicType_ _
         return StrPtrTo_( c, spn, a0, Tko.TY_ZSTRING )
     case "varptr"
         if a0 = Tko.TYPE_NONE then return Tko.TYPE_NONE
-        return c.types->Pointer_( ConstField_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ), a0 ) )
+        return AddrOfType_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first ) ), a0 )
 
     '' SINGLE in, SINGLE out; everything else DOUBLE.
     '' NONE OF THE MATH FAMILY TAKES A POINTER. fbc rejects every one of them over an
@@ -1306,6 +1306,7 @@ private function IntrinsicTableType_ _
         '' read the UTF-16 temporary its arms build as narrow bytes.
         ta = IifUStrChainArm_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 1 ) ), ta )
         tb = IifUStrChainArm_( c, cast( Tko.NodeId, c.ast->ChildSlot( cp->first + 2 ) ), tb )
+        ta = IifCharPtr( *c.types, ta ) : tb = IifCharPtr( *c.types, tb )      '' charalias.tiko
         if ta = tb then return ta
         if ta = Tko.TYPE_NONE then return tb
         if tb = Tko.TYPE_NONE then return ta
@@ -1326,8 +1327,7 @@ private function IntrinsicTableType_ _
         '' CB_SETEXTENDEDUI, iif( flag = TRUE, CTRUE, FALSE ), 0 )' lowered as a void
         '' call, so the RETURN around it had no value and the function emitted a bare
         '' 'ret' -- which clang refuses against an i32 result.
-        '' NOT 'taB': TAB IS A KEYWORD and FreeBASIC is case-insensitive, so the
-        '' name lexed as one and every use of it was 'expected expression'.
+        '' NOT 'taB': TAB IS A KEYWORD.
         dim as boolean aIsBool = IsBooleanType_( c, ta )
         dim as boolean bIsBool = IsBooleanType_( c, tb )
         if aIsBool andalso (bIsBool = false) then

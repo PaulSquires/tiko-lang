@@ -360,4 +360,67 @@ function Atan2Single( byref syms as Tko.SymbolTable, byref types as Tko.TypeCont
     return (types.Kind( t ) = Tko.TK_BUILTIN) andalso (types.BuiltinOf( t ) = Tko.TY_SINGLE)
 end function
 
+'' AN ARM OF 'iif' THAT IS '@z', z a 'zstring * N': fbc's 'iif' answers a plain 'zstring ptr', so
+'' '*iif( l, @z, @z ) + 1' is z's first character and one, and '@z' meets any other 'zstring ptr' (1.10.1
+'' and 1.20, 2026-12-25). Every other type is itself.
+function IifCharPtr( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as Tko.TypeId
+    if t = Tko.TYPE_NONE then return t
+    if types.Kind( types.Unqualify( t ) ) <> Tko.TK_POINTER then return t
+    dim as Tko.TypeId p = types.Inner( types.Unqualify( t ) )
+    dim as Tko.TypeId fe = FixedStringElem( types.Unqualify( p ), types )
+    if fe = Tko.TYPE_NONE then return t
+    if (types.BuiltinOf( fe ) <> Tko.TY_ZSTRING) andalso (types.BuiltinOf( fe ) <> Tko.TY_WSTRING) then return t
+    if types.IsConst( p ) then fe = types.Qualify( fe, Tko.TF_CONST )
+    return types.Pointer_( fe )
+end function
+
+private function ConstNumber_( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref srcMgr as Tko.SourceManager, byval n as Tko.NodeId ) as boolean
+    if @srcMgr = nullptr then return false      '' an overload pick's context has none
+    dim as float64 f
+    if ConstOf( ast, n, srcMgr, names, types.target.pointerBits, @syms, info.ScopeOf( n ), 0, @types, @info ).known then return true
+    return ConstFloatTyped( ast, n, f, srcMgr, names, @syms, info.ScopeOf( n ), @types, @info )
+end function
+
+'' IS 'n' A TEXT KNOWN HERE, so that '@n' is the address of its characters, a 'zstring ptr'? A literal, a
+'' string constant, '__function__', 'str' and 'chr' of constants, and these joined: fbc folds each one to
+'' a literal. '@str( 5 )' was a 'string ptr', and '*@str( 5 )' crashed (1.10.1 and 1.20, 2026-12-25).
+function ConstTextAddr( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref srcMgr as Tko.SourceManager, byval n as Tko.NodeId, byval depth as int32 ) as boolean
+    if (n = Tko.NODE_NONE) orelse (depth > 4096) then return false
+    select case ast.Kind( n )
+    case Tko.N_STRING_LIT, Tko.N_STRCAT
+        return true
+    case Tko.N_PAREN
+        dim as Tko.ListPayload pp = *ast.ListOf( n )
+        if pp.count <> 1 then return false
+        return ConstTextAddr( ast, syms, types, names, info, srcMgr, cast( Tko.NodeId, ast.ChildSlot( pp.first ) ), depth + 1 )
+    case Tko.N_IDENT, Tko.N_MEMBER
+        dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
+        if s = nullptr then return false
+        return (s->kind = cast( uint8, Tko.SYM_CONSTANT )) orelse ((s->flags and Tko.SYMF_FUNCNAME) <> 0)
+    case Tko.N_BINARY
+        dim as Tko.BinaryPayload bp = *ast.BinaryOf( n )
+        dim as boolean amp = (bp.op = cast( uint16, Tko.TK_AMP ))
+        if (amp = false) andalso (bp.op <> cast( uint16, Tko.TK_PLUS )) then return false
+        for i as int32 = 0 to 1
+            dim as Tko.NodeId e = iif( i = 0, bp.lhs, bp.rhs )
+            if ConstTextAddr( ast, syms, types, names, info, srcMgr, e, depth + 1 ) then continue for
+            if (amp = false) orelse (ConstNumber_( ast, syms, types, names, info, srcMgr, e ) = false) then return false
+        next
+        return true
+    case Tko.N_CALL
+        dim as Tko.ListPayload lp = *ast.ListOf( n )
+        if (lp.count < 1) orelse (lp.target = Tko.NODE_NONE) then return false
+        if (ast.Kind( lp.target ) <> Tko.N_IDENT) orelse (info.RefOf( lp.target ) <> Tko.SYMBOL_NONE) orelse (info.RefOf( n ) <> Tko.SYMBOL_NONE) then return false
+        dim as string nm = Tko.Text.LowerAscii( names.Spelling( ast.IdentOf( lp.target )->name ) )
+        if (nm <> "chr") andalso ((nm <> "str") orelse (lp.count <> 1)) then return false
+        for i as int32 = 0 to lp.count - 1
+            dim as Tko.NodeId e = ast.ChildAt( lp.first, i )
+            if ConstNumber_( ast, syms, types, names, info, srcMgr, e ) then continue for
+            if (nm = "chr") orelse (ConstTextAddr( ast, syms, types, names, info, srcMgr, e, depth + 1 ) = false) then return false
+        next
+        return true
+    end select
+    return false
+end function
+
 end namespace

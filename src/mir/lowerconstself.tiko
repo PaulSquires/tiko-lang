@@ -21,6 +21,9 @@
 #import "std/containers"
 #include once "lowerctx.ti"
 #include once "lowerexpr.ti"
+#include once "lowercall.ti"
+#include once "lowerstore.ti"
+#include once "lowerstr.ti"
 #include once "symbols/memberconst.ti"
 #include once "diag/diagids.ti"
 
@@ -113,8 +116,28 @@ sub RefuseConstProp_( byref c as Ctx, byval sym as Tko.SymbolId, byval member as
     if isConst then ReportConstSelf_( c, c.ast->Loc( member ), c.names->Spelling( s->name ) )
 end sub
 
+'' 's = zr' AND 'l = zr', a 'function zr( ) byref as zstring' named with no brackets: the characters it
+'' answers. The name's address is the procedure's, whose code was read as the text (fbc 1.10.1 and 1.20,
+'' 2026-12-25). '@zr' asks LowerAddrOf_.
+private function BareCharCall_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
+    dim as Tko.NodeId u = Unparen_( c, id )
+    if (u = Tko.NODE_NONE) orelse (c.ast->Kind( u ) <> Tko.N_IDENT) then return false
+    dim as Tko.SymbolId sid = c.info->RefOf( u )
+    if (sid = c.curProcSym) orelse (NamesProc_( c, u ) = false) orelse (CharType_( c, u ) = Tko.TYPE_NONE) then return false
+    dim as Tko.NodeId pn = cast( Tko.NodeId, c.syms->SymbolAt( sid )->payload )
+    if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) orelse ((c.ast->Flags( pn ) and Tko.NF_BYREF) = 0) then return false
+    if c.ast->StmtOf( pn )->op <> cast( uint16, Tko.KW_FUNCTION ) then return false
+    for i as int32 = 0 to ParamCountOf( c, sid ) - 1
+        if ParamDefaultAt( c, sid, i ) = Tko.NODE_NONE then return false
+    next
+    outv = LowerCallParts( c, u, sid, 0, 0, MT_PTR, true )
+    return (outv.kind <> cast( uint8, MV_NONE ))
+end function
+
 function LowerAddr( byref c as Ctx, byval id as Tko.NodeId ) as MirValue
-    dim as MirValue v = LowerAddrOf_( c, id )
+    dim as MirValue v
+    if BareCharCall_( c, id, v ) then return v
+    v = LowerAddrOf_( c, id )
     NoteConstSelf_( c, id, v )
     return v
 end function

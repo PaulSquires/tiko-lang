@@ -10,6 +10,7 @@
 #import "std/containers"
 #include once "symbols/check.ti"
 #include once "symbols/constname.ti"
+#include once "symbols/constsize.ti"
 
 namespace Tko.Check
 
@@ -187,6 +188,20 @@ function FloatOperand _
     return v
 end function
 
+function SingleBeside _
+    ( byref ast as Tko.AstArena, byval lhs as Tko.NodeId, byval rhs as Tko.NodeId, byref src as Tko.SourceManager, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _
+      byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as boolean
+
+    if (syms = nullptr) orelse (types = nullptr) orelse (info = nullptr) then return false
+    dim as SizeCtx zc
+    zc.ast = @ast : zc.src = @src : zc.names = @names : zc.syms = syms : zc.types = types : zc.info = info : zc.scope_ = scope_
+    zc.intBits = types->target.pointerBits
+    dim as Tko.BuiltinType lb = ConstBuiltinOf( zc, lhs ), rb = ConstBuiltinOf( zc, rhs )
+    if (lb = Tko.TY_NONE) orelse (rb = Tko.TY_NONE) orelse (lb = Tko.TY_DOUBLE) orelse (rb = Tko.TY_DOUBLE) then return false
+    return (lb = Tko.TY_SINGLE) orelse (rb = Tko.TY_SINGLE)
+end function
+
 function FloatRelation _
     ( byref ast as Tko.AstArena, byval op as Tko.TokenKind, byval lhs as Tko.NodeId, byref l as ConstVal, _
       byval rhs as Tko.NodeId, byref r as ConstVal, byref src as Tko.SourceManager, byref names as Tko.Interner, _
@@ -209,6 +224,11 @@ function FloatRelation _
         b = ConstAsFloat_( r )
     elseif FloatOf_( ast, rhs, b, src, names, syms, scope_, types, info ) = false then
         return v
+    end if
+    '' AN INTEGER BESIDE A SINGLE is compared as one: 'const c = 16777217 = 16777216.0f' is true (fbc 1.10.1
+    '' and 1.20, 2026-12-25), as it is while running.
+    if SingleBeside( ast, lhs, rhs, src, names, syms, scope_, types, info ) then
+        a = cast( float32, a ) : b = cast( float32, b )
     end if
     dim as boolean yes
     select case op

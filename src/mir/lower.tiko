@@ -293,9 +293,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
                 dim as MirValue rval
                 '' A UDT INTO A SCALAR RESULT through its 'operator cast' -- see N_RETURN.
                 dim as boolean rCast = false
-                if c.types->Kind( CastSrcType_( c, resE ) ) = Tko.TK_UDT then   '' 'this' too: lowersub.tiko
-                    rCast = UserConvToScalar_( c, resE, c.resultType, rval )
-                end if
+                rCast = UserConvToScalar_( c, resE, c.resultType, rval )   '' 'this' too: lowersub.tiko
                 if (rCast = false) andalso (UdtCastValue_( c, resE, c.resultType, rval ) = false) then rval = LowerExpr( c, resE )   '' 'function = n', n casting to the UDT
                 if rval.kind = cast( uint8, MV_NONE ) then
                     SkipHere( c )
@@ -836,9 +834,7 @@ private sub LowerStmtInner( byref c as Ctx, byval id as Tko.NodeId )
             dim as boolean viaCast = false
             dim as MirType rmt0 = cast( MirType, c.resultTy )
             if (rmt0 <> MT_VOID) andalso (rmt0 <> MT_AGG) then
-                if c.types->Kind( CastSrcType_( c, retE ) ) = Tko.TK_UDT then   '' 'this' too: lowersub.tiko
-                    viaCast = UserConvToScalar_( c, retE, c.resultType, rv )
-                end if
+                viaCast = UserConvToScalar_( c, retE, c.resultType, rv )   '' 'this' too: lowersub.tiko
             end if
             if viaCast = false then rv = LowerExpr( c, retE )
             '' 'return expr' WHOSE VALUE WOULD NOT LOWER was silent: the terminator

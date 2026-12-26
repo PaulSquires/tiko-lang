@@ -80,26 +80,8 @@ private function AddrOfType_ _
     '' (fbc's 119 and 181, 1.10.1 and 1.20, 2026-12-24).
     inner = ConstField_( c, operand, inner )
     if c.types->Unqualify( inner ) = c.types->Builtin( Tko.TY_STRING ) then
-        dim as Tko.NodeId lo = operand
-        for guard as int32 = 0 to 15
-            if lo = Tko.NODE_NONE then exit for
-            if c.ast->Kind( lo ) <> Tko.N_PAREN then exit for
-            dim as Tko.ListPayload ptr pp = _
-                c.ast->ListOf( lo )
-            if pp->count <> 1 then exit for
-            lo = cast( Tko.NodeId, c.ast->ChildSlot( pp->first ) )
-        next
-        if lo <> Tko.NODE_NONE then
-            dim as boolean isLit = false
-            select case c.ast->Kind( lo )
-            case Tko.N_STRING_LIT, Tko.N_STRCAT
-                isLit = true
-            case Tko.N_IDENT, Tko.N_MEMBER
-                dim as Tko.Symbol ptr ks = c.syms->SymbolAt( c.info->RefOf( lo ) )
-                if ks <> nullptr then isLit = (ks->kind = cast( uint8, Tko.SYM_CONSTANT ))
-            end select
-            if isLit then return c.types->Pointer_( c.types->Builtin( Tko.TY_ZSTRING ) )
-        end if
+        '' ...and so is any text known here, '@str( 5 )', '@chr( 65 )', '@( "a" & 5 )': charalias.tiko.
+        if ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.src, operand, 0 ) then return c.types->Pointer_( c.types->Builtin( Tko.TY_ZSTRING ) )
     end if
 
     if c.ast->Kind( operand ) = Tko.N_IDENT then

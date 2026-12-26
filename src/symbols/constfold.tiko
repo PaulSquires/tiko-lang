@@ -1339,7 +1339,8 @@ function ConstOf128 _
             ast.BinaryOf( id )
         dim as ConstVal l = ConstOf128( ast, bp->lhs, src, names, intBits, syms, scope_, depth, types, info)
         dim as ConstVal r = ConstOf128( ast, bp->rhs, src, names, intBits, syms, scope_, depth, types, info)
-        if (l.known = false) orelse (r.known = false) then
+        dim as boolean asSingle = (bp->op >= cast( uint16, Tko.TK_EQ )) andalso (bp->op <= cast( uint16, Tko.TK_GE )) andalso SingleBeside( ast, bp->lhs, bp->rhs, src, names, syms, scope_, types, info )
+        if (l.known = false) orelse (r.known = false) orelse asSingle then
             select case cast( Tko.TokenKind, bp->op )
             case Tko.TK_BACKSLASH, Tko.KW_MOD, Tko.KW_SHL, Tko.KW_SHR, Tko.KW_AND, Tko.KW_OR, Tko.KW_XOR, Tko.KW_EQV, Tko.KW_IMP
                 if l.known = false then l = FloatOperand( ast, bp->lhs, src, names, syms, scope_, types, info )

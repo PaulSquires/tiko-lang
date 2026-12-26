@@ -171,6 +171,32 @@ function UStrStore_( byref c as Ctx, byval lt as TypeId, byval rt as TypeId ) as
     return iif( StringFirst_( c, dst ), 1, 2 )
 end function
 
+'' ...AND SO DOES A TEXT WITH A USTRING IN IT, 't = u & 5 & t.s', which Check types STRING (fbc 1.20, 2026-12-25).
+private function UStrChain_( byref c as Ctx, byval v as NodeId ) as boolean
+    v = Unparen3_( c, v )
+    if v = NODE_NONE then return false
+    dim as TypeId t = ValueType_( c, c.info->TypeOf_( v ) )
+    if t = TYPE_NONE then return false
+    if c.ast->Kind( v ) = N_BINARY then
+        dim as BinaryPayload bp = *c.ast->BinaryOf( v )
+        if (bp.op <> cast( uint16, TK_AMP )) andalso (bp.op <> cast( uint16, TK_PLUS )) then return false
+        if OpOf_( c, v ) <> SYMBOL_NONE then return false
+        return UStrChain_( c, bp.lhs ) orelse UStrChain_( c, bp.rhs )
+    end if
+    dim as TypeId fe = Tko.Check.FixedStringElem( t, *c.types )
+    if fe <> TYPE_NONE then t = fe
+    if c.types->Kind( t ) <> TK_BUILTIN then return false
+    return (c.types->BuiltinOf( t ) = TY_USTRING) orelse (c.types->BuiltinOf( t ) = TY_FIXUSTR)
+end function
+
+'' The type 't = v' is judged by: USTRING for such a text into a structure it may fill, else v's own.
+function UStrValueType_( byref c as Ctx, byval lt as TypeId, byval v as NodeId, byval vt as TypeId ) as TypeId
+    dim as TypeId dst = ValueType_( c, lt )
+    if (dst = TYPE_NONE) orelse (c.types->Kind( dst ) <> TK_UDT) then return vt
+    if UStrStore_( c, dst, c.types->Builtin( TY_USTRING ) ) <> 1 then return vt
+    return iif( UStrChain_( c, v ), c.types->Builtin( TY_USTRING ), vt )
+end function
+
 '' ...into a function's result, 'f = u' in f and 'fb( ) = u' over a byref one, which CheckUdtAssign_ leaves alone.
 sub CheckUStrStore_( byref c as Ctx, byval id as NodeId )
     dim as NodeId tg = Unparen3_( c, c.ast->StmtOf( id )->a ), v = c.ast->StmtOf( id )->b

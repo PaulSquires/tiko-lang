@@ -954,6 +954,10 @@ private function CaseCompare_ _
             if UserCastToNum_( c, val, udtV, subj.ty ) = false then return none_
         end if
     end if
+    dim as Tko.TypeId chT = CharType_( c, val )
+    if (chT <> Tko.TYPE_NONE) andalso (udtV.kind = cast( uint8, MV_NONE )) then
+        if CharResultNum_( c, val, chT, udtV ) then valT = chT          '' 'case zr( )', a 'byref as zstring' result
+    end if
     if IsBooleanType( c, subj.ty ) then
         '' 'case *z' OVER A BOOLEAN is the character's code beside -1 or 0: fbc takes it for "" alone.
         valT = CharCodeType_( c, valT )
