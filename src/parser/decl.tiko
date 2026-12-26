@@ -518,6 +518,7 @@ private function ParseVarDecl( byref p as Tko.ParserState ) as Tko.NodeId
     dim as Tko.StmtPayload sp
     sp.op = cast( uint16, Peek( p ) )
     dim as uint16 flags = 0
+    dim as boolean leadByref = false
 
     '' The leading keywords may stack: 'dim shared', 'static shared', 'redim preserve'.
     do
@@ -549,9 +550,8 @@ private function ParseVarDecl( byref p as Tko.ParserState ) as Tko.NodeId
             '' second occurrence, as a redeclaration of 'byref'.
             ''
             '' Measured: fbc accepts it with and without SHARED, and refuses one with no
-            '' initializer (error 320, 'Reference not initialized') -- a semantic rule
-            '' tiko-lang does not implement yet.
-            flags or= Tko.NF_BYREF
+            '' initializer (error 320, 'Reference not initialized').
+            leadByref = true
             Advance( p )
         case else
             exit do
@@ -566,28 +566,25 @@ private function ParseVarDecl( byref p as Tko.ParserState ) as Tko.NodeId
     '' the '(' was read where a name belongs and the whole statement died as
     '' 'expected an identifier'.
     if (sp.op = cast( uint16, Tko.KW_VAR )) andalso (Peek( p ) = Tko.TK_LPAREN) then
-        if sharedType = Tko.NODE_NONE then return VarDestructure( p, t, sp, flags )
+        if sharedType = Tko.NODE_NONE then return VarDestructure( p, t, sp, iif( leadByref, flags or Tko.NF_BYREF, flags ) )
     end if
 
     dim as Tko.NodeIdVec items
+    dim as int32 nByref = 0
     do
         dim as int32 before = p.pos
-        '' 'byref' AGAIN, ON A LATER ITEM: 'dim byref r1 as integer = i, byref r2 as
-        '' integer = i' is two aliases, and fbc reads the second 'byref' as a modifier
-        '' exactly like the first. Only the LEADING one was consumed, by the modifier
-        '' loop above, so what followed the comma began at the word 'byref' -- which
-        '' DeclName happily takes as a NAME, keywords being legal identifiers in
-        '' declaration position. The result was a variable called 'byref' aliasing
-        '' nothing and NO r2 at all, with no diagnostic: every later use of r2 was an
-        '' unbound name. Recorded on the ITEM, because 'byref' now varies between
-        '' items of one declaration.
-        dim as boolean itemByref = false
+        '' 'byref' IS EACH NAME'S OWN: 'dim byref r as long = i, n as long' makes no reference of n, and a later
+        '' name may write its own, 'dim i as long, byref r as long = i'. 'dim byref as long r = i, q = j' is both,
+        '' and with the type first no name writes one (1.10.1 and 1.20, 2026-12-26). It is kept on the ITEM, and
+        '' on the statement only where every item has it.
+        dim as boolean itemByref = leadByref andalso ((items.Count = 0) orelse (sharedType <> Tko.NODE_NONE))
         if Peek( p ) = Tko.KW_BYREF then
+            if (sharedType <> Tko.NODE_NONE) andalso (p.silent = false) then p.diags->Report( Tko.TKO0406, Tko.PointRange( Cur( p ).loc ) )
             Advance( p )
             itemByref = true
         end if
         dim as Tko.NodeId item = VarItem( p, sp.op = cast( uint16, Tko.KW_REDIM ) )
-        if itemByref then p.ast->OrFlags( item, Tko.NF_BYREF )
+        if itemByref then p.ast->OrFlags( item, Tko.NF_BYREF ) : nByref += 1
         items.Push( cast( uint32, item ) )
         '' The item may be an ERROR node, which has no StmtPayload -- indexing its
         '' 'data' as one is a segfault. Error nodes must be checked for, never
@@ -621,6 +618,7 @@ private function ParseVarDecl( byref p as Tko.ParserState ) as Tko.NodeId
     next
 
     dim as Tko.NodeId n = MakeStmt( p, Tko.N_VAR, t.loc, sp )
+    if nByref = items.Count then flags or= Tko.NF_BYREF
     p.ast->OrFlags( n, (flags or Tko.NF_DECL_WRITTEN) )
     return n
 end function

@@ -5,7 +5,7 @@
 '' declaring no cast, 'if v then' is 99. A double, a pointer and a UDT casting to a number or a
 '' pointer are fine. tiko let clang refuse the string ones (TKO0113) and dropped 's andalso 1'.
 
-private function CondBadType_ ( byref c as Ctx, byval e as NodeId ) as TypeId
+private function CondBadType_ ( byref c as Ctx, byval e as NodeId, byval whole as boolean ) as TypeId
     if e = NODE_NONE then return TYPE_NONE
     dim as TypeId t = c.info->TypeOf_( e )
     if t = TYPE_NONE then return TYPE_NONE
@@ -16,6 +16,7 @@ private function CondBadType_ ( byref c as Ctx, byval e as NodeId ) as TypeId
     if c.types->Kind( b ) = TK_BUILTIN then
         '' A CHARACTER READ THROUGH A POINTER IS A NUMBER: 'while *p' over a 'zstring ptr' walks a
         '' string to its NUL -- fbc's own compound/select_const.bas does it.
+        if whole andalso CastAwayChar_( c, e, true ) then return u      '' charudt.tiko
         if CharAccess_( c, e, b ) orelse (Tko.Check.AliasAsChar( *c.ast, *c.syms, *c.types, *c.names, *c.info, e ) <> TYPE_NONE) then return TYPE_NONE
         select case c.types->BuiltinOf( b )
         case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR
@@ -34,7 +35,7 @@ private function CondBadType_ ( byref c as Ctx, byval e as NodeId ) as TypeId
     return u
 end function
 
-private sub CheckCond_ ( byref c as Ctx, byval e as NodeId )
+private sub CheckCond_ ( byref c as Ctx, byval e as NodeId, byval whole as boolean = true )
     '' TWO POINTER CASTS AND NOTHING MORE PRECISE tie against 'any ptr': fbc's 98, measured over
     '' [as zstring ptr, as wstring ptr] -- an exact 'any ptr' cast would have won (PtrCastFit = 2).
     dim as TypeId cu = ValueType_( c, c.info->TypeOf_( e ) )
@@ -50,7 +51,7 @@ private sub CheckCond_ ( byref c as Ctx, byval e as NodeId )
             end if
         end if
     end if
-    dim as TypeId bt = CondBadType_( c, e )
+    dim as TypeId bt = CondBadType_( c, e, whole )
     if bt = TYPE_NONE then return
     c.diags->Report( TKO0966, PointRange( c.ast->Loc( e ) ), c.types->Name( bt ) )
 end sub
@@ -67,8 +68,8 @@ private sub CheckConditions_ ( byref c as Ctx, byval id as NodeId, byval k as No
         dim as BinaryPayload ptr bp = c.ast->BinaryOf( id )
         select case cast( TokenKind, bp->op )
         case KW_ANDALSO, KW_ORELSE
-            CheckCond_( c, bp->lhs )
-            CheckCond_( c, bp->rhs )
+            CheckCond_( c, bp->lhs, false )
+            CheckCond_( c, bp->rhs, false )
         end select
     case N_CALL
         dim as ListPayload ptr lp = c.ast->ListOf( id )

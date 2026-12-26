@@ -513,12 +513,11 @@ sub WalkNode _
                     dim as boolean mergeable = _
                         (ps->kind = cast( uint8, Tko.SYM_VARIABLE )) andalso _
                         (isExtern orelse prevExtern)
-                    '' BYREF is on the DECLARATION, not the item: 'extern byref ri as
-                    '' integer' against 'dim shared ri as integer' is fbc error 20, and
-                    '' the two items look identical. The flag is carried on the symbol,
+                    '' 'extern byref ri as integer' against 'dim shared ri as
+                    '' integer' is fbc error 20. The flag is carried on the symbol,
                     '' which is the only place both declarations can be compared from.
                     dim as boolean prevByref = ((ps->flags and Tko.SYMF_BYREF) <> 0)
-                    dim as boolean thisByref = ((n->flags and Tko.NF_BYREF) <> 0)
+                    dim as boolean thisByref = (((n->flags or w.ast->Flags( item )) and Tko.NF_BYREF) <> 0)
                     if prevByref <> thisByref then mergeable = false
                     if mergeable then
                         if SameDeclShape_( w, cast( Tko.NodeId, ps->payload ), item ) then

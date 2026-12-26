@@ -1087,6 +1087,7 @@ sub CheckForScalarCounter_ ( byref c as Ctx, byval id as NodeId )
         end if
         select case cast( SymbolKind, s->kind )
         case SYM_VARIABLE
+            bad = ((s->flags and SYMF_BYREF) <> 0)     '' 'dim byref r as long = i': 52 as well
         case SYM_PARAMETER
             bad = ((s->flags and SYMF_BYREF) <> 0) orelse (c.types->Kind( s->type_ ) = TK_REFERENCE)
         case SYM_CONSTANT

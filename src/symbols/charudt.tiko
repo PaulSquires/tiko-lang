@@ -54,8 +54,8 @@ private function BuiltinCall_( byref c as Ctx, byval n as NodeId, byval count as
 end function
 
 '' '*cast( zstring ptr, @z )', 'cptr( zstring ptr, @z )[ 0 ]', '*strptr( z )': fbc drops the cast, and what
-'' is left is the variable and no character of it (charalias.tiko). Not to a 'const zstring ptr'.
-function CastAwayChar_( byref c as Ctx, byval n as NodeId ) as boolean
+'' is left is the variable and no character of it (charalias.tiko). 'peek( zstring, @z )' too.
+function CastAwayChar_( byref c as Ctx, byval n as NodeId, byval cond as boolean = false ) as boolean
     n = Unparen3_( c, n )
     if n = NODE_NONE then return false
     dim as NodeKind k = c.ast->Kind( n )
@@ -64,8 +64,12 @@ function CastAwayChar_( byref c as Ctx, byval n as NodeId ) as boolean
     if pt = TYPE_NONE then return false
     pt = c.types->Unqualify( pt )
     if c.types->Kind( pt ) <> TK_POINTER then return false
-    if c.types->IsConst( c.types->Inner( pt ) ) then return false
-    return Tko.Check.FoldedText( *c.ast, *c.syms, *c.types, *c.names, *c.info, n )
+    '' A text only: 'if *cptr( boolean ptr, @v )' and '-*cast( long ptr, @l )' are numbers.
+    dim as TypeId vt = c.types->Unqualify( c.types->Inner( pt ) ), el = Tko.Check.FixedStringElem( vt, *c.types )
+    if el <> TYPE_NONE then vt = el
+    if c.types->Kind( vt ) <> TK_BUILTIN then return false
+    if (c.types->BuiltinOf( vt ) <> TY_ZSTRING) andalso (c.types->BuiltinOf( vt ) <> TY_WSTRING) then return false
+    return Tko.Check.FoldedText( *c.ast, *c.syms, *c.types, *c.names, *c.info, n, cond )
 end function
 
 private function WideText_( byref c as Ctx, byval t as TypeId ) as boolean
@@ -75,11 +79,43 @@ private function WideText_( byref c as Ctx, byval t as TypeId ) as boolean
     return (c.types->BuiltinOf( t ) = TY_WSTRING)
 end function
 
+'' Is the text 'n' wide? 'ws & "a"', '1 & ws', 'ucase( ws & "a" )' are, one with a USTRING in it is not: 2.
+private function WideExpr_( byref c as Ctx, byval n as NodeId, byval depth as int32 = 0 ) as int32
+    n = Unparen3_( c, n )
+    if (n = NODE_NONE) orelse (depth > 4096) then return 0
+    select case c.ast->Kind( n )
+    case N_BINARY
+        dim as BinaryPayload ptr bp = c.ast->BinaryOf( n )
+        if c.info->RefOf( n ) <> SYMBOL_NONE then return 0
+        if (bp->op <> cast( uint16, TK_AMP )) andalso (bp->op <> cast( uint16, TK_PLUS )) then return 0
+        return WideExpr_( c, bp->lhs, depth + 1 ) or WideExpr_( c, bp->rhs, depth + 1 )
+    case N_CALL
+        select case BuiltinCall_( c, n, -1 )
+        case "ucase", "lcase", "trim", "ltrim", "rtrim", "left", "right", "mid"
+            if c.ast->ListOf( n )->count > 0 then return WideExpr_( c, c.ast->ChildAt( c.ast->ListOf( n )->first, 0 ), depth + 1 )
+        end select
+    end select
+    dim as TypeId t = ValueType_( c, c.info->TypeOf_( n ) )
+    if t = TYPE_NONE then return 0
+    if WideText_( c, t ) then return 1
+    dim as TypeId el = Tko.Check.FixedStringElem( t, *c.types )
+    if el <> TYPE_NONE then t = el
+    if c.types->Kind( t ) <> TK_BUILTIN then return 0
+    return iif( (c.types->BuiltinOf( t ) = TY_USTRING) orelse (c.types->BuiltinOf( t ) = TY_FIXUSTR), 2, 0 )
+end function
+
+'' 'ws & v', 'ws & "a" & v', 'ws &= v': v casts to a text (1.10.1 and 1.20, 2026-12-26).
+function WideAmpBad_( byref c as Ctx, byval l as NodeId, byval rt as TypeId ) as boolean
+    if (CuPlain_( c, rt ) = false) orelse ExtendsText_( c, rt ) then return false
+    if WideExpr_( c, l ) <> 1 then return false
+    return Tko.Check.UdtHasTextCast( *c.ast, *c.syms, *c.types, *c.names, rt )
+end function
+
 '' '*cast( zstring ptr, @z ) + 1': a text beside a number. 's & v', v a record with no cast at all; and
 '' 'w & v', w a wide text and v casting to a string -- 'v & w' is right (1.10.1 and 1.20, 2026-12-25).
 function CharTextOperandBad_( byref c as Ctx, byval bp as BinaryPayload ptr, byval lt as TypeId, byval rt as TypeId ) as boolean
     if cast( TokenKind, bp->op ) = TK_AMP then
-        if WideText_( c, lt ) andalso CuPlain_( c, rt ) andalso (ExtendsText_( c, rt ) = false) then return Tko.Check.UdtHasTextCast( *c.ast, *c.syms, *c.types, *c.names, rt )
+        if WideAmpBad_( c, bp->lhs, rt ) then return true
         if (OperandClass_( c, lt ) = 2) andalso CuPlain_( c, rt ) then return (ExtendsText_( c, rt ) = false) andalso (StructorOf_( c, rt, "cast" ) = nullptr)
         if (OperandClass_( c, rt ) = 2) andalso CuPlain_( c, lt ) then return (ExtendsText_( c, lt ) = false) andalso (StructorOf_( c, lt, "cast" ) = nullptr)
         return false

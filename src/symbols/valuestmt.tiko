@@ -54,6 +54,8 @@ private sub CheckValueWithArgs_ ( byref c as Ctx, byval id as NodeId, byval a as
     select case c.ast->Kind( a )
     case N_STRING_LIT
         c.diags->Report( TKO0652, PointRange( c.ast->Loc( a ) ) )
+    case N_DEREF, N_INDEX           '' '*p + 1', 'p[ 0 ] + 1': the '+ 1' is read as an argument
+        if c.info->TypeOf_( a ) <> TYPE_NONE then c.diags->Report( TKO0874, PointRange( c.ast->Loc( id ) ) )
     case N_INT_LIT, N_FLOAT_LIT     '' mid-line: one opening a line is a line number, TKO0944
         c.diags->Report( TKO0874, PointRange( c.ast->Loc( id ) ) )
     case N_IDENT, N_MEMBER

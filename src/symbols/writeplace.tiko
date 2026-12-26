@@ -100,6 +100,12 @@ private function TextKind_( byref c as Ctx, byval n as NodeId ) as BuiltinType
     return TextOf_( c, c.info->TypeOf_( n ) )
 end function
 
+'' A text itself: 's + "a"', and no pointer to one, 'zp + 1'.
+private function TextValue_( byref c as Ctx, byval n as NodeId ) as boolean
+    dim as TypeId t = ValueType_( c, c.info->TypeOf_( n ) )
+    return (t <> TYPE_NONE) andalso (c.types->Kind( t ) <> TK_POINTER) andalso (OperandClass_( c, t ) = 2)
+end function
+
 '' The name of a built-in function 'n' calls, in lower case, or "".
 private function BuiltinName_( byref c as Ctx, byval n as NodeId ) as string
     if c.ast->Kind( n ) <> N_CALL then return ""
@@ -228,6 +234,20 @@ sub BindWritePlaces_( byref c as Ctx )
                 if (c.ast->Kind( tg ) = N_IDENT) orelse (c.ast->Kind( tg ) = N_MEMBER) then
                     if (cast( TokenKind, c.ast->StmtOf( id )->op ) = TK_EQ) orelse (ByrefFuncName_( c, tg ) = false) then continue for
                 end if
+                '' '*@t.p = v' over a byref getter with no parentheses: fbc reads '@t.p =' as the setter's, and
+                '' refuses it, 14 or 197. '*@t.p += v' and '*( @t.p ) = v' write (1.10.1 and 1.20, 2026-12-26).
+                if (c.ast->Kind( tg ) = N_DEREF) andalso (cast( TokenKind, c.ast->StmtOf( id )->op ) = TK_EQ) then
+                    dim as NodeId pd = tg
+                    dim as boolean addr = false               '' '*t.q = v', q a pointer, writes
+                    while (pd <> NODE_NONE) andalso ((c.ast->Kind( pd ) = N_DEREF) orelse (c.ast->Kind( pd ) = N_ADDROF))
+                        addr = (c.ast->Kind( pd ) = N_ADDROF)
+                        pd = c.ast->UnaryOf( pd )->operand
+                    wend
+                    if addr andalso (pd <> NODE_NONE) andalso (c.ast->Kind( pd ) <> N_PAREN) andalso ByrefProp_( c, pd ) then
+                        c.diags->Report( TKO0680, PointRange( c.ast->Loc( tg ) ), c.names->Spelling( c.syms->SymbolAt( PropOperand_( c, pd, ms ) )->name ), "a value" )
+                        continue for
+                    end if
+                end if
                 dim as NodeId p = PlaceOf_( c, tg )
                 '' '( t.p ) = v' over a byref getter writes what it answers, and 't.p = v' calls the setter:
                 '' the parentheses stay (1.10.1 and 1.20, 2026-12-25).
@@ -248,10 +268,10 @@ sub BindWritePlaces_( byref c as Ctx )
         case N_BINARY : if c.info->DecisionOf( id ) <> SYMBOL_NONE then BindLeftCast_( c, id )      '' 'v + t': opresult.tiko
         case N_VAR
             '' 'dim byref r as long = fb' names what the call answers.
-            if (c.ast->Flags( id ) and NF_BYREF) = 0 then continue for
             for k as int32 = 0 to c.ast->StmtOf( id )->count - 1
                 dim as NodeId vi = c.ast->ChildAt( c.ast->StmtOf( id )->first, k )
                 if (vi = NODE_NONE) orelse (c.ast->Kind( vi ) <> N_VAR_ITEM) then continue for
+                if ((c.ast->Flags( id ) or c.ast->Flags( vi )) and NF_BYREF) = 0 then continue for
                 dim as NodeId iv = c.ast->StmtOf( vi )->b
                 if ByrefFuncName_( c, iv ) = false then continue for
                 dim as NodeId ic = BareCall_( c, iv )
@@ -411,6 +431,11 @@ end function
 sub CheckIndexedValue_ ( byref c as Ctx, byval id as NodeId )
     if c.info->RefOf( id ) <> SYMBOL_NONE then return             '' an 'operator []'
     dim as string nm = ByvalText_( c, c.ast->ListOf( id )->target )
+    '' '( s + "a" )[ 0 ]', a joined text: 17, and tiko stopped on TKO0994.
+    dim as NodeId b = Unparen3_( c, c.ast->ListOf( id )->target )
+    if (len( nm ) = 0) andalso (b <> NODE_NONE) andalso (c.ast->Kind( b ) = N_BINARY) then
+        if (c.info->RefOf( b ) = SYMBOL_NONE) andalso TextValue_( c, b ) then nm = lcase( TokenKindText( cast( TokenKind, c.ast->BinaryOf( b )->op ) ) )
+    end if
     if len( nm ) > 0 then c.diags->Report( TKO1429, PointRange( c.ast->Loc( id ) ), nm )
 end sub
 

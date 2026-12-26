@@ -1067,6 +1067,8 @@ sub CheckByrefBinding_( byref c as Ctx )
             continue for
         end if
         dim as NodeId init = ip->b
+        '' 'dim byref r( 2 ) as long = c': fbc has no array of references, its 322.
+        if (c.ast->Flags( item ) and NF_ARRAY) <> 0 then c.diags->Report( TKO0729, PointRange( c.ast->Loc( item ) ), c.names->Spelling( s->name ) ) : continue for
         dim as boolean noAddress = false
         select case c.ast->Kind( init )
         '' A STRING LITERAL IS NOT IN THIS SET. It lives in the data segment and has an
