@@ -212,6 +212,9 @@ private function InitArgFit_ _
         if pv = t then return 1
         '' ANOTHER UDT takes the value through a constructor of its own, and only through one: 'dim as T t
         '' = 4' over 'byval x as U' is 24 where U has none, or none that takes a number. One step only.
+        '' A 'byref as const U' or 'byval as const U' is never built, by 'dim as T t = 4' or by 'T( 4 )' over
+        '' a set; a lone constructor's own call builds it (1.10.1 and 1.20, 2026-12-25).
+        if c.types->IsConst( iif( isRef, c.types->Inner( pt ), pt ) ) then return iif( StructorJudged_( c, t, arg ), 1, -1 )
         dim as TypeId pj = pv
         if StructorJudged_( c, pj, arg ) = false then return -1
         if nested then return 1
@@ -347,7 +350,11 @@ end function
 '' ...AND v A UDT, in '( u )' or '{ u }', is what '= u' is: u casting to exactly the parameter's type, or
 '' to nothing the constructors take, is 24 there too (1.10.1 and 1.20, 2026-12-24). tiko stored u's bytes.
 private sub JudgeUdtElem_ ( byref c as Ctx, byval t as TypeId, byval v as NodeId, byval at_ as NodeId )
-    if (JudgedUdtName_( c, t, true ) = 0) orelse (StructorOf_( c, ValueType_( c, t ), "__ctor" ) = nullptr) then exit sub
+    '' 'dim as any ptr p = ( u )', 'dim as string * 4 f = ( u )' as well.
+    dim as TypeId lt = ValueType_( c, t )
+    if lt = TYPE_NONE then exit sub
+    dim as boolean one = (c.types->Kind( lt ) <> TK_UDT) andalso ((c.types->Kind( lt ) <> TK_ARRAY) orelse (Tko.Check.FixedStringElem( lt, *c.types ) <> TYPE_NONE))
+    if (one = false) andalso ((JudgedUdtName_( c, t, true ) = 0) orelse (StructorOf_( c, lt, "__ctor" ) = nullptr)) then exit sub
     if IsThisBase_( c, v ) then exit sub
     dim as TypeId vt = ValueType_( c, c.info->TypeOf_( v ) )
     if (vt = TYPE_NONE) orelse (c.types->Kind( vt ) <> TK_UDT) orelse (JudgedUdtName_( c, vt, true ) = 0) then exit sub

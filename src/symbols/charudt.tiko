@@ -53,67 +53,33 @@ private function BuiltinCall_( byref c as Ctx, byval n as NodeId, byval count as
     return iif( (nm = "cast") orelse (c.info->RefOf( lp->target ) = SYMBOL_NONE), nm, "" )
 end function
 
-'' A variable or a field, and no name bound byref to one.
-private function PlainPlace_( byref c as Ctx, byval n as NodeId ) as boolean
-    n = Unparen3_( c, n )
-    if n = NODE_NONE then return false
-    if c.ast->Kind( n ) = N_MEMBER then
-        dim as Symbol ptr f = c.syms->SymbolAt( c.info->RefOf( n ) )
-        return (f <> nullptr) andalso (f->kind = cast( uint8, SYM_FIELD )) andalso ((f->flags and SYMF_BYREF) = 0)
-    end if
-    if c.ast->Kind( n ) <> N_IDENT then return false
-    dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( n ) )
-    if s = nullptr then return false
-    if (s->kind <> cast( uint8, SYM_VARIABLE )) andalso (s->kind <> cast( uint8, SYM_PARAMETER )) then return false
-    if (s->flags and SYMF_BYREF) <> 0 then return false
-    return (s->type_ <> TYPE_NONE) andalso (c.types->Kind( c.types->Unqualify( s->type_ ) ) <> TK_REFERENCE)
-end function
-
 '' '*cast( zstring ptr, @z )', 'cptr( zstring ptr, @z )[ 0 ]', '*strptr( z )': fbc drops the cast, and what
-'' is left is the variable and no character of it. Not to a 'const zstring ptr'.
+'' is left is the variable and no character of it (charalias.tiko). Not to a 'const zstring ptr'.
 function CastAwayChar_( byref c as Ctx, byval n as NodeId ) as boolean
     n = Unparen3_( c, n )
     if n = NODE_NONE then return false
-    dim as NodeId p = NODE_NONE
-    if c.ast->Kind( n ) = N_DEREF then
-        p = c.ast->UnaryOf( n )->operand
-    elseif c.ast->Kind( n ) = N_INDEX then
-        dim as ListPayload ptr xp = c.ast->ListOf( n )
-        if xp->count <> 1 then return false
-        dim as NodeId ix = Unparen3_( c, c.ast->ChildAt( xp->first, 0 ) )
-        if (ix = NODE_NONE) orelse (c.ast->Kind( ix ) <> N_INT_LIT) then return false
-        if c.ast->LiteralOf( ix )->intValue <> 0 then return false
-        p = xp->target
-    end if
-    p = Unparen3_( c, p )
-    if p = NODE_NONE then return false
-    dim as TypeId pt = c.types->Unqualify( c.info->TypeOf_( p ) )
-    if (pt = TYPE_NONE) orelse (c.types->Kind( pt ) <> TK_POINTER) then return false
+    dim as NodeKind k = c.ast->Kind( n )
+    if (k <> N_DEREF) andalso (k <> N_INDEX) then return false
+    dim as TypeId pt = c.info->TypeOf_( iif( k = N_DEREF, c.ast->UnaryOf( n )->operand, c.ast->ListOf( n )->target ) )
+    if pt = TYPE_NONE then return false
+    pt = c.types->Unqualify( pt )
+    if c.types->Kind( pt ) <> TK_POINTER then return false
     if c.types->IsConst( c.types->Inner( pt ) ) then return false
-    dim as boolean through = false
-    for guard as int32 = 0 to 15
-        p = Unparen3_( c, p )
-        if p = NODE_NONE then return false
-        if c.ast->Kind( p ) = N_ADDROF then return through andalso PlainPlace_( c, c.ast->UnaryOf( p )->operand )
-        select case BuiltinCall_( c, p, 2 )
-        case "cast", "cptr"
-            p = cast( NodeId, c.ast->ChildSlot( c.ast->ListOf( p )->first + 1 ) )
-            through = true
-            continue for
-        end select
-        dim as string nm = BuiltinCall_( c, p, 1 )
-        if (nm <> "strptr") andalso (nm <> "sadd") andalso (nm <> "varptr") then return false
-        dim as NodeId a = cast( NodeId, c.ast->ChildSlot( c.ast->ListOf( p )->first ) )
-        if PlainPlace_( c, a ) = false then return false
-        if nm = "varptr" then return through
-        return (Tko.Check.FixedStringElem( c.types->Unqualify( c.info->TypeOf_( a ) ), *c.types ) <> TYPE_NONE)
-    next
-    return false
+    return Tko.Check.FoldedText( *c.ast, *c.syms, *c.types, *c.names, *c.info, n )
 end function
 
-'' '*cast( zstring ptr, @z ) + 1': a text beside a number. 's & v', v a record with no cast at all.
+private function WideText_( byref c as Ctx, byval t as TypeId ) as boolean
+    dim as TypeId el = Tko.Check.FixedStringElem( t, *c.types )
+    if el <> TYPE_NONE then t = el
+    if c.types->Kind( t ) <> TK_BUILTIN then return false
+    return (c.types->BuiltinOf( t ) = TY_WSTRING)
+end function
+
+'' '*cast( zstring ptr, @z ) + 1': a text beside a number. 's & v', v a record with no cast at all; and
+'' 'w & v', w a wide text and v casting to a string -- 'v & w' is right (1.10.1 and 1.20, 2026-12-25).
 function CharTextOperandBad_( byref c as Ctx, byval bp as BinaryPayload ptr, byval lt as TypeId, byval rt as TypeId ) as boolean
     if cast( TokenKind, bp->op ) = TK_AMP then
+        if WideText_( c, lt ) andalso CuPlain_( c, rt ) andalso (ExtendsText_( c, rt ) = false) then return Tko.Check.UdtHasTextCast( *c.ast, *c.syms, *c.types, *c.names, rt )
         if (OperandClass_( c, lt ) = 2) andalso CuPlain_( c, rt ) then return (ExtendsText_( c, rt ) = false) andalso (StructorOf_( c, rt, "cast" ) = nullptr)
         if (OperandClass_( c, rt ) = 2) andalso CuPlain_( c, lt ) then return (ExtendsText_( c, lt ) = false) andalso (StructorOf_( c, lt, "cast" ) = nullptr)
         return false
@@ -159,13 +125,6 @@ private function BitsOf_( byref c as Ctx, byval t as TypeId ) as string
     case TY_SINGLE, TY_DOUBLE : return "f" & c.types->Layout( t ).size
     end select
     return str( c.types->Layout( t ).size )
-end function
-
-private function WideText_( byref c as Ctx, byval t as TypeId ) as boolean
-    dim as TypeId el = Tko.Check.FixedStringElem( t, *c.types )
-    if el <> TYPE_NONE then t = el
-    if c.types->Kind( t ) <> TK_BUILTIN then return false
-    return (c.types->BuiltinOf( t ) = TY_WSTRING)
 end function
 
 private function IsNamedConst_( byref c as Ctx, byval n as NodeId ) as boolean
@@ -257,6 +216,40 @@ sub CheckAddrOperand_( byref c as Ctx, byval id as NodeId, byval k as NodeKind )
     end if
     if IsAddrValue_( c, o ) = false then return
     if Reported_( c, c.ast->Loc( id ), TKO0951 ) = false then c.diags->Report( TKO0951, PointRange( c.ast->Loc( id ) ) )
+end sub
+
+'' '@strptr( s )', '@sadd( s )', 'varptr( strptr( s ) )': fbc's 181 or 24 in most places, and tiko's TKO0951
+'' in all but two: 'sizeof( @strptr( s ) )' and 'typeof( @strptr( s ) )' only measure it. After the walk, over every node.
+sub CheckStrptrAddrs_( byref c as Ctx )
+    dim as containers.Array( of uint32 ) hits
+    for i as int32 = 1 to c.ast->Count( )
+        dim as NodeId id = cast( NodeId, i ), o = NODE_NONE
+        select case c.ast->Kind( id )
+        case N_ADDROF : o = c.ast->UnaryOf( id )->operand
+        case N_CALL : if BuiltinCall_( c, id, 1 ) = "varptr" then o = c.ast->ChildAt( c.ast->ListOf( id )->first, 0 )
+        end select
+        o = Unparen3_( c, o )
+        if o = NODE_NONE then continue for
+        dim as string nm = BuiltinCall_( c, o, 1 )
+        if (nm = "strptr") orelse (nm = "sadd") then hits.Push( cast( uint32, id ) )
+    next
+    if hits.Count = 0 then return
+    dim as containers.Set( of uint32 ) measured
+    for i as int32 = 1 to c.ast->Count( )
+        dim as NodeId id = cast( NodeId, i )
+        if (c.ast->Kind( id ) = N_TYPEREF) andalso (c.ast->StmtOf( id )->op = cast( uint16, KW_TYPEOF )) andalso ((c.ast->Flags( id ) and NF_PTR) = 0) then
+            measured.Add( cast( uint32, Unparen3_( c, c.ast->StmtOf( id )->b ) ) )
+            continue for
+        end if
+        dim as string nm = BuiltinCall_( c, id, 1 )
+        if (nm <> "sizeof") andalso (nm <> "len") then continue for
+        measured.Add( cast( uint32, Unparen3_( c, c.ast->ChildAt( c.ast->ListOf( id )->first, 0 ) ) ) )
+    next
+    for i as int32 = 0 to hits.Count - 1
+        if measured.Contains( hits[i] ) then continue for
+        dim as SourceLoc at_ = c.ast->Loc( cast( NodeId, hits[i] ) )
+        if Reported_( c, at_, TKO0951 ) = false then c.diags->Report( TKO0951, PointRange( at_ ) )
+    next
 end sub
 
 '' ...and wherever one stands in the operand of a 'typeof( )', which nothing else walks.

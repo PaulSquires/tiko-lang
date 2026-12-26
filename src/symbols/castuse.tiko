@@ -97,7 +97,7 @@ function IifEnumCond_ ( byref c as Ctx, byval e as NodeId ) as boolean
 end function
 
 private function CuIsText_ ( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as boolean
-    if c.types->Kind( t ) = TK_ARRAY then return (Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE)
+    if c.types->Kind( t ) = TK_ARRAY then return (Tko.Check.FixedStringElem( t, *c.types ) <> TYPE_NONE) andalso (Tko.Check.AliasAsChar( *c.ast, *c.syms, *c.types, *c.names, *c.info, n ) = TYPE_NONE)
     if c.types->Kind( t ) <> TK_BUILTIN then return false
     if CharAccess_( c, n, t ) then return false
     select case c.types->BuiltinOf( t )

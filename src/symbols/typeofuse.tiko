@@ -1,0 +1,162 @@
+'' typeofuse.tiko -- A 'typeof( ... )' WHOSE OPERAND IS WRONG, and a cast to a pointer a UDT has no cast for. Its own unit (build/sources.txt).
+''
+'' Measured on fbc 1.10.1 and 1.20, 2026-12-25, as the type of a variable, a parameter, a result, a field, a
+'' constant, a FOR counter and an array, in 'cast', 'new' and 'sizeof', and with a 'ptr' after it:
+''
+''     typeof( nosuch )                                 42
+''     typeof( ASub )    typeof( ASub( ) )              17, a method and a SUB's pointer too
+''     typeof( f )    typeof( f( ) )                    1, f a FUNCTION that needs an argument
+''     typeof( *l )    typeof( l[ 0 ] )                 28 over a number, a text, a record
+''     typeof( a( ) )                                   7, a an array
+''     typeof( t.p )                                    1, p a property that is only written
+''
+'' tiko declared the variable with no type: an empty one, or TKO0994 or TKO0113 where it was used.
+
+#import "std/containers"
+#include once "symbols/sem.ti"
+#include once "diag/diagids.ti"
+#include once "symbols/check.ti"
+#include once "types/udtlayout.ti"
+
+namespace Tko.Sem
+
+#include once "symbols/visctx.ti"
+#include once "symbols/semcalls.ti"
+
+'' Is 'n', the operand of a 'typeof', an expression to walk for its own error?
+function TypeofWalked_( byref c as Ctx, byval n as NodeId ) as boolean
+    if n = NODE_NONE then return false
+    if c.info->TypeOf_( n ) <> TYPE_NONE then return false
+    select case c.ast->Kind( n )
+    case N_UNARY, N_BINARY, N_DEREF, N_INDEX, N_CALL : return true
+    end select
+    return false
+end function
+
+'' 'typeof( f )' calls f: does it answer, and with no argument?
+private sub TuProc_( byref c as Ctx, byval at_ as NodeId, byval sid as SymbolId )
+    dim as Symbol ptr s = c.syms->SymbolAt( sid )
+    if (s = nullptr) orelse (s->kind <> cast( uint8, SYM_PROC )) then return
+    dim as string nm = c.names->Spelling( s->name )
+    dim as SymbolId cur = c.syms->LookupLocal( s->parent, s->name )
+    if cur = SYMBOL_NONE then cur = sid
+    dim as int32 need = -1, seen = 0
+    dim as boolean answers = false, prop = false
+    for guard as int32 = 0 to 4095
+        s = c.syms->SymbolAt( cur )
+        if s = nullptr then exit for
+        dim as NodeId pn = cast( NodeId, s->payload )
+        if (s->kind <> cast( uint8, SYM_PROC )) orelse (pn = NODE_NONE) orelse (c.ast->Kind( pn ) <> N_PROC) then return
+        if (c.ast->StmtOf( pn )->extra and PF_GENERIC_PROC) <> 0 then return
+        prop = (c.ast->StmtOf( pn )->op = cast( uint16, KW_PROPERTY ))
+        if s->type_ <> TYPE_NONE then answers = true
+        dim as int32 rq = RequiredParams_( c, pn )
+        if ((prop = false) orelse (s->type_ <> TYPE_NONE)) andalso ((need < 0) orelse (rq < need)) then need = rq
+        seen += 1
+        cur = s->nextOverload
+    next
+    if seen = 0 then return
+    if answers = false then
+        c.diags->Report( TKO0873, PointRange( c.ast->Loc( at_ ) ), nm )
+    elseif need > 0 then
+        c.diags->Report( TKO0775, PointRange( c.ast->Loc( at_ ) ), "0", nm, str( need ) )
+    end if
+end sub
+
+sub CheckTypeofUses_( byref c as Ctx )
+    for i as int32 = 1 to c.ast->Count( )
+        dim as NodeId id = cast( NodeId, i )
+        if (c.ast->Kind( id ) <> N_TYPEREF) orelse ((c.ast->Flags( id ) and NF_PTR) <> 0) then continue for
+        dim as StmtPayload ptr sp = c.ast->StmtOf( id )
+        if (sp->op <> cast( uint16, KW_TYPEOF )) orelse c.genTextNodes.Contains( cast( uint32, id ) ) then continue for
+        dim as NodeId n = Unparen3_( c, sp->b )
+        if n = NODE_NONE then
+            if sp->rawName = 0 then continue for
+            if c.info->RefOf( id ) <> SYMBOL_NONE then
+                TuProc_( c, id, c.info->RefOf( id ) )
+            elseif (c.info->TypeOf_( id ) = TYPE_NONE) andalso (Reported_( c, c.ast->Loc( id ), TKO0743 ) = false) then
+                c.diags->Report( TKO0743, PointRange( c.ast->Loc( id ) ), c.names->Spelling( sp->rawName ) )
+            end if
+            continue for
+        end if
+        select case c.ast->Kind( n )
+        case N_MEMBER
+            dim as SymbolId sid = c.info->RefOf( n )
+            if sid = SYMBOL_NONE then sid = c.info->RefOf( c.ast->BinaryOf( n )->rhs )
+            TuProc_( c, n, sid )
+        case N_CALL
+            '' The rest of a call is walked. A SUB's pointer has no name to look up.
+            dim as ListPayload ptr lp = c.ast->ListOf( n )
+            if lp->target = NODE_NONE then continue for
+            dim as TypeId tt = ValueType_( c, c.info->TypeOf_( lp->target ) )
+            dim as Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( lp->target ) )
+            if (tt = TYPE_NONE) orelse (s = nullptr) then continue for
+            if s->kind = cast( uint8, SYM_PROC ) then continue for
+            if c.types->Kind( tt ) = TK_POINTER then tt = c.types->Unqualify( c.types->Inner( tt ) )
+            if c.types->Kind( tt ) <> TK_PROC then continue for
+            dim as TypeId rt = c.info->TypeOf_( n )
+            if (rt <> TYPE_NONE) andalso (rt <> c.types->Builtin( TY_VOID )) then continue for
+            if Reported_( c, c.ast->Loc( n ), TKO0873 ) = false then c.diags->Report( TKO0873, PointRange( c.ast->Loc( n ) ), c.names->Spelling( s->name ) )
+        end select
+    next
+end sub
+
+'' One pointer type or two? A 'const' in one of them does not count.
+private function SamePtr_( byref c as Ctx, byval a as TypeId, byval b as TypeId ) as boolean
+    for depth as int32 = 0 to 31
+        a = c.types->Unqualify( a )
+        b = c.types->Unqualify( b )
+        if a = b then return true
+        if (c.types->Kind( a ) <> TK_POINTER) orelse (c.types->Kind( b ) <> TK_POINTER) then exit for
+        a = c.types->Inner( a )
+        b = c.types->Inner( b )
+    next
+    return (c.types->Kind( a ) = c.types->Kind( b )) andalso (c.types->Name( a ) = c.types->Name( b ))
+end function
+
+'' 'cast( long ptr, v )' AND 'cptr( long ptr, v )' TAKE v's CAST TO A 'long ptr', and to no other pointer:
+'' an 'any ptr' cast is 28 there, and so is a 'long ptr' cast for 'cast( any ptr, v )', a derived type's for
+'' its base's -- where 'dim as any ptr p = v' takes any of them (1.10.1 and 1.20, 2026-12-25). True when v
+'' has casts and none is to 'tgt'.
+function PtrCastMissing_( byref c as Ctx, byval u as TypeId, byval tgt as TypeId ) as boolean
+    if CuPlain_( c, u ) = false then return false
+    u = ValueType_( c, u )
+    tgt = c.types->Unqualify( tgt )
+    if (c.types->Kind( tgt ) <> TK_POINTER) andalso (c.types->Kind( tgt ) <> TK_PROC) then return false
+    dim as Symbol ptr s = StructorOf_( c, u, "cast" )
+    if s = nullptr then return false
+    for guard as int32 = 0 to 4095
+        if s = nullptr then exit for
+        dim as TypeId rt = c.types->Unqualify( s->type_ )
+        if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Inner( rt )
+        if SamePtr_( c, rt, tgt ) then return false
+        s = c.syms->SymbolAt( s->nextOverload )
+    next
+    return true
+end function
+
+'' A 'zstring ptr' or a 'wstring ptr'.
+function TextPtr_( byref c as Ctx, byval t as TypeId ) as boolean
+    if c.types->Kind( t ) <> TK_POINTER then return false
+    t = c.types->Unqualify( c.types->Inner( t ) )
+    if c.types->Kind( t ) <> TK_BUILTIN then return false
+    return (c.types->BuiltinOf( t ) = TY_ZSTRING) orelse (c.types->BuiltinOf( t ) = TY_WSTRING)
+end function
+
+'' A 'string * N' TAKES A TEXT, and as an initialiser a character pointer. Over any other cast of 'udt' the
+'' store was lost, or stopped on TKO0994 (1.10.1 and 1.20, 2026-12-25).
+function FixStrStoreBad_( byref c as Ctx, byval udt as TypeId, byval byAssign as boolean ) as boolean
+    if TupleLike_( c, udt ) orelse (instr( c.names->Spelling( c.types->NameOf( udt ) ), "<" ) > 0) then return false
+    if (BaseOf_( c, udt ) <> TYPE_NONE) andalso (ExtendsUdt_( c, udt ) = false) then return false
+    if Tko.Check.UdtHasTextCast( *c.ast, *c.syms, *c.types, *c.names, udt ) then return false
+    if byAssign then return true
+    dim as Symbol ptr s = StructorOf_( c, udt, "cast" )
+    for guard as int32 = 0 to 4095
+        if s = nullptr then exit for
+        if TextPtr_( c, c.types->Unqualify( s->type_ ) ) then return false
+        s = c.syms->SymbolAt( s->nextOverload )
+    next
+    return true
+end function
+
+end namespace

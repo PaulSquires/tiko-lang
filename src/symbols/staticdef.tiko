@@ -207,7 +207,7 @@ private sub CheckMathIntrinsic_ _
     dim as int32 want = iif( nm = "atan2", 2, 1 )
     if lp->count <> want then return
     for i as int32 = 0 to want - 1
-        dim as TypeId at = Tko.Check.AliasMathArg( *c.ast, *c.syms, *c.types, *c.info, nm, c.ast->ChildAt( lp->first, i ), c.info->TypeOf_( c.ast->ChildAt( lp->first, i ) ) )
+        dim as TypeId at = Tko.Check.AliasMathArg( *c.ast, *c.syms, *c.types, *c.names, *c.info, nm, c.ast->ChildAt( lp->first, i ), c.info->TypeOf_( c.ast->ChildAt( lp->first, i ) ) )
         if at <> TYPE_NONE then if CharAccess_( c, c.ast->ChildAt( lp->first, i ), ValueType_( c, at ) ) then continue for   '' one character's code
         if MathArgIsNumber_( c, c.info->RefOf( lp->target ), c.info->ScopeOf( id ), nm, at ) = false then
             c.diags->Report( TKO0928, PointRange( c.ast->Loc( id ) ), nm, c.types->Name( c.types->Unqualify( at ) ) )

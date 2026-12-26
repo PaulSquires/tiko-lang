@@ -866,9 +866,9 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
         '' 'DEFINED' is a KEYWORD in FreeBASIC, so it never arrives as an identifier.
         '' Missing that made every '#if not defined( X )' in the corpus unevaluable.
         if nm = "defined" then
-            '' defined X and defined( X ) are both accepted, as in fbc.
+            '' 'defined X' with no brackets is C's: fbc's 6 (1.10.1 and 1.20, 2026-12-25). It was taken here.
             dim as boolean paren = (PxPeek( x ) = TK_LPAREN)
-            if paren then PxNext( x )
+            if paren then PxNext( x ) else x.bad = true
             '' 'defined( ..RANDOMIZE )' -- THE GLOBAL NAMESPACE, spelled with a leading '..':
             '' the same lookup, from the top (fbc-int/math-rnd.bas, measured true for a
             '' builtin and a shared variable, false for an undeclared name).

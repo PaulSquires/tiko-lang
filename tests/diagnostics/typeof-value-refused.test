@@ -1,0 +1,23 @@
+'' A 'typeof( ... )' OF NOTHING THAT HAS A TYPE: an undeclared name, a SUB, a FUNCTION that needs an argument, a '*' or a '[ ]' over a
+'' number, a property that is only written. Accepted before, with an empty variable, or TKO0994.
+'' fbc's error by line, 1.20 and 1.10.1, 2026-12-25: 42 on 11, 17 on 12-13, 1 on 14-15, 17 on 16, 1 on 17, 28 on 18-20, 7 on 21, 194 on 22, 17 on 23, 9 on 24-26.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/typeof-value-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: typeof-value-refused.bas(13,21): error TKO0873
+'' EXPECT-OUT: typeof-value-refused.bas(15,22): error TKO0776
+'' EXPECT-OUT: typeof-value-refused.bas(18,19): error TKO0950
+'' EXPECT-OUT: typeof-value-refused.bas(19,20): error TKO0700
+'' EXPECT-OUT: typeof-value-refused.bas(20,19): error TKO0950
+'' EXPECT-OUT: typeof-value-refused.bas(11,11): error TKO0743
+'' EXPECT-OUT: typeof-value-refused.bas(12,11): error TKO0873
+'' EXPECT-OUT: typeof-value-refused.bas(14,11): error TKO0775
+'' EXPECT-OUT: typeof-value-refused.bas(16,19): error TKO0873
+'' EXPECT-OUT: typeof-value-refused.bas(17,19): error TKO0775
+'' EXPECT-OUT: typeof-value-refused.bas(22,19): error TKO0873
+'' EXPECT-OUT: typeof-value-refused.bas(23,21): error TKO0873
+'' EXPECT-OUT: typeof-value-refused.bas(24,11): error TKO0743
+'' EXPECT-OUT: typeof-value-refused.bas(25,15): error TKO0743
+'' EXPECT-OUT: typeof-value-refused.bas(26,13): error TKO0743
+'' EXPECT-OUT: typeof-value-refused.bas(21,20): error TKO0649
+'' EXPECT-MAX-DIAG: 16

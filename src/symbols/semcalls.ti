@@ -15,6 +15,12 @@ declare sub CheckArrayInit_ ( byref c as Ctx, byval id as NodeId )
 declare sub CheckArrayResultName_ ( byref c as Ctx, byval id as NodeId )
 declare sub CheckArrayReturn_ ( byref c as Ctx, byval id as NodeId, byval resultType as TypeId )
 declare sub CheckArraySwap_ ( byref c as Ctx, byval id as NodeId )
+declare function TypeofWalked_( byref c as Ctx, byval n as NodeId ) as boolean   '' typeofuse.tiko
+declare sub CheckTypeofUses_( byref c as Ctx )
+declare function BitfieldNamed_( byref c as Ctx, byval e as NodeId ) as Symbol ptr   '' bfaddr.tiko
+declare function TextPtr_( byref c as Ctx, byval t as TypeId ) as boolean   '' typeofuse.tiko, as the next
+declare function FixStrStoreBad_( byref c as Ctx, byval udt as TypeId, byval byAssign as boolean ) as boolean
+declare function PtrCastMissing_( byref c as Ctx, byval u as TypeId, byval tgt as TypeId ) as boolean   '' typeofuse.tiko
 declare function CharAccess_ _
     ( byref c as Ctx, byval n as NodeId, byval u as TypeId ) as boolean
 declare sub CheckArgConversions_ ( byref c as Ctx, byval id as NodeId )
@@ -447,7 +453,8 @@ declare function NoWidth_( byref c as Ctx, byval arg as NodeId ) as boolean
 declare sub CheckOpenShort_( byref c as Ctx, byval sp as StmtPayload ptr )
 declare sub CheckPeekAddr_( byref c as Ctx, byval arg as NodeId )
 declare function CharTarget_( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as boolean
-declare function CharRead_( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as boolean   '' charudt.tiko, and the next seven
+declare function CharRead_( byref c as Ctx, byval n as NodeId, byval t as TypeId ) as boolean   '' charudt.tiko, and the next eight
+declare sub CheckStrptrAddrs_( byref c as Ctx )
 declare function TextUdtBad_( byref c as Ctx, byval op as TokenKind, byval n as NodeId, byval t as TypeId, byval num as boolean, byval txt as boolean ) as boolean
 declare function CharTextOperandBad_( byref c as Ctx, byval bp as BinaryPayload ptr, byval lt as TypeId, byval rt as TypeId ) as boolean
 declare function ExprIsConstStr_ ( byref c as Ctx, byval id as NodeId ) as boolean   '' latesweeps4.tiko
