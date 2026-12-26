@@ -326,7 +326,14 @@ end function
 function LowerCtorReturn_( byref c as Ctx, byval e as Tko.NodeId ) as boolean
     if c.resultSlot < 0 then return false
     if IsOtherTypesLit_( c, e ) then return false
-    if LowerCtorInit( c, c.resultSlot, c.resultType, e ) = false then return false
+    if IsUStrInit_( c, c.resultType, e ) then
+        dim as MirValue us
+        us.kind = cast( uint8, MV_LOCAL ) : us.ty = cast( uint8, MT_PTR ) : us.id = c.resultSlot
+        if UStrInit_( c, us, c.resultType, e ) = false then return false
+        ReleaseUdtTemps_( c, c.stmtUdtMark ) : ReleaseStrTemps_( c, c.stmtStrMark ) : ReleaseWstrTemps_( c, c.stmtWstrMark )
+    elseif LowerCtorInit( c, c.resultSlot, c.resultType, e ) = false then
+        return false
+    end if
     EmitCleanupsTo( c, 0 )
     dim as MirValue urc
     urc.kind = cast( uint8, MV_LOCAL )

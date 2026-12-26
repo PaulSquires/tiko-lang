@@ -652,13 +652,7 @@ private function ParseConstDecl( byref p as Tko.ParserState ) as Tko.NodeId
         if (p.aggDepth = 0) andalso (p.stream <> nullptr) then   '' a local too, undone at 'end sub'
             if p.ast->Kind( item ) = Tko.N_VAR_ITEM then
                 dim as int32 csi = cast( int32, p.ast->DataOf( item ) )
-                dim as int64 cval = 0
-                if ConstFoldsToInt_( p, p.ast->StmtAt( csi )->b, cval ) then
-                    Tko.PpNoteConst( *cast( Tko.PpStream ptr, p.stream ), _
-                                     p.ast->StmtAt( csi )->name, cval, p.ast->Loc( item ), cbool( p.procDepth <> 0 ) )
-                else
-                    NoteConstStr_( p, p.ast->StmtAt( csi )->name, p.ast->StmtAt( csi )->b )   '' declconst.tiko
-                end if
+                if NoteConstNumber_( p, item, sharedType ) = false then NoteConstStr_( p, p.ast->StmtAt( csi )->name, p.ast->StmtAt( csi )->b )   '' declconst.tiko
             end if
         end if
         '' An ERROR node has no StmtPayload; indexing its 'data' as one is a segfault.

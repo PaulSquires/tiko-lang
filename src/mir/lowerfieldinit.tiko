@@ -445,6 +445,7 @@ function IsDerivedInit_ _
     if (t = Tko.TYPE_NONE) orelse (init = Tko.NODE_NONE) then return false
     dim as Tko.TypeId ut = c.types->Unqualify( t )
     if c.types->Kind( ut ) <> Tko.TK_UDT then return false
+    if IsUStrInit_( c, t, init ) then return true      '' textplace.tiko
     init = InnerInit_( c, ut, init )
     if FieldInitIsAny_( c, init ) orelse IsMoveCall_( c, init ) then return false
     dim as Tko.TypeId it = InitSourceType_( c, init )
@@ -467,6 +468,7 @@ end function
 function DerivedInit_ _
     ( byref c as Ctx, byref dst as MirValue, byval t as Tko.TypeId, byval init as Tko.NodeId ) as boolean
     if IsDerivedInit_( c, t, init ) = false then return false
+    if IsUStrInit_( c, t, init ) then return UStrInit_( c, dst, t, init )
     dim as Tko.TypeId ut = c.types->Unqualify( t )
     dim as MirValue src = InitSourceAddr_( c, InnerInit_( c, ut, init ) )
     if src.kind = cast( uint8, MV_NONE ) then return false

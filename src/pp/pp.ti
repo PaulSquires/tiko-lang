@@ -510,7 +510,10 @@ namespace Tko
     declare sub PpProcLeave( byref st as PpStream )
     declare sub PpNoteLocalDeclared( byref st as PpStream, byval nm as InternId, byval kind as int32 )
     '' A STRING CONST'S TEXT, for '#if "abc" = S1' (pp/if.bas) -- pplocal.tiko.
-    declare sub PpNoteConstStr( byref st as PpStream, byval nm as InternId, byref txt as string, byval isLocal as boolean )
+    declare sub PpNoteConstStr( byref st as PpStream, byval nm as InternId, byref txt as string, byval wide as boolean, byval isLocal as boolean )
+    '' A FLOATING const, 'sgl' a single one; and is a name one?
+    declare sub PpNoteConstFlt( byref st as PpStream, byval nm as InternId, byval v as float64, byval sgl as boolean, byval isLocal as boolean )
+    declare function PpNotedFlt( byref st as PpStream, byval nm as InternId, byref v as float64, byref sgl as boolean ) as boolean
     declare function PpNotedConst _
         ( byref st as PpStream, byval nm as InternId, byref outv as int64 ) as boolean
     declare function PpHasDeclared( byref st as PpStream, byval nm as InternId ) as boolean

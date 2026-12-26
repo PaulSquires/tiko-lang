@@ -887,6 +887,12 @@ function LowerSretResult _
     if c.sretParam < 0 then return false
     if valueE = Tko.NODE_NONE then return false
     if c.types->IsDynArray( c.resultType ) then return LowerArrayResult_( c, valueE )   '' lowerarrret.tiko
+    if isReturn andalso IsUStrInit_( c, c.resultType, valueE ) then      '' 'return u': textplace.tiko
+        dim as MirValue usa
+        usa.kind = cast( uint8, MV_LOCAL ) : usa.ty = cast( uint8, MT_PTR ) : usa.id = c.sretParam
+        dim as MirValue udst = LowerExprLoad( c, usa, MT_PTR )
+        return UStrInit_( c, udst, c.resultType, valueE )
+    end if
 
     '' 'return type( w )' over a whole object copy-constructs the caller's storage; 'function =
     '' type( w )' is 'function = w'.

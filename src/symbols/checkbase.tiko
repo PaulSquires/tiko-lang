@@ -64,6 +64,16 @@ end function
 '' refused, and lowering -- which always passed the right address -- was never asked.
 '' AfxNova's CGpBitmap.MakeTransparent is the shape, and PsCalendar reached it.
 ''
+'' A CONSTANT WITH A WIDE PART IS WIDE: 'const Y = wstr( "k" ) & "b"', 'const G = !"\u65e5"' (1.10.1 and 1.20,
+'' 2026-12-26). One character long, as 'wstr( )' of anything is here; 'sizeof' counts the text (constsize.tiko).
+private function WideConstType_( byref c as Ctx, byval s as Tko.Symbol ptr, byval init as Tko.NodeId, byval vt as Tko.TypeId ) as Tko.TypeId
+    if (s->kind <> cast( uint8, Tko.SYM_CONSTANT )) orelse (vt = Tko.TYPE_NONE) then return vt
+    if c.types->Unqualify( vt ) <> c.types->Builtin( Tko.TY_STRING ) then return vt
+    dim as boolean wide = false
+    if ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.src, init, 0, @wide ) = false then return vt
+    return iif( wide, c.types->ArrayOf( c.types->Builtin( Tko.TY_WSTRING ), 1, 1 ), vt )
+end function
+
 '' '@"lit"' IS A 'zstring ptr', not a 'string ptr': a literal is a ZSTRING to fbc, and Check
 '' types it STRING. Measured, fbc-modern: 'typeof( @"abc" )', 'typeof( @(("abc")) )' and
 '' 'typeof( iif( c, @"wb", @"rb" ) )' are all 'ZSTRING * 8 PTR', and only 'dim sp as string
@@ -81,7 +91,8 @@ private function AddrOfType_ _
     inner = ConstField_( c, operand, inner )
     if c.types->Unqualify( inner ) = c.types->Builtin( Tko.TY_STRING ) then
         '' ...and so is any text known here, '@str( 5 )', '@chr( 65 )', '@( "a" & 5 )': charalias.tiko.
-        if ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.src, operand, 0 ) then return c.types->Pointer_( c.types->Builtin( Tko.TY_ZSTRING ) )
+        dim as boolean wide = false
+        if ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.src, operand, 0, @wide ) then return c.types->Pointer_( c.types->Builtin( iif( wide, Tko.TY_WSTRING, Tko.TY_ZSTRING ) ) )
     end if
 
     if c.ast->Kind( operand ) = Tko.N_IDENT then

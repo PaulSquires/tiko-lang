@@ -340,6 +340,7 @@ end function
 function ResultValueRefused_ _
     ( byref c as Ctx, byval t as TypeId, byval v as NodeId, byval byAssign as boolean ) as boolean
     if StructorJudged_( c, t, v ) = false then return false
+    if (byAssign = false) andalso UStrInitFits_( c, t, v ) then return false
     if byAssign = false then
         if StructorChainFit_( c, t, v, "__ctor" ) <> 1 then return false
     end if
@@ -390,7 +391,10 @@ private sub CheckCtorInitList_ _
         case N_PAREN
             CheckCtorParenInit_( c, elemT, el, el )
         case else
+            if UStrInitFits_( c, elemT, el ) then continue for
             if CtorInitRefused_( c, elemT, el ) then c.diags->Report( TKO0738, PointRange( c.ast->Loc( el ) ) ) else JudgeUdtElem_( c, elemT, el, el )
+            dim as TypeId et = ValueType_( c, c.info->TypeOf_( el ) )      '' '{ z }', z a 'zstring * 5'
+            if (et <> TYPE_NONE) andalso (Tko.Check.FixedStringElem( et, *c.types ) <> TYPE_NONE) andalso (StructorOf_( c, elemT, "__ctor" ) = nullptr) then JudgeConversion_( c, el, elemT, et, false )
         end select
     next
 end sub

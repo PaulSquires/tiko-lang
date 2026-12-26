@@ -78,10 +78,7 @@ end function
 '' Check walked from the name bound at the call and missed the module's; lowering found it,
 '' and with no exact match called the chain HEAD -- 'len( b1 )' over a type without one ran
 '' another type's operator: fbc prints 12 (the size), tiko printed 77.
-function LenOperatorFor_( byref c as Ctx, byval lat as Tko.TypeId ) as Tko.SymbolId
-    lat = c.types->Unqualify( lat )
-    if c.types->Kind( lat ) = Tko.TK_REFERENCE then lat = c.types->Unqualify( c.types->Inner( lat ) )
-    if c.types->Kind( lat ) <> Tko.TK_UDT then return Tko.SYMBOL_NONE
+private function LenOperatorOn_( byref c as Ctx, byval lat as Tko.TypeId ) as Tko.SymbolId
     dim as Tko.ScopeId lsc = cast( Tko.ScopeId, c.types->DeclScopeOf( lat ) )
     if lsc = Tko.SCOPE_NONE then return Tko.SYMBOL_NONE
     dim as Tko.SymbolId lop = c.syms->Lookup( lsc, c.names->Fold( c.names->GetString( "len" ) ) )
@@ -95,6 +92,22 @@ function LenOperatorFor_( byref c as Ctx, byval lat as Tko.TypeId ) as Tko.Symbo
         if c.types->Kind( lpu ) = Tko.TK_REFERENCE then lpu = c.types->Unqualify( c.types->Inner( lpu ) )
         if (lpu = lat) andalso (lsy->type_ <> Tko.TYPE_NONE) then return lop
         lop = c.syms->NextOperator( lop )
+    wend
+    return Tko.SYMBOL_NONE
+end function
+
+'' ...or for the nearest type it extends: 'operator len( byref x as const B )' takes a D (1.20, 2026-12-26; it was D's size).
+function LenOperatorFor_( byref c as Ctx, byval lat as Tko.TypeId ) as Tko.SymbolId
+    lat = c.types->Unqualify( lat )
+    if c.types->Kind( lat ) = Tko.TK_REFERENCE then lat = c.types->Unqualify( c.types->Inner( lat ) )
+    dim as int32 guard = 0
+    while (lat <> Tko.TYPE_NONE) andalso (guard < 256)
+        guard += 1
+        if c.types->Kind( lat ) <> Tko.TK_UDT then exit while
+        dim as Tko.SymbolId op = LenOperatorOn_( c, lat )
+        if op <> Tko.SYMBOL_NONE then return op
+        lat = c.types->BaseOf( lat )
+        if lat <> Tko.TYPE_NONE then lat = c.types->Unqualify( lat )
     wend
     return Tko.SYMBOL_NONE
 end function

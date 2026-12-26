@@ -1237,24 +1237,13 @@ private function FixStrArrayImage_ _
         slotOf[cast( int32, lidx[i] )] = i
     next
 
-    dim as int32 zeros = iif( fsk = 2, c.types->target.wcharBytes - 1, iif( fsk = 4, 1, 0 ) )   '' lowerstore.tiko
     dim as uint8 pad = iif( fsk = 3, 32, 0 )
-    dim as int32 usable = iif( fsk = 3, cap, cap - 1 )
-    if usable < 0 then usable = 0
-
     dim as string img
     for i as int32 = 0 to total - 1
-        dim as string txt
-        if slotOf[i] >= 0 then
-            if ConstStringTextOf_( c, cast( Tko.NodeId, leaves[slotOf[i]] ), txt ) = false then
-                return false
-            end if
-        end if
-        if len( txt ) > usable then txt = left( txt, usable )
         dim as string one
-        for k as int32 = 0 to len( txt ) - 1
-            one += chr( txt[k] ) & string( zeros, 0 )
-        next
+        if slotOf[i] >= 0 then
+            if FixTextBytes_( c, cast( Tko.NodeId, leaves[slotOf[i]] ), fsk, iif( fsk = 3, cap, cap - 1 ), one, Tko.SCOPE_GLOBAL ) = false then return false
+        end if
         while len( one ) < esz
             one += chr( pad )
         wend
@@ -1386,24 +1375,14 @@ function FoldAggInit_ _
                     c.types->Unqualify( lft ) ) )
                 if lcap <= 0 then return false
                 dim as string ltx
-                if ConstStringTextOf_( c, e, ltx ) = false then return false
-                dim as int32 lunit = iif( lsk = 2, c.types->target.wcharBytes, iif( lsk = 4, 2, 1 ) )
+                if FixTextBytes_( c, e, lsk, iif( lsk = 3, lcap, lcap - 1 ), ltx, Tko.SCOPE_GLOBAL ) = false then return false
                 dim as uint8 lpad = iif( lsk = 3, 32, 0 )
-                dim as int32 lusable = iif( lsk = 3, lcap, lcap - 1 )
-                if lusable < 0 then lusable = 0
-                if len( ltx ) > lusable then ltx = left( ltx, lusable )
                 dim as int32 lsz = c.types->Layout( c.types->Unqualify( lft ) ).size
                 if (off < 0) orelse (off + lsz > size_) then return false
                 dim as int32 w = 0
-                for k as int32 = 0 to len( ltx ) - 1
-                    if w >= lsz then exit for
+                for k as int32 = 0 to iif( len( ltx ) < lsz, len( ltx ), lsz ) - 1
                     img[off + w] = ltx[k]
                     w += 1
-                    for z as int32 = 2 to lunit
-                        if w >= lsz then exit for
-                        img[off + w] = 0
-                        w += 1
-                    next
                 next
                 while w < lsz
                     img[off + w] = lpad

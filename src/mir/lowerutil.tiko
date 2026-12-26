@@ -216,11 +216,12 @@ function ConstInt128 _
 end function
 
 function ConstFloat _
-    ( byref c as Ctx, byval v as float64, byval t as MirType ) as MirValue
+    ( byref c as Ctx, byval v as float64, byval t as MirType, byval folded as boolean = false ) as MirValue
     dim as MirInst ins
     ins.op = cast( uint16, M_CONST )
     ins.ty = cast( uint8, t )
     ins.fimm = v
+    if folded then ins.imm = 1      '' a single's unrounded value, which a double takes (Coerce)
     return Emit( c, ins )
 end function
 
@@ -537,6 +538,15 @@ function Coerce _
     dim as boolean wf = IsFloatTy( want )
 
     if hf andalso wf then
+        '' A FOLDED single is rounded only where it stays one: 'print cdbl( 0.1f + 0.2f )' has the double sum.
+        if (want = MT_F64) andalso (v.kind = cast( uint8, MV_TEMP )) andalso (c.curBlock >= 0) then
+            dim as MirBlock ptr cb = @c.f->blocks[c.curBlock]
+            for i as int32 = cb->insts.Count - 1 to 0 step -1
+                if cb->insts[i].result <> v.id then continue for
+                if (cb->insts[i].op = cast( uint16, M_CONST )) andalso (cb->insts[i].imm = 1) then return ConstFloat( c, cb->insts[i].fimm, MT_F64 )
+                exit for
+            next
+        end if
         ins.op = cast( uint16, iif( TyWidth( want ) < TyWidth( have ), M_FPTRUNC, M_FPEXT ) )
     elseif hf then
         '' ROUND FIRST. FreeBASIC converts a float to an integer by rounding to the

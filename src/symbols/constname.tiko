@@ -202,6 +202,33 @@ function SingleBeside _
     return (lb = Tko.TY_SINGLE) orelse (rb = Tko.TY_SINGLE)
 end function
 
+'' THE OPERANDS OF '+', '-' AND '*', an integer beside a single as one: '16777217 - 16777216.0f' is 0.
+sub SinglesBeside _
+    ( byref ast as Tko.AstArena, byval lhs as Tko.NodeId, byref l as float64, byval rhs as Tko.NodeId, byref r as float64, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, byval sized as FloatSizes ptr )
+
+    if (cdbl( csng( l ) ) = l) andalso (cdbl( csng( r ) ) = r) then return
+    if (sized->src = nullptr) orelse (syms = nullptr) then return
+    if SingleBeside( ast, lhs, rhs, *sized->src, names, syms, scope_, sized->types, sized->info ) = false then return
+    dim as SizeCtx zc
+    zc.ast = @ast : zc.src = sized->src : zc.names = @names : zc.syms = syms : zc.types = sized->types : zc.info = sized->info : zc.scope_ = scope_
+    zc.intBits = sized->types->target.pointerBits
+    if ConstBuiltinOf( zc, lhs ) <> Tko.TY_SINGLE then l = csng( l )
+    if ConstBuiltinOf( zc, rhs ) <> Tko.TY_SINGLE then r = csng( r )
+end sub
+
+private function FloatTyped_ _
+    ( byref ast as Tko.AstArena, byval id as Tko.NodeId, byref src as Tko.SourceManager, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _
+      byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as boolean
+    if (syms = nullptr) orelse (types = nullptr) orelse (info = nullptr) then return false
+    dim as SizeCtx zc
+    zc.ast = @ast : zc.src = @src : zc.names = @names : zc.syms = syms : zc.types = types : zc.info = info : zc.scope_ = scope_
+    zc.intBits = types->target.pointerBits
+    dim as Tko.BuiltinType b = ConstBuiltinOf( zc, id )
+    return (b = Tko.TY_SINGLE) orelse (b = Tko.TY_DOUBLE)
+end function
+
 function FloatRelation _
     ( byref ast as Tko.AstArena, byval op as Tko.TokenKind, byval lhs as Tko.NodeId, byref l as ConstVal, _
       byval rhs as Tko.NodeId, byref r as ConstVal, byref src as Tko.SourceManager, byref names as Tko.Interner, _
@@ -215,20 +242,25 @@ function FloatRelation _
         return v
     end select
     dim as float64 a, b
-    if l.known then
+    '' 'A * B' of an integer and 'const as single B = 1' has an integer's value, and is a single.
+    dim as boolean lInt = l.known andalso (FloatTyped_( ast, lhs, src, names, syms, scope_, types, info ) = false)
+    dim as boolean rInt = r.known andalso (FloatTyped_( ast, rhs, src, names, syms, scope_, types, info ) = false)
+    if lInt then
         a = ConstAsFloat_( l )
     elseif FloatOf_( ast, lhs, a, src, names, syms, scope_, types, info ) = false then
         return v
     end if
-    if r.known then
+    if rInt then
         b = ConstAsFloat_( r )
     elseif FloatOf_( ast, rhs, b, src, names, syms, scope_, types, info ) = false then
         return v
     end if
     '' AN INTEGER BESIDE A SINGLE is compared as one: 'const c = 16777217 = 16777216.0f' is true (fbc 1.10.1
     '' and 1.20, 2026-12-25), as it is while running.
+    '' A folded single is not rounded: '(16777216.0f + 1) = 16777216' is false (2026-12-26).
     if SingleBeside( ast, lhs, rhs, src, names, syms, scope_, types, info ) then
-        a = cast( float32, a ) : b = cast( float32, b )
+        if lInt then a = cast( float32, a )
+        if rInt then b = cast( float32, b )
     end if
     dim as boolean yes
     select case op

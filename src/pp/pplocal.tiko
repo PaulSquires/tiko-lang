@@ -133,8 +133,9 @@ private sub UndoLogConst_( byref e as PpEngine, byval nm as InternId )
     e.localUndo.Push( cast( int64, 2 ) ) : e.localUndo.Push( cast( int64, ix ) ) : e.localUndo.Push( om ) : e.localUndo.Push( ov )
 end sub
 
-'' A STRING CONST: its text, by raw InternId, as "=text" ("" is none). A local one logs the old.
-sub PpNoteConstStr( byref st as PpStream, byval nm as InternId, byref txt as string, byval isLocal as boolean )
+'' A STRING CONST: its text, by raw InternId, as "=text", a wide one's "wtext" ("" is none), and a FLOATING one as its value, "#1.5"
+'' or a single's "!1.5". A local one logs the old. An integer of that name outside is hidden.
+private sub NoteConstText_( byref st as PpStream, byval nm as InternId, byval txt as string, byval isLocal as boolean )
     if (st.engine = nullptr) orelse (nm = INTERN_NONE) then return
     dim as PpEngine ptr e = cast( PpEngine ptr, st.engine )
     dim as int32 ix = cast( int32, nm )
@@ -145,13 +146,45 @@ sub PpNoteConstStr( byref st as PpStream, byval nm as InternId, byref txt as str
         e->localUndo.Push( cast( int64, 3 ) ) : e->localUndo.Push( cast( int64, ix ) ) : e->localUndo.Push( cast( int64, 0 ) ) : e->localUndo.Push( cast( int64, 0 ) )
         e->localUndoStr.Push( e->constStr[ix] )
     end if
-    e->constStr[ix] = "=" & txt
+    e->constStr[ix] = txt
+    if ix < e->constMark.Count then
+        if isLocal then UndoLogConst_( *e, nm )
+        e->constMark[ix] = 0
+    end if
 end sub
 
-function PpConstStrValue( byref e as PpEngine, byval nm as InternId, byref outs as string ) as boolean
+sub PpNoteConstStr( byref st as PpStream, byval nm as InternId, byref txt as string, byval wide as boolean, byval isLocal as boolean )
+    NoteConstText_( st, nm, iif( wide, "w", "=" ) & txt, isLocal )
+end sub
+
+sub PpNoteConstFlt( byref st as PpStream, byval nm as InternId, byval v as float64, byval sgl as boolean, byval isLocal as boolean )
+    dim as string bits = space( 8 )
+    *cast( float64 ptr, strptr( bits ) ) = v
+    NoteConstText_( st, nm, iif( sgl, "!", "#" ) & bits, isLocal )
+end sub
+
+private function PpConstFltValue( byref e as PpEngine, byval nm as InternId, byref v as float64, byref sgl as boolean ) as boolean
+    dim as int32 ix = cast( int32, nm )
+    if (nm = INTERN_NONE) orelse (ix >= e.constStr.Count) then return false
+    if len( e.constStr[ix] ) <> 9 then return false
+    dim as uint8 k = e.constStr[ix][0]
+    if (k <> asc( "!" )) andalso (k <> asc( "#" )) then return false
+    v = *cast( float64 ptr, strptr( e.constStr[ix] ) + 1 )
+    sgl = (k = asc( "!" ))
+    return true
+end function
+
+function PpNotedFlt( byref st as PpStream, byval nm as InternId, byref v as float64, byref sgl as boolean ) as boolean
+    if st.engine = nullptr then return false
+    return PpConstFltValue( *cast( PpEngine ptr, st.engine ), nm, v, sgl )
+end function
+
+function PpConstStrValue( byref e as PpEngine, byval nm as InternId, byref outs as string, byref wide as boolean ) as boolean
     dim as int32 ix = cast( int32, nm )
     if (nm = INTERN_NONE) orelse (ix >= e.constStr.Count) then return false
     if len( e.constStr[ix] ) = 0 then return false
+    wide = (e.constStr[ix][0] = asc( "w" ))
+    if (wide = false) andalso (e.constStr[ix][0] <> asc( "=" )) then return false
     outs = mid( e.constStr[ix], 2 )
     return true
 end function

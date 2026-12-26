@@ -85,11 +85,13 @@ function EmitStrTerm _
 
     if IsConstNameRef_( c, term ) then
         dim as string ct
+        '' ITS UNITS FIRST: a character past 255 has no byte text.
+        dim as int32 cch = 0
+        dim as int32 cgi = iif( isU, WideLitGlobal_( c, term, cch ), -1 )
+        if cgi >= 0 then PushUStrLiteralArg( c, args, cgi, cch ) : return true
         if ConstStringTextOf_( c, term, ct ) then
             if isU then
-                dim as int32 cch = 0   '' THE LITERAL'S UNITS FIRST: the fold keeps a unicode escape's spelling (F6)
-                dim as int32 cgi = WideLitGlobal_( c, term, cch )
-                if cgi < 0 then cgi = WideFoldedText_( c, term, ct, cch )
+                cgi = WideFoldedText_( c, term, ct, cch )
                 PushUStrLiteralArg( c, args, cgi, cch )
             else
                 PushStrLiteralArg( args, c.m->AddStringLiteral( ct, *c.names ), len( ct ) )
@@ -434,6 +436,7 @@ function StrTermFlavour_( byref c as Ctx, byval term as Tko.NodeId ) as int32
         '' ustring chain (ConcatTermsAreU_ asks the type), and with no UTF-16 term in it
         '' LowerUStrChain declined and the statement was dropped -- TKO0994, the book's
         '' ch03/declare.tiko.
+        if WideTextConst_( c, t2 ) then return STF_WIDE
         if ConstStringTextOf_( c, t2, ct ) then
             if IsUStringType( c, c.info->TypeOf_( t2 ) ) then return STF_UTF16
             return STF_NEUTRAL
@@ -534,10 +537,15 @@ function LowerStrConvertTerm _
         end if
         if tf = STF_WIDE then
             dim as MirValue uv
-            if WideTermAsUStr_( c, term, uv ) = false then return false
             dim as containers.Array( of uint32 ) args
             PushStrArg( args, dst )
-            PushStrArg( args, uv )
+            '' A constant's name is a UTF-16 literal: its units, no conversion.
+            if IsConstNameRef_( c, Unparen_( c, term ) ) andalso WideTextConst_( c, Unparen_( c, term ) ) then
+                if EmitStrTerm( c, args, Unparen_( c, term ), true ) = false then return false
+            else
+                if WideTermAsUStr_( c, term, uv ) = false then return false
+                PushStrArg( args, uv )
+            end if
             args.Push( cast( uint32, MV_CONST_INT ) ) : args.Push( 0 )
             dim as int32 which = RTL_USTR_ASSIGN
             if isInit then which = RTL_USTR_INIT
@@ -1375,11 +1383,14 @@ function WideFoldedText_ _
     ( byref c as Ctx, byval site as Tko.NodeId, byref txt as string, byref outChars as int32 ) as int32
 
     dim as containers.Array( of uint32 ) units
-    dim as boolean u8 = PlainUtf8Text_( c, site )
-    dim as int32 i = 0
-    while i < len( txt )
-        PushSourceUnit_( c, u8, txt, i, units )
-    wend
+    dim as string key
+    if WideTextUnits_( c, site, key, units, instr( txt, chr( 0 ) ) > 0 ) = false then
+        dim as boolean u8 = PlainUtf8Text_( c, site )
+        dim as int32 i = 0
+        while i < len( txt )
+            PushSourceUnit_( c, u8, txt, i, units )
+        wend
+    end if
     outChars = cast( int32, units.Count )
     return c.m->AddWideStringUnits( txt, units, *c.names )
 end function

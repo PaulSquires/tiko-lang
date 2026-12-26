@@ -507,6 +507,7 @@ function ConstFloatOf _
         if ConstFloatOf( ast, bp->rhs, r, depth + 1, syms, scope_, names, sized ) = false then
             return false
         end if
+        if (sized <> nullptr) andalso (names <> nullptr) andalso (bp->op <> cast( uint16, Tko.TK_SLASH )) andalso (bp->op <> cast( uint16, Tko.TK_CARET )) then SinglesBeside( ast, bp->lhs, l, bp->rhs, r, *names, syms, scope_, sized )
         select case cast( Tko.TokenKind, bp->op )
         case Tko.TK_PLUS  : outd = X86NaN_( l + r, l, r )
         case Tko.TK_MINUS : outd = X86NaN_( l - r, l, r )
