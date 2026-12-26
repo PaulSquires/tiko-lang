@@ -335,6 +335,7 @@ end function
 '' or a built-in function's (TKO1282). With no 'verb' it is an assignment's target, TKO0932 for all.
 '' 'inner' is the operand of a conversion, where a literal and a constant are values too.
 function ValueOutput_ ( byref c as Ctx, byval n as NodeId, byref verb as string, byval inner as boolean = false ) as boolean
+    if RefPlace_( c, n ) then return false      '' '@r = p', 'swap @r, p': charudt.tiko
     if ByvalOutput_( c, n ) then return true
     n = Unparen3_( c, n )
     if n = NODE_NONE then return false

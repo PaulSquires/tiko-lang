@@ -870,6 +870,7 @@ private function ParseAmbiguous( byref p as Tko.ParserState ) as Tko.NodeId
         '' Without it 'i +=> 1' was 'expected an expression' at the '>'.
         Accept( p, Tko.TK_GT )
         sp.b = Expression( p )
+        NoteRebound_( p, sp.a )
         dim as Tko.NodeId an = MakeStmt( p, Tko.N_AMBIGUOUS, t.loc, sp )
         if fatArrow then p.ast->OrFlags( an, Tko.NF_FAT_ARROW )
         return an
@@ -1376,7 +1377,7 @@ function Statement( byref p as Tko.ParserState ) as Tko.NodeId
                 end if
             end if
             n = ParseAmbiguous( p )
-        elseif k = Tko.TK_STAR then
+        elseif (k = Tko.TK_STAR) orelse (k = Tko.TK_AT) then      '' ...and '@r = p' rebinds a reference
             '' Assignment THROUGH A POINTER: '*p = 5', '**pp = 5'. A statement may begin
             '' with the dereference operator, and the target is an ordinary lvalue
             '' expression from there -- the same call-or-assign ambiguity again.

@@ -1,0 +1,19 @@
+'' RUN: '&=' and '+=' into a 'ustring * N', cut to its length, and 'select case' over one: both were TKO0994.
+'' fbc 1.20 prints the same, 2026-12-26.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/diagnostics/src/fixed-ustring-append-runs.bas -o tests/diagnostics/fixed-ustring-append-runs.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/diagnostics/fixed-ustring-append-runs.exe
+'' RUN: tests/diagnostics/fixed-ustring-append-runs.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: gab 3
+'' EXPECT-RUN-OUT: xwi
+'' EXPECT-RUN-OUT: xus
+'' EXPECT-RUN-OUT: xxax
+'' EXPECT-RUN-OUT: x5
+'' EXPECT-RUN-OUT: 1234567 7
+'' EXPECT-RUN-OUT: ab12 4
+'' EXPECT-RUN-OUT: bcde[]
+'' EXPECT-RUN-OUT: 2
+'' EXPECT-RUN-OUT: else

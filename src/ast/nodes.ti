@@ -652,6 +652,10 @@ namespace Tko
         '' names the protocol, rather than TKO0739 (latesweeps2.tiko).
         as ChildPool   eachAwaitMember
 
+        '' WHAT '@r = p' AND 'swap @r, p' REBIND: the folded name of each 'r' (parser/parserend.tiko
+        '' NoteRebound_). A text reference that is rebound has no one length (symbols/udtstrtype.tiko).
+        as ChildPool   rebound
+
         '' COLLECTION INITIALISERS -- 'dim a as Array( of integer ) = { 1, 2 }', a tiko
         '' extension. Triples (item, original brace list, N_BLOCK of the method-call
         '' statements Resolve built for that declarator) in the shared child pool. See
@@ -933,6 +937,8 @@ namespace Tko
     const DERIVE_FIELDS as uint32 = 16   '' RFC 0020: visitfields( x, v ) may walk the type
     declare sub RecordDerive _
         ( byref ast as AstArena, byval decl as NodeId, byval mask as uint32, byval locNode as NodeId )
+    '' Is a reference of this folded name rebound in the unit, '@r = p'?
+    declare function IsRebound( byref ast as AstArena, byval folded as InternId ) as boolean
     declare function DeriveOf _
         ( byref ast as AstArena, byval decl as NodeId, byref locNode as NodeId ) as uint32
     '' The index of the newest 'stride'-wide entry of 'pool' whose first element is id, or -1.

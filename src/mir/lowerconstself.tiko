@@ -118,13 +118,15 @@ end sub
 
 '' 's = zr' AND 'l = zr', a 'function zr( ) byref as zstring' named with no brackets: the characters it
 '' answers. The name's address is the procedure's, whose code was read as the text (fbc 1.10.1 and 1.20,
-'' 2026-12-25). '@zr' asks LowerAddrOf_.
+'' 2026-12-25). '@zr' asks LowerAddrOf_. A named 'ustring * N' is one more (fbc 1.20).
 private function BareCharCall_( byref c as Ctx, byval id as Tko.NodeId, byref outv as MirValue ) as boolean
     dim as Tko.NodeId u = Unparen_( c, id )
     if (u = Tko.NODE_NONE) orelse (c.ast->Kind( u ) <> Tko.N_IDENT) then return false
     dim as Tko.SymbolId sid = c.info->RefOf( u )
-    if (sid = c.curProcSym) orelse (NamesProc_( c, u ) = false) orelse (CharType_( c, u ) = Tko.TYPE_NONE) then return false
-    dim as Tko.NodeId pn = cast( Tko.NodeId, c.syms->SymbolAt( sid )->payload )
+    dim as Tko.Symbol ptr s = c.syms->SymbolAt( sid )
+    if (sid = c.curProcSym) orelse (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC )) then return false
+    if (CharType_( c, u ) = Tko.TYPE_NONE) andalso (IsFixUStr_( c, c.info->TypeOf_( u ) ) = false) then return false
+    dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
     if (pn = Tko.NODE_NONE) orelse (c.ast->Kind( pn ) <> Tko.N_PROC) orelse ((c.ast->Flags( pn ) and Tko.NF_BYREF) = 0) then return false
     if c.ast->StmtOf( pn )->op <> cast( uint16, Tko.KW_FUNCTION ) then return false
     for i as int32 = 0 to ParamCountOf( c, sid ) - 1

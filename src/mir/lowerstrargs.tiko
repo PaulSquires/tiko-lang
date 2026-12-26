@@ -612,7 +612,7 @@ function UStrResultArgTemp_ _
 
     outSlot = -1
     if argNode = Tko.NODE_NONE then return false
-    if IsUStringType( c, pt ) = false then return false
+    if (IsUStringType( c, pt ) = false) orelse IsFixUStr_( c, c.info->TypeOf_( Unparen_( c, argNode ) ) ) then return false   '' a 'ustring * N': FixedUStrArgTemp_'s
     dim as Tko.NodeId an = Unparen_( c, argNode )
     '' UTF-16 only: a narrow or a wide rvalue has its own arm before this one.
     dim as boolean isU = IsUStringType( c, c.types->Unqualify( c.info->TypeOf_( an ) ) )

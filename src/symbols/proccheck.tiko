@@ -972,14 +972,16 @@ end function
 '' A POINTER IN A COMPOUND ASSIGNMENT OTHER THAN '+=' AND '-=' -- fbc's error 20, as the
 '' binary operator is (TKO0820 here). Measured on fbc-modern 1.20, 2026-10-13: 'n *= p', '/=',
 '' '\=', 'mod=', 'and=', 'or=', 'xor=', 'shl=', 'shr=' and '^=' over an integer target, and
-'' 'p *= 2', 'p and= 2', 'p shl= 1' over a pointer one; tiko compiled every one. Not '&=',
-'' which concatenates, nor 'imp=' / 'eqv=', which were not measured; a UDT side is
-'' CheckUdtCompound_'s.
+'' 'p *= 2', 'p and= 2', 'p shl= 1' over a pointer one; tiko compiled every one. So are, on 1.10.1
+'' and 1.20, 2026-12-26, 'imp=' and 'eqv=' with a pointer on either side, 'p += p2', and over a pointer
+'' target 'p &= x', 'p andalso= x' and 'p orelse= x' for any x ('n andalso= p' runs), which stopped on
+'' TKO0994 or in clang. 'p -= p2' runs. A UDT side is CheckUdtCompound_'s.
 sub CheckPtrCompound_ ( byref c as Ctx, byval id as NodeId )
     if c.info->AmbiguousOf( id ) <> AMB_ASSIGN then return
     dim as StmtPayload ptr sp = c.ast->StmtOf( id )
     select case cast( TokenKind, sp->op )
-    case TK_STAREQ, TK_SLASHEQ, TK_BSLASHEQ, TK_CARETEQ, KW_AND, KW_OR, KW_XOR, KW_MOD, KW_SHL, KW_SHR
+    case TK_STAREQ, TK_SLASHEQ, TK_BSLASHEQ, TK_CARETEQ, KW_AND, KW_OR, KW_XOR, KW_MOD, KW_SHL, KW_SHR, KW_IMP, KW_EQV
+    case TK_PLUSEQ, TK_AMPEQ, KW_ANDALSO, KW_ORELSE
     case else
         return
     end select
@@ -990,7 +992,17 @@ sub CheckPtrCompound_ ( byref c as Ctx, byval id as NodeId )
     if c.types->Kind( lt ) = TK_REFERENCE then lt = c.types->Unqualify( c.types->Inner( lt ) )
     if c.types->Kind( rt ) = TK_REFERENCE then rt = c.types->Unqualify( c.types->Inner( rt ) )
     dim as TypeKind lk = c.types->Kind( lt ), rk = c.types->Kind( rt )
+    select case cast( TokenKind, sp->op )
+    case TK_PLUSEQ
+        if (lk = TK_POINTER) andalso (rk = TK_POINTER) then Report0820_( c, id, "+" )
+        return
+    case TK_AMPEQ, KW_ANDALSO, KW_ORELSE
+        if ((lk = TK_POINTER) andalso (rk <> TK_UDT)) orelse ((sp->op = cast( uint16, TK_AMPEQ )) andalso (lk = TK_ENUM) andalso (rk = TK_POINTER)) then Report0820_( c, id, lcase( TokenKindText( iif( sp->op = cast( uint16, TK_AMPEQ ), TK_AMP, cast( TokenKind, sp->op ) ) ) ) )
+        return
+    end select
     if (lk <> TK_POINTER) andalso (rk <> TK_POINTER) then return
+    if lk = TK_ENUM then lk = TK_BUILTIN
+    if rk = TK_ENUM then rk = TK_BUILTIN
     if (lk <> TK_POINTER) andalso (lk <> TK_BUILTIN) then return
     if (rk <> TK_POINTER) andalso (rk <> TK_BUILTIN) then return
     dim as string selfNm = CompoundSelfName_( cast( TokenKind, sp->op ) )
@@ -1000,13 +1012,14 @@ end sub
 '' ...AND A STRING ON EITHER SIDE of one. fbc 1.10.1, 2026-11-22: a string target takes '&='
 '' and '+=' a string, nothing else ('s -= "b"', 's += 1' error 20); a number target takes no
 '' string at all ('n *= "3"'; '&=' is TKO0635's). tiko compiled 'n += "3"' and stopped on
-'' TKO0994 for the rest.
+'' TKO0994 for the rest, and for 'andalso=' and 'orelse=' with a string on either side (20, 2026-12-26).
 sub CheckStrCompound_ ( byref c as Ctx, byval id as NodeId )
     if c.info->AmbiguousOf( id ) <> AMB_ASSIGN then return
     dim as StmtPayload ptr sp = c.ast->StmtOf( id )
     dim as TokenKind op = cast( TokenKind, sp->op )
     dim as string selfNm = CompoundSelfName_( op )
-    if (len( selfNm ) = 0) orelse (op = TK_AMPEQ) then return
+    dim as boolean lazy = (op = KW_ANDALSO) orelse (op = KW_ORELSE)
+    if ((len( selfNm ) = 0) andalso (lazy = false)) orelse (op = TK_AMPEQ) then return
     if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
     dim as TypeId lt = c.types->Unqualify( c.info->TypeOf_( sp->a ) )
     dim as TypeId rt = c.types->Unqualify( c.info->TypeOf_( sp->b ) )
@@ -1018,6 +1031,7 @@ sub CheckStrCompound_ ( byref c as Ctx, byval id as NodeId )
     if (op = TK_PLUSEQ) andalso (lc = 2) andalso (rc = 2) then return
     if (lc <> rc) andalso CharCompound_( c, op, sp->a, lt, sp->b, rt ) then return   '' builtinargs.tiko
     if InGlobalOpInst_( c ) then return
+    if lazy then selfNm = lcase( TokenKindText( op ) ) & "="
     Report0820_( c, id, left( selfNm, len( selfNm ) - 1 ) )
 end sub
 

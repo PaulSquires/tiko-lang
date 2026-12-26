@@ -20,7 +20,7 @@ declare function StrSwapKind_ _
 '' cannot otherwise place hands the runtime machine code as a descriptor. PRINT, WRITE,
 '' PRINT USING and 'wstr( )' all did, for 'print o.GetS'. Asked of the NAME'S OWN SYMBOL
 '' rather than of the node kind -- see PrintOne on why an N_MEMBER alone is not enough.
-function NamesProc_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+function IsProcName_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     id = Unparen_( c, id )
     if (c.ast->Kind( id ) <> Tko.N_IDENT) andalso (c.ast->Kind( id ) <> Tko.N_MEMBER) then
         return false
@@ -28,6 +28,16 @@ function NamesProc_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     dim as Tko.Symbol ptr s = c.syms->SymbolAt( c.info->RefOf( id ) )
     if s = nullptr then return false
     return (s->kind = cast( uint8, Tko.SYM_PROC ))
+end function
+
+'' ...but one answering 'byref as U8', a 'ustring * 8', names the text: LowerAddr calls it.
+function NamesProc_( byref c as Ctx, byval id as Tko.NodeId ) as boolean
+    return IsProcName_( c, id ) andalso (IsFixUStr_( c, c.info->TypeOf_( Unparen_( c, id ) ) ) = false)
+end function
+
+function IsFixUStr_( byref c as Ctx, byval t as Tko.TypeId ) as boolean
+    dim as int64 n
+    return (StrSwapKind_( c, t, n ) = 4)
 end function
 
 '' A paren-less call answering 'byref as zstring' -- 't.fz', 't.pz': characters, not a descriptor,

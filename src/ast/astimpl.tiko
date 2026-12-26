@@ -40,6 +40,14 @@ sub RecordDerive( byref ast as AstArena, byval decl as NodeId, byval mask as uin
     ast.deriveLists.Push( cast( uint32, locNode ) )
 end sub
 
+'' Is a reference of this folded name rebound anywhere in the unit, 'folded = p' of '@r = p'?
+function IsRebound( byref ast as AstArena, byval folded as InternId ) as boolean
+    for i as int32 = 0 to ast.rebound.Count - 1
+        if ast.rebound[i] = cast( uint32, folded ) then return true
+    next
+    return false
+end function
+
 function DeriveOf( byref ast as AstArena, byval decl as NodeId, byref locNode as NodeId ) as uint32
     locNode = NODE_NONE
     if decl = NODE_NONE then return 0

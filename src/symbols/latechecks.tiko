@@ -97,7 +97,7 @@ private sub CheckFixLenProcTypes_( byref c as Ctx )
             if el <> TYPE_NONE then el = Tko.Check.FixedStringElem( c.types->Unqualify( el ), *c.types )
             if el = TYPE_NONE then continue for
             if isRef andalso (SpelledText_( c, tr ) = false) andalso (c.types->BuiltinOf( el ) <> TY_FIXSTR) then
-                if (k >= 0) orelse (c.types->BuiltinOf( el ) <> TY_FIXUSTR) then continue for
+                continue for
             end if
             if Reported_( c, c.ast->Loc( at_ ), TKO0636 ) = false then c.diags->Report( TKO0636, PointRange( c.ast->Loc( at_ ) ), nm )
         next
@@ -166,10 +166,10 @@ sub CheckFixLenParams_( byref c as Ctx )
         select case c.types->BuiltinOf( el )
         case TY_ZSTRING, TY_WSTRING, TY_FIXSTR
         case TY_FIXUSTR
-            '' 'type U8 as ustring * 8' may be a byref parameter's (1.20). fbc takes it for a byref result
-            '' too, which lowering here does not read: refused.
-            if (spelled = false) andalso (sk = SYM_PARAMETER) andalso (dn <> NODE_NONE) then
-                if (c.ast->Flags( dn ) and NF_BYREF) <> 0 then continue for
+            '' 'type U8 as ustring * 8' may be a byref parameter's or a byref result's (1.20). An 'operator
+            '' cast' answering one compiles in fbc too; the readers of a cast here want a descriptor: refused.
+            if (spelled = false) andalso (dn <> NODE_NONE) andalso ((c.ast->Flags( dn ) and NF_BYREF) <> 0) then
+                if (sk <> SYM_PROC) orelse (lcase( c.names->Spelling( s->name ) ) <> "cast") then continue for
             end if
         case else
             continue for

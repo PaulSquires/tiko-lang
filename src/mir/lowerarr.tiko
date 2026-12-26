@@ -308,6 +308,8 @@ function LowerAddrOf_ _
         end if
     end if
 
+    if RefSlot_( c, id, v ) then return v      '' '@r = p': lowerprocptr.tiko
+
     '' ...AND A CONVERSION THAT CONVERTS NOTHING, which is the same question for the
     '' numeric spellings. See NoConvOperand_ for the rule and what fbc rejects.
     if c.ast->Kind( id ) = Tko.N_CALL then
@@ -1219,7 +1221,7 @@ function IsArrayIndex( byref c as Ctx, byval id as Tko.NodeId ) as boolean
     if cp->target = Tko.NODE_NONE then return false
     dim as Tko.TypeId t = c.info->TypeOf_( cp->target )
     if t = Tko.TYPE_NONE then return false
-    return (c.types->Kind( t ) = Tko.TK_ARRAY) orelse Slices.IsSpanIndexCallee( *c.ast, *c.syms, *c.types, *c.info, cp->target )   '' 'v(i)' over a span
+    return Slices.IsElementCallee( *c.ast, *c.syms, *c.types, *c.info, cp->target )   '' 'v(i)' over a span
 end function
 
 '' The ADDRESS of one element.

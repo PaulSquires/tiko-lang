@@ -944,6 +944,7 @@ function ParseIntrinsic( byref p as Tko.ParserState ) as Tko.NodeId
         sp.a = Expression( p )
         if Accept( p, Tko.TK_COMMA ) = false then Accept( p, Tko.KW_AS )
         sp.b = Expression( p )
+        if k = Tko.KW_SWAP then NoteRebound_( p, sp.a ) : NoteRebound_( p, sp.b )
 
     case Tko.IFORM_CVA_ARG
         '' cva_arg( list, TYPE ). The second argument is a TYPE REFERENCE, not an

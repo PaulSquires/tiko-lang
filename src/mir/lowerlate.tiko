@@ -171,6 +171,12 @@ function ValueCalls_ _
     return false
 end function
 
+'' A reference that '@r = p' rebinds is no fixed place: 'r = g( )' stores where g left r (fbc 1.10.1 and 1.20).
+private function PlaceShape_( byref c as Ctx, byval s as Tko.Symbol ptr ) as int32
+    if (s->type_ = Tko.TYPE_NONE) orelse (c.types->Kind( s->type_ ) <> Tko.TK_REFERENCE) then return 0
+    return iif( Tko.IsRebound( *c.ast, c.names->Fold( s->name ) ), 1, 0 )
+end function
+
 '' WHAT n'S ADDRESS DEPENDS ON: 0 a fixed place (a variable, a field of one), 1 memory or an
 '' index a call may change, -1 a shape not known to have an address -- which is then lowered
 '' where it always was.
@@ -184,7 +190,7 @@ private function AddrShape_( byref c as Ctx, byval n as Tko.NodeId ) as int32
         if s = nullptr then return -1
         select case s->kind
         case cast( uint8, Tko.SYM_VARIABLE ), cast( uint8, Tko.SYM_PARAMETER )
-            return 0
+            return PlaceShape_( c, s )
         case cast( uint8, Tko.SYM_FIELD )
             return iif( (s->flags and Tko.SYMF_BITFIELD) = 0, 0, -1 )
         end select
@@ -195,7 +201,7 @@ private function AddrShape_( byref c as Ctx, byval n as Tko.NodeId ) as int32
         return AddrShape_( c, c.ast->ChildAt( pp->first, 0 ) )
     case Tko.N_MEMBER
         if s = nullptr then return -1
-        if s->kind = cast( uint8, Tko.SYM_VARIABLE ) then return 0
+        if s->kind = cast( uint8, Tko.SYM_VARIABLE ) then return PlaceShape_( c, s )
         if s->kind <> cast( uint8, Tko.SYM_FIELD ) then return -1
         if (s->flags and Tko.SYMF_BITFIELD) <> 0 then return -1
         dim as Tko.NodeId ml = c.ast->BinaryOf( n )->lhs

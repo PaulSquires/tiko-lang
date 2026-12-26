@@ -54,11 +54,13 @@ private function NarrowFixedOrZ_( byref c as Ctx, byval rt as Tko.TypeId, byval 
 end function
 '' A BYREF ZSTRING / WSTRING BOUND TO A '* N' IS USED AS THAT '* N' (fbc #514): a store through it wrote
 '' past the '* N' (fbc 1.10 too). Its USES take the initialiser's type; the SYMBOL stays ZSTRING for 'typeof'.
+'' NOT WHEN '@r = p' REBINDS IT somewhere: what it is bound to then has a length of its own.
 private function SizedStrAliasType_( byref c as Ctx, byval s as Tko.Symbol ptr, byval t as Tko.TypeId ) as Tko.TypeId
     if (s = nullptr) orelse (t = Tko.TYPE_NONE) then return t
     if (s->kind <> cast( uint8, Tko.SYM_VARIABLE )) orelse ((s->flags and Tko.SYMF_BYREF) = 0) orelse (s->payload = 0) orelse (c.types->Kind( t ) <> Tko.TK_BUILTIN) then return t
     dim as Tko.BuiltinType b = c.types->BuiltinOf( t )
     if ((b <> Tko.TY_ZSTRING) andalso (b <> Tko.TY_WSTRING)) orelse (c.ast->Kind( cast( Tko.NodeId, s->payload ) ) <> Tko.N_VAR_ITEM) then return t
+    if Tko.IsRebound( *c.ast, c.names->Fold( s->name ) ) then return t
     dim as Tko.NodeId init = StmtOf( c, cast( Tko.NodeId, s->payload ) )->b
     if (init = Tko.NODE_NONE) orelse (c.constDepth >= CONST_DEPTH_MAX) then return t
     c.constDepth += 1 : dim as Tko.TypeId it = TypeOf_( c, init ) : c.constDepth -= 1

@@ -387,6 +387,7 @@ sub CheckPtrIntWidth_ ( byref c as Ctx, byval id as NodeId )
     if c.ast->Kind( id ) = N_AMBIGUOUS then
         if c.info->AmbiguousOf( id ) <> AMB_ASSIGN then return
         if (sp->a = NODE_NONE) orelse (sp->b = NODE_NONE) then return
+        if (sp->op = cast( uint16, KW_ANDALSO )) orelse (sp->op = cast( uint16, KW_ORELSE )) then return      '' 'n andalso= p' stores a truth value
         if PtrIntNarrow_( c, c.info->TypeOf_( sp->a ), c.info->TypeOf_( sp->b ), sp->b ) then
             c.diags->Report( TKO0910, PointRange( c.ast->Loc( id ) ), c.types->Name( c.types->Unqualify( c.info->TypeOf_( sp->a ) ) ) )
         end if

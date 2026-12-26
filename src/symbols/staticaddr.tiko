@@ -298,4 +298,16 @@ sub StaticAddrOf _
     if (a.state = SA_BAD) andalso SaConst_( c, e, v ) then a.state = SA_NONE
 end sub
 
+sub StaticPlaceOf _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref src as Tko.SourceManager, byref info as Tko.SemanticInfo, _
+      byval e as Tko.NodeId, byval scope_ as Tko.ScopeId, byref a as StaticAddr )
+    dim as SaCtx c
+    c.ast = @ast : c.syms = @syms : c.types = @types : c.names = @names : c.src = @src : c.info = @info
+    c.scope_ = iif( scope_ = Tko.SCOPE_NONE, Tko.SCOPE_GLOBAL, scope_ )
+    a.state = SA_NONE : a.base = Tko.NODE_NONE : a.converted = false
+    a.counts.Clear( ) : a.elems.Clear( )
+    SaOperand_( c, e, a )
+end sub
+
 end namespace

@@ -1,0 +1,30 @@
+'' RUN: A BYREF RESULT OVER A NAMED 'ustring * 8': read, stored through, appended to, passed, bound, called by a pointer,
+'' as a method, a property and an 'operator []'. fbc 1.20 prints the same, 2026-12-26; 1.10.1 has no such type.
+'' It was TKO0636.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/diagnostics/src/byref-ustring-result-runs.bas -o tests/diagnostics/byref-ustring-result-runs.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/diagnostics/byref-ustring-result-runs.exe
+'' RUN: tests/diagnostics/byref-ustring-result-runs.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: gg 1gG 103103
+'' EXPECT-RUN-OUT: q
+'' EXPECT-RUN-OUT: q12ab 3
+'' EXPECT-RUN-OUT: 1234567 7
+'' EXPECT-RUN-OUT: 1234567x
+'' EXPECT-RUN-OUT: 1234567 712345671234567
+'' EXPECT-RUN-OUT: gg gg gg gg
+'' EXPECT-RUN-OUT: r
+'' EXPECT-RUN-OUT: equal-1 0
+'' EXPECT-RUN-OUT: hr
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: "A"
+'' EXPECT-RUN-OUT: A
+'' EXPECT-RUN-OUT: z-1
+'' EXPECT-RUN-OUT: zown
+'' EXPECT-RUN-OUT: kee
+'' EXPECT-RUN-OUT: fp+fp+
+'' EXPECT-RUN-OUT: mnmn
+'' EXPECT-RUN-OUT: Sn 2
+'' EXPECT-RUN-OUT: one!one! 4

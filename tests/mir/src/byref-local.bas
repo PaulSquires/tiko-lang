@@ -17,9 +17,9 @@ dim byref rs as string = s
 rs = "x"
 
 '' A SHARED or STATIC alias is module storage holding an address. fbc initialises it
-'' statically -- 'int64* RG$ = &G$;' -- and a MIR global carries an integer, a float or
-'' a byte image, none of which is a relocation, so the address is stored where the
-'' declaration is instead.
+'' statically -- 'int64* RG$ = &G$;' -- and so does the global here: the address is there
+'' before any line runs, and a static one is not bound again by the next call, which would
+'' undo an '@sb = p'.
 dim shared as integer g = 2
 dim shared byref rg as integer = g
 
