@@ -1,0 +1,27 @@
+'' A RECORD IS CONVERTED BY ITS OWN CASTS: a pointer cast to exactly that pointer, a fixed text by a text cast, nothing by its base's
+'' casts. And no temporary is built for a 'const' record parameter. Accepted before, or TKO0994.
+'' fbc's error by line, 1.20 and 1.10.1, 2026-12-25: 28 on 21-24, 181 on 25, 24 on 26-31, 181 on 32-33, 20 on 34, 24 on 35-36, 99 on 37-40.
+'' TEST: cli
+'' ARGS: --dump-ir -fmax-errors 100 tests/diagnostics/src/cast-only-refused.bas
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: cast-only-refused.bas(21,7): error TKO0804
+'' EXPECT-OUT: cast-only-refused.bas(22,7): error TKO0804
+'' EXPECT-OUT: cast-only-refused.bas(23,7): error TKO0804
+'' EXPECT-OUT: cast-only-refused.bas(24,7): error TKO0804
+'' EXPECT-OUT: cast-only-refused.bas(25,1): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(32,1): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(33,1): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(34,9): error TKO0820
+'' EXPECT-OUT: cast-only-refused.bas(37,16): error TKO0632
+'' EXPECT-OUT: cast-only-refused.bas(40,19): error TKO0632
+'' EXPECT-OUT: cast-only-refused.bas(26,16): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(27,16): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(28,20): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(29,20): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(30,19): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(31,19): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(35,10): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(36,11): error TKO0738
+'' EXPECT-OUT: cast-only-refused.bas(38,15): error TKO0632
+'' EXPECT-OUT: cast-only-refused.bas(39,7): error TKO0632
+'' EXPECT-MAX-DIAG: 20

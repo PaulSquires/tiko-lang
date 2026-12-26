@@ -232,6 +232,17 @@ sub BindWritePlaces_( byref c as Ctx )
                 '' '( t.p ) = v' over a byref getter writes what it answers, and 't.p = v' calls the setter:
                 '' the parentheses stay (1.10.1 and 1.20, 2026-12-25).
                 if (c.ast->Kind( tg ) = N_PAREN) andalso ByrefProp_( c, p ) then continue for
+                '' ...and over any other getter it writes a value, 3, or with no getter reads nothing, 1: tiko
+                '' called the setter (1.10.1 and 1.20, 2026-12-25).
+                dim as int32 pIdx
+                dim as SymbolId ps = iif( c.ast->Kind( tg ) = N_PAREN, PropOperand_( c, p, pIdx ), SYMBOL_NONE )
+                if ps <> SYMBOL_NONE then
+                    dim as boolean hasGet, byrefGet, hasSet
+                    PropAccessors_( c, ps, pIdx, hasGet, byrefGet, hasSet )
+                    if hasGet = false then continue for            '' TKO0934: setteronly.tiko
+                    if Reported_( c, c.ast->Loc( tg ), TKO0932 ) = false then c.diags->Report( TKO0932, PointRange( c.ast->Loc( tg ) ), c.names->Spelling( c.syms->SymbolAt( ps )->name ) )
+                    continue for
+                end if
                 if p <> tg then c.ast->StmtOf( id )->a = p
             end if
         case N_BINARY : if c.info->DecisionOf( id ) <> SYMBOL_NONE then BindLeftCast_( c, id )      '' 'v + t': opresult.tiko
@@ -418,7 +429,18 @@ sub CheckStrptrValue_ ( byref c as Ctx, byval id as NodeId )
     case "str", "wstr", "chr", "wchr" : return
     end select
     dim as string nm = ByvalText_( c, a )
-    if len( nm ) > 0 then c.diags->Report( TKO1429, PointRange( c.ast->Loc( a ) ), nm )
+    if len( nm ) > 0 then c.diags->Report( TKO1429, PointRange( c.ast->Loc( a ) ), nm ) : return
+    '' 'strptr( l )', 'strptr( s[ 0 ] )', 'strptr( s = t )': a number has no text, fbc's 24.
+    if BitfieldNamed_( c, a ) <> nullptr then return       '' TKO1414's
+    dim as TypeId t = c.info->TypeOf_( a )
+    if t <> TYPE_NONE then t = ValueType_( c, t )
+    if t = TYPE_NONE then return
+    select case c.types->Kind( t )
+    case TK_POINTER, TK_ENUM
+    case TK_BUILTIN : if IsStringyType_( c, t ) orelse (c.types->BuiltinOf( t ) = TY_ANY) then return
+    case else : return
+    end select
+    if Reported_( c, c.ast->Loc( id ), TKO1282 ) = false then c.diags->Report( TKO1282, PointRange( c.ast->Loc( id ) ), BuiltinName_( c, id ) )
 end sub
 
 '' 'erase x' takes an array (fbc's 63, and 58 for an element).

@@ -1049,8 +1049,14 @@ sub CheckDerefAddrOperand_ ( byref c as Ctx, byval id as NodeId, byval k as Node
         CheckOpAddr_( c, id, opnd )      '' '@-v': opresult.tiko
         return
     end if
-    '' '*p.i' over a pointer p is TKO0630's, on the '.', and not reported twice.
-    if c.ast->Kind( opnd ) = N_MEMBER then return
+    '' '*p.i' over a pointer p is TKO0630's, on the '.', and not reported twice. '*p->i' over a number, a text
+    '' or an enum is 28 as '*i' is, and so is a '*s' over a string (1.10.1 and 1.20, 2026-12-25).
+    if c.ast->Kind( opnd ) = N_MEMBER then
+        dim as TypeId wt = c.info->TypeOf_( c.ast->BinaryOf( opnd )->lhs )
+        if (wt <> TYPE_NONE) andalso (c.ast->BinaryOf( opnd )->op = cast( uint16, TK_DOT )) then
+            if c.types->Kind( c.types->Unqualify( wt ) ) = TK_POINTER then return
+        end if
+    end if
     dim as TypeId t = c.types->Unqualify( c.info->TypeOf_( opnd ) )
     if t = TYPE_NONE then return
     if c.types->Kind( t ) = TK_REFERENCE then t = c.types->Unqualify( c.types->Inner( t ) )
@@ -1058,7 +1064,7 @@ sub CheckDerefAddrOperand_ ( byref c as Ctx, byval id as NodeId, byval k as Node
     case TK_ENUM
     case TK_BUILTIN
         select case c.types->BuiltinOf( t )
-        case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_FIXSTR, TY_ANY
+        case TY_ANY
             return
         end select
     '' ...AND A UDT WITH NO 'operator *' for it: fbc's 28 as well, measured on fbc 1.10.1 over
@@ -1070,10 +1076,11 @@ sub CheckDerefAddrOperand_ ( byref c as Ctx, byval id as NodeId, byval k as Node
         if c.info->TypeOf_( id ) <> TYPE_NONE then return
         if TupleLike_( c, t ) then return
         if Tko.Slices.SliceUnitOfType( *c.types, *c.names, t ) <> Tko.Slices.SU_NONE then return
+    case TK_ARRAY
     case else
         return
     end select
-    c.diags->Report( TKO0950, PointRange( c.ast->Loc( id ) ) )
+    if Reported_( c, c.ast->Loc( id ), TKO0950 ) = false then c.diags->Report( TKO0950, PointRange( c.ast->Loc( id ) ) )
 end sub
 
 sub CheckUdtUnary_ ( byref c as Ctx, byval id as NodeId )

@@ -2,6 +2,7 @@
 ''
 '' tiko gives the uses of such a name the '* N' type, so a store through it is cut to fit (fbc #514,
 '' udtstrtype.tiko's SizedStrAliasType_). fbc's own is a bare zstring.
+'' ...AND WHICH '*p' IS A TEXT AND NO CHARACTER: FoldedText.
 '' Its own unit (build/sources.txt), namespace Tko.Check, declared in check.ti.
 
 #import "std/containers"
@@ -9,12 +10,204 @@
 
 namespace Tko.Check
 
+private function OnlyIn_( byref ast as Tko.AstArena, byval n as Tko.NodeId ) as Tko.NodeId
+    for guard as int32 = 0 to 63
+        if n = Tko.NODE_NONE then exit for
+        if ast.Kind( n ) <> Tko.N_PAREN then exit for
+        dim as Tko.ListPayload ptr lp = ast.ListOf( n )
+        if lp->count <> 1 then exit for
+        n = cast( Tko.NodeId, ast.ChildSlot( lp->first ) )
+    next
+    return n
+end function
+
+'' Is 'n' a constant number, by its shape? 'zero' when it is a literal or a named constant of 0.
+private function ConstOffset_( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref info as Tko.SemanticInfo, byval n as Tko.NodeId, byref zero as boolean, byval depth as int32 = 0 ) as boolean
+    zero = false
+    n = OnlyIn_( ast, n )
+    if (n = Tko.NODE_NONE) orelse (depth > 32) then return false
+    dim as boolean a, b
+    select case ast.Kind( n )
+    case Tko.N_INT_LIT
+        zero = (ast.LiteralOf( n )->intValue = 0)
+        return true
+    case Tko.N_UNARY
+        return ConstOffset_( ast, syms, info, ast.UnaryOf( n )->operand, zero, depth + 1 )
+    case Tko.N_BINARY
+        if ConstOffset_( ast, syms, info, ast.BinaryOf( n )->lhs, a, depth + 1 ) = false then return false
+        if ConstOffset_( ast, syms, info, ast.BinaryOf( n )->rhs, b, depth + 1 ) = false then return false
+        zero = iif( ast.BinaryOf( n )->op = cast( uint16, Tko.TK_STAR ), a orelse b, a andalso b )
+        return true
+    case Tko.N_IDENT
+        dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
+        if s = nullptr then return false
+        if s->kind = cast( uint8, Tko.SYM_ENUMCONST ) then return true
+        if s->kind <> cast( uint8, Tko.SYM_CONSTANT ) then return false
+        dim as Tko.NodeId d = cast( Tko.NodeId, s->payload )
+        if d <> Tko.NODE_NONE then
+            if ast.Kind( d ) = Tko.N_VAR_ITEM then d = ast.StmtOf( d )->b
+            if ConstOffset_( ast, syms, info, d, a, depth + 1 ) then zero = a
+        end if
+        return true
+    end select
+    return false
+end function
+
+'' Kept for the whole run: SHARED, STATIC, COMMON, EXTERN or in a namespace.
+private function StaticallyStored_( byref syms as Tko.SymbolTable, byval s as Tko.Symbol ptr ) as boolean
+    if (s->flags and (Tko.SYMF_SHARED or Tko.SYMF_STATIC or Tko.SYMF_COMMON or Tko.SYMF_EXTERN)) <> 0 then return true
+    dim as Tko.SymScope ptr sc = syms.ScopeAt( s->parent )
+    return (sc <> nullptr) andalso (sc->kind = cast( uint8, Tko.SCOPEK_NAMESPACE ))
+end function
+
+'' A variable, a field or an element: 'offs' for the constant element of a fixed array past its first.
+'' Not a name bound byref.
+private function PlaceOf_( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, byval n as Tko.NodeId, byref stat as boolean, byref offs as boolean ) as boolean
+    n = OnlyIn_( ast, n )
+    if n = Tko.NODE_NONE then return false
+    dim as Tko.NodeKind k = ast.Kind( n )
+    if (k = Tko.N_CALL) orelse (k = Tko.N_INDEX) then
+        dim as Tko.ListPayload ptr lp = ast.ListOf( n )
+        if (lp->count < 1) orelse (lp->target = Tko.NODE_NONE) then return false
+        dim as Tko.TypeId at = info.TypeOf_( lp->target )
+        if at = Tko.TYPE_NONE then return false
+        at = types.Unqualify( at )
+        if types.Kind( at ) = Tko.TK_REFERENCE then at = types.Unqualify( types.Inner( at ) )
+        dim as boolean fixedText = (FixedStringElem( at, types ) <> Tko.TYPE_NONE)
+        if (types.Kind( at ) <> Tko.TK_ARRAY) andalso (types.IsDynArray( at ) = false) then return false
+        '' '( )' is an array's and '[ ]' a text's.
+        if fixedText <> (k = Tko.N_INDEX) then return false
+        dim as boolean varies = false
+        for i as int32 = 0 to lp->count - 1
+            dim as boolean z
+            if ConstOffset_( ast, syms, info, ast.ChildAt( lp->first, i ), z ) then
+                if z = false then offs = true
+            elseif fixedText then
+                return false
+            else
+                varies = true
+            end if
+        next
+        if PlaceOf_( ast, syms, types, info, lp->target, stat, offs ) = false then return false
+        if varies then stat = false
+        return true
+    end if
+    dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
+    if s = nullptr then return false
+    if (s->flags and Tko.SYMF_BYREF) <> 0 then return false
+    if (k = Tko.N_MEMBER) andalso (s->kind = cast( uint8, Tko.SYM_FIELD )) then return true
+    if (k <> Tko.N_IDENT) andalso (k <> Tko.N_MEMBER) then return false
+    if (s->kind <> cast( uint8, Tko.SYM_VARIABLE )) andalso (s->kind <> cast( uint8, Tko.SYM_PARAMETER )) andalso (s->kind <> cast( uint8, Tko.SYM_FIELD )) then return false
+    if s->type_ = Tko.TYPE_NONE then return false
+    stat = stat orelse ((s->kind = cast( uint8, Tko.SYM_VARIABLE )) andalso StaticallyStored_( syms, s ))
+    return (types.Kind( types.Unqualify( s->type_ ) ) <> Tko.TK_REFERENCE)
+end function
+
+'' What a pointer points to, a fixed text as its character: fbc has one 'zstring ptr'.
+private function TextPointee_( byref types as Tko.TypeContext, byval t as Tko.TypeId ) as Tko.TypeId
+    if t = Tko.TYPE_NONE then return t
+    t = types.Unqualify( t )
+    if types.Kind( t ) <> Tko.TK_POINTER then return Tko.TYPE_NONE
+    t = types.Unqualify( types.Inner( t ) )
+    dim as Tko.TypeId el = FixedStringElem( t, types )
+    return iif( el <> Tko.TYPE_NONE, el, t )
+end function
+
+'' IS THE TEXT 'n', a '*p' OR A 'p[ k ]', A VARIABLE TO fbc, AND NO CHARACTER? p an address it folds: '@z',
+'' '@z + 1', '@ub( i )', 'varptr( z )', 'strptr( z )', and any 'cast' or 'cptr' of one (1.10.1 and 1.20,
+'' 2026-12-25). fbc drops the casts, and reads what is there as the whole text -- so beside a number it
+'' is error 20, 24 or 181. A character again:
+''
+''     p + i, p[ i ]                 i no constant
+''     cast( ubyte ptr, @z ) + 1     an offset over a cast to another type; 'cast( zstring ptr, @ub( 0 ) )[ 1 ]'
+''     @s + 1, @sa( 1 )              s and sa SHARED, STATIC or a namespace's, off its start
+''     @r                            r bound byref
+function FoldedText _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as boolean
+    n = OnlyIn_( ast, n )
+    if n = Tko.NODE_NONE then return false
+    dim as Tko.NodeId p = Tko.NODE_NONE
+    dim as boolean offs, moved, indexed, stat, zero
+    if ast.Kind( n ) = Tko.N_DEREF then
+        p = ast.UnaryOf( n )->operand
+    elseif ast.Kind( n ) = Tko.N_INDEX then
+        dim as Tko.ListPayload ptr xp = ast.ListOf( n )
+        if xp->count <> 1 then return false
+        dim as Tko.NodeId ix = OnlyIn_( ast, ast.ChildAt( xp->first, 0 ) )
+        if ConstOffset_( ast, syms, info, ix, zero ) = false then return false
+        '' '[ 0 ]' alone is a '*'.
+        if (zero = false) orelse (ast.Kind( ix ) <> Tko.N_INT_LIT) then moved = true : indexed = true
+        offs = (zero = false)
+        p = xp->target
+    end if
+    if p = Tko.NODE_NONE then return false
+    if TextPointee_( types, info.TypeOf_( p ) ) = Tko.TYPE_NONE then return false
+    for guard as int32 = 0 to 63
+        p = OnlyIn_( ast, p )
+        if p = Tko.NODE_NONE then return false
+        dim as Tko.NodeId place = Tko.NODE_NONE
+        select case ast.Kind( p )
+        case Tko.N_ADDROF
+            place = ast.UnaryOf( p )->operand
+        case Tko.N_BINARY
+            dim as Tko.BinaryPayload ptr bp = ast.BinaryOf( p )
+            if (bp->op <> cast( uint16, Tko.TK_PLUS )) andalso (bp->op <> cast( uint16, Tko.TK_MINUS )) then return false
+            dim as Tko.NodeId other = Tko.NODE_NONE
+            if ConstOffset_( ast, syms, info, bp->rhs, zero ) then
+                other = bp->lhs
+            elseif (bp->op = cast( uint16, Tko.TK_PLUS )) andalso ConstOffset_( ast, syms, info, bp->lhs, zero ) then
+                other = bp->rhs
+            else
+                return false
+            end if
+            moved = true
+            if zero = false then offs = true
+            p = other
+            continue for
+        case Tko.N_CALL
+            dim as Tko.ListPayload ptr lp = ast.ListOf( p )
+            if (lp->target = Tko.NODE_NONE) orelse (lp->count < 1) orelse (lp->count > 2) then return false
+            if (ast.Kind( lp->target ) <> Tko.N_IDENT) orelse ((ast.Flags( lp->target ) and Tko.NF_PEEK_CAST) <> 0) then return false
+            dim as string nm = lcase( names.Spelling( ast.IdentOf( lp->target )->name ) )
+            '' 'cast' is bound to the 'operator cast' of the type it stands in.
+            if (nm <> "cast") andalso (info.RefOf( lp->target ) <> Tko.SYMBOL_NONE) then return false
+            dim as Tko.NodeId a = ast.ChildAt( lp->first, lp->count - 1 )
+            dim as boolean conv = false
+            select case nm
+            case "cast", "cptr" : conv = (lp->count = 2)
+            case "cint", "cuint", "clngint", "culngint" : conv = (lp->count = 1)
+            case "varptr" : if lp->count = 1 then place = a
+            case "strptr", "sadd"
+                if lp->count = 1 then
+                    dim as Tko.TypeId at = info.TypeOf_( OnlyIn_( ast, a ) )
+                    if at <> Tko.TYPE_NONE then at = FixedStringElem( types.Unqualify( at ), types )
+                    '' Of a 'string * N' it is a cast already.
+                    if at <> Tko.TYPE_NONE then if (types.BuiltinOf( at ) = Tko.TY_ZSTRING) orelse (types.BuiltinOf( at ) = Tko.TY_WSTRING) orelse (indexed = false) then place = a
+                end if
+            end select
+            if conv then
+                if moved then
+                    dim as Tko.TypeId was = TextPointee_( types, info.TypeOf_( a ) )
+                    if (was = Tko.TYPE_NONE) orelse (was <> TextPointee_( types, info.TypeOf_( p ) )) then return false
+                end if
+                p = a
+                continue for
+            end if
+        end select
+        if place = Tko.NODE_NONE then return false
+        if PlaceOf_( ast, syms, types, info, place, stat, offs ) = false then return false
+        return ((stat andalso offs) = false)
+    next
+    return false
+end function
+
 '' ...BUT BESIDE A NUMBER IT IS ITS FIRST CHARACTER, as any 'byref as zstring' is: 'r = 67', 'r += 5',
 '' 'l = r', 'r + 1', 'if r then' (fbc 1.10.1 and 1.20, 2026-12-25). 'n' is retyped and its type
 '' returned; TYPE_NONE when it is no such name.
 function AliasAsChar _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, _
-      byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as Tko.TypeId
+      byref names as Tko.Interner, byref info as Tko.SemanticInfo, byval n as Tko.NodeId ) as Tko.TypeId
     dim as Tko.NodeId outer = n
     for guard as int32 = 0 to 15
         if n = Tko.NODE_NONE then return Tko.TYPE_NONE
@@ -23,13 +216,29 @@ function AliasAsChar _
         if lp->count <> 1 then return Tko.TYPE_NONE
         n = cast( Tko.NodeId, ast.ChildSlot( lp->first ) )
     next
-    if ast.Kind( n ) <> Tko.N_IDENT then return Tko.TYPE_NONE
-    dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
-    if s = nullptr then return Tko.TYPE_NONE
-    if (s->kind <> cast( uint8, Tko.SYM_VARIABLE )) orelse ((s->flags and Tko.SYMF_BYREF) = 0) then return Tko.TYPE_NONE
-    dim as Tko.TypeId t = types.Unqualify( s->type_ )
-    if t = Tko.TYPE_NONE then return Tko.TYPE_NONE
-    if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    dim as Tko.TypeId t = Tko.TYPE_NONE
+    dim as Tko.NodeKind k = ast.Kind( n )
+    if (k = Tko.N_DEREF) orelse (k = Tko.N_INDEX) then
+        '' '( @z )[ i ]', and '*p' with 'var p = @z': p's type is a 'zstring * N ptr' here, and a 'zstring
+        '' ptr' in fbc, so it is a character as well.
+        dim as Tko.NodeId p = iif( k = Tko.N_DEREF, ast.UnaryOf( n )->operand, ast.ListOf( n )->target )
+        if p <> Tko.NODE_NONE then t = info.TypeOf_( p )
+        if t = Tko.TYPE_NONE then return t
+        t = types.Unqualify( t )
+        if types.Kind( t ) <> Tko.TK_POINTER then return Tko.TYPE_NONE
+        t = FixedStringElem( types.Unqualify( types.Inner( t ) ), types )
+        if t = Tko.TYPE_NONE then return t
+        if FoldedText( ast, syms, types, names, info, n ) then return Tko.TYPE_NONE
+        info.SetType( p, types.Pointer_( t ) )
+    else
+        if k <> Tko.N_IDENT then return Tko.TYPE_NONE
+        dim as Tko.Symbol ptr s = syms.SymbolAt( info.RefOf( n ) )
+        if s = nullptr then return Tko.TYPE_NONE
+        if (s->kind <> cast( uint8, Tko.SYM_VARIABLE )) orelse ((s->flags and Tko.SYMF_BYREF) = 0) then return Tko.TYPE_NONE
+        t = types.Unqualify( s->type_ )
+        if t = Tko.TYPE_NONE then return Tko.TYPE_NONE
+        if types.Kind( t ) = Tko.TK_REFERENCE then t = types.Unqualify( types.Inner( t ) )
+    end if
     if types.Kind( t ) <> Tko.TK_BUILTIN then return Tko.TYPE_NONE
     if (types.BuiltinOf( t ) <> Tko.TY_ZSTRING) andalso (types.BuiltinOf( t ) <> Tko.TY_WSTRING) then return Tko.TYPE_NONE
     '' ...and the brackets round it, '( r ) + 1'.
@@ -72,11 +281,11 @@ function UdtHasTextCast( byref ast as Tko.AstArena, byref syms as Tko.SymbolTabl
 end function
 
 '' 'sin( r )', 'abs( r )': the maths family reads the character.
-function AliasMathArg( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref info as Tko.SemanticInfo, byref nm as string, byval n as Tko.NodeId, byval t as Tko.TypeId ) as Tko.TypeId
+function AliasMathArg( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byref types as Tko.TypeContext, byref names as Tko.Interner, byref info as Tko.SemanticInfo, byref nm as string, byval n as Tko.NodeId, byval t as Tko.TypeId ) as Tko.TypeId
     if t = Tko.TYPE_NONE then return t
     if types.Kind( types.Unqualify( t ) ) <> Tko.TK_ARRAY then return t
     if instr( " sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac ", " " & nm & " " ) = 0 then return t
-    dim as Tko.TypeId a = AliasAsChar( ast, syms, types, info, n )
+    dim as Tko.TypeId a = AliasAsChar( ast, syms, types, names, info, n )
     return iif( a <> Tko.TYPE_NONE, a, t )
 end function
 
@@ -112,7 +321,7 @@ function AliasOperandType _
     if (t = Tko.TYPE_NONE) orelse (op = Tko.TK_AMP) then return t
     if types.Kind( types.Unqualify( t ) ) <> Tko.TK_ARRAY then return t
     if NumberBeside_( ast, syms, types, names, op, other ) = false then return t
-    dim as Tko.TypeId a = AliasAsChar( ast, syms, types, info, n )
+    dim as Tko.TypeId a = AliasAsChar( ast, syms, types, names, info, n )
     return iif( a <> Tko.TYPE_NONE, a, t )
 end function
 

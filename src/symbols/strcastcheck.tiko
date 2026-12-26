@@ -66,21 +66,27 @@ function JudgeStrCast_ _
         select case c.types->BuiltinOf( se )
         case TY_ZSTRING, TY_WSTRING
             if TupleLike_( c, udt ) orelse (instr( c.names->Spelling( c.types->NameOf( udt ) ), "<" ) > 0) then return false
-            if BaseOf_( c, udt ) <> TYPE_NONE then return false
+            if (BaseOf_( c, udt ) <> TYPE_NONE) andalso (ExtendsUdt_( c, udt ) = false) then return false
             if byAssign andalso FloatIntoChar_( c, at, udt ) then return true   '' 'r = d' stores the character: charudt.tiko
             dim as Symbol ptr zs = StructorOf_( c, udt, "cast" )
-            if (byAssign = false) andalso (zs <> nullptr) then
-                if zs->nextOverload <> SYMBOL_NONE then return false
-            end if
-            '' A CHARACTER POINTER IS NOT TEXT to an assignment; an initialiser takes it.
+            dim as int32 nCasts = 0, nPtr = 0
+            '' A CHARACTER POINTER IS NOT TEXT to an assignment; an initialiser takes it, and no other
+            '' pointer (1.10.1 and 1.20, 2026-12-25).
             for guard as int32 = 0 to 255
                 if zs = nullptr then exit for
                 dim as TypeId zt = c.types->Unqualify( zs->type_ )
                 if c.types->Kind( zt ) = TK_REFERENCE then zt = c.types->Unqualify( c.types->Inner( zt ) )
-                if (c.types->Kind( zt ) = TK_POINTER) andalso (byAssign = false) then return false
+                nCasts += 1
+                if c.types->Kind( zt ) <> TK_BUILTIN then nPtr += 1
+                if (byAssign = false) andalso TextPtr_( c, zt ) then return false
                 if (c.types->Kind( zt ) = TK_BUILTIN) andalso IsStringyType_( c, zt ) then return false
                 zs = c.syms->SymbolAt( zs->nextOverload )
             next
+            if (byAssign = false) andalso (nCasts > 1) andalso (nPtr = 0) then return false
+            c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
+            return true
+        case TY_FIXSTR
+            if FixStrStoreBad_( c, udt, byAssign ) = false then return false
             c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
             return true
         end select

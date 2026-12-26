@@ -136,6 +136,7 @@ private sub WaCall_ ( byref c as Ctx, byval id as NodeId )
             if c.ast->Kind( lp->target ) <> N_IDENT then return
             dim as string w = " " & lcase( c.names->Spelling( c.ast->IdentOf( lp->target )->name ) ) & " "
             if ((w = " len ") orelse (w = " sizeof ")) andalso (lp->count = 1) then WaSize_( c, id, c.ast->ChildAt( lp->first, 0 ) )
+            if w = " varptr " then WaValue_( c, id, c.ast->ChildAt( lp->first, 0 ) )
             if instr( " cbool cbyte cubyte cshort cushort cint cuint clng culng clngint culngint iif csng cdbl str wstr abs sgn int fix frac sqr sin cos tan atn exp log ", w ) = 0 then return
             for i as int32 = 0 to lp->count - 1 : WaValue_( c, id, c.ast->ChildAt( lp->first, i ) ) : next
             return
@@ -180,7 +181,7 @@ sub CheckWholeArrays_ ( byref c as Ctx )
             dim as int32 first = lp->first, count = lp->count
             if c.ast->Kind( id ) = N_NEW then NewCtorArgs_( c, id, first, count )
             if count = 1 then WaDest_( c, id, c.info->TypeOf_( lp->target ), cast( NodeId, c.ast->ChildSlot( first ) ) )
-        case N_ADDROF : WaValue_( c, id, c.ast->UnaryOf( id )->operand, false )   '' '@arr( )': fbc's 24
+        case N_ADDROF : WaValue_( c, id, c.ast->UnaryOf( id )->operand )   '' '@arr( )' is fbc's 24, and '@arr' its 73
         case N_FOR
             for j as int32 = 0 to c.ast->StmtOf( id )->count - 1    '' from, to, step
                 WaValue_( c, id, c.ast->ChildAt( c.ast->StmtOf( id )->first, j ) )
@@ -212,6 +213,8 @@ sub CheckWholeArrays_ ( byref c as Ctx )
                     WaValue_( c, id, ip->b )            '' 'dim as long b( 0 to 2 ) = arr( )': fbc's 64
                 end if
             end if
+        case N_TYPEREF                              '' 'typeof( arr( ) )': 7
+            if (c.ast->StmtOf( id )->op = cast( uint16, KW_TYPEOF )) andalso ((c.ast->Flags( id ) and NF_PTR) = 0) then WaValue_( c, id, c.ast->StmtOf( id )->b, false )
         case N_FIELD, N_PARAM                       '' a field's initialiser is c: b is a bitfield's width
             if (c.ast->Flags( id ) and (NF_ARRAY or NF_BYREF or NF_VARIADIC)) = 0 then
                 dim as StmtPayload ptr fp = c.ast->StmtOf( id )

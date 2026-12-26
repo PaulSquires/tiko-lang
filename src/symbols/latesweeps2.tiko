@@ -268,7 +268,7 @@ sub JudgeConversion_ _
             '' lowering then found no conversion (TKO0994).
             '' The UDT's OWN cast chain: an inferred 'type( @f )' is typed as a placeholder that a
             '' by-name search (DeclaresAnywhere_) can match to someone else's cast.
-            if Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, udt, "cast" ) <> SYMBOL_NONE then
+            if (Tko.Check.StructorNamed( *c.syms, *c.types, *c.names, udt, "cast" ) <> SYMBOL_NONE) orelse ExtendsUdt_( c, udt ) then   '' a base's is not inherited
                 c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) )
                 return
             end if

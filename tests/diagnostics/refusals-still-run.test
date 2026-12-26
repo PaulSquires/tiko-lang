@@ -1,0 +1,23 @@
+'' RUN: what stays beside the round's refusals -- a character of a zstring, 'typeof' of a function, a record's own casts, '( t.br ) += v'.
+'' fbc 1.20 and 1.10.1 print the same, 2026-12-25, but for the 'zz': over a cast to a 'zstring ptr' they store the address's bytes.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/diagnostics/src/refusals-still-run.bas -o tests/diagnostics/refusals-still-run.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/diagnostics/refusals-still-run.exe
+'' RUN: tests/diagnostics/refusals-still-run.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: 67
+'' EXPECT-RUN-OUT: 66 67
+'' EXPECT-RUN-OUT: 67
+'' EXPECT-RUN-OUT: char
+'' EXPECT-RUN-OUT: ABC! hey
+'' EXPECT-RUN-OUT: 8 2 2 2
+'' EXPECT-RUN-OUT: xyz
+'' EXPECT-RUN-OUT: 7
+'' EXPECT-RUN-OUT: -1
+'' EXPECT-RUN-OUT: zz
+'' EXPECT-RUN-OUT: 4
+'' EXPECT-RUN-OUT: 117
+'' EXPECT-RUN-OUT: 5 6
+'' EXPECT-RUN-OUT: 7

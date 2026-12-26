@@ -16,7 +16,7 @@ private function CondBadType_ ( byref c as Ctx, byval e as NodeId ) as TypeId
     if c.types->Kind( b ) = TK_BUILTIN then
         '' A CHARACTER READ THROUGH A POINTER IS A NUMBER: 'while *p' over a 'zstring ptr' walks a
         '' string to its NUL -- fbc's own compound/select_const.bas does it.
-        if CharAccess_( c, e, b ) orelse (Tko.Check.AliasAsChar( *c.ast, *c.syms, *c.types, *c.info, e ) <> TYPE_NONE) then return TYPE_NONE
+        if CharAccess_( c, e, b ) orelse (Tko.Check.AliasAsChar( *c.ast, *c.syms, *c.types, *c.names, *c.info, e ) <> TYPE_NONE) then return TYPE_NONE
         select case c.types->BuiltinOf( b )
         case TY_STRING, TY_ZSTRING, TY_WSTRING, TY_USTRING, TY_FIXSTR, TY_FIXUSTR
             return u
