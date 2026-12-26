@@ -147,9 +147,18 @@ function FloatIntoChar_( byref c as Ctx, byval at as NodeId, byval udt as TypeId
     return CharTarget_( c, tg, ValueType_( c, c.info->TypeOf_( tg ) ) )
 end function
 
-const ADDR_NUMBERS = " varptr procptr len sizeof sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac asc instr instrrev val valint vallng "
+const ADDR_NUMBERS = " varptr procptr len sizeof sin cos tan atn asin acos atan2 exp log sqr abs sgn int fix frac asc instr instrrev val valint vallng cvl cvi cvs cvd cvshort cvlongint "
 const ADDR_CONVS = " cast cptr cbyte cubyte cshort cushort cint cuint clng culng clngint culngint csng cdbl cbool "
-const ADDR_TEXTS = " str wstr chr wchr ucase lcase trim ltrim rtrim left right mid hex oct bin space string "
+const ADDR_TEXTS = " str wstr chr wchr ucase lcase trim ltrim rtrim left right mid hex oct bin space string whex woct wbin wspace wstring mkd mks mki mkl mkshort mklongint environ command dir input winput "
+
+'' The name of a call to one of them, "" for anything else.
+function TextCallName_( byref c as Ctx, byval v as NodeId ) as string
+    v = Unparen3_( c, v )
+    if v = NODE_NONE then return ""
+    dim as string nm = BuiltinCall_( c, v, -1 )
+    if (nm = "") orelse (instr( ADDR_TEXTS, " " & nm & " " ) = 0) then return ""
+    return iif( c.ast->ListOf( v )->count > 0, nm, "" )
+end function
 
 '' The bits of a number: its size, 'f' for a float, 'b' for a boolean; "" for an enum and a text.
 private function BitsOf_( byref c as Ctx, byval t as TypeId ) as string
@@ -253,18 +262,29 @@ function IsAddrValue_( byref c as Ctx, byval o as NodeId ) as boolean
     if IsErrValue_( c, o ) then return true
     select case c.ast->Kind( o )
     case N_INT_LIT, N_FLOAT_LIT : return true
+    case N_INTRINSIC : return (c.ast->StmtOf( o )->op = cast( uint16, KW_INPUT )) orelse (c.ast->StmtOf( o )->op = cast( uint16, KW_WINPUT ))
+    case N_INDEX
+        '' '@wstr( "a" )[0]'
+        return instr( ADDR_TEXTS, " " & BuiltinCall_( c, c.ast->ListOf( o )->target, 1 ) & " " ) > 0
     case N_ADDROF : return (ByrefName_( c, c.ast->UnaryOf( o )->operand ) = false)
     case N_BINARY, N_UNARY
         if c.info->RefOf( o ) <> SYMBOL_NONE then return false
         dim as TypeId t = ValueType_( c, c.info->TypeOf_( o ) )
         if t = TYPE_NONE then return false
-        if c.types->Kind( t ) = TK_BUILTIN then return (IsStringyType_( c, t ) = false) orelse (ExprIsConstStr_( c, o ) = false)
+        if c.types->Kind( t ) = TK_BUILTIN then return (IsStringyType_( c, t ) = false) orelse ((ExprIsConstStr_( c, o ) = false) andalso (Tko.Check.ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.srcMgr, o, 0 ) = false))
         return (c.types->Kind( t ) = TK_POINTER) orelse (c.types->Kind( t ) = TK_ENUM)
     case N_CALL
         '' ...but a constant text is one place in memory, '@str( 5 )', and an object a temporary.
         dim as string nm = BuiltinCall_( c, o, -1 )
-        if nm = "" then return false
         dim as TypeId t = ValueType_( c, c.info->TypeOf_( o ) )
+        if nm = "" then
+            '' '@environ( "x" )', '@command( 1 )', whose names are the runtime's procedures.
+            dim as NodeId tg = c.ast->ListOf( o )->target
+            if (t = TYPE_NONE) orelse (tg = NODE_NONE) orelse (c.ast->ListOf( o )->count < 1) then return false
+            dim as Symbol ptr ts = c.syms->SymbolAt( c.info->RefOf( tg ) )
+            if ts = nullptr then return false
+            return (ts->kind = cast( uint8, SYM_PROC )) andalso IsStringyType_( c, t ) andalso c.srcMgr->IsBuiltin( ts->loc )
+        end if
         if t <> TYPE_NONE then if c.types->Kind( t ) = TK_UDT then return false
         if (nm = "varptr") andalso (c.ast->ListOf( o )->count = 1) then return (ByrefName_( c, c.ast->ChildAt( c.ast->ListOf( o )->first, 0 ) ) = false)
         if nm = "iif" then return (t <> TYPE_NONE) andalso ((c.types->Kind( t ) <> TK_BUILTIN) orelse (IsStringyType_( c, t ) = false))
@@ -285,9 +305,11 @@ function IsAddrValue_( byref c as Ctx, byval o as NodeId ) as boolean
         end if
         if instr( ADDR_TEXTS, " " & nm & " " ) = 0 then return false
         select case nm
+        case "lcase", "ucase"
+            if lp->count = 2 then return (ExprIsConstStr_( c, c.ast->ChildAt( lp->first, 0 ) ) = false)
         case "str", "wstr", "chr", "wchr"
             if ConstTextCall_( c, o ) then return false
-            if (nm = "str") andalso (at <> TYPE_NONE) then if IsStringyType_( c, at ) orelse (Tko.Check.FixedStringElem( at, *c.types ) <> TYPE_NONE) then return false
+            if (nm = "str") andalso (at <> TYPE_NONE) then if IsStringyType_( c, at ) orelse (Tko.Check.FixedStringElem( at, *c.types ) <> TYPE_NONE) then return WideText_( c, at )
             if nm = "wstr" then return (at <> TYPE_NONE) andalso (WideText_( c, at ) = false)
         end select
         return true

@@ -967,10 +967,6 @@ end function
 ''
 '' Every other escape is the byte the narrow reader gives, widened: measured, fbc's
 '' own wide literal for '!"A\n"' is L"A\\x000A".
-declare function WideLitUnits_ _
-    ( byref c as Ctx, byval id as Tko.NodeId, _
-      byref outText as string, byref outUnits as containers.Array( of uint32 ), byval keepNul as boolean = false ) as boolean
-
 '' A SOURCE LITERAL AS A WIDE GLOBAL, with its escapes decoded, and the CHARACTER
 '' COUNT that goes with it. Every site that turns an N_STRING_LIT into a wide
 '' literal goes through here: the count is the units', not the spelling's, and
@@ -1006,63 +1002,16 @@ function WideLitUnitAt_( byref c as Ctx, byval id as Tko.NodeId, byval k as int6
     return cast( int32, wunits[k - 1] )
 end function
 
-private function WideLitUnits_ _
+function WideLitUnits_ _
     ( byref c as Ctx, byval id as Tko.NodeId, _
       byref outText as string, byref outUnits as containers.Array( of uint32 ), byval keepNul as boolean = false ) as boolean
 
-    '' A NAMED CONSTANT IS ITS INITIALISER. 'const TV = wchr( 256, 257 )' then
-    '' 'dim as wstring * 32 s = TV' -- only an N_STRING_LIT was read here, so the
-    '' constant fell through to the NARROW folder, whose carrier is a byte string
-    '' and which declines a code above 255. Reading it here gives the units
-    '' directly, which is what the wide global holds anyway.
-    if (c.ast->Kind( id ) = Tko.N_IDENT) orelse (c.ast->Kind( id ) = Tko.N_MEMBER) then
-        dim as Tko.Symbol ptr wcs = c.syms->SymbolAt( c.info->RefOf( id ) )
-        if wcs = nullptr then return false
-        if wcs->kind <> cast( uint8, Tko.SYM_CONSTANT ) then return false
-        if (wcs->flags and Tko.SYMF_BUILTIN) <> 0 then return false
-        if wcs->payload = 0 then return false
-        dim as Tko.NodeId witem = cast( Tko.NodeId, wcs->payload )
-        if c.ast->Kind( witem ) <> Tko.N_VAR_ITEM then return false
-        return WideLitUnits_( c, StmtOf( c, witem )->b, outText, outUnits )
-    end if
-
-    '' 'wchr( a, b, c )' IS A WIDE LITERAL, one unit per code, and a code ABOVE 255
-    '' is the whole point of writing it: 'wchr( 256, 257, 258 )' is three units the
-    '' narrow carrier cannot hold, so it declined there and the statement went with
-    '' it. wstring/wchr.bas is two of those.
-    if c.ast->Kind( id ) = Tko.N_CALL then
-        dim as Tko.ListPayload ptr wcp = _
-            c.ast->ListOf( id )
-        if wcp->target = Tko.NODE_NONE then return false
-        if c.ast->Kind( wcp->target ) <> Tko.N_IDENT then return false
-        dim as Tko.IdentPayload ptr wip = _
-            c.ast->IdentOf( wcp->target )
-        if LowerSpelling_( c.ix, *c.names, wip->name ) <> "wchr" then
-            return false
-        end if
-        if wcp->count < 1 then return false
-        dim as string wkey = ""
-        for i as int32 = 0 to wcp->count - 1
-            dim as Tko.NodeId wa = c.ast->ChildAt( wcp->first, i )
-            dim as Tko.Check.ConstVal wv = Tko.Check.ConstOf( _
-                *c.ast, wa, *c.srcMgr, *c.names, c.types->target.pointerBits, c.syms, iif( c.info->ScopeOf( id ) <> Tko.SCOPE_NONE, c.info->ScopeOf( id ), Tko.SCOPE_GLOBAL ), 0, c.types, c.info )
-            if wv.known = false then return false
-            if (wv.value < 0) orelse (wv.value > &h10FFFF) then return false
-            '' ABOVE THE BMP, A SURROGATE PAIR where wchar is two bytes: fbc folds 'wchr( &h10FFFF )' to
-            '' &hDBFF &hDFFF (string/wchr-surrogate.bas); the runtime call truncated it to &hFFFF.
-            if (wv.value > 65535) andalso (c.types->target.wcharBytes = 2) then
-                outUnits.Push( cast( uint32, &hD800 + ((wv.value - &h10000) shr 10) ) )
-                outUnits.Push( cast( uint32, &hDC00 + ((wv.value - &h10000) and &h3FF) ) )
-            else
-                outUnits.Push( cast( uint32, wv.value ) )
-            end if
-            '' The MERGE KEY, and it has to separate two literals with different
-            '' units -- AddWideStringUnits dedups on this text, not on the units.
-            wkey += "\u" & hex( cast( int32, wv.value ), 4 )
-        next
-        outText = wkey
-        return true
-    end if
+    '' A NAMED CONSTANT IS ITS INITIALISER, 'const TV = wchr( 256, 257 )', and 'wchr( 256 )' a wide literal,
+    '' whose codes above 255 the byte text cannot hold (lowerwideconst.tiko).
+    select case c.ast->Kind( id )
+    case Tko.N_IDENT, Tko.N_MEMBER : return WideTextUnits_( c, id, outText, outUnits, keepNul )
+    case Tko.N_CALL                : return WideTextConst_( c, id ) andalso WideTextUnits_( c, id, outText, outUnits, keepNul )
+    end select
 
     if c.ast->Kind( id ) <> Tko.N_STRING_LIT then return false
     dim as Tko.LiteralPayload ptr lp = _
@@ -1150,9 +1099,7 @@ function WideConstUnitCount_( byref c as Ctx, byval id as Tko.NodeId ) as int32
     dim as string wt
     dim as containers.Array( of uint32 ) wu
     if WideLitUnits_( c, Unparen_( c, id ), wt, wu ) then return wu.Count
-    '' 'wstr( "cd" )' folds to its operand's text (ConstStringTextOf_), one unit per character.
-    dim as string nt
-    if ConstStringTextOf_( c, Unparen_( c, id ), nt ) then return len( nt )
+    if WideTextUnits_( c, Unparen_( c, id ), wt, wu, false ) then return wu.Count
     return -1
 end function
 

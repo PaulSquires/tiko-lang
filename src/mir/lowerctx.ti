@@ -666,8 +666,7 @@ declare function EmitRtl _
     declare function ConstWideUnitsOf_ _
         ( byref c as Ctx, byval id as Tko.NodeId, byref units as containers.Array( of uint32 ), _
           byval scope_ as Tko.ScopeId = Tko.SCOPE_GLOBAL, byval depth as int32 = 0 ) as boolean
-    declare function WideUnitsImage_ _
-        ( byref c as Ctx, byval g as int32, byref units as containers.Array( of uint32 ) ) as boolean
+    declare function FixTextBytes_( byref c as Ctx, byval e as Tko.NodeId, byval kind as int32, byval usable as int32, byref outText as string, byval scope_ as Tko.ScopeId ) as boolean   '' lowerwideconst.tiko
 
 
     declare function IsUStringType( byref c as Ctx, byval t as Tko.TypeId ) as boolean
@@ -711,7 +710,7 @@ declare function EmitRtl _
 
 
     declare function ConstFloat _
-        ( byref c as Ctx, byval v as float64, byval t as MirType ) as MirValue
+        ( byref c as Ctx, byval v as float64, byval t as MirType, byval folded as boolean = false ) as MirValue
     declare function IsFloatTy( byval t as MirType ) as boolean
 
     declare function ConstInt _

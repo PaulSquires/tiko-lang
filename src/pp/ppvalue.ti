@@ -4,6 +4,7 @@
 #pragma once
 
 #include once "tko.ti"
+#include once "lexer/token.ti"
 
 namespace Tko
 
@@ -18,7 +19,7 @@ type PpValue
     '' computed from one. Compared and divided unsigned; 'num' holds its 64 bits.
     as boolean  isUns
     '' A SINGLE -- a '!' / 'f' literal, CSNG, or arithmetic over singles and integers. 'fnum'
-    '' holds it rounded to single, and __FB_EVAL__ re-emits it with single precision: fbc
+    '' holds a literal rounded to single and a result unrounded, and __FB_EVAL__ re-emits it with single precision: fbc
     '' answers '__FB_EVAL__( 2147483648! )' with 2.147484e+09 (tka-probes/phase4/pb).
     as boolean  isSgl
     as string   str_
@@ -45,12 +46,19 @@ end type
     declare function PxNum( byval v as int64 ) as PpValue
     declare function PxFlt( byval d as float64 ) as PpValue
     declare function PxD( byref v as PpValue ) as float64
+    declare function PxBeside_( byref v as PpValue, byref other as PpValue ) as float64
     declare function PxName_( byref nm as string ) as PpValue
     declare function PxNumU( byval v as int64, byval uns as boolean ) as PpValue
     declare function PxFltOf_( byval d as float64, byref l as PpValue, byref r as PpValue ) as PpValue
     declare function PxSgl_( byval d as float64 ) as PpValue
     declare function PxI( byref v as PpValue ) as int64
     declare function PxTruth( byref v as PpValue ) as boolean
+    declare function BuiltinSizeOf( byval k as TokenKind, byval is64 as boolean, byval wcharBytes as int32 = 2 ) as int32
+    declare function PxConverted_( byref ca as PpValue, byval k as TokenKind, byval is64 as boolean ) as PpValue
+    declare function TypeIdentityOf( byval k as TokenKind ) as int32
+    declare function FixedWidthKind_( byref nm as string ) as int32
+    '' A text's length: its bytes, or a wide one's characters.
+    declare function PxTextLen_( byref v as PpValue, byval wcharBytes as int32 ) as int64
 
 '' cmdwords.tiko: '#cmdline's literal undoubled, and split as a command line is.
 declare function UndoubleQuotes_( byref s as string ) as string

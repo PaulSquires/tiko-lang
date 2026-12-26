@@ -176,6 +176,7 @@ private function UStrChain_( byref c as Ctx, byval v as NodeId ) as boolean
     v = Unparen3_( c, v )
     if v = NODE_NONE then return false
     dim as TypeId t = ValueType_( c, c.info->TypeOf_( v ) )
+    if TextCallName_( c, v ) = "str" then return UStrChain_( c, c.ast->ChildAt( c.ast->ListOf( v )->first, 0 ) )      '' 'str( u )'
     if t = TYPE_NONE then return false
     if c.ast->Kind( v ) = N_BINARY then
         dim as BinaryPayload bp = *c.ast->BinaryOf( v )
@@ -193,8 +194,33 @@ end function
 function UStrValueType_( byref c as Ctx, byval lt as TypeId, byval v as NodeId, byval vt as TypeId ) as TypeId
     dim as TypeId dst = ValueType_( c, lt )
     if (dst = TYPE_NONE) orelse (c.types->Kind( dst ) <> TK_UDT) then return vt
+    if (vt = TYPE_NONE) andalso (TextCallName_( c, v ) <> "") then vt = c.types->Builtin( TY_WSTRING )      '' 't = wstr( u )': 181
     if UStrStore_( c, dst, c.types->Builtin( TY_USTRING ) ) <> 1 then return vt
     return iif( UStrChain_( c, v ), c.types->Builtin( TY_USTRING ), vt )
+end function
+
+'' 't = str( 5 )', 't = wstr( u )', t with no 'let': a text no other rule judges.
+function TextCallStore_( byref c as Ctx, byval lt as TypeId, byval v as NodeId ) as boolean
+    if TextCallName_( c, v ) = "" then return false
+    dim as TypeId dst = ValueType_( c, lt )
+    if dst = TYPE_NONE then return false
+    return (c.types->Kind( dst ) = TK_UDT) andalso (DeclaresAnywhere_( c, dst, "let" ) = false)
+end function
+
+'' 'dim q as T = u' IS 'dim q as T : q = u' where no constructor of T takes the text (fbc 1.20, 2026-12-26):
+'' the 'string' T starts with is filled, or its 'let' called. fbc leaves the other fields as the stack had
+'' them; here they are what 'dim q as T' makes them. Lowering is UStrInit_ (textplace.tiko).
+function UStrInitFits_( byref c as Ctx, byval lt as TypeId, byval v as NodeId ) as boolean
+    if (v = NODE_NONE) orelse (lt = TYPE_NONE) then return false
+    select case c.ast->Kind( v )
+    case N_PAREN, N_TUPLE, N_INITIALIZER : return false
+    end select
+    dim as TypeId dst = ValueType_( c, lt )
+    if (dst = TYPE_NONE) orelse (c.types->Kind( dst ) <> TK_UDT) then return false
+    if TupleLike_( c, dst ) orelse (UStrChain_( c, v ) = false) then return false
+    if StructorOf_( c, dst, "__ctor" ) <> nullptr then if StructorChainFit_( c, dst, v, "__ctor" ) <> 1 then return false
+    if DeclaresAnywhere_( c, dst, "let" ) then return (StructorChainFit_( c, dst, v, "let" ) = 0)
+    return StringFirst_( c, dst )
 end function
 
 '' ...into a function's result, 'f = u' in f and 'fb( ) = u' over a byref one, which CheckUdtAssign_ leaves alone.

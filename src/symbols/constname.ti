@@ -36,6 +36,9 @@ declare function FloatOperand _
       byval types as Tko.TypeContext ptr, byval info as Tko.SemanticInfo ptr ) as ConstVal
 '' Is one of these a SINGLE and neither a DOUBLE? They are then compared as singles, though both have an
 '' integer's value: 'const f as single = 16777216', '16777217 = f'.
+declare sub SinglesBeside _
+    ( byref ast as Tko.AstArena, byval lhs as Tko.NodeId, byref l as float64, byval rhs as Tko.NodeId, byref r as float64, _
+      byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, byval sized as FloatSizes ptr )
 declare function SingleBeside _
     ( byref ast as Tko.AstArena, byval lhs as Tko.NodeId, byval rhs as Tko.NodeId, byref src as Tko.SourceManager, _
       byref names as Tko.Interner, byval syms as Tko.SymbolTable ptr, byval scope_ as Tko.ScopeId, _

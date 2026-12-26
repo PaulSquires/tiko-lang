@@ -1,0 +1,227 @@
+'' lowerwideconst.tiko -- A CONSTANT TEXT AS WIDE CHARACTERS: 'const W = wstr( "é" )', '"a" + wstr( "é" )'.
+''
+'' Measured on fbc-modern 1.20, 2026-12-26, with and without a byte order mark: a literal of a UTF-8 source
+'' is its CHARACTERS wherever it becomes wide, an escaped one too, and a chain with one wide part is wide
+'' as a whole. The byte text the narrow constants fold to (lowerstrconst.tiko) held the literal's UTF-8
+'' bytes, so 'len( W )' was 2, 'asc( W )' 195, and 'W = wchr( 233 )' false.
+
+#import "std/containers"
+#include once "mir/lowerctx.ti"
+#include once "mir/lowerstr.ti"
+#include once "mir/lowerctl.ti"
+#include once "support/fbstr.ti"
+
+namespace Tko.Mir
+
+using Tko
+
+'' The initialiser of a constant's name, its scope in 'sc', or NODE_NONE.
+private function ConstInitOf_( byref c as Ctx, byval id as Tko.NodeId, byref sc as Tko.ScopeId ) as Tko.NodeId
+    dim as Tko.Symbol ptr cs = c.syms->SymbolAt( c.info->RefOf( id ) )
+    if (cs = nullptr) orelse (cs->kind <> cast( uint8, Tko.SYM_CONSTANT )) orelse (cs->payload = 0) then return Tko.NODE_NONE
+    if (cs->flags and Tko.SYMF_BUILTIN) <> 0 then return Tko.NODE_NONE
+    if c.ast->Kind( cast( Tko.NodeId, cs->payload ) ) <> Tko.N_VAR_ITEM then return Tko.NODE_NONE
+    sc = cs->parent
+    return StmtOf( c, cast( Tko.NodeId, cs->payload ) )->b
+end function
+
+'' The intrinsic a call names, "" for the program's own.
+private function CallName_( byref c as Ctx, byval id as Tko.NodeId ) as string
+    dim as Tko.ListPayload ptr lp = c.ast->ListOf( id )
+    if (lp->target = Tko.NODE_NONE) orelse (lp->count < 1) then return ""
+    if c.ast->Kind( lp->target ) <> Tko.N_IDENT then return ""
+    if CallsUserProcNamedLikeBuiltin( c, id ) then return ""
+    return LowerSpelling_( c.ix, *c.names, c.ast->IdentOf( lp->target )->name )
+end function
+
+'' IS THIS A WIDE CONSTANT -- 'wstr', 'wchr' or a literal with a '\u' escape, joined to anything, or named?
+'' Of its shape alone: a term that is no constant is ConstWideUnitsOf_'s to refuse.
+function WideTextConst_( byref c as Ctx, byval id as Tko.NodeId, byval depth as int32 = 0 ) as boolean
+    if (id = Tko.NODE_NONE) orelse (depth > 4096) then return false
+    select case c.ast->Kind( id )
+    case Tko.N_STRING_LIT
+        return LitHasUnicodeEscape_( c, id )
+    case Tko.N_PAREN, Tko.N_STRCAT
+        dim as Tko.ListPayload lp = *c.ast->ListOf( id )
+        for i as int32 = 0 to lp.count - 1
+            if WideTextConst_( c, c.ast->ChildAt( lp.first, i ), depth + 1 ) then return true
+        next
+    case Tko.N_BINARY
+        dim as Tko.BinaryPayload bp = *c.ast->BinaryOf( id )
+        if (bp.op <> cast( uint16, Tko.TK_AMP )) andalso (bp.op <> cast( uint16, Tko.TK_PLUS )) then return false
+        return WideTextConst_( c, bp.lhs, depth + 1 ) orelse WideTextConst_( c, bp.rhs, depth + 1 )
+    case Tko.N_CALL
+        select case CallName_( c, id )
+        case "wstr", "wchr" : return true
+        case "lcase", "ucase"
+            dim as Tko.ListPayload ptr lp = c.ast->ListOf( id )
+            return (lp->count = 2) andalso WideTextConst_( c, c.ast->ChildAt( lp->first, 0 ), depth + 1 )
+        end select
+    case Tko.N_IDENT, Tko.N_MEMBER
+        dim as Tko.ScopeId sc
+        return WideTextConst_( c, ConstInitOf_( c, id, sc ), depth + 1 )
+    end select
+    return false
+end function
+
+private sub PushBytes_( byref units as containers.Array( of uint32 ), byref t as string )
+    for i as int32 = 0 to len( t ) - 1
+        units.Push( cast( uint32, t[i] ) )
+    next
+end sub
+
+'' A CONSTANT TEXT'S CHARACTERS, pushed to 'units', NULs and all; false when it is no constant. A code above
+'' &hFFFF is a surrogate pair where wchar is 16 bits: 'wchr( &h2581 ) & wchr( &h41 )' is '{ 0x2581, 0x0041 }'.
+function ConstWideUnitsOf_ _
+    ( byref c as Ctx, byval id as Tko.NodeId, byref units as containers.Array( of uint32 ), _
+      byval scope_ as Tko.ScopeId = Tko.SCOPE_GLOBAL, byval depth as int32 = 0 ) as boolean
+
+    if (id = Tko.NODE_NONE) orelse (depth > 4096) then return false
+    dim as string bt
+    if CtfeTextOf( c, id, bt ) then PushBytes_( units, bt ) : return true
+    select case c.ast->Kind( id )
+    case Tko.N_STRING_LIT
+        return WideLitUnits_( c, id, bt, units, true )
+    case Tko.N_PAREN, Tko.N_STRCAT
+        dim as Tko.ListPayload pp = *c.ast->ListOf( id )
+        if (pp.count < 1) orelse ((c.ast->Kind( id ) = Tko.N_PAREN) andalso (pp.count <> 1)) then return false
+        for i as int32 = 0 to pp.count - 1
+            if ConstWideUnitsOf_( c, c.ast->ChildAt( pp.first, i ), units, scope_, depth + 1 ) = false then return false
+        next
+        return true
+    case Tko.N_BINARY
+        dim as Tko.BinaryPayload bp = *c.ast->BinaryOf( id )
+        if ((bp.op <> cast( uint16, Tko.TK_AMP )) andalso (bp.op <> cast( uint16, Tko.TK_PLUS ))) orelse (c.info->RefOf( id ) <> Tko.SYMBOL_NONE) then return false
+        for i as int32 = 0 to 1
+            dim as Tko.NodeId e = iif( i = 0, bp.lhs, bp.rhs )
+            dim as int32 had = units.Count
+            if ConstWideUnitsOf_( c, e, units, scope_, depth + 1 ) then continue for
+            '' '& 5': a number's text.
+            if (units.Count <> had) orelse (bp.op <> cast( uint16, Tko.TK_AMP )) orelse (NumberTextOf_( c, e, bt, scope_ ) = false) then return false
+            PushBytes_( units, bt )
+        next
+        return true
+    case Tko.N_CALL
+        dim as Tko.ListPayload wp = *c.ast->ListOf( id )
+        dim as string nm = CallName_( c, id )
+        select case nm
+        case "chr", "wchr"
+            for i as int32 = 0 to wp.count - 1
+                dim as Tko.Check.ConstVal cv = Tko.Check.ConstOf( *c.ast, c.ast->ChildAt( wp.first, i ), _
+                    *c.srcMgr, *c.names, c.types->target.pointerBits, c.syms, scope_, 0, c.types, c.info )
+                if (cv.known = false) orelse (cv.value < 0) orelse (cv.value > iif( nm = "chr", 255, &h10FFFF )) then return false
+                dim as uint32 cp = cast( uint32, cv.value )
+                if (cp > &hFFFF) andalso (c.types->target.wcharBytes = 2) then
+                    cp -= &h10000
+                    units.Push( &hD800 + (cp shr 10) )
+                    units.Push( &hDC00 + (cp and &h3FF) )
+                else
+                    units.Push( cp )
+                end if
+            next
+            return true
+        case "str", "wstr"
+            if wp.count <> 1 then return false
+            dim as Tko.NodeId a0 = c.ast->ChildAt( wp.first, 0 )
+            dim as int32 had = units.Count
+            if ConstWideUnitsOf_( c, a0, units, scope_, depth + 1 ) then return true
+            if (units.Count <> had) orelse IsStringType( c, c.info->TypeOf_( a0 ) ) orelse (NumberTextOf_( c, a0, bt, scope_ ) = false) then return false
+            PushBytes_( units, bt )
+            return true
+        case "lcase", "ucase"
+            '' Mode 1 alone is a constant (lowerstrconst.tiko), and it changes ASCII letters.
+            if wp.count <> 2 then return false
+            dim as Tko.Check.ConstVal mv = Tko.Check.ConstOf( *c.ast, c.ast->ChildAt( wp.first, 1 ), _
+                *c.srcMgr, *c.names, c.types->target.pointerBits, c.syms, scope_ )
+            if (mv.known = false) orelse (mv.value <> 1) then return false
+            dim as int32 at = units.Count
+            if ConstWideUnitsOf_( c, c.ast->ChildAt( wp.first, 0 ), units, scope_, depth + 1 ) = false then return false
+            dim as uint32 lo = iif( nm = "lcase", 65, 97 )
+            for i as int32 = at to units.Count - 1
+                if (units[i] >= lo) andalso (units[i] <= lo + 25) then units[i] = units[i] xor 32
+            next
+            return true
+        end select
+    case Tko.N_IDENT, Tko.N_MEMBER
+        dim as Tko.ScopeId sc
+        dim as Tko.NodeId init = ConstInitOf_( c, id, sc )
+        return ConstWideUnitsOf_( c, init, units, sc, depth + 1 )
+    case Tko.N_TUPLE
+        if ConstStringTextOf_( c, id, bt, 2, scope_ ) = false then return false
+        PushBytes_( units, bt )
+        return true
+    end select
+    return false
+end function
+
+'' ...as a byte string, where each character fits one: what the narrow readers take.
+function WideTextBytes_( byref c as Ctx, byval id as Tko.NodeId, byref outText as string, byval scope_ as Tko.ScopeId ) as boolean
+    dim as containers.Array( of uint32 ) units
+    if ConstWideUnitsOf_( c, id, units, scope_ ) = false then return false
+    dim as string t = space( units.Count )
+    for i as int32 = 0 to units.Count - 1
+        if units[i] > 255 then return false
+        t[i] = units[i]
+    next
+    outText = t
+    return true
+end function
+
+'' ...and a WideLitUnits_ of what is no literal: a constant's name, 'wchr( 256 )', a wide chain. 'outText'
+'' is the merge key AddWideStringUnits files the global under.
+function WideTextUnits_( byref c as Ctx, byval id as Tko.NodeId, byref outText as string, byref outUnits as containers.Array( of uint32 ), byval keepNul as boolean ) as boolean
+    dim as Tko.ScopeId sc = c.info->ScopeOf( id )
+    dim as containers.Array( of uint32 ) units
+    if ConstWideUnitsOf_( c, id, units, iif( sc = Tko.SCOPE_NONE, Tko.SCOPE_GLOBAL, sc ) ) = false then return false
+    dim as boolean cut = (keepNul = false) andalso LitOnlyChain_( c, id, 0 )
+    outText = ""
+    for i as int32 = 0 to units.Count - 1
+        if cut andalso (units[i] = 0) then exit for
+        outText += iif( (units[i] > 0) andalso (units[i] < 128), chr( units[i] ), "\u" & hex( units[i], 4 ) )
+        outUnits.Push( units[i] )
+    next
+    return true
+end function
+
+'' A constant text as the start of a fixed text's image, of the kind StrSwapKind_ answers: 'usable'
+'' characters at most, each its own width (a wchar, or a UTF-16 unit in a 'ustring * N').
+function FixTextBytes_( byref c as Ctx, byval e as Tko.NodeId, byval kind as int32, byval usable as int32, byref outText as string, byval scope_ as Tko.ScopeId ) as boolean
+    dim as string txt, img
+    dim as int32 wb = iif( kind = 2, c.types->target.wcharBytes, iif( kind = 4, 2, 1 ) )
+    if kind <> 1 andalso kind <> 3 then
+        dim as containers.Array( of uint32 ) units
+        dim as boolean past = false
+        if ConstWideUnitsOf_( c, e, units, scope_ ) then
+            for i as int32 = 0 to units.Count - 1
+                if units[i] > 127 then past = true : exit for
+            next
+        end if
+        if past then
+            for i as int32 = 0 to units.Count - 1
+                dim as uint32 lo = 0, hi = units[i]
+                if (wb = 2) andalso (hi > &hFFFF) then
+                    lo = &hDC00 + ((hi - &h10000) and &h3FF)
+                    hi = &hD800 + ((hi - &h10000) shr 10)
+                end if
+                for m as int32 = 0 to iif( lo <> 0, 1, 0 )
+                    if (len( img ) \ wb) >= usable then exit for
+                    for k as int32 = 0 to wb - 1
+                        img += chr( (iif( m = 0, hi, lo ) shr (k * 8)) and 255 )
+                    next
+                next
+            next
+            outText = img
+            return true
+        end if
+    end if
+    if ConstStringTextOf_( c, e, txt, 0, scope_ ) = false then return false
+    if len( txt ) > usable then txt = left( txt, usable )
+    if wb = 1 then outText = txt : return true
+    for i as int32 = 0 to len( txt ) - 1
+        img += chr( txt[i] ) & string( wb - 1, 0 )
+    next
+    outText = img
+    return true
+end function
+
+end namespace

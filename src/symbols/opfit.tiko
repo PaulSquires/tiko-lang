@@ -127,7 +127,13 @@ end function
 '' 2026-12-25). JudgeConversion_ (latesweeps2.tiko) judged a number, a pointer and a string alone, and the
 '' 'let' was run over the characters as if they were its parameter.
 sub JudgeLetSource_( byref c as Ctx, byval at as NodeId, byval lu as TypeId, byval ru as TypeId, byval byAssign as boolean )
-    if (byAssign = false) orelse (c.types->Kind( lu ) <> TK_UDT) then return
+    if c.types->Kind( lu ) <> TK_UDT then return
+    '' 't = gw', 'dim q as T = z', '= wstr( 5 )' over a T with nothing to take a text: the bytes were copied over
+    '' the structure, and freed as its string (181 and 24, 1.10.1 and 1.20, 2026-12-26).
+    if (Tko.Check.FixedStringElem( ru, *c.types ) <> TYPE_NONE) andalso (TupleLike_( c, lu ) = false) andalso (UStrStore_( c, lu, ru ) = 0) then
+        if Rescued_( c, lu, ru, byAssign ) = false then c.diags->Report( TKO0738, PointRange( c.ast->Loc( at ) ) ) : return
+    end if
+    if byAssign = false then return
     if (c.types->Kind( ru ) <> TK_ENUM) andalso (Tko.Check.FixedStringElem( ru, *c.types ) = TYPE_NONE) then return
     dim as int32 us = UStrStore_( c, lu, ru )      '' a 'ustring * N' was copied over the structure: opresult.tiko
     if us = 1 then return

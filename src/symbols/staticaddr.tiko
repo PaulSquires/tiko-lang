@@ -129,6 +129,9 @@ private sub SaOperand_( byref c as SaCtx, byval n as Tko.NodeId, byref a as Stat
     select case c.ast->Kind( n )
     case Tko.N_STRING_LIT, Tko.N_STRCAT
         SaBase_( a, n )
+    case Tko.N_BINARY
+        '' '@( "b" & 5 )', '@( wstr( "b" ) + "c" )'.
+        if ConstTextAddr( *c.ast, *c.syms, *c.types, *c.names, *c.info, *c.src, n, 0 ) then SaBase_( a, n )
     case Tko.N_IDENT, Tko.N_MEMBER
         SaNamed_( c, n, a )
     case Tko.N_CALL

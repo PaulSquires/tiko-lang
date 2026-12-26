@@ -817,7 +817,7 @@ sub InitSharedGlobal _
                 select case c.ast->Kind( init )
                 case Tko.N_CALL : wants = true
                 case Tko.N_TUPLE, Tko.N_INITIALIZER
-                case else : convInit = (StructorOf( c, gs->type_, "__ctor" ) <> Tko.SYMBOL_NONE)
+                case else : convInit = (StructorOf( c, gs->type_, "__ctor" ) <> Tko.SYMBOL_NONE) orelse IsUStrInit_( c, gs->type_, init )
                 end select
                 if convInit then wants = true
                 if LitNeedsBuild_( c, gs->type_, init ) then wants = true : litBuild = true
@@ -905,49 +905,16 @@ sub InitSharedGlobal _
     '' characters against N, the same capacity difference the length tag records.
     dim as int64 fsn
     dim as int32 fsk = StrSwapKind_( c, c.m->globals[g].frontendType, fsn )
-    '' 'wstr( "abc" )' IS A LITERAL TOO where a wide destination is concerned: fbc
-    '' folds it to the same '{ L'a', L'b', L'c' }' image a bare literal would give,
-    '' and it is how every wide fixed-length global in the corpus is written.
-    dim as Tko.NodeId flit = init
-    if c.ast->Kind( flit ) = Tko.N_CALL then
-        dim as Tko.ListPayload ptr wlp = _
-            c.ast->ListOf( flit )
-        if (wlp->count = 1) andalso IsWstrCall_( c, flit ) then
-            dim as Tko.NodeId wa = cast( Tko.NodeId, c.ast->ChildSlot( wlp->first ) )
-            if c.ast->Kind( wa ) = Tko.N_STRING_LIT then flit = wa
-        end if
-    end if
-    '' ...AND ANY CONSTANT TEXT -- 'chr( 92 )', a concatenation of literals: fbc folds
-    '' 'dim shared as zstring * 2 z = chr( 92 )' (string/escape.bas) and it declined here.
-    dim as string ftxt
-    dim as boolean fconst = (c.ast->Kind( flit ) = Tko.N_STRING_LIT)
-    if fconst then
-        ftxt = StringLitText_( c, flit )
-    elseif (fsk >= 1) andalso (fsk <= 4) then
-        fconst = ConstStringTextOf_( c, flit, ftxt )
-    end if
-    if fconst then fconst = (fsk >= 1) andalso (fsk <= 4)
-    '' ...AND WIDE TEXT THE BYTE CARRIER CANNOT HOLD: 'wchr( &h2581 )' (ConstWideUnitsOf_).
-    dim as containers.Array( of uint32 ) fwu
-    if (fconst = false) andalso (fsk = 2) andalso ConstWideUnitsOf_( c, flit, fwu, VarScopeOf_( c, sid ) ) then
-        if WideUnitsImage_( c, g, fwu ) then return
-    end if
-    if fconst then
+    '' ANY CONSTANT TEXT -- a literal, 'wstr( "abc" )', 'chr( 92 )', a chain: fbc folds each to the same
+    '' image, 'dim shared as zstring * 2 z = chr( 92 )' (string/escape.bas) and '= wchr( &h2581 )' too.
+    if (fsk >= 1) andalso (fsk <= 4) then
         '' N, from the type's own element count -- StrSwapKind_ answers the ENCODED
         '' length tag, which is not a count.
         dim as int32 cap = 0
         dim as Tko.TypeId fst = c.types->Unqualify( c.m->globals[g].frontendType )
         if c.types->Kind( fst ) = Tko.TK_ARRAY then cap = c.types->ElemCount( fst )
-        if cap > 0 then
-            dim as string fimg
-            dim as int32 usable = iif( fsk = 3, cap, cap - 1 )
-            if usable < 0 then usable = 0
-            if len( ftxt ) > usable then ftxt = left( ftxt, usable )
-            '' A wstring's unit is the target's wchar -- 4 bytes off Windows -- and a ustring's 2.
-            dim as int32 zeros = iif( fsk = 2, c.types->target.wcharBytes - 1, iif( fsk = 4, 1, 0 ) )
-            for i as int32 = 0 to len( ftxt ) - 1
-                fimg += chr( ftxt[i] ) & string( zeros, 0 )
-            next
+        dim as string fimg
+        if (cap > 0) andalso FixTextBytes_( c, init, fsk, iif( fsk = 3, cap, cap - 1 ), fimg, VarScopeOf_( c, sid ) ) then
             dim as uint8 pad = iif( fsk = 3, 32, 0 )
             while len( fimg ) < c.m->globals[g].size
                 fimg += chr( pad )

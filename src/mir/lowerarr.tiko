@@ -1088,11 +1088,10 @@ function LowerPtrIndexIn_( byref c as Ctx, byval id as Tko.NodeId ) as MirValue
     dim as boolean fromConst = false
     dim as boolean wideLit = false
     if IsConstNameRef_( c, sp->target ) then
-        dim as Tko.NodeId wl = WideConstLitNode_( c, sp->target )
-        wideLit = (wl <> Tko.NODE_NONE)
+        wideLit = WideTextConst_( c, sp->target )
         if wideLit andalso (esz >= 2) then
             dim as int32 wchars = 0
-            dim as int32 wg = WideLitGlobal_( c, wl, wchars )
+            dim as int32 wg = WideLitGlobal_( c, sp->target, wchars )
             if wg >= 0 then
                 base_.kind = cast( uint8, MV_GLOBAL )
                 base_.ty = cast( uint8, MT_PTR )

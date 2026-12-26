@@ -4,6 +4,7 @@
 
 #import "std/containers"
 #include once "mir/lowerctx.ti"
+#include once "mir/lowerstr.ti"
 #include once "mir/lowerctl.ti"
 
 namespace Tko.Mir
@@ -86,6 +87,11 @@ function LowerStaticMemberLen_ _
     '' UTF-8 bytes: declined, so the ordinary path measures its ustring temporary.
     if (isSizeof = false) andalso IsUStringType( c, c.info->TypeOf_( a ) ) then return false
     dim as string ct
+    dim as containers.Array( of uint32 ) wu
+    if WideTextConst_( c, a ) andalso WideTextUnits_( c, a, ct, wu, isSizeof ) then
+        outv = ConstInt( c, iif( isSizeof, (wu.Count + 1) * c.types->target.wcharBytes, wu.Count ), MT_I64 )
+        return (outv.kind <> cast( uint8, MV_NONE ))
+    end if
     if ConstStringTextOf_( c, a, ct, 1 ) then
         dim as int64 n = len( ct )
         if isSizeof then n += 1

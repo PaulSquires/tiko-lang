@@ -583,11 +583,11 @@ function OperatorLenOn( byref c as SizeCtx, byval t as Tko.TypeId ) as boolean
     t = SzValueType_( c, t )
     if (t = Tko.TYPE_NONE) orelse (c.types->Kind( t ) <> Tko.TK_UDT) then return false
     dim as Tko.ScopeId sc = cast( Tko.ScopeId, c.types->DeclScopeOf( t ) )
-    if sc = Tko.SCOPE_NONE then return false
-    dim as Tko.SymbolId op = c.syms->Lookup( sc, c.names->Fold( c.names->GetString( "len" ) ) )
+    dim as Tko.SymbolId op = Tko.SYMBOL_NONE
+    if sc <> Tko.SCOPE_NONE then op = c.syms->Lookup( sc, c.names->Fold( c.names->GetString( "len" ) ) )
     for guard as int32 = 0 to 4095
         dim as Tko.Symbol ptr s = c.syms->SymbolAt( op )
-        if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC )) orelse (s->payload = 0) then return false
+        if (s = nullptr) orelse (s->kind <> cast( uint8, Tko.SYM_PROC )) orelse (s->payload = 0) then exit for
         dim as Tko.StmtPayload ptr sp = c.ast->StmtOf( cast( Tko.NodeId, s->payload ) )
         for i as int32 = 0 to sp->count - 1
             dim as Tko.NodeId p = c.ast->ChildAt( sp->first, i )
@@ -597,7 +597,7 @@ function OperatorLenOn( byref c as SizeCtx, byval t as Tko.TypeId ) as boolean
         next
         op = c.syms->NextOperator( op )
     next
-    return false
+    return OperatorLenOn( c, c.types->BaseOf( t ) )      '' one for a type it extends takes it
 end function
 
 '' 'len' IS THE INTRINSIC OVER EVERY TYPE BUT AN 'operator len''s OWN, and that operator is found by
@@ -737,12 +737,40 @@ private function ReadsOneChar_( byref c as SizeCtx, byval a as Tko.NodeId, byref
     return true
 end function
 
+'' '*@"abc"', '*varptr( K )' AND '( @K )[0]' ARE THE TEXT to a 'sizeof', 4 for "abc", and '( @K )[1]' one
+'' character (1.10.1 and 1.20, 2026-12-26). Anything else is itself.
+private function TextThrough_( byref c as SizeCtx, byval a as Tko.NodeId ) as Tko.NodeId
+    dim as Tko.NodeId p = Tko.NODE_NONE
+    select case c.ast->Kind( a )
+    case Tko.N_DEREF : p = c.ast->UnaryOf( a )->operand
+    case Tko.N_INDEX
+        dim as Tko.ListPayload ptr xp = c.ast->ListOf( a )
+        if xp->count <> 1 then return a
+        dim as Tko.NodeId ix = SzUnparen_( c, c.ast->ChildAt( xp->first, 0 ) )
+        if c.ast->Kind( ix ) <> Tko.N_INT_LIT then return a
+        if c.ast->LiteralOf( ix )->intValue <> 0 then return a
+        p = xp->target
+    end select
+    p = SzUnparen_( c, p )
+    if p = Tko.NODE_NONE then return a
+    dim as Tko.NodeId o = Tko.NODE_NONE
+    if c.ast->Kind( p ) = Tko.N_ADDROF then
+        o = c.ast->UnaryOf( p )->operand
+    elseif (c.ast->Kind( p ) = Tko.N_CALL) andalso (SzBuiltinName_( c, p ) = "varptr") andalso (c.ast->ListOf( p )->count = 1) then
+        o = c.ast->ChildAt( c.ast->ListOf( p )->first, 0 )
+    end if
+    dim as TextInfo tx
+    if TextOf_( c, o, 0, tx ) = false then return a
+    return SzUnparen_( c, o )
+end function
+
 '' 'sizeof( x )' AND 'len( x )' OVER AN EXPRESSION.
 function ConstOperandSize( byref c as SizeCtx, byval callE as Tko.NodeId, byval isSizeof as boolean ) as int64
     if (c.types = nullptr) orelse (c.info = nullptr) orelse (c.syms = nullptr) then return -1
     if IsMeasure_( c, callE ) = false then return -1
     dim as Tko.NodeId a = SzUnparen_( c, cast( Tko.NodeId, c.ast->ChildSlot( c.ast->ListOf( callE )->first ) ) )
     if a = Tko.NODE_NONE then return -1
+    if isSizeof then a = TextThrough_( c, a )
     dim as int32 missing
     if MeasuredProc( c, a, missing ) <> nullptr then return -1
     dim as TextInfo tx

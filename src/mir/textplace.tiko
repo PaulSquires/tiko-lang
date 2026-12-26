@@ -88,19 +88,41 @@ function PunnedAddr_( byref c as Ctx, byref a as MirValue, byval t as Tko.TypeId
     return Emit( c, fa )
 end function
 
-'' 't = u', A USTRING INTO A STRUCTURE WITH NO 'let', is the text stored in the 'string' it starts with, and no
-'' constructor: fbc's 'fb_UStrAssignToA( &t, .. )'. The checker lets no other through (opresult.tiko UStrStore_).
-function LowerUStrInto_( byref c as Ctx, byval target as Tko.NodeId, byval t as Tko.TypeId, byval value as Tko.NodeId, byval sretSlot as int32 = -1 ) as boolean
-    if t = Tko.TYPE_NONE then return false
-    if c.types->Kind( c.types->Unqualify( t ) ) <> Tko.TK_UDT then return false
-    dim as Tko.TypeId vt = c.info->TypeOf_( value )
+'' Is this a text with a ustring in it: 'u', 'u & 5', 'str( u ) & "x"'?
+private function UStrText_( byref c as Ctx, byval v as Tko.NodeId ) as boolean
+    v = Unparen_( c, v )
+    if v = Tko.NODE_NONE then return false
+    if IsStrCall_( c, v ) then return UStrText_( c, c.ast->ChildAt( c.ast->ListOf( v )->first, 0 ) )
+    if c.ast->Kind( v ) = Tko.N_BINARY then
+        dim as Tko.BinaryPayload bp = *c.ast->BinaryOf( v )
+        if ((bp.op = cast( uint16, Tko.TK_AMP )) orelse (bp.op = cast( uint16, Tko.TK_PLUS ))) andalso (c.info->RefOf( v ) = Tko.SYMBOL_NONE) then return UStrText_( c, bp.lhs ) orelse UStrText_( c, bp.rhs )
+        return false
+    end if
+    dim as Tko.TypeId vt = c.info->TypeOf_( v )
     if vt = Tko.TYPE_NONE then return false
     vt = c.types->Unqualify( vt )
     if c.types->Kind( vt ) = Tko.TK_REFERENCE then vt = c.types->Unqualify( c.types->Inner( vt ) )
     dim as Tko.TypeId fe = Tko.Check.FixedStringElem( vt, *c.types )
     if fe <> Tko.TYPE_NONE then vt = fe
     if c.types->Kind( vt ) <> Tko.TK_BUILTIN then return false
-    if (c.types->BuiltinOf( vt ) <> Tko.TY_USTRING) andalso (c.types->BuiltinOf( vt ) <> Tko.TY_FIXUSTR) andalso (IsUStrChain_( c, value ) = false) then return false
+    return (c.types->BuiltinOf( vt ) = Tko.TY_USTRING) orelse (c.types->BuiltinOf( vt ) = Tko.TY_FIXUSTR)
+end function
+
+'' 'str( str( u ) )' is u.
+private function StrArg_( byref c as Ctx, byval v as Tko.NodeId ) as Tko.NodeId
+    v = Unparen_( c, v )
+    while IsStrCall_( c, v )
+        v = Unparen_( c, c.ast->ChildAt( c.ast->ListOf( v )->first, 0 ) )
+    wend
+    return v
+end function
+
+'' 't = u', A USTRING INTO A STRUCTURE WITH NO 'let', is the text stored in the 'string' it starts with, and no
+'' constructor: fbc's 'fb_UStrAssignToA( &t, .. )'. The checker lets no other through (opresult.tiko UStrStore_).
+function LowerUStrInto_( byref c as Ctx, byval target as Tko.NodeId, byval t as Tko.TypeId, byval value as Tko.NodeId, byval sretSlot as int32 = -1 ) as boolean
+    if t = Tko.TYPE_NONE then return false
+    if c.types->Kind( c.types->Unqualify( t ) ) <> Tko.TK_UDT then return false
+    if UStrText_( c, value ) = false then return false
     if StructorOf( c, c.types->Unqualify( t ), "let" ) <> Tko.SYMBOL_NONE then return false
     dim as MirValue dst
     if sretSlot >= 0 then
@@ -111,7 +133,41 @@ function LowerUStrInto_( byref c as Ctx, byval target as Tko.NodeId, byval t as 
         dst = LowerAddr( c, target )
     end if
     if dst.kind = cast( uint8, MV_NONE ) then return false
-    return LowerStringAssignTo( c, dst, target, value, 0 )
+    return LowerStringAssignTo( c, dst, target, StrArg_( c, value ), 0 )
+end function
+
+'' 'dim q as T = u' where no constructor of T takes the text: 'dim q as T : q = u' (opresult.tiko UStrInitFits_).
+function IsUStrInit_( byref c as Ctx, byval t as Tko.TypeId, byval init as Tko.NodeId ) as boolean
+    if (t = Tko.TYPE_NONE) orelse (init = Tko.NODE_NONE) then return false
+    dim as Tko.TypeId ut = c.types->Unqualify( t )
+    if c.types->Kind( ut ) <> Tko.TK_UDT then return false
+    select case c.ast->Kind( init )
+    case Tko.N_PAREN, Tko.N_TUPLE, Tko.N_INITIALIZER : return false
+    end select
+    if UStrText_( c, init ) = false then return false
+    dim as Tko.SymbolId ctors = StructorOf( c, ut, "__ctor" )
+    if ctors = Tko.SYMBOL_NONE then return true
+    dim as containers.Array( of uint32 ) argT
+    argT.Push( cast( uint32, c.types->Builtin( Tko.TY_USTRING ) ) )
+    return (PickCtor( c, ctors, argT ) = Tko.SYMBOL_NONE)
+end function
+
+'' ...onto raw storage at 'dst'.
+function UStrInit_( byref c as Ctx, byref dst as MirValue, byval t as Tko.TypeId, byval init as Tko.NodeId ) as boolean
+    dim as Tko.TypeId ut = c.types->Unqualify( t )
+    dim as Tko.SymbolId ct = StructorWithArity( c, StructorOf( c, ut, "__ctor" ), 0 )
+    if ct <> Tko.SYMBOL_NONE then
+        dim as containers.Array( of uint32 ) none_
+        EmitStructorCall( c, ct, -1, @dst, @none_ )
+    else
+        CallImplicitCtor_( c, ut, dst )
+    end if
+    if StructorOf( c, ut, "let" ) = Tko.SYMBOL_NONE then return LowerStringAssignTo( c, dst, Tko.NODE_NONE, StrArg_( c, init ), 0 )
+    dim as int32 at = NewTempLocal( c, MT_PTR, 8 )
+    dim as MirValue pa
+    pa.kind = cast( uint8, MV_LOCAL ) : pa.ty = cast( uint8, MT_PTR ) : pa.id = at
+    StoreThrough( c, pa, dst )
+    return LowerUserLetConv_( c, Tko.NODE_NONE, ut, StrArg_( c, init ), at )
 end function
 
 '' Does the N_CALL E name a procedure declared 'byref as T'? Its result is then somebody

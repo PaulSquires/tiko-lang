@@ -103,76 +103,6 @@ private function PxDeeper_( byref x as PpExprState ) as boolean
     return true
 end function
 
-'' The size of a BUILTIN type is target data, which the preprocessor legitimately
-'' knows -- '#if sizeof( integer ) = 8' needs no symbol table. A user type does, and
-'' returns -1 so the caller can mark the condition unevaluable.
-'' MEASURED on both targets, because two of these rows differ and the table had them
-'' hardcoded at their win64 values:
-''
-''              win64   win32
-''   integer      8       4
-''   string      24      12
-''   wstring      2       2
-''   zstring      1       1
-''   boolean      1       1
-''
-'' '#if sizeof( integer ) = 8' would have taken the wrong branch of every header on
-'' win32 -- silently, since a wrong branch is not an error. WSTRING and ZSTRING were
-'' simply absent, which is what '#if sizeof( wstring ) = 4' failed on.
-''
-'' WSTRING IS THE TARGET'S wchar: 2 on Windows, 4 everywhere else. Measured 2026-11-20 with
-'' '#if sizeof( wstring ) = 2 / = 4' and #print: fbc-modern says 4 for linux-x86_64,
-'' linux-aarch64 and darwin-aarch64 and 2 for win64; fbc 1.10.1 native on aarch64 Linux says
-'' 4. It was 2 here on every target, so tiko-rt's io/devfileencod.tiko compiled its UTF-16
-'' decoder for Linux and macOS -- 16-bit stores into 4-byte characters, whose upper halves
-'' happened to be zero on x86-64 and were not on linux-arm64, where LINE INPUT of an encoded
-'' file read one garbled line (wstring/lineinput, docs/tiko-linux-arm64 L4).
-private function BuiltinSizeOf( byval k as TokenKind, byval is64 as boolean, _
-                                byval wcharBytes as int32 = 2 ) as int32
-    select case k
-    case KW_BYTE, KW_UBYTE, KW_BOOLEAN            : return 1
-    case KW_ZSTRING                               : return 1
-    case KW_WSTRING                               : return wcharBytes
-    case KW_SHORT, KW_USHORT                      : return 2
-    case KW_LONG, KW_ULONG, KW_SINGLE             : return 4
-    case KW_INTEGER, KW_UINTEGER                  : return iif( is64, 8, 4 )
-    case KW_LONGINT, KW_ULONGINT, KW_DOUBLE       : return 8
-    case KW_STRING                                : return iif( is64, 24, 12 )
-    end select
-    return -1
-end function
-
-'' Two 'typeof' operands can be compared without a symbol table when BOTH name a
-'' type directly: 'typeof( long ) = typeof( long )'. The token kind is the identity.
-'' 'typeof( someVariable )' needs the type system and is not evaluable here.
-private function TypeIdentityOf( byval k as TokenKind ) as int32
-    '' The IDENTITY of a builtin is its token kind, so the size argument is irrelevant
-    '' here -- any target that gives it a size gives it an identity.
-    if BuiltinSizeOf( k, true ) >= 0 then return cast( int32, k )
-    select case k
-    case KW_ANY, KW_ZSTRING, KW_WSTRING, KW_USTRING : return cast( int32, k )
-    end select
-    return -1
-end function
-
-'' WHAT tiko's FIXED-WIDTH NAMES STAND FOR when the program has not typedef'd them itself:
-'' the prelude's ten, which are parsed after the unit and so never noted (prelude.tiko).
-private function FixedWidthKind_( byref nm as string ) as int32
-    select case lcase( nm )
-    case "int8"    : return cast( int32, KW_BYTE )
-    case "uint8"   : return cast( int32, KW_UBYTE )
-    case "int16"   : return cast( int32, KW_SHORT )
-    case "uint16"  : return cast( int32, KW_USHORT )
-    case "int32"   : return cast( int32, KW_LONG )
-    case "uint32"  : return cast( int32, KW_ULONG )
-    case "int64"   : return cast( int32, KW_LONGINT )
-    case "uint64"  : return cast( int32, KW_ULONGINT )
-    case "float32" : return cast( int32, KW_SINGLE )
-    case "float64" : return cast( int32, KW_DOUBLE )
-    end select
-    return 0
-end function
-
 '' 'typeof( name )' OF A VARIABLE OR A NAMED TYPE (T61): fbc reads every declaration above
 '' an '#if', and so does this, through what the parser noted (PpEngine.varTypeKey). The
 '' operand -- '[const] T [ptr ...]' or a variable -- as a key, with its ')' consumed; ""
@@ -646,7 +576,7 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
         case KW_SQR
             return PxFlt( sqr( PxD( a0 ) ) )
         case KW_LEN
-            if a0.isStr then return PxNum( len( a0.str_ ) )
+            if a0.isStr then return PxNum( PxTextLen_( a0, iif( x.e->cfg->targetOs = OS_WINDOWS, 2, 4 ) ) )
             '' 'len x' without parentheses.
             x.bad = true
             return PxNum( 0 )
@@ -687,30 +617,44 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
             x.bad = true
             return PxNum( 0 )
         end if
-        if k = KW_CDBL then return PxFlt( PxD( ca ) )
-        if k = KW_CSNG then return PxSgl_( PxD( ca ) )
-        dim as int64 ci
-        if ca.isFlt then
-            ci = clngint( ca.fnum )   '' round half to even, as fbc's CINT
-        else
-            ci = ca.num
+        return PxConverted_( ca, k, PxIs64_( x ) )
+
+    '' 'cast( long, 16777217 )' is 'clng( )' of it, over one builtin number type's name.
+    case KW_CAST
+        PxNext( x )
+        dim as TokenKind ck = TK_EOF
+        if PxPeek( x ) = TK_LPAREN then
+            PxNext( x )
+            ck = PxPeek( x )
+            if (ck = TK_IDENT) andalso (x.pos < x.toks->Count) then
+                dim as int32 fk = FixedWidthKind_( x.e->names->Spelling( cast( InternId, (*x.toks)[x.pos].literal ) ) )
+                if fk > 0 then ck = cast( TokenKind, fk )
+            end if
+            PxNext( x )
         end if
-        select case k
-        case KW_CINT
-            if PxIs64_( x ) then return PxNum( ci )
-            return PxNum( cast( int32, ci ) )
-        case KW_CLNG      : return PxNum( cast( int32, ci ) )
-        case KW_CLNGINT   : return PxNum( ci )
-        case KW_CUINT
-            if PxIs64_( x ) then return PxNumU( ci, true )
-            return PxNum( cast( int64, cast( uint32, ci ) ) )
-        case KW_CULNG     : return PxNum( cast( int64, cast( uint32, ci ) ) )
-        case KW_CULNGINT  : return PxNumU( ci, true )
-        case KW_CSHORT    : return PxNum( cast( int16, ci ) )
-        case KW_CUSHORT   : return PxNum( cast( uint16, ci ) )
-        case KW_CBYTE     : return PxNum( cast( int8, ci ) )
-        case else         : return PxNum( cast( uint8, ci ) )
+        select case ck
+        case KW_INTEGER  : ck = KW_CINT
+        case KW_LONG     : ck = KW_CLNG
+        case KW_LONGINT  : ck = KW_CLNGINT
+        case KW_UINTEGER : ck = KW_CUINT
+        case KW_ULONG    : ck = KW_CULNG
+        case KW_ULONGINT : ck = KW_CULNGINT
+        case KW_SHORT    : ck = KW_CSHORT
+        case KW_USHORT   : ck = KW_CUSHORT
+        case KW_BYTE     : ck = KW_CBYTE
+        case KW_UBYTE    : ck = KW_CUBYTE
+        case KW_SINGLE   : ck = KW_CSNG
+        case KW_DOUBLE   : ck = KW_CDBL
+        case else        : x.bad = true
         end select
+        if PxPeek( x ) <> TK_COMMA then x.bad = true
+        if x.bad then return PxNum( 0 )
+        PxNext( x )
+        dim as PpValue cv = PxOrElse( x )
+        if (PxPeek( x ) <> TK_RPAREN) orelse cv.isStr then x.bad = true
+        PxNext( x )
+        if x.bad then return PxNum( 0 )
+        return PxConverted_( cv, ck, PxIs64_( x ) )
 
     '' IIF picks a branch; BOTH are parsed, because the unchosen one still has to
     '' be consumed for the parse to stay in step.
@@ -955,9 +899,14 @@ private function PxPrimaryAt_( byref x as PpExprState ) as PpValue
         if x.e <> nullptr then
             dim as int64 cv = 0
             if PpConstValue( *x.e, t.literal, cv ) then return PxNum( cv )
+            dim as float64 cfv
+            dim as boolean csg
+            if PpConstFltValue( *x.e, t.literal, cfv, csg ) then return iif( csg, PxSgl_( cfv ), PxFlt( cfv ) )   '' 'const G = 1.5'
             dim as string csv
-            if PpConstStrValue( *x.e, t.literal, csv ) then   '' 'const S1 = "abc"'
+            dim as boolean cwd
+            if PpConstStrValue( *x.e, t.literal, csv, cwd ) then   '' 'const S1 = "abc"'
                 dim as PpValue sv
+                sv.wide = cwd
                 sv.isStr = true
                 sv.str_ = csv
                 return sv
@@ -1045,12 +994,12 @@ private function PxMul( byref x as PpExprState ) as PpValue
         if k = TK_SLASH then
             '' '/' IS A DOUBLE unless BOTH sides are single: 'typeof( 1f / 3 )' is DOUBLE, '1f / 3f' single.
             if l.isSgl andalso r.isSgl then
-                l = PxSgl_( PxD( l ) / PxD( r ) )
+                l = PxFltOf_( PxD( l ) / PxD( r ), l, r )
             else
                 l = PxFlt( PxD( l ) / PxD( r ) )
             end if
         elseif l.isFlt orelse r.isFlt then
-            l = PxFltOf_( PxD( l ) * PxD( r ), l, r )
+            l = PxFltOf_( PxBeside_( l, r ) * PxBeside_( r, l ), l, r )
         else
             l = PxNumU( l.num * r.num, l.isUns orelse r.isUns )
         end if
@@ -1132,7 +1081,7 @@ private function PxAdd( byref x as PpExprState ) as PpValue
             x.bad = true
             l = PxNum( 0 )
         elseif l.isFlt orelse r.isFlt then
-            l = PxFltOf_( iif( k = TK_PLUS, PxD( l ) + PxD( r ), PxD( l ) - PxD( r ) ), l, r )
+            l = PxFltOf_( PxBeside_( l, r ) + iif( k = TK_PLUS, 1, -1 ) * PxBeside_( r, l ), l, r )
         elseif k = TK_PLUS then
             l = PxNumU( l.num + r.num, l.isUns orelse r.isUns )
         else
@@ -1186,7 +1135,7 @@ private function PxRel( byref x as PpExprState ) as PpValue
             case else  : res = (a >= b)
             end select
         elseif l.isFlt orelse r.isFlt then
-            dim as float64 a = PxD( l ), b = PxD( r )
+            dim as float64 a = PxBeside_( l, r ), b = PxBeside_( r, l )
             select case k
             case TK_EQ : res = (a = b)
             case TK_NE : res = (a <> b)
