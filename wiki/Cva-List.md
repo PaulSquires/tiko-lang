@@ -21,7 +21,7 @@ Dim variable As Cva_List
 
  The exact type and size of `Cva_List` varies depending on the target platform. This builtin type provides a layer of abstraction over the underlying mechanism for obtaining the values passed to a variadic procedure.
 
- The compiler will select a default `Cva_List` type depending on [-target](Compiler-Option-Target), [-arch](Compiler-Option-Arch), and [-gen](Compiler-Option-Gen) command line options, as described in the following code.
+ The compiler will select a default `Cva_List` type depending on the [-target](Compiler-Option-Target) command line option. FreeBASIC, whose `-arch` and `-gen` options count too, describes it with the following code.
 
 ```freebasic
 #if (__FB_BACKEND__ = "gcc")
@@ -85,9 +85,9 @@ Dim variable As Cva_List
 
 ### Platform Differences
 
-- The exact type and size of `Cva_List` depends on [-target](Compiler-Option-Target), [-arch](Compiler-Option-Arch), [-gen](Compiler-Option-Gen) command line options.
-  In [`-gen gas`](Compiler-Option-Gen), `Cva_List` is a pointer  
-  In [`-gen gcc`](Compiler-Option-Gen), `Cva_List` is a pointer, a struct, or a struct array. The `Cva_List` type is replaced by `"__builtin_va_list"` in gcc.  
+- The exact type and size of `Cva_List` depends on the [-target](Compiler-Option-Target) command line option, and in FreeBASIC on `-arch` and `-gen`.
+  In `-gen gas`, `Cva_List` is a pointer  
+  In `-gen gcc`, `Cva_List` is a pointer, a struct, or a struct array. The `Cva_List` type is replaced by `"__builtin_va_list"` in gcc.  
   On 32-bit targets, gas backend: `type Cva_List as any alias "char" ptr`.  
   On 32-bit targets, gcc backend: `type Cva_List as any alias "__builtin_va_list" ptr`  
   On Windows 64-bit, gcc backend: `type Cva_List as any alias "__builtin_va_list" ptr`  
@@ -96,7 +96,7 @@ Dim variable As Cva_List
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__cva_list`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__cva_list`.
 
 ### Differences from QB
 

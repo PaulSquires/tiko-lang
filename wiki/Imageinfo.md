@@ -52,7 +52,7 @@ result = ImageInfo( image , width , height [, [ bypp ] [, [ pitch ] [ , [ pixdat
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Imageinfo`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Imageinfo`.
 
 ### Differences from QB
 

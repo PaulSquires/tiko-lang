@@ -38,7 +38,7 @@ The [`Pointer`](Pointer-Ptr) handle of the library loaded. Zero on error
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Dylibload`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Dylibload`.
 
 ### Differences from QB
 

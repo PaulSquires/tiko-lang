@@ -38,7 +38,7 @@ if `condition` is non-zero, `expr_if_true`, otherwise `expr_if_false`
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Iif`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Iif`.
 
 ### Differences from QB
 

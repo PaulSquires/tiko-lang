@@ -34,7 +34,7 @@ Returns an [`Integer`](Integer) value of `-1` if the bit is set, or `0` if the b
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Bit`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Bit`.
 
 ### Differences from QB
 

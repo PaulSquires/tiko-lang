@@ -47,7 +47,7 @@ Returns the subtraction of two expressions.
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, this operator cannot be overloaded.
+- In the *-lang qb* dialect, this operator cannot be overloaded.
 
 ### Differences from QB
 

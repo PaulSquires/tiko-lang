@@ -33,7 +33,7 @@ The `Any Ptr` handle of the mutex created, or the null pointer (0) on failure.
 
 ### Dialect Differences
 
-- Threading is not allowed in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Threading is not allowed in the *-lang qb* dialect.
 
 ### Platform Differences
 

@@ -18,7 +18,7 @@ A 64-bit unsigned whole-number data type. Can hold values from 0 to 18 446 744 0
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Ulongint`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Ulongint`.
 
 ### Differences from QB
 

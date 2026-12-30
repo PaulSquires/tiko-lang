@@ -22,8 +22,6 @@ The `-Wl` compiler option passes additional options to LD, the linker. Options m
 
 See also
 
-- [Compiler Option: -Wa](Compiler-Option-Wa)
-- [Compiler Option: -Wc](Compiler-Option-Wc)
 - [Using the Command Line](Quick-Start#compile-a-program)
 
 ---

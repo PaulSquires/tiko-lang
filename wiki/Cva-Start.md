@@ -31,7 +31,7 @@ In a variadic procedure definition, `argument_list` is a variable having the [`C
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__cva_start`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__cva_start`.
 
 ### Differences from QB
 

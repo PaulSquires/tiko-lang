@@ -38,7 +38,7 @@ The exit status of the program, or negative one (-1) if the program could not be
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Exec`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Exec`.
 
 ### Differences from QB
 

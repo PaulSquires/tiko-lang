@@ -24,7 +24,7 @@ Converts an unsigned `expression` to a signed one, useful to force signed behavi
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Csign`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Csign`.
 
 ### Differences from QB
 

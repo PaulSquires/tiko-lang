@@ -20,10 +20,6 @@ __FB_ASM__
 
 - New to FreeBASIC
 
-### See also
-
-- [Compiler Option: -asm](Compiler-Option-Asm)
-
 ## Examples
 
 ```freebasic

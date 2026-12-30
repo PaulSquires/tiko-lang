@@ -45,7 +45,7 @@ Declare Function GetJoystick ( ByVal id As Long, ByRef buttons As Integer = 0, B
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Getjoystick`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Getjoystick`.
 
 ### Differences from QB
 

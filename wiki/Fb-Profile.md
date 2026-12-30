@@ -23,10 +23,6 @@ Intrinsic define set to an integer to indicate the profiling method.
 
 - New to FreeBASIC
 
-### See also
-
-- [Compiler Option: -profgen](Compiler-Option-Profgen)
-
 ## Examples
 
 ```freebasic

@@ -34,11 +34,11 @@ Writes values as text to an open file; a trailing comma or semicolon skips the l
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, an extra space is printed after numbers.
+- In the *-lang qb* dialect, an extra space is printed after numbers.
 
 ### Differences from QB
 
-- None, when using QBASIC's variable types in *[-lang qb](Compiler-Option-Lang)*.
+- None, when using QBASIC's variable types in *-lang qb*.
 - Unsigned numbers are printed without a space before them.
 - QB did not support casting for UDTs, so didn't allow them to be `Print`ed.
 

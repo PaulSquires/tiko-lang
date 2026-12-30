@@ -31,7 +31,7 @@ End Type
 
 ### Dialect Differences
 
-- Available only in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Available only in the *-lang fb* dialect.
 
 ### Differences from QB
 

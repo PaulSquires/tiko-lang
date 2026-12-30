@@ -43,7 +43,7 @@ Returns -1 (pressed) or 0 (not-pressed) to indicate the state of the `button` re
 
 ### Dialect Differences
 
-- Only available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang qb* dialect.
 
 ### Differences from QB
 

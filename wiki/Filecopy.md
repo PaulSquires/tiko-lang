@@ -53,8 +53,6 @@ result = FileCopy( source, destination )
 
 - New to FreeBASIC. Existed in Visual Basic.
 
-### See also
-
 ## Examples
 
 ```freebasic

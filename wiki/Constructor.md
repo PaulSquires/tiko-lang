@@ -52,7 +52,7 @@ A copy `Constructor` can not declare its parameter (the object to clone) by valu
 
 ### Dialect Differences
 
-- Object-related features are supported only in the *[-lang fb](Compiler-Option-Lang)* option
+- Object-related features are supported only in the *-lang fb* option
 
 ### Differences from QB
 

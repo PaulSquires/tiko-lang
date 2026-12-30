@@ -32,7 +32,7 @@ The arccosine of `number`, in radians, in the range \[0..Pi\].
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Acos`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Acos`.
 
 ### Differences from QB
 

@@ -75,7 +75,7 @@ The privileged instructions will work "correctly" in DOS when running on a Ring 
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Asm`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Asm`.
 
 ### Differences from QB
 

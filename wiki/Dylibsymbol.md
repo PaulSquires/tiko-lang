@@ -48,7 +48,7 @@ A [`Pointer`](Pointer-Ptr) to the function or variable in the library.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Dylibsymbol`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Dylibsymbol`.
 
 ### Differences from QB
 

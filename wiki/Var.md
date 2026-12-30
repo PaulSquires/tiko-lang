@@ -32,7 +32,7 @@ Declares a variable whose type is implied from the initializer expression
 
 ### Dialect Differences
 
-- Only valid in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only valid in the *-lang fb* dialect.
 
 ### See also
 

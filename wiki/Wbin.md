@@ -48,7 +48,7 @@ Returns a binary [`WString`](Wstring) representation of `number`, truncated or p
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Wbin`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Wbin`.
 
 ### Differences from QB
 

@@ -28,7 +28,7 @@ A `For...Next` loop initializes `iterator` to `startvalue`, then executes the `s
 
  The values of `stepvalue` and `endvalue` are stored internally immediately following execution of the `For` statement and thus neither can be changed inside the `For` loop. Comparison operators such as < and > will not be effective as `stepvalue` or `endvalue` because the expressions will not be re-evaluated while the loop is running. (The results of the expressions used to define them may be changed, but these changes will not affect the execution of the `For` loop.) See examples.
 
- Note: In some dialects, the temporary variables holding `stepvalue` and `endvalue` go out of scope at the end of the loop, and their values are not guaranteed to remain unchanged once any code following the loop has been executed. For this reason, it is recommended never to branch out of a `For...Next` loop (using [`Goto`](Goto) or similar), and then jump back into the middle of it later when in the *[-lang fb](Compiler-Option-Lang)* or *[-lang deprecated](Compiler-Option-Lang)* dialect.
+ Note: In some dialects, the temporary variables holding `stepvalue` and `endvalue` go out of scope at the end of the loop, and their values are not guaranteed to remain unchanged once any code following the loop has been executed. For this reason, it is recommended never to branch out of a `For...Next` loop (using [`Goto`](Goto) or similar), and then jump back into the middle of it later when in the *-lang fb* or *-lang deprecated* dialect.
 
  The iterator must be an intrinsic scalar: only [`Static`](procedures-Static)/[`Shared`](Shared) variables and local variables can be used; no other kind can be used, including array elements, UDT members, [`ByRef`](Byref-Parameters) parameters or any kind of dereferenced address.
 
@@ -50,8 +50,8 @@ A `For...Next` loop initializes `iterator` to `startvalue`, then executes the `s
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* and *[-lang deprecated](Compiler-Option-Lang)* dialects, variables declared inside a `For`..`Next` block are visible only inside the block, and cannot be accessed outside it. To access duplicated symbols defined as global outside this block, add one or preferably two dot(s) as prefix: `.SomeSymbol` or preferably `..SomeSymbol` (or only `..SomeSymbol` if inside a [With..End With](With) block).
-  In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, variables declared inside a `For`..`Next` block (including the counter if declared, and any temporary variables used to hold `endvalue` or *`stepvalue`*), have a procedure-wide scope as in QB
+- In the *-lang fb* and *-lang deprecated* dialects, variables declared inside a `For`..`Next` block are visible only inside the block, and cannot be accessed outside it. To access duplicated symbols defined as global outside this block, add one or preferably two dot(s) as prefix: `.SomeSymbol` or preferably `..SomeSymbol` (or only `..SomeSymbol` if inside a [With..End With](With) block).
+  In the *-lang qb* and *-lang fblite* dialects, variables declared inside a `For`..`Next` block (including the counter if declared, and any temporary variables used to hold `endvalue` or *`stepvalue`*), have a procedure-wide scope as in QB
 
 ### Differences from QB
 

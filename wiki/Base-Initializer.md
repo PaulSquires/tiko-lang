@@ -22,7 +22,7 @@ The `Base` initializer can be used at the top of constructors of derived UDTs. I
 
 ### Dialect Differences
 
-- Methods are only supported in the *[-lang fb](Compiler-Option-Lang)* dialect, hence `Base` has no function in other dialects.
+- Methods are only supported in the *-lang fb* dialect, hence `Base` has no function in other dialects.
 
 ### Differences from QB
 

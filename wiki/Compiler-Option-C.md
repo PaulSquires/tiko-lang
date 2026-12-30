@@ -14,8 +14,6 @@ The `-c` option specifies that any source files listed are to be compiled and as
 
 See also
 
-- [Compiler Option: -C](Compiler-Option-C-2)
-- [Compiler Option: -r](Compiler-Option-R)
 - [Compiler Option: -m](Compiler-Option-M)
 - [Compiler Option: -o](Compiler-Option-O)
 - [Using the Command Line](Quick-Start#compile-a-program)

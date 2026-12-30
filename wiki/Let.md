@@ -26,13 +26,13 @@ Command intended to help the programmer to distinguish an assignment statement (
 
 ### Dialect Differences
 
-- The use of `Let` to indicate an assignment statement (`Let variable = expr`) is not allowed in the *[-lang fb](Compiler-Option-Lang)* dialect.
-  The UDT to multi-variable Let assignment is only available in the *[-lang fb](Compiler-Option-Lang)* dialect.  
-  Overloading of operators is not available in the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
+- The use of `Let` to indicate an assignment statement (`Let variable = expr`) is not allowed in the *-lang fb* dialect.
+  The UDT to multi-variable Let assignment is only available in the *-lang fb* dialect.  
+  Overloading of operators is not available in the *-lang qb* and *-lang fblite* dialects.
 
 ### Differences from QB
 
-- None in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- None in the *-lang fb* dialect.
 - The Let operator is new to FreeBASIC.
 - The UDT to multi-variable Let assignment is new to FreeBASIC.
 

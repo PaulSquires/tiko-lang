@@ -26,7 +26,7 @@ A [`String`](String) which is set to the name of the current directory/folder.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Curdir`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Curdir`.
 
 ### Differences from QB
 

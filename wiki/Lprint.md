@@ -35,7 +35,7 @@ Prints `expressionlist` to the printer attached to the parallel port LPT1, or if
 
 ### Dialect Differences
 
-- `LPrint` is not supported in the *[-lang fb](Compiler-Option-Lang)* dialect. In this dialect the printer must be properly opened with [`Open Lpt`](Open-Lpt) and [`Print #`](procedures-Print) must be used to print.
+- `LPrint` is not supported in the *-lang fb* dialect. In this dialect the printer must be properly opened with [`Open Lpt`](Open-Lpt) and [`Print #`](procedures-Print) must be used to print.
 
 ### See also
 

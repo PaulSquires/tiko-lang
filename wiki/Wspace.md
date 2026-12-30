@@ -34,7 +34,7 @@ The created [`WString`](Wstring). An empty string will be returned if `count <= 
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Wspace`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Wspace`.
 
 ### Differences from QB
 

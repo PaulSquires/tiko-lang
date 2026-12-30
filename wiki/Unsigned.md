@@ -18,7 +18,7 @@ Forces an integer-based data type to be unsigned (cannot contain negative number
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Unsigned`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Unsigned`.
 
 ### Differences from QB
 

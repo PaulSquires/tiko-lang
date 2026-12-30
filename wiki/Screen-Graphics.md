@@ -104,21 +104,21 @@ The default BASIC screen mode (`Screen 0`) is text based.
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, the usage is:
+- In the *-lang fb* and *-lang fblite* dialects, the usage is:
 
 `Screen mode [, [depth] [, [num_pages] [, [flags] [, [refresh_rate]]]]]`  
  or:  
  `Screen , [active_page] [, [visible_page]]]`
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, the usage is:
+- In the *-lang qb* dialect, the usage is:
 
 `Screen [mode] [, [colormode] [, [active_page] [, [visible_page]]]]`
 
 ### Differences from QB
 
-- None in the *[-lang qb](Compiler-Option-Lang)* dialect.
-  In QB the syntax was `Screen mode,colormode,active_page,visible_page`. Of those parameters FreeBASIC supports only *mode* and redefines the rest. The use of `Screen , , apage,vpage` to swap screen pages is only available in the *[-lang qb](Compiler-Option-Lang)* dialect.  
-  [`ScreenSet`](Screenset) should be used in the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
+- None in the *-lang qb* dialect.
+  In QB the syntax was `Screen mode,colormode,active_page,visible_page`. Of those parameters FreeBASIC supports only *mode* and redefines the rest. The use of `Screen , , apage,vpage` to swap screen pages is only available in the *-lang qb* dialect.  
+  [`ScreenSet`](Screenset) should be used in the *-lang fb* and *-lang fblite* dialects.
 
 ### See also
 

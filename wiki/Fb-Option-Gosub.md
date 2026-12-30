@@ -22,7 +22,7 @@ Indicates how [`GoSub`](Gosub) and `Return` will be handled at compile time. If 
 
 ### Dialect Differences
 
-- Defaults to `-1` in the *[-lang qb](Compiler-Option-Lang)* dialect and `0` in all other dialects.
+- Defaults to `-1` in the *-lang qb* dialect and `0` in all other dialects.
 
 ### Differences from QB
 

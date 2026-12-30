@@ -25,7 +25,7 @@ The `-m` compiler option specifies a main entry point for a source file; the arg
 WARNING: the spelling of < *source file* > is case-sensitive! (unexpected ERRORS may otherwise occure)  
  If "-m" is not specified, the first source file listed is given a main entry point.
 
- When using the "-c" or "-r" switch, "-m" must be specified when compiling a main source file.
+ When using the "-c" switch, "-m" must be specified when compiling a main source file.
 
  The intrinsic macro [`__FB_MAIN__`](Fb-Main) is defined in the main module and not defined in other modules.
 
@@ -33,7 +33,6 @@ See also
 
 - [`__FB_MAIN__`](Fb-Main)
 - [Compiler Option: -c](Compiler-Option-C)
-- [Compiler Option: -r](Compiler-Option-R)
 - [Using the Command Line](Quick-Start#compile-a-program)
 
 ---

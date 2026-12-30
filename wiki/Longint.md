@@ -18,7 +18,7 @@ A 64-bit signed whole-number data type. Can hold values from -9 223 372 036 854 
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Longint`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Longint`.
 
 ### Differences from QB
 

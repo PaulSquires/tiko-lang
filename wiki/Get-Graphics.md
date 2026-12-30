@@ -23,7 +23,7 @@ Get [source,] [STEP](x1, y1) - [STEP](x2, y2), dest
 
 `Get` copies a rectangular portion of the current work page specified by the co-ordinates (`x1`, `y1`) and (`x2`, `y2`), which represent the upper-left and lower-right corners of the rectangle, respectively. `STEP` specifies that the upper-left co-ordinates are relative to the current graphics pen location, and/or that the lower-right co-ordinates are relative to the upper-left co-ordinates. The new image buffer is formatted to match the current screen mode pixel format.
 
- `dest` can be an address, an array (name not followed by empty parentheses), or a reference to the first element in an array that will receive the new image buffer. This memory must be sufficiently allocated to hold the image buffer (the number of bytes required varies with the [-lang dialect](Compiler-Option-Lang) used to compile the program). Valid image buffers can be created simply by using preferably the [`ImageCreate`](Imagecreate) statement.
+ `dest` can be an address, an array (name not followed by empty parentheses), or a reference to the first element in an array that will receive the new image buffer. This memory must be sufficiently allocated to hold the image buffer (the number of bytes required varies with the dialect used to compile the program). Valid image buffers can be created simply by using preferably the [`ImageCreate`](Imagecreate) statement.
 
  `source` can be an address, an array (name not followed by empty parentheses), or a reference to the first element in an array that holds an image buffer to retrieve a portion of. `x1`, `y1`, `x2`, `y2`, `Step` and `dest` have the same meaning in this case.
 
@@ -40,11 +40,11 @@ Get [source,] [STEP](x1, y1) - [STEP](x2, y2), dest
 
  There are 2 types of buffers (details see GfxInternalFormats) depending from FB dialect used:
 
-- In the *[-lang fb](Compiler-Option-Lang)* dialect, `dest` receives a new-style image buffer, which consists of a 32-byte image header followed by pixel data which is row-padded to the next paragraph boundary (16 bytes). Use the following formula to calculate the total size, in bytes, required to store the image buffer, where `w` and `h` are the respective width and height of the rectangular portion of the current work page or source image buffer, and `bpp` is the number of bytes per pixel of the current screen mode:
+- In the *-lang fb* dialect, `dest` receives a new-style image buffer, which consists of a 32-byte image header followed by pixel data which is row-padded to the next paragraph boundary (16 bytes). Use the following formula to calculate the total size, in bytes, required to store the image buffer, where `w` and `h` are the respective width and height of the rectangular portion of the current work page or source image buffer, and `bpp` is the number of bytes per pixel of the current screen mode:
 
 `size = 32 + (((w * bpp + &hF) and not &hF) * h)`
 
-- In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, `dest` receives a QB-style image buffer, which consists of a 4-byte image header followed by pixel data which is not row-padded. Use the following formula to calculate the total size, in bytes, required to store the image buffer, where `w` and `h` are the respective width and height of the rectangular portion of the current work page or source image buffer, and `bpp` is the number of bytes per pixel of the current screen mode:
+- In the *-lang qb* and *-lang fblite* dialects, `dest` receives a QB-style image buffer, which consists of a 4-byte image header followed by pixel data which is not row-padded. Use the following formula to calculate the total size, in bytes, required to store the image buffer, where `w` and `h` are the respective width and height of the rectangular portion of the current work page or source image buffer, and `bpp` is the number of bytes per pixel of the current screen mode:
 
 `size = 4 + (w * h * bpp)`
 

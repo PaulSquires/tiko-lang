@@ -19,7 +19,7 @@ Rem $Dynamic
 
 ### Dialect Differences
 
-- Only available in the *[-lang fblite](Compiler-Option-Lang)* and *[-lang qb](Compiler-Option-Lang)* dialects.
+- Only available in the *-lang fblite* and *-lang qb* dialects.
 
 ### Differences from QB
 

@@ -58,12 +58,12 @@ In the first usage, `Open()` returns a 32 bit [`Long`](Long) value: zero (`0`) o
 
 ### Differences from QB
 
-- Using MS-DOS device names to open streams or hardware devices (`"LPT:"`, `"SCR:"`, etc.) is supported only in the *[-lang qb](Compiler-Option-Lang)* dialect; for other modes FreeBASIC's new composite keywords must be used: see [`Open Com`](Open-Com), [`Open Cons`](Open-Cons), [`Open Err`](Open-Err), [`Open Pipe`](Open-Pipe), [`Open Lpt`](Open-Lpt), [`Open Scrn`](Open-Scrn).
+- Using MS-DOS device names to open streams or hardware devices (`"LPT:"`, `"SCR:"`, etc.) is supported only in the *-lang qb* dialect; for other modes FreeBASIC's new composite keywords must be used: see [`Open Com`](Open-Com), [`Open Cons`](Open-Cons), [`Open Err`](Open-Err), [`Open Pipe`](Open-Pipe), [`Open Lpt`](Open-Lpt), [`Open Scrn`](Open-Scrn).
   `Open` can be called as a function that returns an error code.
 
 ### Dialect Differences
 
-- The *[-lang qb](Compiler-Option-Lang)* dialect supports the old GW-BASIC-style syntax `OPEN mode_string, #filenumber, filename [length]` with mode_string being `"I"` for input, `"O"` for output, `"A"` for append, `"R"` for random, `"B"` for binary.
+- The *-lang qb* dialect supports the old GW-BASIC-style syntax `OPEN mode_string, #filenumber, filename [length]` with mode_string being `"I"` for input, `"O"` for output, `"A"` for append, `"R"` for random, `"B"` for binary.
 
 ### See also
 

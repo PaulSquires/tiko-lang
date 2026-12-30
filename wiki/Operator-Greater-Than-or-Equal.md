@@ -43,7 +43,7 @@ Returns negative one (-1) if the left-hand side expression is greater than or eq
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, this operator cannot be overloaded.
+- In the *-lang qb* dialect, this operator cannot be overloaded.
 
 ### Differences from QB
 

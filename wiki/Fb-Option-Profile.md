@@ -31,7 +31,6 @@ when `#pragma profile = true`, then profiling code is generated
 
 ### See also
 
-- [Compiler Option: -profgen](Compiler-Option-Profgen)
 - [#pragma](Pragma)
 
 ## Examples

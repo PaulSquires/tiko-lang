@@ -31,7 +31,7 @@ The `AssertWarn` macro is intended for use in debugging and works only if the `-
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__ASSERTWARN`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__ASSERTWARN`.
 
 ### Differences from QB
 

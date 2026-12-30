@@ -32,7 +32,7 @@ The arcsine of `number`, in radians, in the range \[-Pi/2..Pi/2\].
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Asin`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Asin`.
 
 ### Differences from QB
 

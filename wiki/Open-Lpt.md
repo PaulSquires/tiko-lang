@@ -66,7 +66,7 @@ result = Open Lpt( "LPT..."[,] As [#]filenumber )
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect the old syntax is supported OPEN "LPT:..." . This syntax used in the other dialects will open a regular file.
+- In the *-lang qb* dialect the old syntax is supported OPEN "LPT:..." . This syntax used in the other dialects will open a regular file.
 
 ### See also
 

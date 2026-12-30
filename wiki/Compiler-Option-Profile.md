@@ -16,7 +16,6 @@ The `-profile` compiler option enables profiling code generation for gmon/gprof.
 
 See also
 
-- [Compiler Option: -profgen](Compiler-Option-Profgen)
 - [Debugging](Debugging#profiling-on-linux)
 - [Using the Command Line](Quick-Start#compile-a-program)
 

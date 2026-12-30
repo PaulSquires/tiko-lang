@@ -37,7 +37,7 @@ Declare Function ScreenRes ( ByVal width As Long, ByVal height As Long, ByVal de
 
  *`flags` details:*
 
- If flags are omitted, FreeBASIC uses QB-compatible graphics in windowed (except in DOS) mode. These constants are defined in `fbgfx.bi`. In the *[-lang fb](Compiler-Option-Lang)* dialect, these constants are part of the `FB` [`Namespace`](Namespace). Their values can be combined to form a mask using [`Operator Or`](Operator-or-Inclusive-Disjunction). Note that most of the flags are not supported in DOS.
+ If flags are omitted, FreeBASIC uses QB-compatible graphics in windowed (except in DOS) mode. These constants are defined in `fbgfx.bi`. In the *-lang fb* dialect, these constants are part of the `FB` [`Namespace`](Namespace). Their values can be combined to form a mask using [`Operator Or`](Operator-or-Inclusive-Disjunction). Note that most of the flags are not supported in DOS.
 
  Available flags:
 
@@ -102,7 +102,7 @@ result = ScreenRes( width, height [, [depth] [, [num_pages] [, [flags] [, refres
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screenres`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screenres`.
 
 ### Differences from QB
 

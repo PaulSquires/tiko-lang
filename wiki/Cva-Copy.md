@@ -27,7 +27,7 @@ Copies one [`Cva_List`](Cva-List) type variable to another [`Cva_List`](Cva-List
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__cva_copy`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__cva_copy`.
 
 ### Differences from QB
 

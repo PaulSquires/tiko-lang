@@ -12,7 +12,7 @@ __FB_GCC__
 
 ## Description
 
-Defined to true (`-1`) if [-gen gcc](Compiler-Option-Gen) is used, or false (`0`) otherwise.
+Always false (`0`): tiko has no GCC backend. FreeBASIC defines it to true (`-1`) with its `-gen gcc` option.
 
 ## Remarks
 

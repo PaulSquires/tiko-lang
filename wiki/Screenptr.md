@@ -33,7 +33,7 @@ a pointer to the current work page frame buffer memory, or NULL (`0`) if no grap
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screenptr`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screenptr`.
 
 ### Differences from QB
 

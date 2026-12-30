@@ -38,9 +38,9 @@ Returns the trimmed string.
 
 ### Dialect Differences
 
-- The string type suffix "$" is required in the *[-lang qb](Compiler-Option-Lang)* dialect.
-  The string type suffix "$" is optional in the *[-lang fblite](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is ignored in the *[-lang fb](Compiler-Option-Lang)* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
+- The string type suffix "$" is required in the *-lang qb* dialect.
+  The string type suffix "$" is optional in the *-lang fblite* dialect.  
+  The string type suffix "$" is ignored in the *-lang fb* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
 
 ### Differences from QB
 

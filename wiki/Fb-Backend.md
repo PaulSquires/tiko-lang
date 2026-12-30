@@ -12,7 +12,7 @@ __FB_BACKEND__
 
 ## Description
 
-Defined to either `"gas"` or `"gcc"`, depending on which backend was specified via [-gen](Compiler-Option-Gen).
+Always defined to `"llvm"`: tiko has one backend. FreeBASIC defines it to `"gas"` or `"gcc"`, among others, depending on its `-gen` option.
 
 ## Remarks
 

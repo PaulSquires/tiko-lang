@@ -39,7 +39,7 @@ Returns a number between 1 and 200 for specified `axis`, otherwise zero (0), if 
 
 ### Dialect Differences
 
-- Only available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang qb* dialect.
 
 ### Differences from QB
 

@@ -28,10 +28,6 @@ Option( "literal-text" )
 
 - New to FreeBASIC
 
-### See also
-
-- [Compiler Option: -fpu](Compiler-Option-Fpu)
-
 ---
 
 **Category:** [Miscellaneous Keywords](Category-Miscellaneous-Keywords)  

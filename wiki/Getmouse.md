@@ -50,7 +50,7 @@ Declare Function GetMouse ( ByRef x As LongInt, ByRef y As LongInt, ByRef wheel 
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Getmouse`. The variables passed must also be of type [`Long`](Long) instead of [`Integer`](Integer).
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Getmouse`. The variables passed must also be of type [`Long`](Long) instead of [`Integer`](Integer).
 
 ### Platform Differences
 

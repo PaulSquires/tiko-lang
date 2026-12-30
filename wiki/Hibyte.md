@@ -30,7 +30,7 @@ Returns the value of the high byte of the low 16bit word of *expr*.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__HIBYTE`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__HIBYTE`.
 
 ### Differences from QB
 

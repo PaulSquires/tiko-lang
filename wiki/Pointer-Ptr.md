@@ -21,7 +21,7 @@ Declares a pointer variable.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Pointer` or `__Ptr`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Pointer` or `__Ptr`.
 
 ### Differences from QB
 

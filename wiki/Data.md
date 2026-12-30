@@ -12,14 +12,14 @@ Data constant_expression1 [,constant_expression2]...
 
 ## Description
 
-`Data` stores a list of constant numeric or alphabetical expressions that are evaluated at compile time (except with *[-lang qb](Compiler-Option-Lang)*) and stored as constants that can be read into variables by using [`Read`](Read).
+`Data` stores a list of constant numeric or alphabetical expressions that are evaluated at compile time (except with *-lang qb*) and stored as constants that can be read into variables by using [`Read`](Read).
 
  All the `Data` statements in the program behave as a single chained list; after the last element of one `Data` statement is read, the first element of the following `Data` statement will be read.  
  The program should not attempt to [`Read`](Read) after the last `Data` element. The results are (in all dialects) undefined, and the program may crash (Page Fault).
 
  `Data` statements are only visible from within the module in which they are defined; they must be only entered in module-level code.
 
- `Data` constants can only be of simple types (numeric or string). A numeric value can be read as a numeric literal into a string. A string read into a numeric variable will be evaluated by the [`Val`](Val) function. [`Const`](Const)s can be used as items of data except in the *[-lang qb](Compiler-Option-Lang)* dialect, where their names are considered as normal text.
+ `Data` constants can only be of simple types (numeric or string). A numeric value can be read as a numeric literal into a string. A string read into a numeric variable will be evaluated by the [`Val`](Val) function. [`Const`](Const)s can be used as items of data except in the *-lang qb* dialect, where their names are considered as normal text.
 
  The "`Restore label`" statement makes the first `Data` item after the `label` the next item to be read, allowing the user to choose specific sections of data to read.
 
@@ -29,12 +29,12 @@ Data constant_expression1 [,constant_expression2]...
 
 ### Dialect Differences
 
-- *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* considers data items as constant expressions that are evaluated during compilation and its result stored in the program.
-  *[-lang qb](Compiler-Option-Lang)* considers unquoted words, including names of variables and constants, as literal strings, and stores them without change, as in QBASIC. Unquoted strings are delimited by commas, and a colon or a line-break signifies the end of the `Data` statement. Unquoted strings are trimmed of whitespace at the beginning and end.
+- *-lang fb* and *-lang fblite* considers data items as constant expressions that are evaluated during compilation and its result stored in the program.
+  *-lang qb* considers unquoted words, including names of variables and constants, as literal strings, and stores them without change, as in QBASIC. Unquoted strings are delimited by commas, and a colon or a line-break signifies the end of the `Data` statement. Unquoted strings are trimmed of whitespace at the beginning and end.
 
 ### Differences from QB
 
-- Outside of the *[-lang qb](Compiler-Option-Lang)* dialect, alphabetic string literals must be enclosed within quotation marks, in QBASIC this was optional.
+- Outside of the *-lang qb* dialect, alphabetic string literals must be enclosed within quotation marks, in QBASIC this was optional.
   In QBASIC empty items evaluated to number `0` or to empty strings, in FreeBASIC they give a compile error. In QBASIC a comma at the end of the statement made an additional, empty item, evaluated to `0` or an empty string. In FreeBASIC they give a compile error.
 
 ### See also

@@ -24,7 +24,7 @@ Cleans-up a [`Cva_List`](Cva-List) type variable that was previously initialized
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__cva_end`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__cva_end`.
 
 ### Differences from QB
 

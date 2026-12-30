@@ -24,7 +24,7 @@ The `Cva_Arg` macro allows the use of a variable number of arguments within a fu
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__cva_arg`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__cva_arg`.
 
 ### Differences from QB
 

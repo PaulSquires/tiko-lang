@@ -26,7 +26,7 @@ A [`String`](String) variable set to the path of the running program.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Exepath`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Exepath`.
 
 ### Differences from QB
 

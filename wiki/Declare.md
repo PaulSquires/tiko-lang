@@ -40,9 +40,9 @@ The `Declare` statement declares a [`Sub`](Sub), [`Function`](procedures-Functio
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* dialect, `ByVal` is the default parameter passing convention.
-  In the *[-lang qb](Compiler-Option-Lang)* and *[-lang deprecated](Compiler-Option-Lang)* dialects, `ByRef` is the default parameter passing convention.  
-  Type-level [`Sub`](Sub)/[`Function`](procedures-Function)/[`Operator`](Operator)/[`Constructor`](Constructor)/[`Destructor`](Destructor)'s are only allowed in *[-lang fb](Compiler-Option-Lang)*
+- In the *-lang fb* dialect, `ByVal` is the default parameter passing convention.
+  In the *-lang qb* and *-lang deprecated* dialects, `ByRef` is the default parameter passing convention.  
+  Type-level [`Sub`](Sub)/[`Function`](procedures-Function)/[`Operator`](Operator)/[`Constructor`](Constructor)/[`Destructor`](Destructor)'s are only allowed in *-lang fb*
 
 ### Differences from QB
 

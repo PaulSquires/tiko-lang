@@ -36,7 +36,7 @@ the combined color
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Rgba`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Rgba`.
 
 ### Differences from QB
 

@@ -20,9 +20,6 @@ Define without a value created at compile time in the emscripten version of the 
 
 - New to FreeBASIC
 
-### See also
-
-
 ## Examples
 
 ```freebasic

@@ -30,7 +30,7 @@ The member operator `Delete Overload` overloads the memory deallocation process 
 
 ### Dialect Differences
 
-- Only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang fb* dialect.
 
 ### Differences from QB
 

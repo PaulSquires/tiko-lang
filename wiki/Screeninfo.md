@@ -54,7 +54,7 @@ ScreenInfo w , h [, [ depth ] [, [ bpp ] [, [ pitch ] [, [ rate ] [, driver ]]]]
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screeninfo`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screeninfo`.
 
 ### Differences from QB
 

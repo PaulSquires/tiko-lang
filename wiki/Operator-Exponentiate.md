@@ -39,7 +39,7 @@ Returns the exponentiation of a base expression raised to some exponent.
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, this operator cannot be overloaded.
+- In the *-lang qb* dialect, this operator cannot be overloaded.
 
 ### Differences from QB
 

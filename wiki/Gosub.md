@@ -20,12 +20,12 @@ Execution jumps to a subroutine marked by a line label. Always use [`Return`](Re
 
 ### Dialect Differences
 
-- Only available in the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
-  `GoSub` support is disabled by default in the *[-lang fblite](Compiler-Option-Lang)* unless the `Option Gosub` statement is used.
+- Only available in the *-lang qb* and *-lang fblite* dialects.
+  `GoSub` support is disabled by default in the *-lang fblite* unless the `Option Gosub` statement is used.
 
 ### Differences from QB
 
-- None when using the *[-lang qb](Compiler-Option-Lang)* dialect.
+- None when using the *-lang qb* dialect.
 
 ### See also
 

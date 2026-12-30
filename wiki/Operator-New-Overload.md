@@ -34,7 +34,7 @@ A pointer of type [Any](Any) [Ptr](Pointer-Ptr) to the start of the newly alloca
 
 ### Dialect Differences
 
-- Only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang fb* dialect.
 
 ### Differences from QB
 

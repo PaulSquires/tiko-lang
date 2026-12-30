@@ -18,7 +18,7 @@ Gives the False [`Boolean`](Boolean) value where used.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__False`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__False`.
 
 ### Differences from QB
 

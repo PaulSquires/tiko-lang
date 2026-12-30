@@ -25,7 +25,6 @@ For `arm` and `aarch64` targets:
 ### See also
 
 - [`__FB_SSE__`](Fb-Sse)
-- [Compiler Option: -fpu](Compiler-Option-Fpu)
 
 ## Examples
 

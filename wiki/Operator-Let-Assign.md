@@ -40,8 +40,8 @@ When the operator `Let` (assign) is defined for copy assignment, its parameter (
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, this operator cannot be overloaded.
-  In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, an assignment expression can be preceded by the [`Let`](Let) keyword.
+- In the *-lang qb* and *-lang fblite* dialects, this operator cannot be overloaded.
+  In the *-lang qb* and *-lang fblite* dialects, an assignment expression can be preceded by the [`Let`](Let) keyword.
 
 ### Differences from QB
 

@@ -30,7 +30,7 @@ For a non-derived type, `OffsetOf` will return the location `fieldname` as offse
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Offsetof`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Offsetof`.
 
 ### Differences from QB
 

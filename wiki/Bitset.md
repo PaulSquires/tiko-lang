@@ -35,7 +35,7 @@ Returns the integer value with the specified bit set.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Bitset`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Bitset`.
 
 ### Differences from QB
 

@@ -43,7 +43,7 @@ Namespaces allow to group entities like objects (predefined data-types and UDTs 
 
 ### Dialect Differences
 
-- Namespaces are not supported in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Namespaces are not supported in the *-lang qb* dialect.
 
 ### Differences from QB
 

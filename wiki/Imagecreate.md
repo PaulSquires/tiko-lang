@@ -42,7 +42,7 @@ If the image could not be created, or would take 2 GB or more, NULL (`0`) is ret
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Imagecreate`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Imagecreate`.
 
 ### Differences from QB
 

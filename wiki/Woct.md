@@ -44,7 +44,7 @@ The Unicode octal representation of the number, truncated or padded with zeros (
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Woct`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Woct`.
 
 ### Platform Differences
 

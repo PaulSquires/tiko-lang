@@ -35,7 +35,7 @@ Returns an integer value using the binary data contained in a floating-point val
 
  `CVI`'s behaviour changes depending on the size of the [`Integer`](Integer) data type on the current platform.
 
-- For 16-bit [`Integer`](Integer) (*[-lang qb](Compiler-Option-Lang)*), a 16-bit value is returned, and no floating-point types are accepted.
+- For 16-bit [`Integer`](Integer) (*-lang qb*), a 16-bit value is returned, and no floating-point types are accepted.
   For 32-bit [`Integer`](Integer), a 32-bit value is returned, and numeric arguments are interpreted as [`Single`](Single) precision values.  
   For 64-bit [`Integer`](Integer), a 64-bit value is returned, and numeric arguments are interpreted as [`Double`](Double) precision values.
 
@@ -57,8 +57,8 @@ result = CVI<bits>( expr )
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, `CVI` expects a 2-byte string, since a QB integer is only 16 bits. Only the first two bytes of the string are used, even if the string happens to be longer than two bytes.
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, `CVI` will not take a floating-point argument, since a QB integer is only 16 bits and there is no 16-bit floating-point data type. Instead, `CVI<32>`/`CVI<64>` or [`CVL`](Cvl)/[`CVLongInt`](Cvlongint) may be used.
+- In the *-lang qb* dialect, `CVI` expects a 2-byte string, since a QB integer is only 16 bits. Only the first two bytes of the string are used, even if the string happens to be longer than two bytes.
+  In the *-lang qb* dialect, `CVI` will not take a floating-point argument, since a QB integer is only 16 bits and there is no 16-bit floating-point data type. Instead, `CVI<32>`/`CVI<64>` or [`CVL`](Cvl)/[`CVLongInt`](Cvlongint) may be used.
 
 ### Differences from QB
 

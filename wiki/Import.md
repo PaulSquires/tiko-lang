@@ -19,7 +19,7 @@ Is used only (with the [`Extern`](Extern) keyword) in external modules to access
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Import`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Import`.
 
 ### Differences from QB
 

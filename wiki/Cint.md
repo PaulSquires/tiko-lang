@@ -50,7 +50,7 @@ result = CInt( user defined type )
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, `CInt` will return a 16-bit integer, like in QB.
+- In the *-lang qb* dialect, `CInt` will return a 16-bit integer, like in QB.
 
 ### Differences from QB
 

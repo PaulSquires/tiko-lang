@@ -40,7 +40,7 @@ The destructor method is called when a user defined [`Type`](Type-Udt) or [`Clas
 
 ### Dialect Differences
 
-- Object-related features are supported only in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Object-related features are supported only in the *-lang fb* dialect.
 
 ### Differences from QB
 

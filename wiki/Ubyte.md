@@ -18,7 +18,7 @@ Dim variable As UByte
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Ubyte`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Ubyte`.
 
 ### Differences from QB
 

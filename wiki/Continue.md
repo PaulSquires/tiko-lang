@@ -20,7 +20,7 @@ Skips all code until the end clause of a loop structure, i.e. [`Do...Loop`](Do-L
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Continue`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Continue`.
 
 ### Differences from QB
 

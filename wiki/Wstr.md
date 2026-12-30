@@ -52,7 +52,7 @@ result = WStr( string )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Wstr`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Wstr`.
 
 ### Differences from QB
 

@@ -32,11 +32,11 @@ Writes values to the console, then a new line unless it ends with a comma or sem
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, an extra space is printed after any integer number.
+- In the *-lang qb* dialect, an extra space is printed after any integer number.
 
 ### Differences from QB
 
-- None, when using QBASIC's variable types in *[-lang qb](Compiler-Option-Lang)*, except that no extra space is displayed after any floating-point number.
+- None, when using QBASIC's variable types in *-lang qb*, except that no extra space is displayed after any floating-point number.
   Unsigned numbers are printed without a space before them.  
   QB did not support casting for UDTs, so didn't allow them to be `Print`ed.
 

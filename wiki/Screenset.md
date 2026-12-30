@@ -33,7 +33,7 @@ Declare Sub ScreenSet ( ByVal work_page As Long = -1, ByVal visible_page As Long
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screenset`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screenset`.
 
 ### Differences from QB
 

@@ -34,7 +34,7 @@ Converts `expression` into a different `datatype`. Useful to be used in macros w
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Cast`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Cast`.
 
 ### Differences from QB
 

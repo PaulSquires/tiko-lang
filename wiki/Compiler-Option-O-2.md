@@ -2,7 +2,7 @@
 
 # Compiler Option: -O
 
-Set the optimization level for GCC
+Set the optimization level
 
 Syntax
 
@@ -12,15 +12,18 @@ Parameters
 
 `level`
 
-The optimization level: `0`, `1`, `2`, `3` or `max` (`3`).
+The optimization level: `0`, `1`, `2` or `3`, or `s` to optimize for size. It may be joined to the option: `-O2`, `-Os`.
 
 Description
 
-Specifies the optimization level to be passed to GCC when using `-gen gcc`.
+Specifies the optimization level passed to clang, which compiles the code tiko generates. The default is `0`. Any other value, `max` included, is error `TKO0106`.
+
+[`__FB_OPTIMIZE__`](Fb-Optimize) is the level; it is `2` with `-Os`.
+
+An unoptimised build checks array bounds and null pointers in the program's own `.tiko` files; `-O1` and above drop those checks: see [`-fno-checks`](Compiler-Option-Fno-Checks).
 
 See also
 
-- [Compiler Option: -gen gcc](Compiler-Option-Gen)
 - [Using the Command Line](Quick-Start#compile-a-program)
 
 ---

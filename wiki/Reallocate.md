@@ -47,7 +47,7 @@ The address of the reallocated memory. A null (`0`) pointer is returned if reall
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Reallocate`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Reallocate`.
 
 ### Differences from QB
 

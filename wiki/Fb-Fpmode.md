@@ -20,10 +20,6 @@ Defined as `"fast"` if SSE fast arithmetics is enabled, or `"precise"` otherwise
 
 - New to FreeBASIC
 
-### See also
-
-- [Compiler Option: -fpmode](Compiler-Option-Fpmode)
-
 ## Examples
 
 ```freebasic

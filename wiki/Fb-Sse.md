@@ -23,7 +23,6 @@ Define without a value created at compile time if SSE floating point arithmetics
 ### See also
 
 - [`__FB_FPU__`](Fb-Fpu)
-- [Compiler Option: -fpu](Compiler-Option-Fpu)
 
 ## Examples
 

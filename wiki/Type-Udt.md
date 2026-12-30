@@ -76,9 +76,9 @@ The main structure (Type/Union) must be always named, the other (nested) structu
 
 ### Dialect Differences
 
-- Object-related features such as functions declared inside `Type` blocks are supported only with the *[-lang fb](Compiler-Option-Lang)* dialect
-  In the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, the default `Field` alignment parameter depends on the target platform.  
-  With the *[-lang qb](Compiler-Option-Lang)* dialect the fields are aligned to byte boundaries by default, unless otherwise specified.  
+- Object-related features such as functions declared inside `Type` blocks are supported only with the *-lang fb* dialect
+  In the *-lang fb* and *-lang fblite* dialects, the default `Field` alignment parameter depends on the target platform.  
+  With the *-lang qb* dialect the fields are aligned to byte boundaries by default, unless otherwise specified.  
   To force byte alignment use `FIELD=1`.
 
 ### Differences from QB

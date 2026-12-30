@@ -16,15 +16,15 @@ Calls a [`Sub`](Sub) or [`Function`](procedures-Function).
 
  This keyword is a holdover from earlier dialects of BASIC, and is mainly deprecated.
 
- In *[-lang qb](Compiler-Option-Lang)*, it can be used to call [`Sub`](Sub)s in code before they are declared. The function will be implicitly [`Declare`](Declare)'d, with any parameters passed `ByRef As Any`.  
+ In *-lang qb*, it can be used to call [`Sub`](Sub)s in code before they are declared. The function will be implicitly [`Declare`](Declare)'d, with any parameters passed `ByRef As Any`.  
  Note: until the function is declared, no type-checking is done on the parameters, so it is up to the programmer to ensure they are of the correct type.
 
 ## Remarks
 
 ### Dialect Differences
 
-- The use of `Call` is not allowed in the *[-lang fb](Compiler-Option-Lang)* dialect.
-  The *[-lang fblite](Compiler-Option-Lang)* dialect does not allow you to call functions that have not been previously declared.
+- The use of `Call` is not allowed in the *-lang fb* dialect.
+  The *-lang fblite* dialect does not allow you to call functions that have not been previously declared.
 
 ### Differences from QB
 

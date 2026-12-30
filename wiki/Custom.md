@@ -42,7 +42,7 @@ ByVal parameter As Any Ptr _
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Not available in the *-lang qb* dialect.
 
 ### Differences from QB
 

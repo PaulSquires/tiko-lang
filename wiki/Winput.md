@@ -40,7 +40,7 @@ Returns a [WString](Wstring) of the characters read.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Not available in the *-lang qb* dialect.
 
 ### Differences from QB
 
