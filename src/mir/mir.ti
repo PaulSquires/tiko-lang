@@ -446,6 +446,10 @@ namespace Tko.Mir
         '' A ulong, not a SymbolId: MIR does not include the symbol table, and
         '' should not start to for one field. SymbolId IS a ulong.
         as uint32    sym
+        '' 1 + the slot of an integer this one waits for, 0 for none: the subject of a match nested
+        '' in another's arm, built and destroyed only when that integer is not 0
+        '' (parser/match.tiko, lowervarinit.tiko LazySubjectBegin_).
+        as int32     waitsFor
     end type
 
     type MirLocalVec as containers.Array( of MirLocal )

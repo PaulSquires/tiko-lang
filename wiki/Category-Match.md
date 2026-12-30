@@ -126,6 +126,10 @@ run time but covers nothing. An arm the arms above it already cover is warning T
   invisible unless the subject has side effects and sits where it would not otherwise have run:
   `x andalso match F( ) ...` calls `F` whatever `x` is. For the same reason a `match` expression is
   refused (TKO1245) as a `while` / `do` / `loop` condition and in a declaration.
+- **A `match` used as a value inside an arm of another one waits for that arm.** Its subject is
+  evaluated only when the outer arm is chosen, so it may use what the outer pattern has tested: in
+  `c as Circle => match c->style`, `c->style` is read only when `c` is a `Circle`. The outer `match`
+  then tries its patterns and guards before the statement too, each at most once.
 - An enum variable can hold a value no member has. The check cannot see that: a `match` statement runs
   no arm for it, and a `match` used as a value gives its last arm's value.
 

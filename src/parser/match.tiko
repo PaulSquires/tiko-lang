@@ -28,6 +28,21 @@
 ''                  Bindings are substituted into the guard and the value. The last arm is not
 ''                  tested: the exhaustiveness check stands for it.
 ''
+''   ...NESTED      A match in an arm's guard or value is reached only when that arm is, and its
+''                  subject may need the arm's own test: 'c as Circle => match c->style' reads
+''                  through a null pointer unless c is a Circle. So the outer match picks its arm
+''                  FIRST, in the hoist, and the inner subject is computed only for that arm:
+''                      var __tko_mN = <outer subject> :
+''                      var __tko_msN_0 = iif( <test1>, 2, iif( ..., <n + 1> ) ) :   '' arm + 2
+''                      var __tko_maN_0 = iif( __tko_msN_0 = 2, 1, 0 ) :
+''                      var __tko_mcM = __tko_maN_0 :
+''                      var __tko_mM = <inner subject> :        '' only when __tko_mcM is not 0
+''                      ... iif( __tko_msN_0 = 2, ( <v1> ), ... ) ...
+''                  The last 'var' is an ordinary one to Check; lowering finds __tko_mcM beside it
+''                  and guards its initialiser and its destructor (mir/lowervarinit.tiko). Between
+''                  the two rewrites a MARKER, '__tko_maN_0' written before the inner 'match',
+''                  says what the inner one depends on.
+''
 '' A test reaches into the copy through member paths: '._1' for a tuple element, '.__tko_pos<k>' for
 '' a UDT's k-th field (Check's member lookup answers it -- symbols/tuplenames.tiko). Types are not
 '' known here, so what needs them -- exhaustiveness, reachability, a pattern that does not fit its
@@ -86,6 +101,7 @@ type MatchCtx_
     as Tko.InternId nmMatch
     as Tko.InternId nmStarts
     as Tko.InternId subj
+    as int32 seq                '' the N of '__tko_m<N>'
     as Tko.SourceLoc at
 end type
 
@@ -702,12 +718,44 @@ private sub ArmTest_( byref p as ParserState, byref ctx as MatchCtx_, byref arm 
     next
 end sub
 
-'' [s, e) with every reference to a binding replaced by its expression, parenthesised.
+'' The token after the 'end match' of a match expression whose 'match' is at 'q', or -1.
+private function NestedEnd_( byref p as ParserState, byref ctx as MatchCtx_, byval q as int32, byval e as int32 ) as int32
+    dim as int32 j = HeadShape_( p, q, ctx.nmMatch )
+    if (j < 0) orelse (j >= e) then return -1
+    dim as int32 c = CloserOf_( p, j, ctx.nmMatch )
+    if (c < 0) orelse (c + 2 > e) then return -1
+    return c + 2
+end function
+
+private function HasNested_( byref p as ParserState, byref ctx as MatchCtx_, byval s as int32, byval e as int32 ) as boolean
+    for q as int32 = s to e - 1
+        if NestedEnd_( p, ctx, q, e ) >= 0 then return true
+    next
+    return false
+end function
+
+'' The marker before the 'match' at 'mi' -- the variable its subject waits for -- or 0.
+private function MarkerAt_( byref p as ParserState, byval mi as int32 ) as Tko.InternId
+    if (mi < 1) orelse (K_( p, mi - 1 ) <> Tko.TK_IDENT) then return 0
+    dim as string nm = left( p.names->Spelling( p.toks->At( mi - 1 ).ident ), 8 )
+    if (nm = "__tko_ma") orelse (nm = "__tko_mc") orelse (nm = "__tko_mg") then return p.toks->At( mi - 1 ).ident
+    return 0
+end function
+
+'' [s, e) with every reference to a binding replaced by its expression, parenthesised. With a
+'' 'marker', it is written before each match in the span; one inside another gets its own when that
+'' one is rewritten.
 private sub Subst_( byref p as ParserState, byref ctx as MatchCtx_, byval s as int32, byval e as int32, _
-                    byref bs as containers.Array( of MatchBind_ ), byref out_ as Tko.TokenVec )
+                    byref bs as containers.Array( of MatchBind_ ), byref out_ as Tko.TokenVec, _
+                    byval marker as Tko.InternId = 0 )
+    dim as int32 past = s
     for q as int32 = s to e - 1
         dim as Tko.Token t = p.toks->At( q )
         dim as boolean done = false
+        if (marker <> 0) andalso (q >= past) then
+            dim as int32 ne = NestedEnd_( p, ctx, q, e )
+            if ne >= 0 then T_( out_, Tko.TK_IDENT, t.loc, marker ) : past = ne
+        end if
         if (cast( Tko.TokenKind, t.kind ) = Tko.TK_IDENT) andalso (bs.Count > 0) then
             dim as Tko.TokenKind pk = iif( q > 0, K_( p, q - 1 ), Tko.TK_EOL )
             if (pk <> Tko.TK_DOT) andalso (pk <> Tko.TK_ARROW) then
@@ -821,7 +869,8 @@ private sub Splice_( byref p as ParserState, byval r0 as int32, byval r1 as int3
 end sub
 
 private sub NewSubject_( byref p as ParserState, byref ctx as MatchCtx_ )
-    ctx.subj = Nm_( p, "__tko_m" & str( p.ast->matchSeq ) )
+    ctx.seq = p.ast->matchSeq
+    ctx.subj = Nm_( p, "__tko_m" & str( ctx.seq ) )
     p.ast->matchSeq += 1
 end sub
 
@@ -970,6 +1019,112 @@ end sub
 
 '' -------------------------------------------------------------- expression form
 
+'' 'var <nm> =' and, at the end of a hoisted declaration, its ':'.
+private sub HoistVar_( byref v as Tko.TokenVec, byval nm as Tko.InternId, byval at as Tko.SourceLoc )
+    T_( v, Tko.KW_VAR, at, 0, true ) : T_( v, Tko.TK_IDENT, at, nm ) : T_( v, Tko.TK_EQ, at )
+end sub
+
+private sub HoistEnd_( byref v as Tko.TokenVec, byval at as Tko.SourceLoc )
+    T_( v, Tko.TK_EOL, at ) : v[v.Count - 1].flags or= Tko.TF_COLON
+end sub
+
+'' '<nm> <op> <n>'
+private sub CmpInt_( byref p as ParserState, byref v as Tko.TokenVec, byval nm as Tko.InternId, _
+                     byval op_ as Tko.TokenKind, byval n as int32, byval at as Tko.SourceLoc )
+    T_( v, Tko.TK_IDENT, at, nm ) : T_( v, op_, at ) : Int_( p, v, n, at )
+end sub
+
+'' 'iif( <cond>, ' -- an empty condition holds.
+private sub IifOpen_( byref p as ParserState, byref v as Tko.TokenVec, byref cond as Tko.TokenVec, byval at as Tko.SourceLoc )
+    T_( v, Tko.KW_IIF, at ) : T_( v, Tko.TK_LPAREN, at )
+    if cond.Count = 0 then
+        Int_( p, v, 0, at ) : T_( v, Tko.TK_EQ, at ) : Int_( p, v, 0, at )
+    else
+        Append_( v, cond )
+    end if
+    T_( v, Tko.TK_COMMA, at )
+end sub
+
+const PICK_OFF = 0              '' the match itself is in an arm that was not chosen
+const PICK_NONE = 1             '' no arm so far
+const PICK_ARM = 2              '' arm 0, and on
+
+'' One stage of the choice: 'var __tko_ms<N>_<k> = ' the arms in 'chain' (an iif chain still open
+'' 'opens' deep) tried when no earlier stage chose one, else 'rest'. The new variable.
+private function PickStage_( byref p as ParserState, byref ctx as MatchCtx_, byref hoist as Tko.TokenVec, _
+                             byref chain as Tko.TokenVec, byval opens as int32, byval rest as int32, _
+                             byval waits as Tko.InternId, byval prev as Tko.InternId, byref stage as int32 ) as Tko.InternId
+    dim as Tko.SourceLoc at = ctx.at
+    dim as Tko.InternId nm = Nm_( p, "__tko_ms" & str( ctx.seq ) & "_" & str( stage ) )
+    stage += 1
+    HoistVar_( hoist, nm, at )
+    dim as Tko.TokenVec cond
+    if prev <> 0 then
+        CmpInt_( p, cond, prev, Tko.TK_EQ, PICK_NONE, at )
+    elseif waits <> 0 then
+        CmpInt_( p, cond, waits, Tko.TK_NE, 0, at )
+    end if
+    if cond.Count > 0 then IifOpen_( p, hoist, cond, at )
+    Append_( hoist, chain )
+    Int_( p, hoist, rest, at )
+    for i as int32 = 1 to opens
+        T_( hoist, Tko.TK_RPAREN, at )
+    next
+    if cond.Count > 0 then
+        T_( hoist, Tko.TK_COMMA, at )
+        if prev <> 0 then T_( hoist, Tko.TK_IDENT, at, prev ) else Int_( p, hoist, PICK_OFF, at )
+        T_( hoist, Tko.TK_RPAREN, at )
+    end if
+    HoistEnd_( hoist, at )
+    chain.SetCount( 0 )
+    return nm
+end function
+
+'' THE ARM CHOSEN IN THE HOIST, for a match with another in a guard or value of its own: tests and
+'' guards run once each, in order, and a guard holding a match has its arm's test in a variable of
+'' its own first, '__tko_mg<N>_<arm>', which that match waits for. The variable holding the choice.
+private function PickArm_( byref p as ParserState, byref ctx as MatchCtx_, byref hoist as Tko.TokenVec, _
+                           byref path as Tko.TokenVec, byval waits as Tko.InternId ) as Tko.InternId
+    dim as Tko.InternId prev = 0
+    dim as Tko.TokenVec chain
+    dim as int32 opens = 0, stage = 0
+    dim as int32 last = ctx.arms.Count - 1
+    for a as int32 = 0 to last - 1
+        dim as MatchArm_ arm = ctx.arms[a]
+        dim as Tko.SourceLoc al = arm.loc
+        dim as containers.Array( of MatchBind_ ) bs
+        if arm.nalt > 0 then Binds_( p, ctx, ctx.alts[arm.alt0], path, bs )
+        dim as Tko.TokenVec t, g, cond
+        ArmTest_( p, ctx, arm, path, t )
+        if (arm.g0 >= 0) andalso HasNested_( p, ctx, arm.g0, arm.g1 ) then
+            if (opens > 0) orelse ((prev = 0) andalso (waits <> 0)) then
+                prev = PickStage_( p, ctx, hoist, chain, opens, PICK_NONE, waits, prev, stage )
+                opens = 0
+            end if
+            dim as Tko.InternId gv = Nm_( p, "__tko_mg" & str( ctx.seq ) & "_" & str( a ) )
+            dim as Tko.TokenVec first_
+            if prev <> 0 then CmpInt_( p, first_, prev, Tko.TK_EQ, PICK_NONE, al )
+            AndInto_( cond, first_, al )
+            AndInto_( cond, t, al )
+            HoistVar_( hoist, gv, al )
+            IifOpen_( p, hoist, cond, al )
+            Int_( p, hoist, 1, al ) : T_( hoist, Tko.TK_COMMA, al ) : Int_( p, hoist, 0, al )
+            T_( hoist, Tko.TK_RPAREN, al ) : HoistEnd_( hoist, al )
+            t.SetCount( 0 ) : cond.SetCount( 0 )
+            CmpInt_( p, t, gv, Tko.TK_NE, 0, al )
+            Subst_( p, ctx, arm.g0, arm.g1, bs, g, gv )
+        elseif arm.g0 >= 0 then
+            Subst_( p, ctx, arm.g0, arm.g1, bs, g )
+        end if
+        AndInto_( cond, t, al )
+        AndInto_( cond, g, al )
+        IifOpen_( p, chain, cond, al )
+        Int_( p, chain, PICK_ARM + a, al ) : T_( chain, Tko.TK_COMMA, al )
+        opens += 1
+    next
+    return PickStage_( p, ctx, hoist, chain, opens, PICK_ARM + last, waits, prev, stage )
+end function
+
 '' The match expression at 'mi' (subject ends at 'j', closer at 'c') becomes an IIF chain, and its
 '' subject's copy is declared at 'hoistAt', before the statement. Returns the hoist's length.
 private function RewriteExpr_( byref p as ParserState, byref ctx as MatchCtx_, byval hoistAt as int32, _
@@ -1020,10 +1175,35 @@ private function RewriteExpr_( byref p as ParserState, byref ctx as MatchCtx_, b
     dim as Tko.TokenVec path
     T_( path, Tko.TK_IDENT, at, ctx.subj )
 
-    '' var __tko_mN = <subject> :
+    '' var __tko_mN = <subject> : -- after '__tko_mc<N>' when this match is in an arm of another
     dim as Tko.TokenVec hoist
-    T_( hoist, Tko.KW_VAR, at, 0, true ) : T_( hoist, Tko.TK_IDENT, at, ctx.subj ) : T_( hoist, Tko.TK_EQ, at )
-    Subject_( p, hoist, mi + 1, j ) : T_( hoist, Tko.TK_EOL, at ) : hoist[hoist.Count - 1].flags or= Tko.TF_COLON
+    dim as Tko.InternId waits = 0
+    dim as Tko.InternId marker = MarkerAt_( p, mi )
+    if marker <> 0 then
+        waits = Nm_( p, "__tko_mc" & str( ctx.seq ) )
+        HoistVar_( hoist, waits, at ) : T_( hoist, Tko.TK_IDENT, at, marker ) : HoistEnd_( hoist, at )
+    end if
+    HoistVar_( hoist, ctx.subj, at )
+    if waits <> 0 then
+        dim as containers.Array( of MatchBind_ ) none_
+        if j = mi + 2 then
+            Subject_( p, hoist, mi + 1, j )
+        else
+            Subst_( p, ctx, mi + 1, j, none_, hoist, waits )    '' a match in the subject waits too
+        end if
+    else
+        Subject_( p, hoist, mi + 1, j )
+    end if
+    HoistEnd_( hoist, at )
+
+    '' A match in an arm of this one: the arm is chosen before the statement too.
+    dim as Tko.InternId pick = 0
+    dim as boolean nests = false
+    for a as int32 = 0 to ctx.arms.Count - 1
+        if HasNested_( p, ctx, ctx.arms[a].b0, ctx.arms[a].b1 ) then nests = true
+        if (ctx.arms[a].g0 >= 0) andalso HasNested_( p, ctx, ctx.arms[a].g0, ctx.arms[a].g1 ) then nests = true
+    next
+    if nests andalso (ctx.bad = false) then pick = PickArm_( p, ctx, hoist, path, waits )
 
     '' iif( test, ( value ), iif( ... ( last ) ) )
     dim as Tko.TokenVec v
@@ -1033,7 +1213,22 @@ private function RewriteExpr_( byref p as ParserState, byref ctx as MatchCtx_, b
         dim as Tko.SourceLoc al = arm.loc
         dim as containers.Array( of MatchBind_ ) bs
         if arm.nalt > 0 then Binds_( p, ctx, ctx.alts[arm.alt0], path, bs )   '' a list binds nothing (TKO1248)
-        if a < ctx.arms.Count - 1 then
+        dim as Tko.InternId armVar = 0
+        if (pick <> 0) andalso HasNested_( p, ctx, arm.b0, arm.b1 ) then
+            armVar = Nm_( p, "__tko_ma" & str( ctx.seq ) & "_" & str( a ) )
+            dim as Tko.TokenVec is_
+            CmpInt_( p, is_, pick, Tko.TK_EQ, PICK_ARM + a, al )
+            HoistVar_( hoist, armVar, al )
+            IifOpen_( p, hoist, is_, al )
+            Int_( p, hoist, 1, al ) : T_( hoist, Tko.TK_COMMA, al ) : Int_( p, hoist, 0, al )
+            T_( hoist, Tko.TK_RPAREN, al ) : HoistEnd_( hoist, al )
+        end if
+        if (pick <> 0) andalso (a < ctx.arms.Count - 1) then
+            dim as Tko.TokenVec is_
+            CmpInt_( p, is_, pick, Tko.TK_EQ, PICK_ARM + a, al )
+            IifOpen_( p, v, is_, al )
+            opens += 1
+        elseif a < ctx.arms.Count - 1 then
             dim as Tko.TokenVec t, g
             ArmTest_( p, ctx, arm, path, t )
             if arm.g0 >= 0 then Subst_( p, ctx, arm.g0, arm.g1, bs, g )
@@ -1050,7 +1245,7 @@ private function RewriteExpr_( byref p as ParserState, byref ctx as MatchCtx_, b
             opens += 1
         end if
         T_( v, Tko.TK_LPAREN, al )
-        Subst_( p, ctx, arm.b0, arm.b1, bs, v )
+        Subst_( p, ctx, arm.b0, arm.b1, bs, v, armVar )
         T_( v, Tko.TK_RPAREN, al )
         if a < ctx.arms.Count - 1 then T_( v, Tko.TK_COMMA, al )
     next
@@ -1063,7 +1258,7 @@ private function RewriteExpr_( byref p as ParserState, byref ctx as MatchCtx_, b
     '' hoist + [hoistAt, mi) + v replaces [hoistAt, c + 2)
     dim as Tko.TokenVec w
     Append_( w, hoist )
-    Span_( p, w, hoistAt, mi )
+    Span_( p, w, hoistAt, iif( marker <> 0, mi - 1, mi ) )
     Append_( w, v )
     Splice_( p, hoistAt, c + 2, w )
     return hoist.Count
