@@ -5500,15 +5500,24 @@ function Window.CompilerPath( ) as ustring
     return build.SiblingCompiler( ResourceDir, platform.CurrentOs( ) )
 end function
 
+' What EnsureCompiler says on os_. macOS has two causes of its own: tkEdit.app moved out of tiko-lang
+' (to Applications), and a quarantined download, which macOS runs from a hidden copy with no bin/ beside it.
+public function NoCompilerText( byval os_ as platform.Os ) as ustring
+    dim as ustring nm = "tiko"
+    if os_ = platform.Os.Windows then nm = "tiko.exe"
+    dim as ustring gap = wchr( 10 ) & wchr( 10 )
+    dim as ustring s = strings.Format( i18n.Tr( "ask.no_compiler", "No tiko compiler was found: none is set in {}, there is none on the PATH and no toolchain beside tkEdit." ), settings.SETTINGS_FILE )
+    if os_ = platform.Os.MacOS then
+        s &= gap & strings.Format( i18n.Tr( "ask.no_compiler_mac", "Keep tkEdit.app in the tiko-lang folder, beside bin. If it is there, macOS may be blocking the download: close tkEdit, then in Terminal, in the folder that holds tiko-lang, run: {}" ), "xattr -dr com.apple.quarantine tiko-lang" )
+    end if
+    return s & gap & strings.Format( i18n.Tr( "ask.choose_compiler", "Choose the compiler ({0}) next. tkEdit keeps it in {1}." ), nm, settings.SETTINGS_FILE )
+end function
+
 ' No compiler anywhere CompilerPath looks: say so, then the Open dialog for one; the file chosen
 ' goes into settings.toml (SetCompiler). Cancel leaves settings.toml alone. TRUE = a compiler now.
 function Window.EnsureCompiler( ) as boolean
     if len( this.CompilerPath( ) ) then return true
-    dim as ustring nm = "tiko"
-    if platform.CurrentOs( ) = platform.Os.Windows then nm = "tiko.exe"
-    Ask( form, strings.Format( i18n.Tr( "ask.no_compiler", "No tiko compiler was found: none is set in {}, there is none on the PATH and no toolchain beside tkEdit." ), _
-                               settings.SETTINGS_FILE ) & wchr( 10 ) & wchr( 10 ) & _
-               strings.Format( i18n.Tr( "ask.choose_compiler", "Choose the compiler ({0}) next. tkEdit keeps it in {1}." ), nm, settings.SETTINGS_FILE ), MBX_BTN_OK )
+    Ask( form, NoCompilerText( platform.CurrentOs( ) ), MBX_BTN_OK )
     dim as ustring f = Pick( form, PICK_COMPILER, "" )
     if (len( f ) = 0) orelse (fs.IsFile( f ) = false) then
         this.SetMessage( strings.Format( i18n.Tr( "message.no_compiler", "no tiko compiler: set [compiler] tiko in {}" ), settings.SETTINGS_FILE ) )

@@ -2582,6 +2582,9 @@ public sub BuildPass( byref t as Tally, byval sc as single )
         gPickPath = ""
         t.Check( (mw4.EnsureCompiler( ) = false) andalso (gAsked = asked0 + 1), P( sc, "none anywhere: the person is told, then asked; cancelled" ) )
         t.Check( settings.LoadSettings( mw4.SettingsFile( ) ).Value( ).Tiko = "", P( sc, "a cancel writes nothing" ) )
+        t.Check( (instr( mainwin.NoCompilerText( platform.Os.MacOS ), "xattr -dr com.apple.quarantine tiko-lang" ) > 0) _
+                 andalso (instr( mainwin.NoCompilerText( platform.Os.Windows ), "xattr" ) = 0) andalso (instr( mainwin.NoCompilerText( platform.Os.Linux ), "xattr" ) = 0), _
+                 P( sc, "the quarantine command is told on macOS alone" ) )
         dim as ustring chosen = fs.PathJoin( Files( ), "chosen-" & exe )
         discard fs.WriteAllText( chosen, "" )
         gPickPath = chosen
