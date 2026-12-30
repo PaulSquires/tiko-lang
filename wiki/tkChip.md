@@ -101,7 +101,7 @@ tkWidget_SetPos( who, tkHost_Scale( host, 20 ), tkHost_Scale( host, 60 ), w, h )
   the leading part when there is one; otherwise it is inserted before the label and the chip widens.
   `SetReserveCheck( true )` keeps its room while unselected, so a row of chips does not jump.
 - **Label**: one line. Beyond `SetMaxLabelWidth` (design units; `TKCHIP_DEFAULT_MAXLABEL`, 200, by
-  default; 0 = no limit) it is ellipsised, and the tooltip shows it whole.
+  default; 0 = no limit) it is ellipsised.
 - **Count**: `SetCount( n )` with `n > 0` draws a small [tkBadge](tkBadge) count after the label; 0
   removes it.
 - **Remove button**: a circle half the height plus 2 across, with an × drawn in two lines and a hot
@@ -153,8 +153,7 @@ where a host usually does.
   and `bLabelCut`. A rect the chip does not have is empty. The chip sits at the left after the ring
   band, centred vertically.
 - `HitTest( h, x, y )` answers `TKCHIP_HIT_NONE`, `TKCHIP_HIT_BODY` or `TKCHIP_HIT_REMOVE`.
-- `GetTipText` answers what the tooltip shows: `SetTooltipText`'s text, else the full label when it
-  is cut, else "".
+- `GetTipText` answers what the tooltip shows: `SetTooltipText`'s text, "" for none.
 
 ## Painting without a widget
 

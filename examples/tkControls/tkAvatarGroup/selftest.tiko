@@ -124,6 +124,8 @@ sub RunPass( byval fScale as single )
     tkTest_Check( "End is the overflow (no wrap past it); Space there is OverflowClick", tkAvatarGroup_GetFocusItem( g ) = 4 andalso gOverflowClicks = 1 )
     tkTest_PushKey( h, SDLK_HOME ) : tkTest_PushKey( h, SDLK_LEFT )
     tkTest_Check( "Home, and Left at the first stays", tkAvatarGroup_GetFocusItem( g ) = 0 )
+    tkTest_Check( "no tips until NameTip", (tkAvatarGroup_GetTipText( g, 1 ) = "") andalso (tkAvatarGroup_GetTipText( g, TKAVGROUP_OVERFLOW ) = "") )
+    tkAvatarGroup_SetNameTip( g, true )
     tkTest_Check( "tips: an item's name; the overflow's hidden names", tkAvatarGroup_GetTipText( g, 1 ) = names(1) _
                   andalso tkAvatarGroup_GetTipText( g, TKAVGROUP_OVERFLOW ) = names(4) & chr( 10 ) & names(5) & chr( 10 ) & names(6) )
     ' the overflow menu: the hidden names; a pick fires ItemClick with its index

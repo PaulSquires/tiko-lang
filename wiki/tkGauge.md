@@ -291,9 +291,8 @@ Values set while the animation is 0 jump straight there, so set the first values
 
 ## Tooltip and Click
 
-- **The tooltip** is the first of these that has text: `SetTooltipText`'s; then
-  `SetTooltipCallback`'s, which gets pointer 0's value; then the value text. The tooltip shows the
-  value that was set, not one on its way there. `ResolveTooltipText` gives what it would show, and
+- **The tooltip** is `SetTooltipText`'s text, else `SetTooltipCallback`'s, which gets pointer 0's
+  value (the one that was set, not one on its way there). With neither there is none. `ResolveTooltipText` gives what it would show, and
   `GetTooltipHandle` the [tkTooltip](tkTooltip).
 - **Click.** `SetClickCallback( h, @fn )` is called when the left button is pressed and released
   over the gauge while it is enabled, with the gauge and its id.
@@ -546,7 +545,7 @@ type TKGAUGE_MESSAGEINFO
 end type
 
 type GGE_ClickCallbackSub as sub( byval hGauge as TK_WIDGET ptr, byval id as int32 )
-' The tip; "" falls through to the value text.
+' The tip; "" for none.
 type GGE_TooltipCallbackFunc as function( byval hGauge as TK_WIDGET ptr, byval v as float64 ) as ustring
 ' Pointer 0's value as the gauge shows it (prefix and suffix are yours to add); "" = the default.
 type GGE_ValueFormatCallbackFunc as function( byval hGauge as TK_WIDGET ptr, byval v as float64 ) as ustring

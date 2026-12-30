@@ -208,6 +208,9 @@ end type
 
 public type TK_PaintRecSub as sub( byval pCtx as any ptr, byval op as TK_RECOP ptr )
 
+' Told of a text PaintText could not fit in its rect (widget-local): the whole text.
+public type TK_PaintCutSub as sub( byval pCtx as any ptr, byref s as ustring, byval rc as TKRECT ptr )
+
 public type TK_PAINT
     renderer as SDL_Renderer ptr
     engine   as TTF_TextEngine ptr
@@ -225,6 +228,8 @@ public type TK_PAINT
     pFont    as TTF_Font ptr
     pfnRec   as TK_PaintRecSub        ' set: record, do not draw (tkPrint)
     pRecCtx  as any ptr
+    pfnCut   as TK_PaintCutSub        ' set: told of each text cut short (tkListTree's row tips)
+    pCutCtx  as any ptr
 
     declare sub SetBackColor( byval c as ulong )
     declare sub SetForeColor( byval c as ulong )
@@ -1434,6 +1439,7 @@ sub TK_PAINT.PaintText( byref s as ustring, byval rc as TKRECT ptr, byval flags 
     dim as string u8 = s
     dim as long tw = tkText_WidthU8( this.pFont, u8 )
 
+    if (tw > availW) andalso ((flags and TK_DT_NOCLIP) = 0) andalso (this.pfnCut <> 0) then this.pfnCut( this.pCutCtx, s, rc )
     if ((flags and TK_DT_ELLIPSIS) <> 0) andalso (tw > availW) then
         dim as string ell = TK_ELLIPSIS_UTF8
         dim as long ew = tkText_WidthU8( this.pFont, ell )

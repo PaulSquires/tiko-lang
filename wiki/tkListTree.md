@@ -221,8 +221,9 @@ navigation.
 ### Hover, tooltips and focus
 
 One row is hot at a time, cleared when the pointer leaves. The tooltip text is your tooltip
-callback's (`""` for no tip), else the row's own text; it is asked again when the hot row
-changes. The initial delay is 250 ms; `SetHoverTime`, `SetAutoPopTime` and `SetReshowTime`
+callback's (`""` for no tip). With no callback, a tip shows only where the painter had to cut the
+text under the mouse to fit its row or column, and it shows that text whole. (A painter of your own
+counts too, through `PaintText`.) It is asked again when the hot row or column changes. The initial delay is 250 ms; `SetHoverTime`, `SetAutoPopTime` and `SetReshowTime`
 change the delays, and `GetTooltipHandle` returns the `TK_TIP ptr` for
 [tkTooltip](tkTooltip) calls. For no tooltips at all, on the rows or the header, call
 `tkWidget_SetShowTooltips( hList, false )` (**ShowTooltips** in the Form Designer).

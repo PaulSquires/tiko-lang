@@ -134,8 +134,8 @@ sub RunPass( byval fScale as single )
     tkChip_SetText( c, "A rather long label that goes on well past the chip's maximum label width" )
     Fit( c )
     tkChip_GetParts( c, pt )
-    tkTest_Check( "a long label is cut at MaxLabelWidth (200) and the tip shows it whole", pt.bLabelCut _
-                  andalso (pt.rcLabel.right - pt.rcLabel.left) = tkHost_Scale( h, 200 ) andalso tkChip_GetTipText( c ) = tkChip_GetText( c ) )
+    tkTest_Check( "a long label is cut at MaxLabelWidth (200); no tip", pt.bLabelCut _
+                  andalso (pt.rcLabel.right - pt.rcLabel.left) = tkHost_Scale( h, 200 ) andalso tkChip_GetTipText( c ) = "" )
     tkChip_SetText( c, "Design" )
     tkChip_SetCount( c, 12 )
     Fit( c )

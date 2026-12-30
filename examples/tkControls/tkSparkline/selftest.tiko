@@ -267,14 +267,15 @@ sub RunPass( byval fScale as single )
     tkTest_Check( "hover: the nearest point is hot and drawn in HotColor", (hot = 3) andalso (Px( w, X_( w, 3 ), Y_( w, 4 ) ) = C_HOT), _
                   hot & " " & hex( Px( w, X_( w, 3 ), Y_( w, 4 ) ) ) )
     if once then
-        dim as boolean t1 = (tkSparkline_ResolveTooltipText( w ) = "4")
+        dim as boolean t1 = (tkSparkline_ResolveTooltipText( w ) = "")
         tkSparkline_SetTooltipCallback( w, @OnTip )
         dim as boolean t2 = (tkSparkline_ResolveTooltipText( w ) = "#3=4")
         tkSparkline_SetTooltipText( w, "Fixed" )
         dim as boolean t3 = (tkSparkline_ResolveTooltipText( w ) = "Fixed")
-        tkSparkline_SetTooltipText( w, "" ) : tkSparkline_SetTooltipCallback( w, 0 )
-        tkTest_Check( "tooltip: own text, then the callback, then the hot value", t1 andalso t2 andalso t3 )
+        tkSparkline_SetTooltipText( w, "" )
+        tkTest_Check( "tooltip: own text, then the callback, then none", t1 andalso t2 andalso t3 )
         tkTest_Check( "tooltip: the popup appears over a point", WaitTip( w, true, 1500 ) )
+        tkSparkline_SetTooltipCallback( w, 0 )
     end if
     Hover( w, w->cw + tkHost_Scale( gH, 20 ), w->ch + tkHost_Scale( gH, 200 ) )
     tkTest_Check( "leaving clears the hot point", tkSparkline_GetHotPoint( w ) = -1 )

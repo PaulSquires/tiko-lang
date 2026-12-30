@@ -59,7 +59,7 @@ public type TKTABBAR_TABINFO
     itemData  as integer
     nMinWidth as long
     wszGlyph  as ustring          ' built-in painter's left icon (PsPlatform)
-    wszTooltip as ustring         ' the tab's tip; "" = its caption
+    wszTooltip as ustring         ' the tab's tip; "" = the callback's, or none
     bClosable as boolean = true   ' FALSE: no X drawn, no close gesture (PsPlatform)
     ' --- derived by LayoutTabs ---
     nWidth    as long
@@ -394,7 +394,7 @@ private function ResolveTooltipText( byval pBar as TKTABBAR_STATE ptr, byval idx
     if (pBar = 0) orelse (pBar->IsValidTab( idx ) = false) then return ""
     if len( pBar->tabs(idx).wszTooltip ) then return pBar->tabs(idx).wszTooltip
     if pBar->TooltipCallback then return pBar->TooltipCallback( pBar->hWin, idx )
-    return pBar->tabs(idx).Text
+    return ""
 end function
 
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
@@ -868,7 +868,7 @@ public function tkTabBar_GetGlyph( byval hTabBar as TK_WIDGET ptr, byval idx as 
 end function
 
 ' A tab's own tooltip text; "" (the start) leaves it to the tooltip callback, else
-' the caption (the order a toolbar item's goes in).
+' none (the order a toolbar item's goes in).
 public function tkTabBar_SetTooltipText( byval hTabBar as TK_WIDGET ptr, byval idx as long, byval Text as ustring ) as boolean
     dim as TKTABBAR_STATE ptr pBar = GetTabBarPointer( hTabBar )
     if (pBar = 0) orelse (pBar->IsValidTab( idx ) = false) then return false

@@ -37,7 +37,7 @@ public type TKTABCONTROL_STATE
     pages( any )  as TK_WIDGET ptr
     texts( any )  as ustring          ' every page's caption, a hidden one's too
     glyphs( any ) as ustring          ' and its glyph, drawn before the caption ("" for none)
-    tips( any )   as ustring          ' and its tab's tooltip ("" for its caption)
+    tips( any )   as ustring          ' and its tab's tooltip ("" for none)
     hidden( any ) as boolean
     nPages        as long
     nTabHeight    as long = TKTABCONTROL_DEFAULT_TABHEIGHT
@@ -375,7 +375,7 @@ public function tkTabControl_GetPageGlyph( byval h as TK_WIDGET ptr, byval idx a
     return p->glyphs(idx)
 end function
 
-' The tooltip of a page's tab; "" (the start) shows its caption. Kept while the page is hidden, as its
+' The tooltip of a page's tab; "" (the start) shows none. Kept while the page is hidden, as its
 ' caption is.
 public function tkTabControl_SetPageTooltip( byval h as TK_WIDGET ptr, byval idx as long, byref text as const ustring ) as boolean
     dim as TKTABCONTROL_STATE ptr p = GetTabControlPointer( h )
@@ -416,7 +416,7 @@ public function tkTabControl_GetGlyphFont( byval h as TK_WIDGET ptr ) as TTF_Fon
 end function
 
 ' The tab strip's font (borrowed); 0 is the host's default.
-' The tabs' tooltips (SetPageTooltip's text, else the caption), on at create. Only the bar's: the controls on the pages keep theirs
+' The tabs' tooltips (SetPageTooltip's texts), on at create. Only the bar's: the controls on the pages keep theirs
 ' (tkWidget_SetShowTooltips on the control itself would take those too).
 public sub tkTabControl_SetShowTooltips( byval h as TK_WIDGET ptr, byval bShow as boolean )
     dim as TKTABCONTROL_STATE ptr p = GetTabControlPointer( h )

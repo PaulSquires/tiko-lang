@@ -38,9 +38,9 @@ public type TKSPARK_MESSAGEINFO
 end type
 
 public type SPK_ClickCallbackSub as sub( byval hSpark as TK_WIDGET ptr, byval id as int32 )
-' The tip for point i (value v); "" falls through to the formatted value.
+' The tip for point i (value v); "" for none.
 public type SPK_TooltipCallbackFunc as function( byval hSpark as TK_WIDGET ptr, byval i as int32, byval v as float64 ) as ustring
-' A value as text: the last value and the default tip. "" falls back to the Decimals format.
+' A value as text: the last value. "" falls back to the Decimals format.
 public type SPK_FormatCallbackFunc as function( byval hSpark as TK_WIDGET ptr, byval v as float64 ) as ustring
 public type SPK_PaintCallbackSub as sub( byval p as TKSPARK_PAINTINFO ptr )
 public type SPK_MessageCallbackFunc as function( byval m as TKSPARK_MESSAGEINFO ptr ) as boolean
@@ -708,19 +708,15 @@ public sub tkSparkline_SetTooltipCallback( byval hSpark as TK_WIDGET ptr, byval 
     if p then p->TooltipCallback = userfunc
 end sub
 
-' Own text, then the callback for the hot point, then its value formatted; "" with no hot point.
+' Own text, then the callback's for the hot point; "" with no hot point.
 public function tkSparkline_ResolveTooltipText( byval hSpark as TK_WIDGET ptr ) as ustring
     dim as TKSPARK_STATE ptr p = SP( hSpark )
     if p = 0 then return ""
     if len( p->wszTooltip ) then return p->wszTooltip
     dim as int32 i = p->spec.nHot
     if (i < 0) orelse (i >= p->nCount) then return ""
-    dim as float64 v = iif( p->has(i), p->vals(i), 0.0 )
-    if p->TooltipCallback then
-        dim as ustring s = p->TooltipCallback( hSpark, i, v )
-        if len( s ) then return s
-    end if
-    return SpFormat( p, v )
+    if p->TooltipCallback then return p->TooltipCallback( hSpark, i, iif( p->has(i), p->vals(i), 0.0 ) )
+    return ""
 end function
 
 public function tkSparkline_GetTooltipHandle( byval hSpark as TK_WIDGET ptr ) as TK_TIP ptr

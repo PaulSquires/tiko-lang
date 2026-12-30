@@ -460,11 +460,7 @@ end function
 private function CcTipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
     dim as TKCHECKEDCOMBO_STATE ptr p = CC( a )
     if p = 0 then return ""
-    if len( p->wszTooltip ) then return p->wszTooltip
-    ' else the full list of names, when the button cannot show it
-    dim as ustring s = CcJoin( p, -1 )
-    if (len( s ) > 0) andalso (tkText_Width( CcFont( p ), s ) > p->rcText.right - p->rcText.left) then return s
-    return ""
+    return p->wszTooltip
 end function
 
 private sub CcRescale( byval p as TKCHECKEDCOMBO_STATE ptr, byval k as single )

@@ -31,7 +31,7 @@ take their space out of the plot before the plot is measured, so turning any of 
 overlaps anything.
 
 The chart takes no focus, no keys and no mouse capture, and clicking it does nothing. Hovering
-over a point makes it the hot point, shows a tooltip describing it, and calls the hot-change
+over a point makes it the hot point, shows your tooltip for it if you set one, and calls the hot-change
 callback; that is the only notification. Every message the chart receives is offered to your
 message callback first, so anything interactive (click-to-drill-down being the obvious case) is
 yours to add. All setters are silent, so wrap a batch of changes in `tkChart_BeginUpdate` /
@@ -496,12 +496,13 @@ The chart-part rect queries return false only for a handle that is not a chart;
 ### Tooltips
 
 The tip is a [tkTooltip](tkTooltip), and its text is resolved in this order: text you set with
-`tkChart_SetTooltipText`, then your tooltip callback, then the chart's own description of the hot
-point. There is no caption fallback; a chart has no caption of its own. The tip re-resolves for
+`tkChart_SetTooltipText`, then your tooltip callback. With neither there is no tip, except with
+`tkChart_SetTapToInspect` on, which shows the chart's own description of the tapped point. The tip re-resolves for
 each point the mouse moves to: moving to another point takes the tip down and brings it back up
 with the new text.
 
-The chart's own description is the point's label, a colon, and its value (just the value when
+`tkChart_DescribeHotPoint` returns the chart's own description of the hot point, for a callback to
+return as it is or build on. It is the point's label, a colon, and its value (just the value when
 the point has no label). On a chart with more than one series, a named series' name precedes the
 value; on a pie or a 100 % chart the share follows it as a percentage, `(23%)`; on an HLOC or
 candlestick chart the value is all four numbers, `O … H … L … C …`; on a scatter chart it is
@@ -510,8 +511,9 @@ formatted at that axis' precision.
 
 | Function | Behaviour |
 |---|---|
-| `tkChart_SetTooltipText( hChart, wszText )` | Fixed whole-chart text. Wins over the callback and over the per-point description. `""` restores them. |
+| `tkChart_SetTooltipText( hChart, wszText )` | Fixed whole-chart text. Wins over the callback. `""` removes it. |
 | `tkChart_GetTooltipText( hChart ) as ustring` | |
+| `tkChart_DescribeHotPoint( hChart ) as ustring` | The hot point as its label and value; `""` with no hot point. |
 | `tkChart_ResolveTooltipText( hChart ) as ustring` | What the tip would say now, by the order above. |
 | `tkChart_GetTooltipHandle( hChart ) as TK_TIP ptr` | The chart's tip, for the tooltip's own styling functions. |
 | `tkChart_SetHoverTime( hChart, ms )` | How long the mouse rests before the tip appears. |
@@ -667,9 +669,9 @@ press that something else is waiting to see released.
 type CHT_TooltipCallbackFunc as function( byval hChart as TK_WIDGET ptr ) as ustring
 ```
 
-Consulted when no text was set with `tkChart_SetTooltipText`. Return `""` to fall through to the
-chart's own description of the hot point. Call `tkChart_GetHotPoint` inside it to find out what
-the mouse is over.
+Consulted when no text was set with `tkChart_SetTooltipText`. Return `""` for no tip. Call
+`tkChart_GetHotPoint` inside it to find out what the mouse is over, or return
+`tkChart_DescribeHotPoint( hChart )` to show the point's label and value.
 
 ### Value label
 
@@ -1168,6 +1170,7 @@ function tkChart_GetPointAnchor( byval hChart as TK_WIDGET ptr, byval iSeries as
 function tkChart_GetHotPoint( byval hChart as TK_WIDGET ptr, byref iSeries as long, byref iPoint as long ) as boolean
 sub tkChart_SetTooltipText( byval hChart as TK_WIDGET ptr, byval wszText as ustring )
 function tkChart_GetTooltipText( byval hChart as TK_WIDGET ptr ) as ustring
+function tkChart_DescribeHotPoint( byval hChart as TK_WIDGET ptr ) as ustring
 function tkChart_ResolveTooltipText( byval hChart as TK_WIDGET ptr ) as ustring
 function tkChart_GetTooltipHandle( byval hChart as TK_WIDGET ptr ) as TK_TIP ptr
 sub tkChart_SetTapToInspect( byval hChart as TK_WIDGET ptr, byval bOn as boolean )

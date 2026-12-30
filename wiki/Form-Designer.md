@@ -233,7 +233,7 @@ that grows as it runs.
 Select a MenuBar, Toolbar, IconPanel, StatusBar, ListTree, ComboBox, SelectBar, TabBar or TabControl and press **Edit
 items** in the Properties panel. A SelectBar's items are its panels, a TabBar's its tabs (each with a **Glyph**, as a TabControl's pages have) and a TabControl's its
 pages, each with a caption and a **Glyph** drawn before it (the tab control's **GlyphSize** sizes them all); the **SelectedIndex** of each (like a ComboBox's) picks one of them once they're added. A tab's or page's **Tooltip** is
-what its tab shows when the mouse rests on it; left blank, the tab shows its text (a TabBar's **Tooltip** handler, when it has one, is asked first). **ShowTooltips** turns them off. A toolbar item has a **Tooltip** too; left blank, it shows none unless the toolbar's **Tooltip** handler gives one. A TabControl's
+what its tab shows when the mouse rests on it; left blank, it shows none (unless a TabBar's **Tooltip** handler gives one). **ShowTooltips** turns them off. A toolbar item has a **Tooltip** too; left blank, it shows none unless the toolbar's **Tooltip** handler gives one. A TabControl's
 tabs have no close X unless **Closable** is on; its **Close** handler is then told which tab, and closing it
 (`tkTabControl_DeletePage`) is up to you.
 

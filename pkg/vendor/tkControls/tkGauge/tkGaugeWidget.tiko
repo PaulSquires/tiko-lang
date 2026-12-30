@@ -43,7 +43,7 @@ public type TKGAUGE_MESSAGEINFO
 end type
 
 public type GGE_ClickCallbackSub as sub( byval hGauge as TK_WIDGET ptr, byval id as int32 )
-' The tip; "" falls through to the value text.
+' The tip; "" for none.
 public type GGE_TooltipCallbackFunc as function( byval hGauge as TK_WIDGET ptr, byval v as float64 ) as ustring
 ' Pointer 0's value as the gauge shows it (prefix and suffix are yours to add); "" = the default.
 public type GGE_ValueFormatCallbackFunc as function( byval hGauge as TK_WIDGET ptr, byval v as float64 ) as ustring
@@ -804,16 +804,15 @@ public sub tkGauge_SetTooltipCallback( byval hGauge as TK_WIDGET ptr, byval user
     if p then p->TooltipCallback = userfunc
 end sub
 
-' Own text, then the callback, then the value text (pointer 0's target).
+' Own text, then the callback's for pointer 0's target.
 public function tkGauge_ResolveTooltipText( byval hGauge as TK_WIDGET ptr ) as ustring
     dim as TKGAUGE_STATE ptr p = GState( hGauge )
     if (p = 0) orelse (p->nPtr = 0) then return ""
     if len( p->wszTooltip ) then return p->wszTooltip
     if p->TooltipCallback then
-        dim as ustring s = p->TooltipCallback( hGauge, p->target(0) )
-        if len( s ) then return s
+        return p->TooltipCallback( hGauge, p->target(0) )
     end if
-    return ValueText( p, p->target(0) )
+    return ""
 end function
 
 public function tkGauge_GetTooltipHandle( byval hGauge as TK_WIDGET ptr ) as TK_TIP ptr

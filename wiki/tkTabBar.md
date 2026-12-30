@@ -205,9 +205,9 @@ Turning the keyboard off while the bar has focus clears the focus.
 ### Tooltips
 
 The bar owns one tooltip covering the whole bar. Its text is resolved on demand for the hot tab:
-the tab's own text from `tkTabBar_SetTooltipText`, else the tooltip callback if one is set, else the
-tab's caption, so tooltips are on by default. A callback that returns `""` shows no tip; setting a
-tab's own text to `""` removes it. A press or the start of a drag hides a visible tip.
+the tab's own text from `tkTabBar_SetTooltipText`, else the tooltip callback's if one is
+set. With neither, or `""` from the callback, there is no tip; setting a tab's own text to `""`
+removes it. A press or the start of a drag hides a visible tip.
 `tkTabBar_SetHoverTime`, `tkTabBar_SetAutoPopTime` and `tkTabBar_SetReshowTime` set the tip's
 delays; `tkTabBar_GetTooltipHandle` returns the `TK_TIP ptr` for any [tkTooltip](tkTooltip) call.
 
