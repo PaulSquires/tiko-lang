@@ -37,7 +37,7 @@ Returns a [`Long`](Long) value of the converted string
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Valint`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Valint`.
 
 ### Differences from QB
 

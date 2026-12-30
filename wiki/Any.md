@@ -67,7 +67,7 @@ In array declarations, **`Any`** can be specified in place of the array bounds i
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Not available in the *-lang qb* dialect.
 
 ### Differences from QB
 

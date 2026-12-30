@@ -35,7 +35,7 @@ Returns zero (`0`) if successful, or a non-zero error code to indicate a failure
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Flip`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Flip`.
 
 ### Differences from QB
 

@@ -32,9 +32,9 @@ Returns a [`String`](String) with a binary copy of the [`LongInt`](Longint).
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Mklongint`.
-  The string type suffix "$" is optional in the *[-lang fblite](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is ignored in the *[-lang fb](Compiler-Option-Lang)* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Mklongint`.
+  The string type suffix "$" is optional in the *-lang fblite* dialect.  
+  The string type suffix "$" is ignored in the *-lang fb* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
 
 ### Differences from QB
 

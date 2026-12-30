@@ -43,7 +43,7 @@ result = WString( count, ch )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Wstring`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Wstring`.
 
 ### Differences from QB
 

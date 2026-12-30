@@ -27,8 +27,8 @@ Dim variable As Integer<bits>
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, the `Integer` data type is 32-bit or 64-bit depending on target platform
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, the `Integer` data type is 16-bit, regardless of platform.
+- In the *-lang fb* and *-lang fblite* dialects, the `Integer` data type is 32-bit or 64-bit depending on target platform
+  In the *-lang qb* dialect, the `Integer` data type is 16-bit, regardless of platform.
 
 ### Differences from QB
 

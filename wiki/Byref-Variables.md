@@ -38,7 +38,7 @@ NOTE: The arrays of references and the non-static reference fields for UDT are n
 
 ### Dialect Differences
 
-- Only supported in *[-lang fb](Compiler-Option-Lang)*, *[-lang fblite](Compiler-Option-Lang)* and *[-lang deprecated](Compiler-Option-Lang)* dialects.
+- Only supported in *-lang fb*, *-lang fblite* and *-lang deprecated* dialects.
 
 ### Differences from QB
 

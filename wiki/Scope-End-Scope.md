@@ -22,14 +22,14 @@ The Scope block allows variables to be (re)defined and used locally in a program
 
  To access duplicated symbols defined as global outside the scope block, add one or preferably two dot(s) as prefix: `.SomeSymbol` or preferably `..SomeSymbol` (or only `..SomeSymbol` if inside a [With..End With](With) block).
 
- `Scope..End Scope` is not permitted when compiling with in the *[-lang qb](Compiler-Option-Lang)* dialect.
+ `Scope..End Scope` is not permitted when compiling with in the *-lang qb* dialect.
 
 ## Remarks
 
 ### Dialect Differences
 
-- Explicit `Scope`..`End Scope` blocks are available only in the *[-lang fb](Compiler-Option-Lang)* and *[-lang deprecated](Compiler-Option-Lang)* dialects.
-  Explicit `Scope`..`End Scope` blocks are not available in the *[-lang fblite](Compiler-Option-Lang)* and *[-lang qb](Compiler-Option-Lang)* dialects.
+- Explicit `Scope`..`End Scope` blocks are available only in the *-lang fb* and *-lang deprecated* dialects.
+  Explicit `Scope`..`End Scope` blocks are not available in the *-lang fblite* and *-lang qb* dialects.
 
 ### Differences from QB
 

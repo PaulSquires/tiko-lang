@@ -59,7 +59,7 @@ The sub pointed to by *procptr* is started as a thread. It will be passed the co
 
 ### Dialect Differences
 
-- Threading is not allowed in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Threading is not allowed in the *-lang qb* dialect.
 
 ### Platform Differences
 

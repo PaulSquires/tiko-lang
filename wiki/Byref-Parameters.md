@@ -14,7 +14,7 @@ ByRef param As datatype
 
 Passes a variable by reference, that is its address, to a subroutine or function. When a variable is passed by reference, the contents of the variable can be changed by the target subroutine or function.
 
- In *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, `ByRef` is the default parameter passing convention, unless `Option ByVal` is in effect.
+ In *-lang qb* and *-lang fblite* dialects, `ByRef` is the default parameter passing convention, unless `Option ByVal` is in effect.
 
  Opposite of [`ByVal`](Byval).
 
@@ -34,8 +34,8 @@ Passes a variable by reference, that is its address, to a subroutine or function
 
 ### Dialect Differences
 
-- In *[-lang fb](Compiler-Option-Lang)* dialect, [`ByVal`](Byval) is the default parameter passing convention for all built-in types except [`String`](String) and user-defined [`Type`](Type-Udt) which are passed `ByRef` by default. The [`ZString`](Zstring) and [`WString`](Wstring) built-in types are also passed `ByRef` by default, but passing [`ByVal`](Byval) is forbidden. Arrays are always passed `ByRef`: the specifier `ByRef` may be written on an array parameter (`Sub f( ByRef a() As Integer )`) and means the same as leaving it out, while [`ByVal`](Byval) is forbidden.
-  In *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, `ByRef` is the default parameter passing convention.
+- In *-lang fb* dialect, [`ByVal`](Byval) is the default parameter passing convention for all built-in types except [`String`](String) and user-defined [`Type`](Type-Udt) which are passed `ByRef` by default. The [`ZString`](Zstring) and [`WString`](Wstring) built-in types are also passed `ByRef` by default, but passing [`ByVal`](Byval) is forbidden. Arrays are always passed `ByRef`: the specifier `ByRef` may be written on an array parameter (`Sub f( ByRef a() As Integer )`) and means the same as leaving it out, while [`ByVal`](Byval) is forbidden.
+  In *-lang qb* and *-lang fblite* dialects, `ByRef` is the default parameter passing convention.
 
 ### Differences from QB
 

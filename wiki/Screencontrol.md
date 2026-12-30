@@ -306,7 +306,7 @@ ScreenControl( what , param )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screencontrol`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screencontrol`.
 
 ### Differences from QB
 

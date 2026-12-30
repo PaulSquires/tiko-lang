@@ -31,7 +31,7 @@ Copies the row of an image from one memory location to another, converting the c
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__ImageConvertRow`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__ImageConvertRow`.
 
 ### Differences from QB
 

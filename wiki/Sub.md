@@ -38,9 +38,9 @@ A subroutine is a block of code which may be called at any time from a program. 
  Parameters are the arguments passed to any statement. For instance, if a user executes a statement as "`Print 4`", the value "4" is passed to the function "[`Print`](Print)". Parameters that need to be passed to a subroutine are supplied by one or more parameter arguments in the "`Sub`" keyword. Creating a subroutine with "`Sub mysub(foo, bar)...End Sub`", allows the code in between "`Sub`" and "`End Sub`" to refer to the first passed argument as "foo" and the second passed argument as "bar". If a parameter is given a default value, that parameter is optional.  
  Array parameters are specified by following an identifier with an empty parenthesis. Note that array parameters are always [`ByRef`](Byref-Parameters): writing [`ByRef`](Byref-Parameters) on one is allowed but changes nothing, and [`ByVal`](Byval) is not allowed. When calling a subroutine with an array argument the parenthesis must be supplied there too.
 
- In the default dialect *[-lang fb](Compiler-Option-Lang)*, parameters must also have a supplied type, in the form "`parameter as type`". Type suffixes are not allowed.
+ In the default dialect *-lang fb*, parameters must also have a supplied type, in the form "`parameter as type`". Type suffixes are not allowed.
 
- In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects only, it will be given a default type if the type is not explicitly given either by name or by type suffix. The default type is [`Single`](Single) in the *[-lang qb](Compiler-Option-Lang)* dialect and [`Integer`](Integer) in the *[-lang fblite](Compiler-Option-Lang)* dialect.
+ In the *-lang qb* and *-lang fblite* dialects only, it will be given a default type if the type is not explicitly given either by name or by type suffix. The default type is [`Single`](Single) in the *-lang qb* dialect and [`Integer`](Integer) in the *-lang fblite* dialect.
 
  A subroutine can also specify how parameters are passed, either as "[`ByRef`](Byref-Parameters)" or "[`ByVal`](Byval)", as shown in the syntax definition. If a parameter is "[`ByRef`](Byref-Parameters)", the parameter name literally becomes a reference to the original variable passed to the subroutine. Any changes made to that variable will be reflected outside of the subroutine. If a parameter is passed "[`ByVal`](Byval)", however, the value of any passed variable is copied into a new variable, and any changes made to it will not affect the original.
 
@@ -59,8 +59,8 @@ A subroutine is a block of code which may be called at any time from a program. 
 
 ### Dialect Differences
 
-- The *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects keep the QB convention: parameters are [`ByRef`](Byref-Parameters) by default.
-  In the *[-lang fb](Compiler-Option-Lang)* dialect, numeric parameters are passed [`ByVal`](Byval) by default. [`String`](String)s and UDTs are passed [`ByRef`](Byref-Parameters) by default.
+- The *-lang qb* and *-lang fblite* dialects keep the QB convention: parameters are [`ByRef`](Byref-Parameters) by default.
+  In the *-lang fb* dialect, numeric parameters are passed [`ByVal`](Byval) by default. [`String`](String)s and UDTs are passed [`ByRef`](Byref-Parameters) by default.
 
 ### Differences from QB
 

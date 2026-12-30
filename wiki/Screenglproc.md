@@ -22,7 +22,7 @@ This function can be used to get the address of any OpenGL procedure, to be used
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screenglproc`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screenglproc`.
 
 ### Platform Differences
 

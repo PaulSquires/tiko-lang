@@ -27,7 +27,7 @@ End Type|Union
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Extends __Wstring`, but unusable because no member procedure is allowed in this dialect.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Extends __Wstring`, but unusable because no member procedure is allowed in this dialect.
 
 ### Differences from QB
 

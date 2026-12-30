@@ -41,7 +41,7 @@ Returns negative one (-1) if expressions are not equal, or zero (0) if equal.
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, this operator cannot be overloaded.
+- In the *-lang qb* dialect, this operator cannot be overloaded.
 
 ### Differences from QB
 

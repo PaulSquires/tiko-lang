@@ -24,13 +24,13 @@ Return expression
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* dialect `Return` always means return-from-procedure.
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, `Return` means return-from-gosub by default unless changed with `Option Nogosub`, in which case the compiler will recognize `Return` as return-from-procedure.  
-  In the *[-lang fblite](Compiler-Option-Lang)* dialect, `Return` means return-from-procedure by default unless changed with `Option Gosub`, in which case the compiler will recognize `Return` as return-from-gosub.
+- In the *-lang fb* dialect `Return` always means return-from-procedure.
+  In the *-lang qb* dialect, `Return` means return-from-gosub by default unless changed with `Option Nogosub`, in which case the compiler will recognize `Return` as return-from-procedure.  
+  In the *-lang fblite* dialect, `Return` means return-from-procedure by default unless changed with `Option Gosub`, in which case the compiler will recognize `Return` as return-from-gosub.
 
 ### Differences from QB
 
-- None when using the *[-lang qb](Compiler-Option-Lang)* dialect.
+- None when using the *-lang qb* dialect.
 
 ### See also
 

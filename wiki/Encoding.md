@@ -29,7 +29,7 @@ Open filename for {Input|Output|Append} Encoding "utf-8"|"utf-16"|"utf-32"|"asci
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Encoding`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Encoding`.
 
 ### Differences from QB
 

@@ -12,17 +12,13 @@ __FB_VECTORIZE__
 
 ## Description
 
-Defined as the vectorisation level number set by the *[-vec](Compiler-Option-Vec)* command-line option.
+Always `0`: tiko has no `-vec` option, which sets the vectorisation level in FreeBASIC.
 
 ## Remarks
 
 ### Differences from QB
 
 - New to FreeBASIC
-
-### See also
-
-- [Compiler Option: -vec](Compiler-Option-Vec)
 
 ## Examples
 

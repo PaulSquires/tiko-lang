@@ -62,10 +62,10 @@ A function defines a block of code which can be executed with a single statement
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* dialect, `ByVal` is the default parameter passing convention for all built-in types except [`String`](String); String and user-defined [`Type`](Type-Udt)s are passed [`ByRef`](Byref-Parameters) by default.
-  In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, `ByRef` is the default parameter passing convention.  
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, the name of the function must be used in an assignment to specify the return value. Using `Function = ...`" to specify the return value may not be used.  
-  In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, [`Return`](Return-From-Procedure) may only be used to return a value when `Option Gosub` is off. In *[-lang qb](Compiler-Option-Lang)*, this must be done explicitly using the `Option Nogosub` statement.
+- In the *-lang fb* dialect, `ByVal` is the default parameter passing convention for all built-in types except [`String`](String); String and user-defined [`Type`](Type-Udt)s are passed [`ByRef`](Byref-Parameters) by default.
+  In the *-lang qb* and *-lang fblite* dialects, `ByRef` is the default parameter passing convention.  
+  In the *-lang qb* dialect, the name of the function must be used in an assignment to specify the return value. Using `Function = ...`" to specify the return value may not be used.  
+  In the *-lang qb* and *-lang fblite* dialects, [`Return`](Return-From-Procedure) may only be used to return a value when `Option Gosub` is off. In *-lang qb*, this must be done explicitly using the `Option Nogosub` statement.
 
 ### Differences from QB
 

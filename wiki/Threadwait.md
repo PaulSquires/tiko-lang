@@ -35,7 +35,7 @@ Declare Sub ThreadWait ( ByVal id As Any Ptr )
 
 ### Dialect Differences
 
-- Threading is not allowed in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Threading is not allowed in the *-lang qb* dialect.
 
 ### Platform Differences
 

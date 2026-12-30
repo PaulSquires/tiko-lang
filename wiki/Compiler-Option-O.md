@@ -2,7 +2,7 @@
 
 # Compiler Option: -o
 
-Set object file path/name
+Set the output file path/name
 
 Syntax
 
@@ -12,30 +12,25 @@ Parameters
 
 `output file`
 
-The name, with optional path, of the object file to create.
+The name, with optional path, of the file to write. It is used as given: no extension is added.
 
 Description
 
-The `-o` option can be used to specify the file name for the object file created while compiling an input file. By default, the name for the object file (and other temporaries like assembly files) is based on the name of the corresponding input file, but with an `.o` extension. This option is useful for example in combination with [`-c`](Compiler-Option-C), or to force the compiler to create temporary object files in other directories (if, for example, the source code directory is or should be treated as read-only).
+When the command links, `-o` names the program, DLL or library, as [`-x`](Compiler-Option-X) does; `-x` wins when both are given. Without either, the output takes the name of the first source file.
 
- Given `-o` options are only assigned to input files that need to be compiled, namely `*.bas`, `*.rc`, `*.res` and `*.xpm`.
+`tiko a.bas b.bas -o out/app.exe`
 
- Note: `-o` options can appear in front of or behind the input file they correspond to, but there cannot be multiple `-o` options for one input file. For example, these are all accepted:
+With [`-c`](Compiler-Option-C), `-o` names an object file. By default an object file takes the name of its source file, with an `.o` extension. An `-o` belongs to the source file before it:
 
-`fbc 1.bas -o 1.o`  
- `fbc -o 1.o 1.bas`  
- `fbc 1.bas -o 1.o 2.bas -o 2.o`  
- `fbc 1.bas -o 1.o -o 2.o 2.bas`
+`tiko -c 1.bas -o 1.o`  
+ `tiko -c 1.bas -o 1.o 2.bas -o 2.o`
 
-However, this is an error:
-
-`fbc 1.bas 2.bas -o 1.o -o 2.o`
+An `-o` before every source file names the object file of the last one. Give each source file one `-o` at most: a second is ignored without a message.
 
 The [`-v`](Compiler-Option-V) option makes the compiler show the actual file names that it uses.
 
 See also
 
-- [Compiler Option: -b](Compiler-Option-B)
 - [Compiler Option: -c](Compiler-Option-C)
 - [Using the Command Line](Quick-Start#compile-a-program)
 

@@ -39,7 +39,7 @@ End Enum
 
 ### Dialect Differences
 
-- Explicit Enum not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Explicit`.
+- Explicit Enum not available in the *-lang qb* dialect unless referenced with the alias `__Explicit`.
 
 ### Differences from QB
 

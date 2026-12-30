@@ -18,7 +18,7 @@ Dim variable As Byte
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Byte`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Byte`.
 
 ### Differences from QB
 

@@ -31,8 +31,8 @@ ByVal param As datatype
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* dialect, `ByVal` is the default parameter passing convention for all built-in types except [`String`](String) and user-defined [`Type`](Type-Udt) which are passed [`ByRef`](Byref-Parameters) by default. The [`ZString`](Zstring) and [`WString`](Wstring) built-in types are also passed [`ByRef`](Byref-Parameters) by default, but passing `ByVal` is forbidden. Arrays are always passed [`ByRef`](Byref-Parameters) and the use of the specifier [`ByRef`](Byref-Parameters) or `ByVal` is forbidden.
-  In *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, [`ByRef`](Byref-Parameters) is the default parameter passing convention.
+- In the *-lang fb* dialect, `ByVal` is the default parameter passing convention for all built-in types except [`String`](String) and user-defined [`Type`](Type-Udt) which are passed [`ByRef`](Byref-Parameters) by default. The [`ZString`](Zstring) and [`WString`](Wstring) built-in types are also passed [`ByRef`](Byref-Parameters) by default, but passing `ByVal` is forbidden. Arrays are always passed [`ByRef`](Byref-Parameters) and the use of the specifier [`ByRef`](Byref-Parameters) or `ByVal` is forbidden.
+  In *-lang qb* and *-lang fblite* dialects, [`ByRef`](Byref-Parameters) is the default parameter passing convention.
 
 ### Differences from QB
 

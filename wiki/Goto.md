@@ -24,8 +24,8 @@ Jumps code execution to a line label.
 
 ### Dialect Differences
 
-- Line numbers are allowed only in the *[-lang qb](Compiler-Option-Lang)* and *[-lang deprecated](Compiler-Option-Lang)* dialects.
-  In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, `Goto label` is allowed to skip any variable definitions, because nested scopes are not supported and all variable definitions are moved to the top of their procedure.
+- Line numbers are allowed only in the *-lang qb* and *-lang deprecated* dialects.
+  In the *-lang qb* and *-lang fblite* dialects, `Goto label` is allowed to skip any variable definitions, because nested scopes are not supported and all variable definitions are moved to the top of their procedure.
 
 ### Differences from QB
 

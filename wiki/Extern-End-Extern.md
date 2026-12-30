@@ -32,7 +32,7 @@ End Extern
 
 ### Dialect Differences
 
-- `Extern` blocks are only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- `Extern` blocks are only available in the *-lang fb* dialect.
 
 ### Differences from QB
 

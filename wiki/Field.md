@@ -20,7 +20,7 @@ End Type|Union
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, the compiler assumes `Field = 1` by default, if no other `Field` was specified, causing all structures to be tightly packed, without added padding, as in QB.
+- In the *-lang qb* dialect, the compiler assumes `Field = 1` by default, if no other `Field` was specified, causing all structures to be tightly packed, without added padding, as in QB.
 
 ### Differences from QB
 

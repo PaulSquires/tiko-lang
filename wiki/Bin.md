@@ -46,9 +46,9 @@ A string containing the unsigned binary representation of `number`.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Bin`.
-- The string type suffix "$" is ignored in the *[-lang fblite](Compiler-Option-Lang)* dialect, always warn.
-- The string type suffix "$" is ignored in the *[-lang fb](Compiler-Option-Lang)* dialect, always warn.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Bin`.
+- The string type suffix "$" is ignored in the *-lang fblite* dialect, always warn.
+- The string type suffix "$" is ignored in the *-lang fb* dialect, always warn.
 
 ### Differences from QB
 

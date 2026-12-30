@@ -39,16 +39,11 @@ With a normal FB setup such as the FB-linux release:
 
 When using triplets they generally have the form os `<arch>-<vendor>-<os>` but can vary a lot between build systems or over time between different versions of a build system or toolchain. The compiler also accepts the form `<arch>-<os>` and is fairly permissive in what will be accepted and typically will not throw an error if at least part of the gnu triplet is recognized
 
- For more details, see on page [`-buildprefix`](Compiler-Option-Buildprefix), the paragraph: "Detailed behavior if using `-buildprefix`, `-prefix`, `-target` command line options".
-
 Version
 
 
 See also
 
-- [-arch](Compiler-Option-Arch)
-- [-buildprefix](Compiler-Option-Buildprefix)
-- [-prefix](Compiler-Option-Prefix)
 - [Using the Command Line](Quick-Start#compile-a-program)
 
 ---

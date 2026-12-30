@@ -18,10 +18,10 @@ Declare Sub Randomize ( ByVal seed As Double = -1.0, ByVal algorithm As Long = 0
 ## Description
 
 Sets the random seed that helps [`Rnd`](Rnd) generate random numbers, and selects the algorithm to use.  
- The constants for `algorithm` are defined in `fbprng.bi`. In the *[-lang fb](Compiler-Option-Lang)* dialect, these constants are part of the `FB` [`Namespace`](Namespace).  
+ The constants for `algorithm` are defined in `fbprng.bi`. In the *-lang fb* dialect, these constants are part of the `FB` [`Namespace`](Namespace).  
  Valid values for `algorithm` are:
 
-`FB_RND_AUTO (0)` - Default for current language dialect. This is algorithm `FB_RND_MTWIST (3)` in the *[-lang fb](Compiler-Option-Lang)* dialect, `FB_RND_QB (4)` in the *[-lang qb](Compiler-Option-Lang)* dialect and `FB_RND_CRT (1)` in the *[-lang fblite](Compiler-Option-Lang)* dialect.  
+`FB_RND_AUTO (0)` - Default for current language dialect. This is algorithm `FB_RND_MTWIST (3)` in the *-lang fb* dialect, `FB_RND_QB (4)` in the *-lang qb* dialect and `FB_RND_CRT (1)` in the *-lang fblite* dialect.  
  `FB_RND_CRT (1)` - Uses the C runtime library's `rand()` function. This will give different results depending on the platform.  
  `FB_RND_FAST (2)` - Uses a fast implementation. This should be stable across all platforms, and provides 32-bit granularity, reasonable degree of randomness.  
  `FB_RND_MTWIST (3)` - Uses the Mersenne Twister. This should be stable across all platforms, provides 32-bit granularity, and gives a high degree of randomness.  
@@ -52,7 +52,7 @@ Sets the random seed that helps [`Rnd`](Rnd) generate random numbers, and select
 ### Differences from QB
 
 - The `algorithm` parameter is new to FreeBASIC.
-  QBASIC only had one algorithm (replicated in FB in algorithm number `4`, and set as the default in the *[-lang qb](Compiler-Option-Lang)* dialect).
+  QBASIC only had one algorithm (replicated in FB in algorithm number `4`, and set as the default in the *-lang qb* dialect).
 
 ### See also
 

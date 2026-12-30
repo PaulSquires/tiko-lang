@@ -204,13 +204,7 @@ Every page in this wiki, A–Z. marks an tiko-lang addition.
 | [Command](Command) | Returns command-line argument n, the program's name for 0, or all of them if omitted. | [Operating System Functions](Category-Operating-System-Functions) |
 | [Common](Common) | Variable declaration and scope modifier. | [Modularizing](Category-Modularizing) |
 | [Compiler Error Messages](Compiler-Error-Messages) |  | Using the FreeBASIC compiler |
-| [Compiler Option: -a](Compiler-Option-a) | Add an object file to the linker's list. | Using the FreeBASIC compiler |
 | [Compiler Option: -app](Compiler-Option-App) | Build an Android app (an APK, or an App Bundle for Play) of an SDL3 program. | Using the FreeBASIC compiler |
-| [Compiler Option: -arch](Compiler-Option-Arch) | Set target architecture for improved/restricted code generation or cross-compiling. | Using the FreeBASIC compiler |
-| [Compiler Option: -asm](Compiler-Option-Asm) | Set assembler format for inline assembly under -gen gcc. | Using the FreeBASIC compiler |
-| [Compiler Option: -b](Compiler-Option-B) | Add a source file to compilation. | Using the FreeBASIC compiler |
-| [Compiler Option: -buildprefix](Compiler-Option-Buildprefix) | Set the internal buildprefix option. | Using the FreeBASIC compiler |
-| [Compiler Option: -C](Compiler-Option-C-2) | Do not delete the object file(s) | Using the FreeBASIC compiler |
 | [Compiler Option: -c](Compiler-Option-C) | Compile and assemble source file only, do not link. | Using the FreeBASIC compiler |
 | [Compiler Option: -d](Compiler-Option-D) | Add a preprocessor definition. | Using the FreeBASIC compiler |
 | [Compiler Option: -dll](Compiler-Option-Dll) | Create a DLL and import library. | Using the FreeBASIC compiler |
@@ -222,25 +216,15 @@ Every page in this wiki, A–Z. marks an tiko-lang addition.
 | [Compiler Option: -edebug](Compiler-Option-Edebug) | Enable `__FB_DEBUG__`. | Using the FreeBASIC compiler |
 | [Compiler Option: -edebuginfo](Compiler-Option-Edebuginfo) | Add debug information. | Using the FreeBASIC compiler |
 | [Compiler Option: -elocation](Compiler-Option-Elocation) | Enable full error location reporting. | Using the FreeBASIC compiler |
-| [Compiler Option: -entry](Compiler-Option-Entry) | Override the public exported name of the implicit user main function. | Using the FreeBASIC compiler |
 | [Compiler Option: -enullptr](Compiler-Option-Enullptr) | Enable null-pointer checking. | Using the FreeBASIC compiler |
 | [Compiler Option: -eunwind](Compiler-Option-Eunwind) | Enable stack unwind information. | Using the FreeBASIC compiler |
 | [Compiler Option: -ex](Compiler-Option-Ex) | Add error checking, the same as -e. | Using the FreeBASIC compiler |
-| [Compiler Option: -export](Compiler-Option-Export) | Export symbols for dynamic linkage. | Using the FreeBASIC compiler |
-| [Compiler Option: -exx](Compiler-Option-Exx) | Add error checking with array bounds/dimensions and null-pointer checking, plus stack overflow checking with gas64 backend. | Using the FreeBASIC compiler |
-| [Compiler Option: -forcelang](Compiler-Option-Forcelang) | Provides QuickBASIC or backward compatibility. | Using the FreeBASIC compiler |
-| [Compiler Option: -fpmode](Compiler-Option-Fpmode) | Selects faster, less accurate or slower, more precise floating-point math. | Using the FreeBASIC compiler |
-| [Compiler Option: -fpu](Compiler-Option-Fpu) | Sets the math unit to be used for floating point arithmetic. | Using the FreeBASIC compiler |
+| [Compiler Option: -exx](Compiler-Option-Exx) | Add error checking with array bounds/dimensions and null-pointer checking. | Using the FreeBASIC compiler |
 | [Compiler Option: -g](Compiler-Option-G) | Add debug information, define `__FB_DEBUG__`, and enable asserts. | Using the FreeBASIC compiler |
-| [Compiler Option: -gen](Compiler-Option-Gen) | Sets the backend code emitter. | Using the FreeBASIC compiler |
 | [Compiler Option: -i](Compiler-Option-I) | Add a path to search for include files. | Using the FreeBASIC compiler |
-| [Compiler Option: -include](Compiler-Option-Include) | Include a header file on each source compiled. | Using the FreeBASIC compiler |
 | [Compiler Option: -l](Compiler-Option-L) | Add a library file to the linker's list. | Using the FreeBASIC compiler |
-| [Compiler Option: -lang](Compiler-Option-Lang) | Provides QuickBASIC or backward compatibility. | Using the FreeBASIC compiler |
 | [Compiler Option: -lib](Compiler-Option-Lib) | Create a static library. | Using the FreeBASIC compiler |
 | [Compiler Option: -m](Compiler-Option-M) | Main file without extension to indicate the main module. | Using the FreeBASIC compiler |
-| [Compiler Option: -map](Compiler-Option-Map) | Save the linking map to file name. | Using the FreeBASIC compiler |
-| [Compiler Option: -maxerr](Compiler-Option-Maxerr) | Set maximum number of errors to report before aborting compilation. | Using the FreeBASIC compiler |
 | [Compiler Option: -mt](Compiler-Option-Mt) | Link with thread-safe runtime library. | Using the FreeBASIC compiler |
 | [Compiler Option: -nocopylibs](Compiler-Option-Nocopylibs) |  | Using the tiko compiler |
 | [Compiler Option: -fsanitize](Compiler-Option-Fsanitize) |  | Using the tiko compiler |
@@ -249,41 +233,20 @@ Every page in this wiki, A–Z. marks an tiko-lang addition.
 | [Compiler Option: -fcleanup-on-error](Compiler-Option-Fcleanup-On-Error) | Run destructors and defers on the way to a runtime error's handler. | Using the tiko compiler |
 | [Compiler Option: -fno-checks](Compiler-Option-Fno-Checks) | Turn off the default bounds and null checks of an unoptimised build. | Using the tiko compiler |
 | [Compiler Option: -fstrict](Compiler-Option-Fstrict) | Make every `.tiko` and `.ti` file of the program's own package strict. | Using the tiko compiler |
-| [Compiler Option: -nodeflibs](Compiler-Option-Nodeflibs) | Do not include the default libraries. | Using the FreeBASIC compiler |
-| [Compiler Option: -noerrline](Compiler-Option-Noerrline) | Do not show source line where error occurred. | Using the FreeBASIC compiler |
-| [Compiler Option: -nolib](Compiler-Option-Nolib) | Do not include specific library(s). | Using the FreeBASIC compiler |
 | [Compiler Option: -norpath](Compiler-Option-Norpath) |  | Using the tiko compiler |
-| [Compiler Option: -noobjinfo](Compiler-Option-Noobjinfo) | Do not read/write compile-time info from/to .o and .a files. | Using the FreeBASIC compiler |
-| [Compiler Option: -nostrip](Compiler-Option-Nostrip) | Do not strip symbol information from the output file. | Using the FreeBASIC compiler |
-| [Compiler Option: -O](Compiler-Option-O-2) | Set the optimization level for GCC. | Using the FreeBASIC compiler |
-| [Compiler Option: -o](Compiler-Option-O) | Set object file path/name. | Using the FreeBASIC compiler |
+| [Compiler Option: -O](Compiler-Option-O-2) | Set the optimization level. | Using the FreeBASIC compiler |
+| [Compiler Option: -o](Compiler-Option-O) | Set the output file path/name. | Using the FreeBASIC compiler |
 | [Compiler Option: -p](Compiler-Option-P) | Add a path to search for libraries. | Using the FreeBASIC compiler |
-| [Compiler Option: -pic](Compiler-Option-Pic) | Generate position-independent code (non-x86 Unix shared libs) | Using the FreeBASIC compiler |
-| [Compiler Option: -pp](Compiler-Option-Pp) | Emit the preprocessed input file only, do not compile. | Using the FreeBASIC compiler |
-| [Compiler Option: -prefix](Compiler-Option-Prefix) | Set the compiler prefix path. | Using the FreeBASIC compiler |
-| [Compiler Option: -print](Compiler-Option-Print) | Print out information. | Using the FreeBASIC compiler |
-| [Compiler Option: -profgen](Compiler-Option-Profgen) | Enable function profiling by selecting a specific profiler. | Using the FreeBASIC compiler |
+| [Compiler Option: -pic](Compiler-Option-Pic) | Generate position-independent code (Unix shared libraries) | Using the FreeBASIC compiler |
 | [Compiler Option: -profile](Compiler-Option-Profile) | Enable function profiling for gmon/gprof. | Using the FreeBASIC compiler |
-| [Compiler Option: -R](Compiler-Option-R-2) | Preserve intermediate `*.asm/*.c/*.ll` file(s) generated by compilation. | Using the FreeBASIC compiler |
-| [Compiler Option: -r](Compiler-Option-R) | Compile into `*.asm/*.c/*.ll` file(s) only, do not assemble or link. | Using the FreeBASIC compiler |
-| [Compiler Option: -RR](Compiler-Option-Rr-2) | Preserve intermediate `*.asm` files generated by compilation. | Using the FreeBASIC compiler |
-| [Compiler Option: -rr](Compiler-Option-Rr) | Compile into `*.asm` file(s) only, do not assemble or link. | Using the FreeBASIC compiler |
 | [Compiler Option: -s](Compiler-Option-S) | Sets the executable subsystem. | Using the FreeBASIC compiler |
-| [Compiler Option: -showincludes](Compiler-Option-Showincludes) | Display a tree of file names of #included files. | Using the FreeBASIC compiler |
-| [Compiler Option: -static](Compiler-Option-Static) | Prefer static libraries over dynamic ones when linking. | Using the FreeBASIC compiler |
-| [Compiler Option: -strip](Compiler-Option-Strip) | Omit all symbol information from the output file. | Using the FreeBASIC compiler |
-| [Compiler Option: -sysroot](Compiler-Option-Sysroot) | Add a path to search for libraries. | Using the FreeBASIC compiler |
 | [Compiler Option: -t](Compiler-Option-T) | Set stack size in kilobytes. | Using the FreeBASIC compiler |
 | [Compiler Option: -target](Compiler-Option-Target) | Set the target platform for cross compilation. | Using the FreeBASIC compiler |
 | [Compiler Option: -v](Compiler-Option-V) | Be verbose. | Using the FreeBASIC compiler |
-| [Compiler Option: -vec](Compiler-Option-Vec) | Enables vector optimizations by the compiler. | Using the FreeBASIC compiler |
-| [Compiler Option: -version](Compiler-Option-Version) | Show compiler version. | Using the FreeBASIC compiler |
 | [Compiler Option: -w](Compiler-Option-W) | Set minimum warning level. | Using the FreeBASIC compiler |
-| [Compiler Option: -Wa](Compiler-Option-Wa) | Pass options to the assembler when using the assembly emitter (-gen gas). | Using the FreeBASIC compiler |
-| [Compiler Option: -Wc](Compiler-Option-Wc) | Pass options to the C compiler when using the C emitter (-gen gcc). | Using the FreeBASIC compiler |
 | [Compiler Option: -Wl](Compiler-Option-Wl) |  | Using the FreeBASIC compiler |
 | [Compiler Option: -x](Compiler-Option-X) |  | Using the FreeBASIC compiler |
-| [Compiler Option: -z](Compiler-Option-Z) | Sets miscellaneous or experimental compiler options. | Using the FreeBASIC compiler |
+| [Compiler Option: -z](Compiler-Option-Z) | Ignore the `#cmdline` directives of the source files. | Using the FreeBASIC compiler |
 | [Complex](Modern-Math-Complex) | Holds a complex number as two Doubles, re and im. | [Math Library](Category-Math-Library) |
 | [Complex operators](Modern-Math-Complex-Operators) | Adds, subtracts, multiplies, divides, raises and compares complex numbers. | [Math Library](Category-Math-Library) |
 | [CondBroadcast](Condbroadcast) | Wakes every thread waiting on the condition. | [Threading Support Functions](Category-Threading-Support-Functions) |

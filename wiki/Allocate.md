@@ -37,7 +37,7 @@ If successful, the address of the start of the allocated memory is returned. Oth
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Allocate`
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Allocate`
 
 ### Differences from QB
 

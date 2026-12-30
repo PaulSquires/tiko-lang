@@ -45,7 +45,7 @@ Returns `-1` if there are pending events to be retrieved, `0` otherwise.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Not available in the *-lang qb* dialect.
 
 ### Differences from QB
 

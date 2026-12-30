@@ -38,7 +38,7 @@ The built in operators like `=`, `+`, and `cast` have predefined behaviors when 
 
  Binary operators must be declared outside the [`Type`](Type-Udt), [`Class`](Class), or [`Union`](Union) and have a return data type explicitly declared. Binary operators can be overloaded with valid data types, including for relational operators, which can also return any valid data type.
 
- [`Let`](Let) refers to the assignment operator, as in `LET a=b`. The [`Let`](Let) keyword is omitted in common practice, and is not allowed in the *[-lang fb](Compiler-Option-Lang)* dialect. However, [`Let()`](Operator-Let-Assignment) can be used to assign the fields of a UDT to multiple variables.
+ [`Let`](Let) refers to the assignment operator, as in `LET a=b`. The [`Let`](Let) keyword is omitted in common practice, and is not allowed in the *-lang fb* dialect. However, [`Let()`](Operator-Let-Assignment) can be used to assign the fields of a UDT to multiple variables.
 
  See [`For`](Operator-for-Iteration), [`Step`](Operator-Step-Iteration), and [`Next`](Operator-Next-Iteration) for more information on overloading the [`For..Next`](For-Next) statement for use with user defined types.
 
@@ -48,7 +48,7 @@ The built in operators like `=`, `+`, and `cast` have predefined behaviors when 
 
 ### Dialect Differences
 
-- Only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang fb* dialect.
 
 ### See also
 

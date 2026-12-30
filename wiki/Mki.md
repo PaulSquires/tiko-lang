@@ -39,11 +39,11 @@ result = MKI[$]<bits>( number )
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, `MKI` returns a 2-byte-string, since a QB integer is only 16 bits.
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, `<bits>` parameter is not supported.  
-  The string type suffix "$" is required in the *[-lang qb](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is optional in the *[-lang fblite](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is ignored in the *[-lang fb](Compiler-Option-Lang)* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
+- In the *-lang qb* dialect, `MKI` returns a 2-byte-string, since a QB integer is only 16 bits.
+  In the *-lang qb* dialect, `<bits>` parameter is not supported.  
+  The string type suffix "$" is required in the *-lang qb* dialect.  
+  The string type suffix "$" is optional in the *-lang fblite* dialect.  
+  The string type suffix "$" is ignored in the *-lang fb* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
 
 ### See also
 

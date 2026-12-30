@@ -34,7 +34,7 @@ Declares `symbolname` as an external name, meaning it is global to external modu
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Not available in the *-lang qb* dialect.
 
 ### Differences from QB
 

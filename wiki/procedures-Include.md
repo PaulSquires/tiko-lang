@@ -40,7 +40,6 @@ Preprocessor statement to include contents of another source file
 - [`#define`](Define)
 - [`#inclib`](Inclib)
 - [Compiler Option: -i](Compiler-Option-I)
-- [Compiler Option: -include](Compiler-Option-Include)
 
 ## Examples
 

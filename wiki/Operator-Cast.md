@@ -52,7 +52,7 @@ Converts an `expression` (a `typename` variable) into a different `datatype`.
 
 ### Dialect Differences
 
-- Only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang fb* dialect.
 
 ### Differences from QB
 

@@ -45,7 +45,7 @@ result = CUShort( user defined type )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Cushort`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Cushort`.
 
 ### Differences from QB
 

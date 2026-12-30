@@ -39,7 +39,7 @@ Returns `-1` if the key for the specified [scan code](Dos-Keyboard-Scancodes) is
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Multikey`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Multikey`.
 
 ### Differences from QB
 

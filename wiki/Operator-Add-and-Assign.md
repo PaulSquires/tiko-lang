@@ -42,7 +42,7 @@ This operator adds and assigns a value to a variable. It is functionally equival
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, this operator cannot be overloaded.
+- In the *-lang qb* dialect, this operator cannot be overloaded.
 
 ### Differences from QB
 

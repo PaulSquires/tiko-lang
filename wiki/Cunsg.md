@@ -21,7 +21,7 @@ CUnsg ( expression )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Cunsg`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Cunsg`.
 
 ### Differences from QB
 

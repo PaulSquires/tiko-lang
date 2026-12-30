@@ -28,7 +28,7 @@ The `SizeOf` operator returns an [`Integer`](Integer) value: the number of bytes
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Sizeof`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Sizeof`.
 
 ### Differences from QB
 

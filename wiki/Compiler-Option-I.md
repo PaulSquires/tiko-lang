@@ -25,7 +25,6 @@ The `-i` option allows an additional directory to be used when searching for hea
 See also
 
 - [`#include`](procedures-Include)
-- [Compiler Option: -include](Compiler-Option-Include)
 - [Using the Command Line](Quick-Start#compile-a-program)
 
 ---

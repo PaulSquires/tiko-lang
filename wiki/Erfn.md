@@ -28,7 +28,7 @@ Returns a pointer to the string identifying the function where the error occurre
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Erfn`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Erfn`.
 
 ### Differences from QB
 

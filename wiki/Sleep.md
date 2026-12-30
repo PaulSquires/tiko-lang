@@ -18,7 +18,7 @@ Declare Function Sleep ( ByVal amount As Long , ByVal keyflag As Long ) As Long
 
 ## Description
 
-`Sleep` will wait until `amount` milliseconds (can be seconds in *[-lang qb](Compiler-Option-Lang)*, see below) given elapsed (if any value was passed) or until the user presses a key. If `amount` is below 100 ms then `Sleep` will always wait the full requested amount (key presses are ignored).
+`Sleep` will wait until `amount` milliseconds (can be seconds in *-lang qb*, see below) given elapsed (if any value was passed) or until the user presses a key. If `amount` is below 100 ms then `Sleep` will always wait the full requested amount (key presses are ignored).
 
  Include the second parameter, `1`, for a "deep" sleep, which cannot be interrupted by pressing a key.
 
@@ -52,12 +52,12 @@ result = Sleep ( amount, keyflag )
 
 ### Dialect Differences
 
-- In the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, the `amount` value is in **milliseconds**.
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, the `amount` value is in **seconds** as in QB. If the second parameter `keyflag` is given, or the keyword is written as `__Sleep` the value is expected to be in **milliseconds**.
+- In the *-lang fb* and *-lang fblite* dialects, the `amount` value is in **milliseconds**.
+  In the *-lang qb* dialect, the `amount` value is in **seconds** as in QB. If the second parameter `keyflag` is given, or the keyword is written as `__Sleep` the value is expected to be in **milliseconds**.
 
 ### Differences from QB
 
-- None in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- None in the *-lang qb* dialect.
 - In QB, the delay was given in whole seconds only and did not support the `keyflag` parameter.
 
 ### See also

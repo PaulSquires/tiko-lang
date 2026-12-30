@@ -45,7 +45,7 @@ The property of being a virtual method is not implicitly inherited by the overri
 
 ### Dialect Differences
 
-- Only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang fb* dialect.
 
 ### Differences from QB
 

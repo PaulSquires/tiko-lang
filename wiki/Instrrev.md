@@ -42,7 +42,7 @@ The position of the last occurrence of `substring` in `str`.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Instrrev`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Instrrev`.
 
 ### Differences from QB
 

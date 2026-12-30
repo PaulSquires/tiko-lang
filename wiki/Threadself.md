@@ -42,7 +42,7 @@ result = ThreadSelf
 
 ### Dialect Differences
 
-- Threading is not allowed in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Threading is not allowed in the *-lang qb* dialect.
 
 ### Platform Differences
 

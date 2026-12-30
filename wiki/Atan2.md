@@ -32,7 +32,7 @@ The angle whose tangent is `y/x`, in radians, in the range \[-Pi..Pi\].
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Atan2`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Atan2`.
 
 ### See also
 

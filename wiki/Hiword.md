@@ -30,7 +30,7 @@ Returns the value of the high 16bit word of the low 32bit dword of *expr*.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__HIWORD`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__HIWORD`.
 
 ### Differences from QB
 

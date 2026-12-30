@@ -27,8 +27,6 @@ Preprocessor directive to define a macro
 
  `Identifier`s can be checked for with [`#ifdef`](Ifdef) and others, which can be used to hide parts of code from the compiler (conditional compiling).
 
- The result of macro expansion can be checked by using the [-pp](Compiler-Option-Pp) compiler option.
-
  `#define`s are often used to declare constants. The [`Const`](Const) statement is a type-safe alternative.
 
  WARNING: When the define body contains an expression with one operator at least, it may be mandatory to have to surround some terms (parameters, whole body) by parentheses in order to not undergo an unwanted precedence change of operators (if passing as argument an expression with also operators, or if using the define in a main expression with also operators).

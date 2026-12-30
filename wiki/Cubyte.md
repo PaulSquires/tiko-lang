@@ -45,7 +45,7 @@ result = CUByte( user defined type )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Cubyte`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Cubyte`.
 
 ### Differences from QB
 

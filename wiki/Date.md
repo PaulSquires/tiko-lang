@@ -27,9 +27,9 @@ Returns the current system date, in the format `mm-dd-yyyy`
 ### Differences from QB
 
 - The QB DATE statement (to set the system date) is now called [`SetDate`](Setdate).
-  The string type suffix "$" is required in the *[-lang qb](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is optional in the *[-lang fblite](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is ignored in the *[-lang fb](Compiler-Option-Lang)* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
+  The string type suffix "$" is required in the *-lang qb* dialect.  
+  The string type suffix "$" is optional in the *-lang fblite* dialect.  
+  The string type suffix "$" is ignored in the *-lang fb* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
 
 ### See also
 

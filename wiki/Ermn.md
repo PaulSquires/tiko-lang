@@ -28,7 +28,7 @@ Returns a pointer to the string identifying the module where the error occurred.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Ermn`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Ermn`.
 
 ### Differences from QB
 

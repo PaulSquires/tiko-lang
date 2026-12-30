@@ -38,7 +38,7 @@ End Sub
 
 ### Dialect Differences
 
-- Only available in the *[-lang fb](Compiler-Option-Lang)* dialect.
+- Only available in the *-lang fb* dialect.
 
 ### See also
 

@@ -46,13 +46,13 @@ Returns the size of an expression or DataType (including the data fields of a UD
 
 ### Dialect Differences
 
-- `Len` only allows expressions in the *[-lang qb](Compiler-Option-Lang)* dialect.
-  Can be used with built-in types and user-defined types in the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
+- `Len` only allows expressions in the *-lang qb* dialect.
+  Can be used with built-in types and user-defined types in the *-lang fb* and *-lang fblite* dialects.
 
 ### Differences from QB
 
-- Can be used with built-in types and user-defined types in the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
-  None in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Can be used with built-in types and user-defined types in the *-lang fb* and *-lang fblite* dialects.
+  None in the *-lang qb* dialect.
 
 ### See also
 

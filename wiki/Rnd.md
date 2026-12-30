@@ -44,7 +44,7 @@ Returns the random number generated.
 
 ### Differences from QB
 
-- None, if compiled in the *[-lang qb](Compiler-Option-Lang)* dialect. Other dialects can also use the same seeding and generating algorithms by calling [`Randomize`](Randomize) with the appropriate parameter.
+- None, if compiled in the *-lang qb* dialect. Other dialects can also use the same seeding and generating algorithms by calling [`Randomize`](Randomize) with the appropriate parameter.
   For the non-QB-compatible algorithms, if the optional argument is less than 0, it has the same meaning as passing an argument of 1.
 
 ### See also

@@ -14,13 +14,13 @@ Argument_Pointer = va_next ( Argument_List, datatype )
 
 The `va_next` macro provides a `datatype` pointer value that points to the next argument within the list `Argument_List`, `datatype` being the type of the current argument being stepped over.
 
- Not supported when using [`-gen gcc`](Compiler-Option-Gen). Use [`Cva_List`](Cva-List) variadic argument list type for cross platform compatibility.
+ Not supported in tiko: using it is error `TKO0981`. Use the [`Cva_List`](Cva-List) variadic argument list type instead.
 
 ## Remarks
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Va_next`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Va_next`.
 
 ### Differences from QB
 

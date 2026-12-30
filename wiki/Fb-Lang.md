@@ -12,9 +12,7 @@ __FB_LANG__
 
 ## Description
 
-`__FB_LANG__` indicates which language compatibility option was set at the time of compilation of a module. By default `__FB_LANG__` will be set to `"fb"`. The language compatibility option can be changed using one (or more) of the following methods:
-
-Returns a lower case string with one of the following values:
+`__FB_LANG__` indicates which language compatibility option was set at the time of compilation of a module. By default `__FB_LANG__` will be set to `"fb"`. tiko has the `"fb"` dialect alone, so it is always `"fb"` there. In FreeBASIC it is a lower case string with one of the following values:
 
 | value | description |
 | --- | --- |
@@ -35,8 +33,6 @@ Returns a lower case string with one of the following values:
 
 - [`__FB_VERSION__`](Fb-Version)
 - [`#lang`](procedures-Lang)
-- [Compiler Option: -lang](Compiler-Option-Lang)
-- [Compiler Option: -forcelang](Compiler-Option-Forcelang)
 
 ## Examples
 

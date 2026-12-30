@@ -258,7 +258,6 @@ Every declaration carries `alias "<exact C name>"`, so a rename never changes th
 - [`#foreignlib`](modern-Foreignlib) — linking a library shipped inside your own source tree, the other half of binding to a C library
 - [`Alias`](Alias-Modifier) · [`Extern`](Extern) · [`Declare`](Declare)
 - [`DyLibLoad`](Dylibload) — how libclang is loaded
-- [Compiler Option: -gen](Compiler-Option-Gen)
 
 ## Examples
 

@@ -2,7 +2,7 @@
 
 # Compiler Option: -pic
 
-Generate position-independent code (non-x86 Unix shared libs)
+Generate position-independent code (Unix shared libraries)
 
 Syntax
 
@@ -10,11 +10,15 @@ Syntax
 
 Description
 
-The `-pic` compiler option tells the compiler to generate position-independent code. This is needed for creating shared libraries on x86_64 or ARM Linux/BSD platforms except Win64 (and also not on 32bit x86). This option should not be used when creating executables (as opposed to shared libraries) though.
+The `-pic` compiler option tells the compiler to generate position-independent code, which a Unix shared library needs. It is not needed for an executable.
 
- By default, `-pic` is enabled when using [`-dll or -dylib`](Compiler-Option-Dll), and disabled for all other compilation modes. Usually you only have to specify `-pic` if you are using [`-c`](Compiler-Option-C) or [`-lib`](Compiler-Option-Lib) and want to link them into shared libraries later.
+ [`-dll` or `-dylib`](Compiler-Option-Dll) turns it on by itself. You only have to specify `-pic` with [`-c`](Compiler-Option-C) or [`-lib`](Compiler-Option-Lib), for object files or libraries that will be linked into a shared library later.
 
- `-pic` is implemented by passing `-fPIC` to gcc (when using the -gen gcc backend). The -gen gas backend does not support position-independent code since it only supports 32bit x86 and there is no special position-independent code needed for shared libraries on 32bit x86.
+ `-pic` is implemented by passing `-fPIC` to clang.
+
+Platform Differences
+
+- Windows needs no such option: `-pic` for `windows-x86_64` is error `TKO0123`.
 
 See also
 

@@ -37,7 +37,7 @@ The value of the ascii code returned.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Getkey`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Getkey`.
 
 ### Differences from QB
 

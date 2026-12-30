@@ -14,13 +14,13 @@ pointer_variable = va_first()
 
 The `va_first` function provides an untyped pointer value that points to the first variable argument passed to a function.
 
- Not supported when using [`-gen gcc`](Compiler-Option-Gen). Use [`Cva_List`](Cva-List) variadic argument list type for cross platform compatibility.
+ Not supported in tiko: using it is error `TKO0981`. Use the [`Cva_List`](Cva-List) variadic argument list type instead.
 
 ## Remarks
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Va_first`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Va_first`.
 
 ### Differences from QB
 

@@ -84,7 +84,7 @@ Floating point numbers are specified in decimal digits, may be positive or negat
  *or*
  `.fraction[(D|E)[+|-][exponent]][suffix]`
 
- By default, floating point numbers that do not have either an exponent or a suffix are considered as a double precision floating point value, except in the *[-lang qb](Compiler-Option-Lang)* dialect, where numbers of 7 digits or fewer are considered to be single precision.
+ By default, floating point numbers that do not have either an exponent or a suffix are considered as a double precision floating point value, except in the *-lang qb* dialect, where numbers of 7 digits or fewer are considered to be single precision.
 
 ```freebasic
 Dim a As Double = 123.456

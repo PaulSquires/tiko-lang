@@ -59,8 +59,8 @@ The main structure (Type/Union) must be always named, the other (nested) structu
 
 ### Dialect Differences
 
-- Object-related features as functions defined inside the `Union` block are supported only in the *[-lang fb](Compiler-Option-Lang)* dialect.
-  Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Union`.
+- Object-related features as functions defined inside the `Union` block are supported only in the *-lang fb* dialect.
+  Not available in the *-lang qb* dialect unless referenced with the alias `__Union`.
 
 ### Differences from QB
 

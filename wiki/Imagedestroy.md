@@ -28,7 +28,7 @@ Destroys the image pointed to by `image`, which must be an address returned from
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Imagedestroy`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Imagedestroy`.
 
 ### Differences from QB
 

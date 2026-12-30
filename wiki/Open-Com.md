@@ -117,7 +117,7 @@ It uses the following base io and IRQ's as default:
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect the old syntax `OPEN "COMx:...` is supported.
+- In the *-lang qb* dialect the old syntax `OPEN "COMx:...` is supported.
 
 ### Differences from QB
 

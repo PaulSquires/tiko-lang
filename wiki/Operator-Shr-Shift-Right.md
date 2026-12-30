@@ -42,7 +42,7 @@ Returns the result of `lhs` being shifted right `rhs` number of times.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Shr`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Shr`.
 
 ### Differences from QB
 

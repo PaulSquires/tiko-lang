@@ -30,7 +30,7 @@ This procedure frees memory that was previously allocated with [`Allocate`](Allo
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Deallocate`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Deallocate`.
 
 ### Differences from QB
 

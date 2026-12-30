@@ -31,7 +31,7 @@ This statement is useful to change the program window title. The new title set w
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Windowtitle`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Windowtitle`.
 
 ### Differences from QB
 

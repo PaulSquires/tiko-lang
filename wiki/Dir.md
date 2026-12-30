@@ -124,7 +124,7 @@ result = Dir( [ p_out_attrib ] )
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Dir`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Dir`.
 
 ### Differences from QB
 

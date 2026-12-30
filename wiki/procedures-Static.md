@@ -41,7 +41,7 @@ Specifies static storage for variables, objects and arrays; they are allocated a
 
 ### Dialect Differences
 
-- Variables cannot be initialised in the *[-lang qb](Compiler-Option-Lang)* dialect.
+- Variables cannot be initialised in the *-lang qb* dialect.
 
 ### Differences from QB
 

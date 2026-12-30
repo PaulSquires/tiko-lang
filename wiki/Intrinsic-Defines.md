@@ -156,15 +156,15 @@ Defined as a string literal of the custom defined project fork identifier name.
 
 **[\_\_FB_ASM\_\_](Fb-Asm)**
 
-Defined to either `"intel"` or `"att"` depending on [-asm](Compiler-Option-Asm).
+Defined to `"intel"`, the format of inline assembly.
 
 **[\_\_FB_BACKEND\_\_](Fb-Backend)**
 
-Defined to either `"gas"` or `"gcc"` depending on [-gen](Compiler-Option-Gen).
+Always `"llvm"`.
 
 **[\_\_FB_GCC\_\_](Fb-Gcc)**
 
-True (`-1`) if -gen gcc is used, false (`0`) otherwise.
+Always false (`0`).
 
 **[\_\_FB_OPTIMIZE\_\_](Fb-Optimize)**
 
@@ -196,7 +196,7 @@ Defined as `"sse"` if compiling for SSE floating point unit, or `"x87"` for norm
 
 **[\_\_FB_LANG\_\_](Fb-Lang)**
 
-Defined to a string literal of the `"-lang"` dialect used.
+Always `"fb"`, the one dialect tiko has.
 
 **[\_\_FB_MT\_\_](Fb-Mt)**
 

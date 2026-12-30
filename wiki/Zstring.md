@@ -34,7 +34,7 @@ A `ZString` is a C-style fixed-size array of chars. It has no descriptor so its 
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Zstring`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Zstring`.
 
 ### Differences from QB
 

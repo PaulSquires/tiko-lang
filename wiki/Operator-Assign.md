@@ -39,8 +39,8 @@ This operator can be overloaded for user-defined types as a member [`Operator`](
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, this operator cannot be overloaded.
-- In the *[-lang qb](Compiler-Option-Lang)* dialect, an assignment expression can be preceded by the [`Let`](Let) keyword.
+- In the *-lang qb* dialect, this operator cannot be overloaded.
+- In the *-lang qb* dialect, an assignment expression can be preceded by the [`Let`](Let) keyword.
 
 ### Differences from QB
 

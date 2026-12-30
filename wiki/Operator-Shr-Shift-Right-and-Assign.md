@@ -37,7 +37,7 @@ This operator can be overloaded for user-defined types as a member [`Operator`](
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Shr=`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Shr=`.
 
 ### Differences from QB
 

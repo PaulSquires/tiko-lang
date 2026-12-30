@@ -35,19 +35,19 @@ The first character found in the keyboard buffer, or an empty string (`"``"`) if
 
 ### Dialect Differences
 
-- The extended character is `Chr(255)` in the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
+- The extended character is `Chr(255)` in the *-lang fb* and *-lang fblite* dialects.
 
-  - In the *[-lang qb](Compiler-Option-Lang)* dialect, the extended character depends on how the keyword is written. If the QB form `Inkey$` is used, the extended character is `Chr(0)`. If it is referenced as `__Inkey`, the extended char is `Chr(255)`.
+  - In the *-lang qb* dialect, the extended character depends on how the keyword is written. If the QB form `Inkey$` is used, the extended character is `Chr(0)`. If it is referenced as `__Inkey`, the extended char is `Chr(255)`.
   In all other dialects, the extended char is always `Chr(255)`.
 
-  The string type suffix "$" is required in the *[-lang qb](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is optional in the *[-lang fblite](Compiler-Option-Lang)* dialect.  
-  The string type suffix "$" is ignored in the *[-lang fb](Compiler-Option-Lang)* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
+  The string type suffix "$" is required in the *-lang qb* dialect.  
+  The string type suffix "$" is optional in the *-lang fblite* dialect.  
+  The string type suffix "$" is ignored in the *-lang fb* dialect, warn only with the *[-w suffix](Compiler-Option-W)* compile option (or *[-w pedantic](Compiler-Option-W)* compile option).
 
 ### Differences from QB
 
-- None in the *[-lang qb](Compiler-Option-Lang)* dialect.
-  QBasic returned a `Chr(0)` as the first character for an extended key, but FreeBASIC returns `Chr(255)` as the first character in the *[-lang fb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects.
+- None in the *-lang qb* dialect.
+  QBasic returned a `Chr(0)` as the first character for an extended key, but FreeBASIC returns `Chr(255)` as the first character in the *-lang fb* and *-lang fblite* dialects.
 
 ### See also
 

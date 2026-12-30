@@ -19,7 +19,7 @@ If a function is defined with this clause in a DLL, it is added to the public ex
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Export`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Export`.
 
 ### Platform Differences
 

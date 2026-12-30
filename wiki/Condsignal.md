@@ -28,7 +28,7 @@ Once the conditional is created with [`CondCreate`](Condcreate) and the threads 
 
 ### Dialect Differences
 
-- Threading is not allowed in *[-lang qb](Compiler-Option-Lang)*
+- Threading is not allowed in *-lang qb*
 
 ### Platform Differences
 

@@ -30,7 +30,7 @@ Returns the value of the low byte of *expr*.
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__LOBYTE`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__LOBYTE`.
 
 ### Differences from QB
 

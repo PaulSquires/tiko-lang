@@ -38,7 +38,7 @@ All of FreeBASIC's Graphics Library functions draw to a frame buffer and an auto
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Screenlock`.
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Screenlock`.
 
 ### Differences from QB
 

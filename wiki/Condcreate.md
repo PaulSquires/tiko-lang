@@ -30,7 +30,7 @@ A handle to a newly created conditional variable, or the null pointer (0) on fai
 
 ### Dialect Differences
 
-- Threading is not allowed in *[-lang qb](Compiler-Option-Lang)*
+- Threading is not allowed in *-lang qb*
 
 ### Differences from QB
 

@@ -64,7 +64,7 @@ On the other hand, if the predicate is already true before the thread reaches th
 
 ### Dialect Differences
 
-- Threading is not allowed in *[-lang qb](Compiler-Option-Lang)*
+- Threading is not allowed in *-lang qb*
 
 ### Differences from QB
 

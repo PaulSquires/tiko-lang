@@ -21,7 +21,7 @@ Dim scalar_symbol As DataType = expression | Any
 
 Declares a variable by name and reserves memory to accommodate it.
 
- Variables must be declared before they can be used in the *[-lang fb](Compiler-Option-Lang)* dialect or when using `Option Explicit` in the other dialects. Only in the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects variables may be used without first declaring them, in such a case they are called implicit variables.
+ Variables must be declared before they can be used in the *-lang fb* dialect or when using `Option Explicit` in the other dialects. Only in the *-lang qb* and *-lang fblite* dialects variables may be used without first declaring them, in such a case they are called implicit variables.
 
  `Dim` can be used to declare and assign variables of any of the supported data types, user defined types, or enumerations.
 
@@ -55,7 +55,7 @@ Dim px As Double Ptr = @x
 
 ### Explicit Variables with Implicit Data Types
 
- In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, even if the variable is declared explicitly, it will be given a default data type if the data type is not explicitly given either by name or by type suffix. The default data type is [`Single`](Single) in the *[-lang qb](Compiler-Option-Lang)* dialect and [`Integer`](Integer) in the *[-lang fblite](Compiler-Option-Lang)* dialect. The default data type can be changed throughout a source listing by use of the `Def###` statements. (for example, `DefInt`, `DefStr`, `DefSng`)
+ In the *-lang qb* and *-lang fblite* dialects, even if the variable is declared explicitly, it will be given a default data type if the data type is not explicitly given either by name or by type suffix. The default data type is [`Single`](Single) in the *-lang qb* dialect and [`Integer`](Integer) in the *-lang fblite* dialect. The default data type can be changed throughout a source listing by use of the `Def###` statements. (for example, `DefInt`, `DefStr`, `DefSng`)
 
 ```freebasic
 '' Compile with -lang qb
@@ -164,7 +164,7 @@ Dim myvar(0 To 2) As mytype => {(1.0, 1), (2.0, 2)}
 
 ### Explicit Variables with Type Suffixes
 
- In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, the data type of a variable may be indicated with a type suffix ( `$` `%` `#` `!` `&` ).
+ In the *-lang qb* and *-lang fblite* dialects, the data type of a variable may be indicated with a type suffix ( `$` `%` `#` `!` `&` ).
 
 ```freebasic
 '' Compile with -lang qb or fblite
@@ -194,10 +194,10 @@ Dim dblVariable#
 
 ### Dialect Differences
 
-- In the *[-lang qb](Compiler-Option-Lang)* and *[-lang fblite](Compiler-Option-Lang)* dialects, variables have procedure scope if the variable is defined inside a procedure, and for the entire module if the variable is defined with `Dim Shared`.
-  In the *[-lang qb](Compiler-Option-Lang)* dialect, variables cannot be initialised. In the *[-lang fblite](Compiler-Option-Lang)* dialect, the variable is initialised with a default value at the start of the procedure/module, and assigned its initial value if/when the `Dim` statement is executed at runtime.  
-  In the *[-lang fb](Compiler-Option-Lang)* and *[-lang deprecated](Compiler-Option-Lang)* dialects, variables declared inside compound block statements ([`For..Next`](For-Next), [`While..Wend`](While-Wend-or-While-End-While), [`Do..Loop`](Do-Loop), [`If..Then`](If-Then), [`Select..End Select`](procedures-Select-Case), [`With..End With`](With), [`Scope..End Scope`](Scope-End-Scope)) have local working scopes, and are visible only within these blocks. To access duplicated symbols defined as global outside these blocks, add one or preferably two dot(s) as prefix: `.SomeSymbol` or preferably `..SomeSymbol` (or only `..SomeSymbol` if inside a [With..End With](With) block).  
-  In the *[-lang fb](Compiler-Option-Lang)* dialect, `Option` statements (e.g. `Option Base`, [`Option Dynamic`](Option-Dynamic)), metacommands(e.g. [`$Static`](Static)) and `Def###` statements (e.g. `DefInt`) are not allowed.
+- In the *-lang qb* and *-lang fblite* dialects, variables have procedure scope if the variable is defined inside a procedure, and for the entire module if the variable is defined with `Dim Shared`.
+  In the *-lang qb* dialect, variables cannot be initialised. In the *-lang fblite* dialect, the variable is initialised with a default value at the start of the procedure/module, and assigned its initial value if/when the `Dim` statement is executed at runtime.  
+  In the *-lang fb* and *-lang deprecated* dialects, variables declared inside compound block statements ([`For..Next`](For-Next), [`While..Wend`](While-Wend-or-While-End-While), [`Do..Loop`](Do-Loop), [`If..Then`](If-Then), [`Select..End Select`](procedures-Select-Case), [`With..End With`](With), [`Scope..End Scope`](Scope-End-Scope)) have local working scopes, and are visible only within these blocks. To access duplicated symbols defined as global outside these blocks, add one or preferably two dot(s) as prefix: `.SomeSymbol` or preferably `..SomeSymbol` (or only `..SomeSymbol` if inside a [With..End With](With) block).  
+  In the *-lang fb* dialect, `Option` statements (e.g. `Option Base`, [`Option Dynamic`](Option-Dynamic)), metacommands(e.g. [`$Static`](Static)) and `Def###` statements (e.g. `DefInt`) are not allowed.
 
 ### Differences from QB
 

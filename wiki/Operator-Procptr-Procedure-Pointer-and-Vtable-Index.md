@@ -52,7 +52,7 @@ Returns the address of any procedure (first syntax), or the index in the vtable 
 
 ### Dialect Differences
 
-- Not available in the *[-lang qb](Compiler-Option-Lang)* dialect unless referenced with the alias `__Procptr` (but does not support qualifier `virtual`).
+- Not available in the *-lang qb* dialect unless referenced with the alias `__Procptr` (but does not support qualifier `virtual`).
 
 ### Differences from QB
 
