@@ -8,6 +8,10 @@
 ' to the control's width. Never a tab stop. A click is reported when a callback is set; without one
 ' the label takes no mouse input of its own.
 '
+' BORDER: off by default (width 0). tkLabel_SetBorderWidth draws a line inside the control's edge,
+' tkLabel_SetCornerRadius rounds it and the background with it, and tkLabel_SetPadding keeps the text
+' off it. The text, its wrapping and auto-size all work inside the border and the padding.
+'
 ' LINKS: any run of the text can be a link (tkLabel_AddLink names it by its words), drawn in the
 ' link colour (the theme's Accent) and underlined, with the hand cursor over it. A click on one goes
 ' to the link callback; unhandled, its URL opens in the browser (tkHost_OpenUrl: http, https and mailto). A label with links
@@ -40,6 +44,7 @@ public type TKLABEL_COLORS
     BackColor         as ulong
     LinkColor         as ulong      ' a link's words and underline (the theme's Accent)
     LinkColorHot      as ulong      ' ... under the mouse (AccentHot)
+    BorderColor       as ulong      ' the border, when its width is not 0 (the theme's Border)
 end type
 
 public type LBL_ClickCallbackSub as sub( byval hLabel as TK_WIDGET ptr, byval id as long )
@@ -82,6 +87,11 @@ public type TKLABEL_STATE
     nHotLink      as long = -1
     nPressedLink  as long = -1
     LinkClick     as LBL_LinkClickFunc
+    nBorderWidth  as int32          ' a pen width: never scaled; 0 = no border
+    nCornerRadius as int32          ' RADIUS, device pixels (the paint takes the diameter)
+    nPadding      as int32          ' device pixels between the border and the text, on every side
+    declare function Inset() as int32
+    declare sub TextRect( byref rc as TKRECT )
     declare function Font() as TTF_Font ptr
     declare function Layout( runs() as TKLABEL_RUN ) as long
     declare function LinkAt( byval x as long, byval y as long ) as long
@@ -103,18 +113,34 @@ function TKLABEL_STATE.Font() as TTF_Font ptr
     return 0
 end function
 
+' From the control's edge to the text: the border and the padding.
+function TKLABEL_STATE.Inset() as int32
+    return this.nBorderWidth + this.nPadding
+end function
+
+' Where the text goes, client coordinates. Empty (never inverted) when the inset leaves no room.
+sub TKLABEL_STATE.TextRect( byref rc as TKRECT )
+    dim as int32 d = this.Inset()
+    tkRect_Set( rc, d, d, this.hWin->cw - d, this.hWin->ch - d )
+    if rc.right < rc.left then rc.right = rc.left
+    if rc.bottom < rc.top then rc.bottom = rc.top
+end sub
+
 ' A wrapped label's ideal width is its current one: only the height depends on the text.
 sub TKLABEL_STATE.Ideal( byref nW as long, byref nH as long )
     dim as TTF_Font ptr f = this.Font()
     nW = 0 : nH = 0
     if f = 0 then exit sub
     if this.bWrap then
+        dim as TKRECT rc
+        this.TextRect( rc )
         nW = this.hWin->cw
-        nH = iif( len( this.text ) > 0, tkText_MeasureWrapped( f, this.text, nW ), TTF_GetFontHeight( f ) )
+        nH = iif( len( this.text ) > 0, tkText_MeasureWrapped( f, this.text, rc.right - rc.left ), TTF_GetFontHeight( f ) )
     else
-        nW = tkText_Width( f, this.text )
+        nW = tkText_Width( f, this.text ) + 2 * this.Inset()
         nH = TTF_GetFontHeight( f )
     end if
+    nH += 2 * this.Inset()
 end sub
 
 sub TKLABEL_STATE.Changed()
@@ -126,30 +152,32 @@ sub TKLABEL_STATE.Changed()
     tkWidget_Invalidate( this.hWin )
 end sub
 
-' A label with links: its lines (hard newlines; word wrap at the control's width when on), each cut
+' A label with links: its lines (hard newlines; word wrap at the text rectangle's width when on), each cut
 ' where a link starts or ends, placed by the alignments. runs() receives them; the count is returned.
 function TKLABEL_STATE.Layout( runs() as TKLABEL_RUN ) as long
     dim as TTF_Font ptr f = this.Font()
     if (f = 0) orelse (len( this.text ) = 0) then return 0
+    dim as TKRECT rcT
+    this.TextRect( rcT )
     dim as string u8 = this.text
     dim as long st(), en()
-    dim as long nLines = tkText_Wrap( f, u8, iif( this.bWrap, this.hWin->cw, &h3FFFFFFF ), st(), en() )
+    dim as long nLines = tkText_Wrap( f, u8, iif( this.bWrap, rcT.right - rcT.left, &h3FFFFFFF ), st(), en() )
     if nLines <= 0 then return 0
     dim as long skip = tkText_LineSkip( f ), fh = tkText_Height( f )
     dim as long blockH = (nLines - 1) * skip + fh
-    dim as long y = 0
+    dim as long y = rcT.top
     select case this.nVAlign
-    case LBL_VALIGN_CENTER : y = (this.hWin->ch - blockH) \ 2
-    case LBL_VALIGN_BOTTOM : y = this.hWin->ch - blockH
+    case LBL_VALIGN_CENTER : y = rcT.top + (rcT.bottom - rcT.top - blockH) \ 2
+    case LBL_VALIGN_BOTTOM : y = rcT.bottom - blockH
     end select
     dim as long n = 0
     redim runs( 0 to 7 )
     for i as long = 0 to nLines - 1
         dim as string ln = mid( u8, st(i) + 1, en(i) - st(i) )
-        dim as long lw = tkText_WidthU8( f, ln ), x0 = 0
+        dim as long lw = tkText_WidthU8( f, ln ), x0 = rcT.left
         select case this.nAlign
-        case LBL_ALIGN_CENTER : x0 = (this.hWin->cw - lw) \ 2
-        case LBL_ALIGN_RIGHT : x0 = this.hWin->cw - lw
+        case LBL_ALIGN_CENTER : x0 = rcT.left + (rcT.right - rcT.left - lw) \ 2
+        case LBL_ALIGN_RIGHT : x0 = rcT.right - lw
         end select
         dim as long a = st(i)
         while a < en(i)
@@ -193,6 +221,10 @@ private sub PaintLinked( byval p as TKLABEL_STATE ptr, byval b as TK_PAINT ptr, 
     dim as TKLABEL_RUN runs()
     dim as long n = p->Layout( runs() )
     if n = 0 then exit sub
+    dim as TKRECT rcT
+    p->TextRect( rcT )
+    ' no line leaves the text rectangle, the underlines included
+    b->PushClip( @rcT )
     dim as string u8 = p->text
     dim as boolean bEnabled = tkWidget_IsEnabled( p->hWin )
     ' the underline: just below the baseline, thicker for a large font
@@ -207,7 +239,7 @@ private sub PaintLinked( byval p as TKLABEL_STATE ptr, byval b as TK_PAINT ptr, 
         dim as string seg = mid( u8, runs(i).nStart + 1, runs(i).nEnd - runs(i).nStart )
         dim as ustring useg = seg
         dim as TKRECT rc
-        tkRect_Set( rc, runs(i).rc.left, runs(i).rc.top, p->hWin->cw, runs(i).rc.bottom )
+        tkRect_Set( rc, runs(i).rc.left, runs(i).rc.top, rcT.right, runs(i).rc.bottom )
         b->SetForeColor( clr )
         b->PaintText( useg, @rc, TK_DT_LEFT or TK_DT_TOP )
         if runs(i).nLink >= 0 then
@@ -217,6 +249,7 @@ private sub PaintLinked( byval p as TKLABEL_STATE ptr, byval b as TK_PAINT ptr, 
             b->PaintRect( @rU )
         end if
     next
+    b->PopClip()
 end sub
 
 private sub tkLabel_OnPaint( byval p as TKLABEL_STATE ptr, byval b as TK_PAINT ptr )
@@ -224,8 +257,14 @@ private sub tkLabel_OnPaint( byval p as TKLABEL_STATE ptr, byval b as TK_PAINT p
     tkRect_Set( rc, 0, 0, p->hWin->cw, p->hWin->ch )
     if p->bTransparent = false then
         b->SetBackColor( p->colors.BackColor )
-        b->PaintRect( @rc )
+        b->PaintRoundRect( @rc, 2 * p->nCornerRadius )
     end if
+    if p->nBorderWidth > 0 then
+        ' the outline alone, so that a transparent label stays transparent inside it
+        b->SetPenColor( p->colors.BorderColor )
+        b->PaintRoundOutline( @rc, 2 * p->nCornerRadius, p->nBorderWidth )
+    end if
+    p->TextRect( rc )
     dim as TTF_Font ptr f = p->Font()
     if (f = 0) orelse (len( p->text ) = 0) then exit sub
     b->SetFont( f )
@@ -256,6 +295,13 @@ private function tkLabel_Proc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr )
         tkLabel_OnPaint( p, m->pPaint )
         return true
     case TKM_SIZE
+        tkWidget_Invalidate( w )
+        return true
+    case TKM_SCALECHANGED
+        if (m->fOld > 0) andalso (m->fNew > 0) then
+            p->nCornerRadius = cint( p->nCornerRadius * m->fNew / m->fOld )
+            p->nPadding = cint( p->nPadding * m->fNew / m->fOld )
+        end if
         tkWidget_Invalidate( w )
         return true
     case TKM_THEMECHANGED
@@ -473,6 +519,59 @@ public sub tkLabel_SetTransparent( byval h as TK_WIDGET ptr, byval bTransparent 
     tkWidget_Invalidate( h )
 end sub
 
+public function tkLabel_GetBorderWidth( byval h as TK_WIDGET ptr ) as int32
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    return iif( p <> 0, p->nBorderWidth, 0 )
+end function
+
+' Raw pixels, never scaled; 0 (the default) = no border.
+public sub tkLabel_SetBorderWidth( byval h as TK_WIDGET ptr, byval nWidth as int32 )
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    if p = 0 then exit sub
+    p->nBorderWidth = iif( nWidth < 0, 0, nWidth )
+    p->Changed()
+end sub
+
+public function tkLabel_GetCornerRadius( byval h as TK_WIDGET ptr ) as int32
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    return iif( p <> 0, p->nCornerRadius, 0 )
+end function
+
+' A RADIUS in device pixels, for the border and the background; 0 (the default) = square.
+public sub tkLabel_SetCornerRadius( byval h as TK_WIDGET ptr, byval nRadius as int32 )
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    if p = 0 then exit sub
+    p->nCornerRadius = iif( nRadius < 0, 0, nRadius )
+    tkWidget_Invalidate( h )
+end sub
+
+public function tkLabel_GetPadding( byval h as TK_WIDGET ptr ) as int32
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    return iif( p <> 0, p->nPadding, 0 )
+end function
+
+' Device pixels between the border (or, without one, the control's edge) and the text; default 0.
+public sub tkLabel_SetPadding( byval h as TK_WIDGET ptr, byval nPadding as int32 )
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    if p = 0 then exit sub
+    p->nPadding = iif( nPadding < 0, 0, nPadding )
+    p->Changed()
+end sub
+
+public function tkLabel_GetBorderColor( byval h as TK_WIDGET ptr ) as ulong
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    return iif( p <> 0, p->colors.BorderColor, 0ul )
+end function
+
+' The colour alone: the border shows once its width is not 0. Pinned until tkLabel_UnpinColors.
+public sub tkLabel_SetBorderColor( byval h as TK_WIDGET ptr, byval clr as ulong )
+    dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
+    if p = 0 then exit sub
+    p->colors.BorderColor = clr
+    p->bColorsPinned = true
+    tkWidget_Invalidate( h )
+end sub
+
 public sub tkLabel_SetClickCallback( byval h as TK_WIDGET ptr, byval usersub as LBL_ClickCallbackSub )
     dim as TKLABEL_STATE ptr p = GetLabelPointer( h )
     if p then p->ClickCallback = usersub
@@ -485,6 +584,7 @@ public function tkLabel_ThemeColors( byref t as TKTHEME_COLORS ) as TKLABEL_COLO
     c.BackColor = t.Window
     c.LinkColor = t.Accent
     c.LinkColorHot = t.AccentHot
+    c.BorderColor = t.Border
     return c
 end function
 

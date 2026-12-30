@@ -8,6 +8,8 @@ Shows a line or block of text that the user can't edit.
 
 The label is transparent by default, so it shows whatever is behind it. `tkLabel_SetBackColor` gives it a background of its own. With auto size on, the control resizes to its text whenever the text, font or wrapping changes.
 
+A label can have a **border**: a width, a colour, rounded corners, and a padding that keeps the text off the line. It has none until `tkLabel_SetBorderWidth` gives it one.
+
 A click is reported only when a click callback is set. Without one the label takes no mouse input of its own. The callback runs on the mouse release, and only if the cursor is still inside the label.
 
 Any run of the text can be a **link**: a few words inside an ordinary sentence, drawn in the link colour and underlined, with the hand cursor over them. A click on a link goes to the link callback; if no callback handles it, the link's URL opens in the browser when it starts with `http:`, `https:` or `mailto:`. Any other is the callback's to open.
@@ -51,6 +53,21 @@ tkLabel_SetAutoSize( title, true )
 tkLabel_SetText( title, "Settings" )     ' the control is now as wide as the text
 ```
 
+## Borders
+
+```freebasic
+dim as TK_WIDGET ptr msg = tkLabel_Create( tkHost_Root( host ), 2004 )
+tkWidget_SetPos( msg, tkHost_Scale( host, 20 ), tkHost_Scale( host, 130 ), _
+                 tkHost_Scale( host, 300 ), tkHost_Scale( host, 40 ) )
+tkLabel_SetText( msg, "The file was saved." )
+tkLabel_SetBorderWidth( msg, 1 )
+tkLabel_SetBorderColor( msg, &hFF2E7D32 )
+tkLabel_SetCornerRadius( msg, tkHost_Scale( host, 6 ) )
+tkLabel_SetPadding( msg, tkHost_Scale( host, 8 ) )
+```
+
+The border is drawn inside the control's edge. A corner radius rounds the background too, so it also works on a label with a background and no border.
+
 ## Links
 
 `tkLabel_AddLink` names a link by its words: the first run of the label's text that reads them, and is not a link already, becomes one. The rest of the text stays plain.
@@ -72,13 +89,15 @@ tkLabel_AddLink( about, "show the version", "" )    ' no URL: only the callback 
 tkLabel_SetLinkClickCallback( about, @Label_Link )
 ```
 
-`examples/tkControls/tkLabel/demo.tiko` has this label on its last row.
+`examples/tkControls/tkLabel/demo.tiko` has this label on its Links row.
 
 ## Typed wrapper
 
 The module also provides `Label`, a typed value for designed forms (see [tkForms](tkForms) and the [Form Designer](Form-Designer)). `Label.Handle` is the `TK_WIDGET ptr` and reaches the whole API above. It has `Create( hParent, id )`, `SetFocus( )`, and these properties, each read and write:
 
-`Enabled`, `Visible`, `Tag`, `TooltipText`, `Text`, `Align`, `VAlign`, `WordWrap`, `Ellipsis`, `AutoSize`, `TextColor`, `BackColor`, `Transparent`, `Font`.
+`Enabled`, `Visible`, `Tag`, `TooltipText`, `Text`, `Align`, `VAlign`, `WordWrap`, `Ellipsis`, `AutoSize`, `TextColor`, `BackColor`, `Transparent`, `Font`, `Links`, `LinkColor`, `LinkColorHot`, `BorderWidth`, `BorderColor`, `CornerRadius`, `Padding`.
+
+`CornerRadius` and `Padding` are in design units here, scaled for you; the procedures take device pixels. `BorderWidth` is never scaled.
 
 ```freebasic
 dim as Label lbl
@@ -91,6 +110,9 @@ lbl.Align = LBL_ALIGN_RIGHT
 
 - `tkLabel_SetAlign` and `tkLabel_SetVAlign` ignore a value outside the enums.
 - `tkLabel_GetIdealSize` measures the text with the label's font. For a wrapped label the ideal width is the current width, and only the height comes from the text.
+- The text is aligned, wrapped and cut inside the border and the padding, and `tkLabel_GetIdealSize` and auto size count both.
+- `tkLabel_SetBorderWidth` is in pixels and not scaled. `tkLabel_SetCornerRadius` (a radius, not a diameter) and `tkLabel_SetPadding` are in device pixels: pass them through `tkHost_Scale`. A value below 0 is 0.
+- `tkLabel_SetBorderColor` sets the colour alone; the border shows once it has a width. The default is the theme's `Border`. It pins the colours like the other colour setters.
 - `tkLabel_SetTextColor` and `tkLabel_SetBackColor` pin the colours: they then survive a theme change until `tkLabel_UnpinColors`. `tkLabel_SetBackColor` also turns the background on.
 - `tkLabel_SetFont` borrows the font: it must outlive the label. Pass 0 to return to the surface's default font.
 - A disabled label draws its text in `TextColorDisabled`, links included, and its links take no clicks.
@@ -131,6 +153,7 @@ type TKLABEL_COLORS
     BackColor         as ulong
     LinkColor         as ulong
     LinkColorHot      as ulong
+    BorderColor       as ulong
 end type
 
 type TKLABEL_STATE   ' per-instance state; reach it through the procedures
@@ -181,6 +204,14 @@ function tkLabel_GetBackColor( byval h as TK_WIDGET ptr ) as ulong
 sub tkLabel_SetBackColor( byval h as TK_WIDGET ptr, byval clr as ulong )
 function tkLabel_GetTransparent( byval h as TK_WIDGET ptr ) as boolean
 sub tkLabel_SetTransparent( byval h as TK_WIDGET ptr, byval bTransparent as boolean )
+function tkLabel_GetBorderWidth( byval h as TK_WIDGET ptr ) as int32
+sub tkLabel_SetBorderWidth( byval h as TK_WIDGET ptr, byval nWidth as int32 )
+function tkLabel_GetCornerRadius( byval h as TK_WIDGET ptr ) as int32
+sub tkLabel_SetCornerRadius( byval h as TK_WIDGET ptr, byval nRadius as int32 )
+function tkLabel_GetPadding( byval h as TK_WIDGET ptr ) as int32
+sub tkLabel_SetPadding( byval h as TK_WIDGET ptr, byval nPadding as int32 )
+function tkLabel_GetBorderColor( byval h as TK_WIDGET ptr ) as ulong
+sub tkLabel_SetBorderColor( byval h as TK_WIDGET ptr, byval clr as ulong )
 sub tkLabel_SetClickCallback( byval h as TK_WIDGET ptr, byval usersub as LBL_ClickCallbackSub )
 function tkLabel_ThemeColors( byref t as TKTHEME_COLORS ) as TKLABEL_COLORS
 sub tkLabel_ApplyTheme( byval h as TK_WIDGET ptr, byref t as TKTHEME_COLORS )

@@ -42,6 +42,14 @@ public type Label
     declare property LinkColor( byval v as uint32 )
     declare property LinkColorHot( ) as uint32
     declare property LinkColorHot( byval v as uint32 )
+    declare property BorderWidth( ) as int32
+    declare property BorderWidth( byval v as int32 )
+    declare property BorderColor( ) as uint32
+    declare property BorderColor( byval v as uint32 )
+    declare property CornerRadius( ) as int32
+    declare property CornerRadius( byval v as int32 )
+    declare property Padding( ) as int32
+    declare property Padding( byval v as int32 )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
     declare property Tag( ) as ustring
@@ -174,6 +182,38 @@ end property
 
 property Label.LinkColorHot( byval v as uint32 )
     tkLabel_SetLinkColorHot( Handle, v )
+end property
+
+property Label.BorderWidth( ) as int32
+    return tkLabel_GetBorderWidth( Handle )
+end property
+
+property Label.BorderWidth( byval v as int32 )
+    tkLabel_SetBorderWidth( Handle, v )
+end property
+
+property Label.BorderColor( ) as uint32
+    return tkLabel_GetBorderColor( Handle )
+end property
+
+property Label.BorderColor( byval v as uint32 )
+    tkLabel_SetBorderColor( Handle, v )
+end property
+
+property Label.CornerRadius( ) as int32
+    return tkWidget_ToDesign( Handle, tkLabel_GetCornerRadius( Handle ) )
+end property
+
+property Label.CornerRadius( byval v as int32 )
+    tkLabel_SetCornerRadius( Handle, tkWidget_ToPixels( Handle, v ) )
+end property
+
+property Label.Padding( ) as int32
+    return tkWidget_ToDesign( Handle, tkLabel_GetPadding( Handle ) )
+end property
+
+property Label.Padding( byval v as int32 )
+    tkLabel_SetPadding( Handle, tkWidget_ToPixels( Handle, v ) )
 end property
 
 property Label.TooltipText( ) as ustring
