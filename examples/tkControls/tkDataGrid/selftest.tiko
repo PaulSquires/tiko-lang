@@ -958,8 +958,10 @@ sub RunG2( byval fScale as single )
         tkHost_RenderTo( h, false )
         dim as TKRECT rs
         tkWidget_AbsRect( ed, rs )
-        dim as ulong pxC = tkTest_PixelAt( h, rs.left, rs.top )
-        tkTest_Check( "the combo editor covers its cell to the corner", (pxC = cbc.BackColor) orelse (pxC = cbc.BackColorHot), hex( pxC ) )
+        ' it has the focus: its square ring is the corner pixel, and its background is inside that
+        dim as ulong pxC = tkTest_PixelAt( h, rs.left, rs.top ), pxI = tkTest_PixelAt( h, rs.left + 1, rs.top + 1 )
+        tkTest_Check( "the combo editor covers its cell to the corner", (pxC = cbc.FocusRingColor) _
+                      andalso ((pxI = cbc.BackColor) orelse (pxI = cbc.BackColorHot)), hex( pxC ) & " " & hex( pxI ) )
     end if
     tkTest_PushKey( h, SDLK_DOWN )
     tkTest_PushKey( h, SDLK_RETURN )
