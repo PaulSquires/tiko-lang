@@ -20,6 +20,39 @@
 
 namespace Tko.Check
 
+'' THE OVERLOAD A 'for each' CALLS. GetIterator, IsValid, Value and MoveNext are called with no arguments,
+'' and a name's lookup answers the first overload declared: 'MoveNext( byval steps as long )' written
+'' above 'MoveNext( )' was called with nothing, and the build stopped on TKO0993. One pick for Resolve,
+'' Check and lowering.
+function NoParamOverload _
+    ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byval head as Tko.SymbolId ) as Tko.SymbolId
+
+    dim as Tko.SymbolId cur = head
+    for guard as int32 = 0 to 4095
+        dim as Tko.Symbol ptr s = syms.SymbolAt( cur )
+        if s = nullptr then exit for
+        dim as Tko.NodeId pn = cast( Tko.NodeId, s->payload )
+        if (s->kind = cast( uint8, Tko.SYM_PROC )) andalso (pn <> Tko.NODE_NONE) then
+            if ast.Kind( pn ) = Tko.N_PROC then
+                dim as Tko.StmtPayload ptr pp = ast.StmtOf( pn )
+                dim as boolean takes = false
+                for i as int32 = 0 to pp->count - 1
+                    if ast.Kind( ast.ChildAt( pp->first, i ) ) = Tko.N_PARAM then takes = true
+                next
+                if takes = false then return cur
+            end if
+        end if
+        cur = s->nextOverload
+    next
+    return head
+end function
+
+'' A member of the protocol in the type's OWN scope. A base's is not looked for: a collection whose
+'' GetIterator( ) is inherited is refused (TKO0606), as fbc-modern refuses it.
+private function IterMemberSym_( byref c as Ctx, byval t as Tko.TypeId, byref nm as string ) as Tko.SymbolId
+    return NoParamOverload( *c.ast, *c.syms, UdtMemberSym_( c, t, nm ) )
+end function
+
 '' THE 'for each' LOOP VARIABLE, where Resolve could not work it out.
 ''
 '' Resolve types it from the sequence's SYMBOL, which is all it can do -- an
@@ -113,10 +146,10 @@ function InferForEachVarTypes_( byref c as Ctx ) as int32
         elseif c.types->Kind( seqT ) = Tko.TK_UDT then
             '' The RFC-0002 protocol: GetIterator gives the iterator's type and its
             '' Value( ) gives the element's.
-            dim as Tko.SymbolId gi = UdtMemberSym_( c, seqT, "getiterator" )
+            dim as Tko.SymbolId gi = IterMemberSym_( c, seqT, "getiterator" )
             dim as Tko.Symbol ptr gs = c.syms->SymbolAt( gi )
             if gs <> nullptr then
-                dim as Tko.SymbolId vo = UdtMemberSym_( c, gs->type_, "value" )
+                dim as Tko.SymbolId vo = IterMemberSym_( c, gs->type_, "value" )
                 dim as Tko.Symbol ptr vs2 = c.syms->SymbolAt( vo )
                 if vs2 <> nullptr then
                     dim as Tko.TypeId et = vs2->type_
@@ -204,9 +237,9 @@ end function
 private function MissingIterMember_ _
     ( byref c as Ctx, byval itT as Tko.TypeId ) as string
 
-    if UdtMemberSym_( c, itT, "isvalid" ) = Tko.SYMBOL_NONE then return "IsValid( )"
-    if UdtMemberSym_( c, itT, "value" ) = Tko.SYMBOL_NONE then return "Value( )"
-    if UdtMemberSym_( c, itT, "movenext" ) = Tko.SYMBOL_NONE then return "MoveNext( )"
+    if IterMemberSym_( c, itT, "isvalid" ) = Tko.SYMBOL_NONE then return "IsValid( )"
+    if IterMemberSym_( c, itT, "value" ) = Tko.SYMBOL_NONE then return "Value( )"
+    if IterMemberSym_( c, itT, "movenext" ) = Tko.SYMBOL_NONE then return "MoveNext( )"
     return ""
 end function
 
@@ -380,7 +413,7 @@ sub CheckForEach_( byref c as Ctx )
                 ok = false
             end if
         elseif c.types->Kind( seqT ) = Tko.TK_UDT then
-            dim as Tko.SymbolId gi = UdtMemberSym_( c, seqT, "getiterator" )
+            dim as Tko.SymbolId gi = IterMemberSym_( c, seqT, "getiterator" )
             dim as Tko.Symbol ptr gs = c.syms->SymbolAt( gi )
             dim as Tko.TypeId itT = Tko.TYPE_NONE
             if gs <> nullptr then itT = gs->type_
@@ -394,7 +427,7 @@ sub CheckForEach_( byref c as Ctx )
                     ok = false
                 else
                     dim as Tko.Symbol ptr vo = _
-                        c.syms->SymbolAt( UdtMemberSym_( c, itT, "value" ) )
+                        c.syms->SymbolAt( IterMemberSym_( c, itT, "value" ) )
                     '' 'for each BYREF' BINDS THE ELEMENT, so Value( ) has to hand one back --
                     '' fbc's error 345 otherwise, "Cannot bind BYREF in FOR EACH, the
                     '' iterator's Value( ) returns by value" (fbc-modern 1.20, 2026-09-25;

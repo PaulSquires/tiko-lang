@@ -1,0 +1,39 @@
+'' GetIterator( ) is the base's: refused. See the .test.
+type Iter
+    as long i, n
+    declare function IsValid( ) as boolean
+    declare function Value( ) as long
+    declare sub MoveNext( )
+end type
+function Iter.IsValid( ) as boolean
+    return i < n
+end function
+function Iter.Value( ) as long
+    return i
+end function
+sub Iter.MoveNext( )
+    i += 1
+end sub
+
+type Bag
+    as long n = 3
+    declare function GetIterator( byval count as long ) as Iter
+    declare function GetIterator( ) as Iter
+end type
+function Bag.GetIterator( byval count as long ) as Iter
+    dim as Iter it
+    it.n = count
+    return it
+end function
+function Bag.GetIterator( ) as Iter
+    return GetIterator( n )
+end function
+
+type NamedBag extends Bag
+    as long extra
+end type
+
+dim as NamedBag b
+for each v in b
+    print v
+next

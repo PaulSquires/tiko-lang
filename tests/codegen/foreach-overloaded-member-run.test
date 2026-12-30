@@ -1,0 +1,14 @@
+'' RUN: 'for each' calls GetIterator, IsValid, Value and MoveNext with no arguments, so of a name's overloads it takes
+'' the one with no parameters. It took the first declared: 'MoveNext( byval steps as long )' above 'MoveNext( )' stopped
+'' the build on TKO0993, and an overloaded Value( ) gave the loop variable the wrong type.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/foreach-overloaded-member.tiko -o tests/codegen/foreachovermember.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/foreachovermember.exe
+'' RUN: tests/codegen/foreachovermember.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: plain: 0
+'' EXPECT-RUN-OUT: plain: 10
+'' EXPECT-RUN-OUT: plain: 20
+'' EXPECT-RUN-OUT: generic: 30
