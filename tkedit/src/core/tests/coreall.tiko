@@ -54,6 +54,32 @@ end function
 sub PlatformSuite( byref c as tally.Checker )
     c.Begin( "platform" )
     dim as platform.Os os_ = platform.CurrentOs( )
+    ' IsProgram goes by the file's first bytes: a source file with every permission is not one
+    dim as fs.FsResultUStr tmp = fs.CreateTempDir( "programs" )
+    c.Check( tmp.IsOk( ), "IsProgram: a temp folder" )
+    if tmp.IsOk( ) then
+        dim as ustring f = fs.PathJoin( tmp.Value( ), "f.bi" )
+        dim as string heads( 0 to 5 ) = { "'' llvm", "MZ" & chr( 144, 0 ), chr( 127 ) & "ELF", chr( &hCF, &hFA, &hED, &hFE ), chr( &hCA, &hFE, &hBA, &hBE ), "#!/bin/sh" }
+        dim as string want( 0 to 5 ) = { "", "w", "l", "m", "m", "lm" }
+        for i as long = 0 to 5
+            dim as fs.File o
+            c.Check( o.Create( f ).IsOk( ), "IsProgram: a file" )
+            discard o.WriteAll( cast( const ubyte ptr, strptr( heads( i ) ) ), len( heads( i ) ) )
+            discard o.Close( )
+            if os_ <> platform.Os.Windows then discard fs.SetPosixMode( f, &o755 )
+            dim as string got = ""
+            if platform.IsProgram( f, platform.Os.Windows ) then got &= "w"
+            if platform.IsProgram( f, platform.Os.Linux ) then got &= "l"
+            if platform.IsProgram( f, platform.Os.MacOS ) then got &= "m"
+            c.Same( got, want( i ), "IsProgram: header " & i )
+        next
+        if os_ <> platform.Os.Windows then
+            discard fs.SetPosixMode( f, &o644 )
+            c.Check( platform.IsProgram( f, os_ ) = false, "IsProgram: no execute permission" )
+        end if
+        c.Check( platform.IsProgram( tmp.Value( ), os_ ) = false, "IsProgram: a folder" )
+        discard fs.RemoveDirAll( tmp.Value( ) )
+    end if
 #if defined( TIKO_OS_WINDOWS )
     c.Check( os_ = platform.Os.Windows, "CurrentOs is Windows" )
     c.Check( platform.SharedLibraryFile( "parser" ) = "parser.dll", "SharedLibraryFile .dll" )

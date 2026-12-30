@@ -819,6 +819,26 @@ private function ScriptedPick( byval f as TK_FORM ptr, byval kind as long, byref
     return got
 end function
 
+' The first pick is gPickPath, the next gPickNext: a chooser that asks again.
+dim shared as ustring gPickNext
+
+private function ScriptedPickTwice( byval f as TK_FORM ptr, byval kind as long, byref suggest as const ustring ) as ustring
+    dim as ustring got = gPickPath
+    gPickPath = gPickNext
+    gPickNext = ""
+    return got
+end function
+
+' A file IsProgram takes for a program on every OS it runs on (never started).
+private sub WriteProgram( byref path_ as const ustring )
+    if platform.CurrentOs( ) = platform.Os.Windows then
+        discard fs.WriteAllText( path_, "MZ stub" )
+    else
+        discard fs.WriteAllText( path_, "#!/bin/sh" & chr( 10 ) )
+        discard fs.SetPosixMode( path_, &o755 )
+    end if
+end sub
+
 private function Files( ) as ustring
     dim as ustring res = platform.ResourceDir( ).ValueOr( platform.InstallDir( ) )
     dim as ustring d = fs.PathJoin( res, "out", "selftest", "files" )
@@ -2585,9 +2605,23 @@ public sub BuildPass( byref t as Tally, byval sc as single )
         t.Check( (instr( mainwin.NoCompilerText( platform.Os.MacOS ), "xattr -dr com.apple.quarantine tiko-lang" ) > 0) _
                  andalso (instr( mainwin.NoCompilerText( platform.Os.Windows ), "xattr" ) = 0) andalso (instr( mainwin.NoCompilerText( platform.Os.Linux ), "xattr" ) = 0), _
                  P( sc, "the quarantine command is told on macOS alone" ) )
-        dim as ustring chosen = fs.PathJoin( Files( ), "chosen-" & exe )
-        discard fs.WriteAllText( chosen, "" )
-        gPickPath = chosen
+        dim as ustring pickDir = Files( )
+        dim as ustring chosen = fs.PathJoin( pickDir, "chosen-" & exe )
+        WriteProgram( chosen )
+        ' a source file, executable as iCloud leaves it: refused, and the chooser opens again
+        dim as ustring source_ = fs.PathJoin( pickDir, "llvm-c.bi" )
+        discard fs.WriteAllText( source_, "'' llvm" & chr( 10 ) )
+        if platform.CurrentOs( ) <> platform.Os.Windows then discard fs.SetPosixMode( source_, &o755 )
+        mw4.Prefs.Tiko = source_
+        t.Check( mw4.CompilerPath( ) = "", P( sc, "a source file set as the compiler is not used: " & mw4.CompilerPath( ) ) )
+        mw4.Prefs.Tiko = ""
+        mw4.Pick = @ScriptedPickTwice
+        gPickPath = source_
+        gPickNext = ""
+        asked0 = gAsked
+        t.Check( (mw4.EnsureCompiler( ) = false) andalso (gAsked = asked0 + 2) andalso (mw4.Prefs.Tiko = ""), P( sc, "a source file chosen is refused; then cancelled" ) )
+        gPickPath = source_
+        gPickNext = chosen
         t.Check( mw4.EnsureCompiler( ) andalso (mw4.Prefs.Tiko = chosen) andalso (mw4.CompilerPath( ) = chosen), _
                  P( sc, "the file chosen is the compiler: " & mw4.CompilerPath( ) ) )
         t.Check( settings.LoadSettings( mw4.SettingsFile( ) ).Value( ).Tiko = chosen, P( sc, "and settings.toml keeps it as [compiler] tiko" ) )

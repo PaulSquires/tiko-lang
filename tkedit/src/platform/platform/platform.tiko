@@ -193,6 +193,33 @@ public function FindOnPath( byref name_ as const ustring ) as ustring
     return ""
 end function
 
+' Can os_ start this file as a program? Its first bytes say so -- Windows: MZ, or a .cmd / .bat;
+' Linux: ELF; macOS: Mach-O, thin or universal; both: a #! script -- and off Windows it must have an
+' execute permission. The permission alone is not enough: files copied from Windows or iCloud often
+' have it on everything, and starting a source file then fails with "os error 8" (ENOEXEC). A file
+' that cannot be read is let through: starting it gives the reason.
+public function IsProgram( byref path_ as const ustring, byval os_ as Os ) as boolean
+    if fs.IsFile( path_ ) = false then return false
+    if os_ = Os.Windows then
+        dim as ustring ext = lcase( right( path_, 4 ) )
+        if (ext = ".cmd") orelse (ext = ".bat") then return true
+    elseif CurrentOs( ) <> Os.Windows then
+        dim as fs.FsResultULong mode_ = fs.GetPosixMode( path_ )
+        if mode_.IsOk( ) andalso ((mode_.Value( ) and &o111) = 0) then return false
+    end if
+    dim as fs.File f
+    if f.OpenRead( path_ ).IsOk( ) = false then return true
+    dim as ubyte b( 0 to 3 )
+    dim as boolean whole = f.ReadExact( @b( 0 ), 4 ).IsOk( )
+    discard f.Close( )
+    if whole = false then return false
+    if os_ = Os.Windows then return (b( 0 ) = asc( "M" )) andalso (b( 1 ) = asc( "Z" ))
+    if (b( 0 ) = asc( "#" )) andalso (b( 1 ) = asc( "!" )) then return true
+    dim as ulong magic = (culng( b( 0 ) ) shl 24) or (culng( b( 1 ) ) shl 16) or (culng( b( 2 ) ) shl 8) or b( 3 )
+    if os_ = Os.MacOS then return (magic = &hCFFAEDFEul) orelse (magic = &hCAFEBABEul)
+    return magic = &h7F454C46ul
+end function
+
 ' The terminal Run opens on Linux: $TERMINAL, then the usual ones. "" = none found.
 public function LinuxTerminal( ) as ustring
     dim as ustring t = environ( "TERMINAL" )

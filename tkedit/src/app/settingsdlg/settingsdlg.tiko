@@ -26,7 +26,9 @@
 #module "settingsdlg"
 
 #import "std/containers"
+#import "std/fs"
 #import "std/strings"
+#import "tkp/platform"
 #import "tkc/i18n"
 #import "tkc/settings"
 #import "tkc/tomlget"
@@ -175,7 +177,7 @@ public type SettingsDialog
     declare sub Finish( byval how as Outcome )
     declare sub Layout( )
     declare sub ShowPage( byval p as long )
-    declare function Collect( byref why as ustring ) as boolean
+    declare function Collect( byref why as ustring, byref where as long ) as boolean
     declare sub LoadViews( )
     declare sub FillDefaultBuilds( )
     declare sub EditBuild( byval index as long )
@@ -485,10 +487,12 @@ sub SettingsDialog.FillDefaultBuilds( )
     if k >= 0 then tkComboBox_SetCurSel( BuDefault, k )
 end sub
 
-' The controls into Work. FALSE, with why, when a value cannot be kept: a build without a name,
-' two with one name, none at all.
-function SettingsDialog.Collect( byref why as ustring ) as boolean
+' The controls into Work. FALSE, with why and the page it is on, when a value cannot be kept: a build
+' without a name, two with one name, none at all; a compiler that is not a program. A compiler that is
+' not there is kept: tkEdit then looks elsewhere (Window.CompilerPath).
+function SettingsDialog.Collect( byref why as ustring, byref where as long ) as boolean
     why = ""
+    where = Page.Builds
     ' the builds first: the rest is not read while they are wrong
     dim as Array( of settings.BuildConfig ) bs
     for i as long = 0 to Pages.Lists( BsBuilds ).Items.Count( ) - 1
@@ -510,6 +514,12 @@ function SettingsDialog.Collect( byref why as ustring ) as boolean
     next
     if bs.Count( ) = 0 then
         why = i18n.Tr( "prefs.build_none", "there must be one build at least" )
+        return false
+    end if
+    dim as ustring tiko = trim( Pages.Paths( CoTiko ).Path( ) )
+    if fs.IsFile( tiko ) andalso (platform.IsProgram( tiko, platform.CurrentOs( ) ) = false) then
+        why = strings.Format( i18n.Tr( "build.not_run", "could not start {}" ), tiko )
+        where = Page.Compiler
         return false
     end if
     this.FillDefaultBuilds( )
@@ -583,7 +593,7 @@ function SettingsDialog.Collect( byref why as ustring ) as boolean
     s->WorkingDir = trim( Pages.Paths( RuWorkingDir ).Path( ) )
     s->Env = Pages.Lists( RuEnv ).Pairs( )
 
-    s->Tiko = trim( Pages.Paths( CoTiko ).Path( ) )
+    s->Tiko = tiko
     s->RunInTerminal = tkCheckBox_GetChecked( CoTerminal )
     s->DebugAdapter = trim( Pages.Paths( DbAdapter ).Path( ) )
     return true
@@ -632,8 +642,9 @@ end function
 sub SettingsDialog.Finish( byval how as Outcome )
     if how <> Outcome.Cancelled then
         dim as ustring why
-        if this.Collect( why ) = false then
-            this.ShowPage( Page.Builds )
+        dim as long where
+        if this.Collect( why, where ) = false then
+            this.ShowPage( where )
             tkLabel_SetText( Hint, why )
             exit sub
         end if
