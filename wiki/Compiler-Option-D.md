@@ -20,7 +20,7 @@ Name of the preprocessor macro to define. No parameters are allowed.
 
 `value`
 
-Value to give to the macro. If omitted, the macro is defined as `-1` (FreeBASIC defines it as `1`): write `-d name=1` where the value matters.
+Value to give to the macro. If omitted, the macro is defined as `1`.
 
 Description
 
