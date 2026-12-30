@@ -1,0 +1,11 @@
+'' 'for each' passes no arguments, so a GetIterator, IsValid, Value or MoveNext whose every overload takes a parameter is
+'' not the protocol's member: TKO0606 or TKO0607, where the build stopped on TKO0993. A default value does not make one:
+'' fbc-modern 1.20 leaves the argument out too, and its C compiler refuses the call. A field of the name is not one either.
+'' TEST: cli
+'' ARGS: --dump-ir tests/diagnostics/src/foreach-member-needs-args.tiko
+'' EXPECT-EXIT: 1
+'' EXPECT-OUT: 'needsstep' is not an iterator: it has no 'MoveNext( )'
+'' EXPECT-OUT: 'defaultscale' is not an iterator: it has no 'Value( )'
+'' EXPECT-OUT: 'countbag' cannot be walked by 'for each': it has no GetIterator( )
+'' EXPECT-OUT: 'valuefield' is not an iterator: it has no 'Value( )'
+'' EXPECT-NOT: TKO0993
