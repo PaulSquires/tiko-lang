@@ -40,7 +40,7 @@ tkWidget_Enable( ticker, true )              ' and going again
 
 The module also provides `Timer`, a typed value for designed forms (see [tkForms](tkForms) and the [Form Designer](Form-Designer)). `Timer.Handle` is the `TK_WIDGET ptr`. It has `Create( hParent, id )` and these properties, each read and write:
 
-`Enabled`, `Interval`.
+`Enabled`, `Interval`, `Tag`.
 
 A component has no `Visible` and no `SetFocus`.
 

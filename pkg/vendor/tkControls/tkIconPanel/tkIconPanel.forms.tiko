@@ -34,6 +34,8 @@ public type IconPanel
     declare sub Marker( byval a0 as int32, byval a1 as boolean )
     declare sub IconSize( byval a0 as int32, byval a1 as int32 )
     declare sub Padding( byval a0 as int32, byval a1 as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub IconPanel.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -131,3 +133,11 @@ end sub
 sub IconPanel.Padding( byval a0 as int32, byval a1 as int32 )
     tkIconPanel_SetPadding( Handle, tkWidget_ToPixels( Handle, a0 ), tkWidget_ToPixels( Handle, a1 ) )
 end sub
+
+property IconPanel.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property IconPanel.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
+end property

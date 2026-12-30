@@ -1396,6 +1396,13 @@ sub WindowSuite( )
     Check( ReadForm( srcL, dL ), "tooltip: a label's parses" )
     Accepted( srcL, "tooltip: a label's TooltipText" )
     HasLine( codegen.Generate( dL, "frmL", "frmL.tkform", srcL ), "lbl.TooltipText = ""Why""", "tooltip: a label's set" )
+    ' Tag: a component has it too, and a translated form leaves it alone
+    dim as ustring srcG = Header( ) & Ctl( "tmr", "Timer" ) & "[control.props]" & LF & "Tag = ""copy a""" & LF
+    dim as FormDoc dG
+    Check( ReadForm( srcG, dG ), "tag: a timer's parses" )
+    Accepted( srcG, "tag: a timer's Tag" )
+    dG.Translate = true
+    HasLine( codegen.Generate( dG, "frmG", "frmG.tkform", srcG ), "tmr.Tag = ""copy a""", "tag: set, and never translated" )
     Check( catalog.Find( "Timer" ) <> 0 andalso (tkMeta_FindEvent( catalog.Find( "Timer" ), "MouseMove" ) = 0), "mousemove: not a Timer's" )
     dim as ustring g0 = codegen.Generate( plain, "frmW", "frmW.tkform", head )
     Check( (instr( g0, "tkForm_Set" ) = 0) andalso (instr( g0, "Hook" ) = 0) andalso (instr( g0, "Thunk_Form" ) = 0), "window: nothing unless asked" )

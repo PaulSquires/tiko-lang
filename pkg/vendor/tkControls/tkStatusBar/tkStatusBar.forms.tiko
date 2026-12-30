@@ -31,6 +31,8 @@ public type StatusBar
     declare property HoverTime( byval v as int32 )
     declare property AutoPopTime( byval v as int32 )
     declare property ReshowTime( byval v as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub StatusBar.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -115,4 +117,12 @@ end property
 
 property StatusBar.ReshowTime( byval v as int32 )
     tkStatusBar_SetReshowTime( Handle, v )
+end property
+
+property StatusBar.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property StatusBar.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

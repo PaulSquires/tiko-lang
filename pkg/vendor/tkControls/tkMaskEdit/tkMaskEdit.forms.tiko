@@ -56,6 +56,8 @@ public type MaskEdit
     declare property CornerRadius( byval v as int32 )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub MaskEdit.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -240,4 +242,12 @@ end property
 
 property MaskEdit.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property MaskEdit.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property MaskEdit.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

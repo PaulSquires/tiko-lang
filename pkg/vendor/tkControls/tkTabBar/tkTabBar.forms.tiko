@@ -40,6 +40,8 @@ public type TabBar
     declare property ReshowTime( byval v as int32 )
     declare property SelectedIndex( ) as int32
     declare property SelectedIndex( byval v as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub TabBar.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -160,4 +162,12 @@ end property
 
 property TabBar.SelectedIndex( byval v as int32 )
     tkTabBar_SetCurSel( Handle, v )
+end property
+
+property TabBar.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property TabBar.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

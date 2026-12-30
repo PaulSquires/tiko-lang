@@ -21,6 +21,8 @@ public type MenuBar
     declare property Font( byval v as TTF_Font ptr )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub MenuBar.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -65,4 +67,12 @@ end property
 
 property MenuBar.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property MenuBar.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property MenuBar.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

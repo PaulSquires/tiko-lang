@@ -288,6 +288,7 @@ public type TK_WIDGET_
     bAdorner      as boolean = false    ' an ADORNMENT of its parent (tkWidget_SetAdorner): painted after the
                                         ' parent's subtree with the parent's own clip, never hit-tested
     bHitThrough   as boolean = false    ' tkWidget_SetHitThrough: the mouse goes to what is under it
+    wszTag        as ustring            ' tkWidget_SetTag: the program's own text, never read here
 end type
 
 public type TK_FONT
@@ -1292,6 +1293,16 @@ public function tkWidget_TooltipsAllowed( byval w as TK_WIDGET ptr ) as boolean
         p = p->pParent
     wend
     return w <> 0
+end function
+
+' A text of the program's own kept with the widget, "" at create: no control reads, shows or changes it.
+public sub tkWidget_SetTag( byval w as TK_WIDGET ptr, byval Text as ustring )
+    if w then w->wszTag = Text
+end sub
+
+public function tkWidget_GetTag( byval w as TK_WIDGET ptr ) as ustring
+    if w = 0 then return ""
+    return w->wszTag
 end function
 
 public function tkWidget_IsVisible( byval w as TK_WIDGET ptr ) as boolean

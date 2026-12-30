@@ -28,6 +28,8 @@ public type PrintPreview
     declare property CacheSize( byval v as int32 )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub PrintPreview.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -100,4 +102,12 @@ end property
 
 property PrintPreview.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property PrintPreview.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property PrintPreview.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

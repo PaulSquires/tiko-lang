@@ -47,6 +47,8 @@ public type CodeEdit
     declare property Zoom( byval v as int32 )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub CodeEdit.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -195,4 +197,12 @@ end property
 
 property CodeEdit.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property CodeEdit.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property CodeEdit.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

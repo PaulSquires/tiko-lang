@@ -22,6 +22,8 @@ public type Splitter
     declare sub Colors( byval a0 as uint32, byval a1 as uint32 )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Splitter.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval Orientation as int32 = TKSPLITTER_VERTICAL )
@@ -70,4 +72,12 @@ end property
 
 property Splitter.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property Splitter.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Splitter.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property
