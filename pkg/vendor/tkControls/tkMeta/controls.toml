@@ -51,6 +51,7 @@
 #
 # common_props: properties every visual control has, through a setter that works on any widget. A control
 # with a property of that name in its own props keeps its own (tkButton_SetTooltipText).
+# components = true: a component (a Timer) has it too.
 #
 # ShowTooltips: every control that makes tooltips of its own has it, or one inside it (a CheckedList's
 # list); tkmetagen refuses a control whose module makes a tip (tkTipHost_Ensure) without it. TabControl
@@ -61,6 +62,7 @@
 # form's) handler also sees moves over children that have none.
 common_props = [
   { name="TooltipText", kind="text", set="tkWidget_SetTooltipText", get="tkWidget_GetTooltipText" },
+  { name="Tag", kind="text", set="tkWidget_SetTag", get="tkWidget_GetTag", components=true },
 ]
 common_events = [
   { name="MouseMove", set="tkWidget_SetMouseMoveCallback", type="TK_MouseMoveSub", sig="byval hWidget as TK_WIDGET ptr, byval x as int32, byval y as int32, byval buttons as int32, byval mods as int32", params="byval x as int32, byval y as int32, byval buttons as int32, byval mods as int32", args="x, y, buttons, mods" },

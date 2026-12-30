@@ -46,6 +46,8 @@ public type InfoBar
     declare property TitleFont( byval v as TTF_Font ptr )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub InfoBar.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval IsOpen as boolean = true )
@@ -190,4 +192,12 @@ end property
 
 property InfoBar.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property InfoBar.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property InfoBar.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

@@ -13,6 +13,8 @@ public type Timer
     declare property Enabled( byval v as boolean )
     declare property Interval( ) as int32
     declare property Interval( byval v as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Timer.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -34,4 +36,12 @@ end property
 
 property Timer.Interval( byval v as int32 )
     tkTimer_SetInterval( Handle, v )
+end property
+
+property Timer.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Timer.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

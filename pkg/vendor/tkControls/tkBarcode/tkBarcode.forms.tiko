@@ -62,6 +62,8 @@ public type Barcode
     declare property TooltipText( byref v as const ustring )
     declare property ShowTooltips( ) as boolean
     declare property ShowTooltips( byval v as boolean )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Barcode.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval Symbology as int32 = TKBC_CODE128 )
@@ -278,4 +280,12 @@ end property
 
 property Barcode.ShowTooltips( byval v as boolean )
     tkWidget_SetShowTooltips( Handle, v )
+end property
+
+property Barcode.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Barcode.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

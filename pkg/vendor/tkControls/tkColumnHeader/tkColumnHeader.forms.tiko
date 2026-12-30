@@ -30,6 +30,8 @@ public type ColumnHeader
     declare property HoverTime( byval v as int32 )
     declare property AutoPopTime( byval v as int32 )
     declare property ReshowTime( byval v as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub ColumnHeader.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -110,4 +112,12 @@ end property
 
 property ColumnHeader.ReshowTime( byval v as int32 )
     tkColumnHeader_SetReshowTime( Handle, v )
+end property
+
+property ColumnHeader.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property ColumnHeader.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

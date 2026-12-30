@@ -341,8 +341,8 @@ sub Save_( byref path as const ustring, byref text as const ustring )
     end if
 end sub
 
-' A control's properties: its own, and each of common_props it has none of its own for (not a
-' component's). TooltipText goes beside ShowTooltips when there is one.
+' A control's properties: its own, and each of common_props it has none of its own for (a
+' component: only those marked components = true). TooltipText goes beside ShowTooltips when there is one.
 dim shared as TomlValue ptr gCommonProps
 
 sub AllProps_( byref ctl as TomlValue, list() as TomlValue ptr )
@@ -353,9 +353,10 @@ sub AllProps_( byref ctl as TomlValue, list() as TomlValue ptr )
         list( n ) = @own->Item( i )
         n += 1
     next
-    if (gCommonProps = 0) orelse (Flag_( ctl, "visual", true ) = false) then exit sub
+    if gCommonProps = 0 then exit sub
     for c as long = 0 to gCommonProps->Count( ) - 1
         dim as TomlValue ptr p = @gCommonProps->Item( c )
+        if (Flag_( ctl, "visual", true ) = false) andalso (Flag_( *p, "components", false ) = false) then continue for
         dim as long at = n
         dim as boolean has_ = false
         for i as long = 0 to n - 1

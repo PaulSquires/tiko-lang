@@ -40,6 +40,8 @@ public type Avatar
     declare property TooltipText( byref v as const ustring )
     declare property ShowTooltips( ) as boolean
     declare property ShowTooltips( byval v as boolean )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Avatar.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -168,4 +170,12 @@ end property
 
 property Avatar.ShowTooltips( byval v as boolean )
     tkWidget_SetShowTooltips( Handle, v )
+end property
+
+property Avatar.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Avatar.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

@@ -425,6 +425,19 @@ Every control (not a Timer or a PopupMenu) has a **TooltipText** property: the t
 rests on it, a Label's included. A control with none shows its container's. An item with a tooltip of
 its own, such as a toolbar button, shows that instead. [tkTooltip](tkTooltip) has the full rules.
 
+Every control, a Timer or a PopupMenu included, has a **Tag** property, as in VB6: a text of your own,
+kept with the control. Nothing reads it, shows it or translates it. Use it for a value a handler needs,
+such as which box a Browse button of a control array fills:
+
+```freebasic
+sub Form.btnBrowse_Click( byval Index as int32 )
+    if btnBrowse[Index].Tag = "source" then txtSource.Text = path else txtTarget.Text = path
+end sub
+```
+
+A control array's `Load` copies the Tag the lowest element was designed with. A number goes in as text:
+`btn.Tag = str( 5 )`, and `valint( btn.Tag )` reads it back.
+
 ## Data binding
 
 The [Orders Tutorial](Orders-Tutorial) builds a program around everything in this section: bound

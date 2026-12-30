@@ -232,6 +232,19 @@ sub RunPass( byval fScale as single )
         if (tkMeta_FindProp( tkMeta_At( i ), "TooltipText" ) <> 0) <> tkMeta_At( i )->Visual then wrong &= tkMeta_At( i )->Name & " "
     next
     tkTest_Check( "TooltipText on every visual control and no component", len( wrong ) = 0, wrong )
+    ' Tag: every control, components too, each instance keeping its own
+    wrong = ""
+    for i as long = 0 to tkMeta_Count( ) - 1
+        dim as TKMETA_PROP ptr tg = tkMeta_FindProp( tkMeta_At( i ), "Tag" )
+        if tg = 0 then wrong &= tkMeta_At( i )->Name & " " : continue for
+        dim as TK_WIDGET ptr a = tkMeta_At( i )->Create( root_, 900, tkMeta_At( i )->CreateArgDflt ), b = tkMeta_At( i )->Create( root_, 901, tkMeta_At( i )->CreateArgDflt )
+        if len( tg->Read_( a ) ) > 0 then wrong &= tkMeta_At( i )->Name & "(not empty) "
+        tg->Apply( a, "copy ""a"" é" )
+        if (tg->Read_( a ) <> "copy ""a"" é") orelse ((b <> a) andalso (len( tg->Read_( b ) ) > 0)) then wrong &= tkMeta_At( i )->Name & "(value) "
+        if b <> a then tkWidget_Destroy( b )     ' a window has one Toaster
+        tkWidget_Destroy( a )
+    next
+    tkTest_Check( "Tag on every control and component, empty until set", len( wrong ) = 0, wrong )
     tkTest_Check( "find an event", tkMeta_FindEvent( tkMeta_Find( "Button" ), "Click" ) <> 0 )
     tkTest_Check( "a click handler takes nothing", len( tkMeta_FindEvent( tkMeta_Find( "Button" ), "Click" )->Params ) = 0 )
     ' Themes (THEMES.md, TH3): which controls have a colour struct, which properties a theme's shape

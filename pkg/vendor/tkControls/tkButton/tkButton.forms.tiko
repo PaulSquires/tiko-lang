@@ -45,6 +45,8 @@ public type Button
     declare sub FocusRing( byval a0 as int32, byval a1 as int32 )
     declare property BorderWidth( ) as int32
     declare property BorderWidth( byval v as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Button.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -193,4 +195,12 @@ end property
 
 property Button.BorderWidth( byval v as int32 )
     tkButton_SetBorderWidth( Handle, v )
+end property
+
+property Button.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Button.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

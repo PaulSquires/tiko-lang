@@ -53,7 +53,7 @@ tkContextMenu_Attach( ctx, notes )
 
 ## Typed wrapper
 
-The module also provides `PopupMenu`, a typed value for designed forms (see [tkForms](tkForms) and the [Form Designer](Form-Designer)). `PopupMenu.Handle` is the `TK_WIDGET ptr`. It has `Create( hParent, id )` and the property `Enabled`, read and write. A component has no `Visible` and no `SetFocus`.
+The module also provides `PopupMenu`, a typed value for designed forms (see [tkForms](tkForms) and the [Form Designer](Form-Designer)). `PopupMenu.Handle` is the `TK_WIDGET ptr`. It has `Create( hParent, id )` and the properties `Enabled` and `Tag`, read and write. A component has no `Visible` and no `SetFocus`.
 
 ## Behaviour notes
 

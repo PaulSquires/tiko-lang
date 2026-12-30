@@ -56,6 +56,8 @@ public type ProgressBar
     declare property ReshowTime( byval v as int32 )
     declare sub MarqueeSpeed( byval a0 as int32, byval a1 as int32 )
     declare sub BlockMetrics( byval a0 as int32, byval a1 as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub ProgressBar.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval Orientation as int32 = PRG_HORIZONTAL )
@@ -249,3 +251,11 @@ end sub
 sub ProgressBar.BlockMetrics( byval a0 as int32, byval a1 as int32 )
     tkProgressBar_SetBlockMetrics( Handle, tkWidget_ToPixels( Handle, a0 ), tkWidget_ToPixels( Handle, a1 ) )
 end sub
+
+property ProgressBar.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property ProgressBar.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
+end property

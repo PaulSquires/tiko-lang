@@ -58,6 +58,8 @@ public type Gauge
     declare property TooltipText( byref v as const ustring )
     declare property ShowTooltips( ) as boolean
     declare property ShowTooltips( byval v as boolean )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Gauge.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval Shape as int32 = TKGAUGE_RADIAL )
@@ -258,4 +260,12 @@ end property
 
 property Gauge.ShowTooltips( byval v as boolean )
     tkWidget_SetShowTooltips( Handle, v )
+end property
+
+property Gauge.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Gauge.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

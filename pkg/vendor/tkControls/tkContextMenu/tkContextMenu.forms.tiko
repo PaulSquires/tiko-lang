@@ -11,6 +11,8 @@ public type PopupMenu
     declare sub Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
     declare property Enabled( ) as boolean
     declare property Enabled( byval v as boolean )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub PopupMenu.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -25,3 +27,11 @@ property PopupMenu.Enabled( byval v as boolean )
     tkWidget_Enable( Handle, v )
 end property
 
+
+property PopupMenu.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property PopupMenu.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
+end property

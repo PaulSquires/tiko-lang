@@ -61,6 +61,8 @@ public type Chart
     declare sub SecondaryValueRange( byval a0 as float64, byval a1 as float64 )
     declare sub GridLines( byval a0 as boolean, byval a1 as boolean )
     declare sub ValueFormat( byval a0 as int32, byval a1 as boolean )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Chart.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval ChartType as int32 = TKCHART_TYPE_LINE )
@@ -274,3 +276,11 @@ end sub
 sub Chart.ValueFormat( byval a0 as int32, byval a1 as boolean )
     tkChart_SetValueFormat( Handle, a0, a1 )
 end sub
+
+property Chart.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Chart.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
+end property

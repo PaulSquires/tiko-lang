@@ -80,6 +80,8 @@ public type DataGrid
     declare property ShowTooltips( ) as boolean
     declare property ShowTooltips( byval v as boolean )
     declare property HoverTime( byval v as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub DataGrid.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -360,4 +362,12 @@ end property
 
 property DataGrid.HoverTime( byval v as int32 )
     tkDataGrid_SetHoverTime( Handle, v )
+end property
+
+property DataGrid.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property DataGrid.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

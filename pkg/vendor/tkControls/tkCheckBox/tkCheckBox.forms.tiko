@@ -48,6 +48,8 @@ public type CheckBox
     declare sub Padding( byval a0 as int32, byval a1 as int32, byval a2 as int32, byval a3 as int32 )
     declare sub BoxSize( byval a0 as int32, byval a1 as int32 )
     declare sub FocusRing( byval a0 as int32, byval a1 as int32 )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub CheckBox.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -209,3 +211,11 @@ end sub
 sub CheckBox.FocusRing( byval a0 as int32, byval a1 as int32 )
     tkCheckBox_SetFocusRing( Handle, tkWidget_ToPixels( Handle, a0 ), a1 )
 end sub
+
+property CheckBox.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property CheckBox.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
+end property

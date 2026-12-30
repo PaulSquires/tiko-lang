@@ -68,6 +68,8 @@ public type TextBox
     declare sub MenuText( byref a0 as const ustring, byref a1 as const ustring, byref a2 as const ustring, byref a3 as const ustring )
     declare property TooltipText( ) as ustring
     declare property TooltipText( byref v as const ustring )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub TextBox.Create( byval hParent as TK_WIDGET ptr, byval id as int32, byval Multiline as boolean = false )
@@ -300,4 +302,12 @@ end property
 
 property TextBox.TooltipText( byref v as const ustring )
     tkWidget_SetTooltipText( Handle, v )
+end property
+
+property TextBox.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property TextBox.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property

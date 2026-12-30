@@ -31,6 +31,8 @@ public type Toaster
     declare property TimeScale( byval v as float64 )
     declare property Timeouts( ) as boolean
     declare property Timeouts( byval v as boolean )
+    declare property Tag( ) as ustring
+    declare property Tag( byref v as const ustring )
 end type
 
 sub Toaster.Create( byval hParent as TK_WIDGET ptr, byval id as int32 )
@@ -124,4 +126,12 @@ end property
 
 property Toaster.Timeouts( byval v as boolean )
     tkToast_SetTimeouts( Handle, v )
+end property
+
+property Toaster.Tag( ) as ustring
+    return tkWidget_GetTag( Handle )
+end property
+
+property Toaster.Tag( byref v as const ustring )
+    tkWidget_SetTag( Handle, v )
 end property
