@@ -124,6 +124,8 @@ An imported procedure or function pointer carries whatever convention the header
 
 On 64-bit Windows `cdecl` and `stdcall` describe the same call.
 
+A function or function pointer marked for the *other* target's convention, `__attribute__((ms_abi))` when the target is not Windows or `__attribute__((sysv_abi))` when it is, is skipped with that reason: tiko has one convention per target and no spelling for a second.
+
 **tiko treats `cdecl`, `stdcall` and `stdcall_ms` as interchangeable on a 64-bit target**, so you do not have to write one to match an imported pointer:
 
 ```freebasic
@@ -244,7 +246,7 @@ The C name is kept wherever tiko allows it, and every change is recorded in a le
 - A **type and a procedure may share a name.** `INITCOMMONCONTROLSEX` the struct and `InitCommonControlsEx` the function coexist, as do POSIX's `struct stat` and `stat()`.
 - What genuinely collides gets a suffix: `size_t` and `SIZE_T` are one name to tiko, so the second becomes `SIZE_T_2`. C's `time()` collides with the [`Time`](Time) statement and becomes `time_`.
 
-Every declaration carries `alias "<exact C name>"`, so a rename never changes the symbol the linker sees. Constants are the exception — a `Const` is a compile-time value, not a symbol.
+Every declaration carries `alias "<exact C name>"`, so a rename never changes the symbol the linker sees. A declaration with an asm label, `int f(int) __asm__("g");` (how glibc sends `strerror_r` to `__xpg_strerror_r`), links the label, so its `alias` is the label. On macOS the label's leading `_` is dropped, because every C symbol gets one there; a label without it cannot be written, and the declaration is skipped with that reason. Constants are the exception — a `Const` is a compile-time value, not a symbol.
 
 ## Remarks
 

@@ -154,7 +154,7 @@ C's `int` arrives as `long` (32 bits, the same type as `int32`), `long long` as 
 
 ## Calling conventions
 
-An imported function or function pointer carries the convention the header states **for the target being built**. On x86-64 there is one C calling convention, so `windows.h`'s `WINAPI` comes across as `cdecl`.
+An imported function or function pointer carries the convention the header states **for the target being built**. On x86-64 there is one C calling convention, so `windows.h`'s `WINAPI` comes across as `cdecl`. A function or function pointer marked for the *other* target's convention, `__attribute__((ms_abi))` when the target is not Windows or `__attribute__((sysv_abi))` when it is, is skipped with that reason: tiko has one convention per target and no spelling for a second.
 
 tiko treats `cdecl`, `stdcall` and no convention at all as the same call on its 64-bit targets. A callback can be written any of the three ways and matches an imported pointer with no warning:
 
@@ -188,7 +188,7 @@ The C name is kept wherever tiko allows it, and every change is listed at the to
 - **Names that differ only in case collide**, because tiko ignores case. The second gets a number: `_Exit` beside `exit` becomes `_Exit_2`.
 - **A type and a procedure may share a name.** The struct `INITCOMMONCONTROLSEX` and the function `InitCommonControlsEx` both keep their names, as do POSIX's `struct stat` and `stat()`.
 
-Every function and variable carries `alias "<exact C name>"`, so a rename never changes the symbol the linker sees.
+Every function and variable carries `alias "<exact C name>"`, so a rename never changes the symbol the linker sees. A declaration with an asm label, `int f(int) __asm__("g");` (how glibc sends `strerror_r` to `__xpg_strerror_r`), links the label, so its `alias` is the label. On macOS the label's leading `_` is dropped, because every C symbol gets one there; a label without it cannot be written, and the declaration is skipped with that reason.
 
 ## The binding cache
 
