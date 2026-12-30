@@ -354,6 +354,137 @@ private function KwClass_( byref kt as KwTable_, byref low as string ) as int32
     return 1 + cast( int32, kt.map.ClassOf( id ) )
 end function
 
+'' ------------------------------------------------------------------- declared names
+
+'' Words that never name a field of a TYPE, where most keywords may ('Type as long', 'To as
+'' long'): the declarers and the operator words, the parser's own list (parser/declfield.tiko).
+private function IsFieldNameWord_( byref w as string ) as boolean
+    select case w
+    case "as", "const", "declare", "dim", "redim", "enum", "static", "private", "protected", "public", _
+         "and", "andalso", "eqv", "imp", "mod", "not", "or", "orelse", "shl", "shr", "xor", "delete", "new"
+        return false
+    end select
+    return true
+end function
+
+private sub KeepCase_( byref toks as FmtTokVec, byval which as int32 )
+    dim as FmtTok ptr t = @toks[which]
+    if t->kind = FT_WORD then t->isName = true
+end sub
+
+'' Marks the words of one statement that DECLARE A NAME the program reads back as it is written
+'' -- an ENUM's constants (enumname), a TYPE's fields (derive text, visitfields) -- so that one
+'' a keyword spells keeps its case. 'inBlock' is the block the statement stands in ("enum",
+'' "type" ...); 'bitNext' says ': <number>' follows it, a bitfield's 'name : 3 as T'. The
+'' statement's tokens are toks[sx[0..]], as for Classify_.
+private sub MarkNames_ _
+    ( byref toks as FmtTokVec, byref sx as containers.Array( of int32 ), byref inBlock as string, _
+      byval bitNext as boolean )
+
+    dim as int32 n = sx.Count
+    if n = 0 then return
+    #define W_( k ) toks[sx[k]].low
+    #define K_( k ) toks[sx[k]].kind
+    #define T_( k ) toks[sx[k]].text
+
+    '' ---- an ENUM's constants: the first word of the statement, and of each item after a ','
+    if inBlock = "enum" then
+        if (K_( 0 ) <> FT_WORD) orelse (W_( 0 ) = "end") then return
+        dim as int32 depth = 0
+        dim as boolean atName = true
+        for k as int32 = 0 to n - 1
+            if atName then KeepCase_( toks, sx[k] )
+            atName = false
+            select case T_( k )
+            case "(", "[", "{"
+                depth += 1
+            case ")", "]", "}"
+                depth -= 1
+            case ","
+                if depth = 0 then atName = true
+            end select
+        next
+        return
+    end if
+    if (inBlock <> "type") andalso (inBlock <> "union") andalso (inBlock <> "class") then return
+
+    '' ---- a TYPE's fields. DIM may come first; then it is 'as T a, b' or 'name as T'.
+    dim as int32 i = 0
+    if (n > 1) andalso (K_( 0 ) = FT_WORD) then
+        if (W_( 0 ) = "dim") orelse (W_( 0 ) = "redim") then i = 1
+    end if
+    if K_( i ) <> FT_WORD then return
+    if W_( i ) = "as" then
+        '' 'as T a, b( 0 to 3 ), c = 1': the first name is the last word before the first ','
+        '' or '=' (its bounds skipped), and another follows each later ','.
+        dim as int32 depth = 0, sep = n
+        for k as int32 = i + 1 to n - 1
+            select case T_( k )
+            case "(", "[", "{"
+                depth += 1
+            case ")", "]", "}"
+                depth -= 1
+            case ",", "=", "=>"
+                if depth = 0 then
+                    sep = k
+                    exit for
+                end if
+            end select
+        next
+        dim as int32 q = sep - 1
+        if (q > i) andalso (T_( q ) = ")") then
+            dim as int32 d = 0
+            while q > i
+                if T_( q ) = ")" then d += 1
+                if T_( q ) = "(" then
+                    d -= 1
+                    if d = 0 then exit while
+                end if
+                q -= 1
+            wend
+            q -= 1
+        end if
+        if q > i + 1 then KeepCase_( toks, sx[q] )
+        depth = 0
+        for k as int32 = sep to n - 2
+            select case T_( k )
+            case "(", "[", "{"
+                depth += 1
+            case ")", "]", "}"
+                depth -= 1
+            case ","
+                if depth = 0 then KeepCase_( toks, sx[k + 1] )
+            end select
+        next
+        return
+    end if
+
+    '' 'name as T', 'name( 0 to 3 ) as T', 'name : 3 as T'
+    if IsFieldNameWord_( W_( i ) ) = false then return
+    dim as boolean isField = false
+    if i + 1 >= n then
+        isField = bitNext
+    elseif (K_( i + 1 ) = FT_WORD) andalso (W_( i + 1 ) = "as") then
+        isField = true
+    elseif T_( i + 1 ) = "(" then
+        dim as int32 q = i + 1, d = 0
+        while q < n
+            if T_( q ) = "(" then d += 1
+            if T_( q ) = ")" then
+                d -= 1
+                if d = 0 then exit while
+            end if
+            q += 1
+        wend
+        q += 1
+        if (q < n) andalso (K_( q ) = FT_WORD) andalso (W_( q ) = "as") then isField = true
+    end if
+    if isField then KeepCase_( toks, sx[i] )
+    #undef W_
+    #undef K_
+    #undef T_
+end sub
+
 '' ------------------------------------------------------------------- the line rules
 
 '' Words that are values, after which '-' is subtraction: 'true - x' is odd, but binary.
@@ -372,11 +503,14 @@ end function
 private function RebuildLine_ _
     ( byref L as FmtLine, byref toks as FmtTokVec, byref o as FmtOptions, byref kt as KwTable_, _
       byref prevKind as int32, byref prevText as string, byref prevKw as int32, _
-      byref stmtStart as boolean, byref angle as boolean ) as string
+      byref stmtStart as boolean, byref angle as boolean, _
+      byref macroNames as string, byref argDepth as int32 ) as string
 
     dim as string outp = ""
     dim as int32 last = L.firstTok + L.tokCount - 1
     dim as boolean spaceNext = false        '' the token before asked for a space after it
+    dim as boolean fnMacro = false          '' ...named a macro that takes arguments
+    dim as boolean macroEnd = false         '' ...ended a macro's use: its name, or its call's ')'
     for k as int32 = L.firstTok to last
         dim as FmtTok ptr t = @toks[k]
         dim as boolean gapEmpty = false
@@ -384,7 +518,7 @@ private function RebuildLine_ _
             dim as int32 ps = toks[k - 1].e
             dim as string gap = mid( L.raw, ps + 1, t->s - ps )
             gapEmpty = (len( gap ) = 0)
-            if gapEmpty andalso (t->kind <> FT_COMMENT) then
+            if gapEmpty andalso (t->kind <> FT_COMMENT) andalso (argDepth = 0) then
                 dim as FmtTok ptr pt = @toks[k - 1]
                 if (pt->kind = FT_PUNCT) andalso (pt->text = ",") then
                     if (t->kind <> FT_PUNCT) orelse (instr( ")]},", t->text ) = 0) then gap = " "
@@ -399,12 +533,30 @@ private function RebuildLine_ _
             continue for
         end if
 
+        '' A MACRO'S ARGUMENTS are text to it: '#e' gives them back as they are written, spaces
+        '' and case included. Inside the parentheses of a call to a macro this file defines,
+        '' nothing is changed.
+        if argDepth > 0 then
+            if t->kind = FT_PUNCT then
+                if t->text = "(" then argDepth += 1
+                if t->text = ")" then argDepth -= 1
+            end if
+            outp &= t->text
+            prevKind = t->kind
+            prevText = t->text
+            prevKw = 0
+            stmtStart = false
+            macroEnd = (argDepth = 0)
+            continue for
+        end if
+
         dim as string txt = t->text
         dim as int32 kwc = 0
         if t->kind = FT_WORD then kwc = KwClass_( kt, t->low )
         '' KEYWORD CASE. Never a member ('.Name', '->Type'), never a word right before '.' (a
-        '' namespace or type spelled like a keyword), an intrinsic only to start a statement.
-        if (t->kind = FT_WORD) andalso (kwc > 0) andalso (o.keywordCase <> FMT_CASE_KEEP) then
+        '' namespace or type spelled like a keyword), never an ENUM constant or a field where it is
+        '' declared (MarkNames_), an intrinsic only to start a statement.
+        if (t->kind = FT_WORD) andalso (kwc > 0) andalso (t->isName = false) andalso (o.keywordCase <> FMT_CASE_KEEP) then
             dim as boolean member_ = (prevKind = FT_OP) andalso ((prevText = ".") orelse (prevText = "->"))
             dim as boolean beforeDot = false
             if k < last then beforeDot = (toks[k + 1].kind = FT_OP) andalso (toks[k + 1].text = ".")
@@ -449,6 +601,11 @@ private function RebuildLine_ _
             dim as boolean binary_ = false
             if always_ then binary_ = prevValue orelse prevKwWord
             if maybe_ then binary_ = prevValue
+            '' 'LT=' is '<=' after '#define LT <': a macro's last token joins the token glued to its
+            '' use. '=', '>' and '&' can end a longer token ('<=', '<>', 'n&'), so they stay glued.
+            if macroEnd andalso (k > L.firstTok) then
+                if (toks[k - 1].e = t->s) andalso ((t->text = "=") orelse (t->text = ">") orelse (t->text = "&")) then binary_ = false
+            end if
             '' 'type<T>' is a bracket, not a comparison.
             if (t->text = "<") andalso (prevKind = FT_WORD) andalso (pl = "type") then
                 angle = true
@@ -468,6 +625,13 @@ private function RebuildLine_ _
         prevKw = kwc
         stmtStart = (t->kind = FT_OP) andalso (t->text = ":")
         if (t->kind = FT_WORD) andalso ((t->low = "then") orelse (t->low = "else")) then stmtStart = true
+        if fnMacro andalso (t->kind = FT_PUNCT) andalso (t->text = "(") then argDepth = 1
+        fnMacro = false
+        macroEnd = false
+        if (t->kind = FT_WORD) andalso (len( macroNames ) > 0) then
+            macroEnd = (instr( macroNames, chr( 1 ) & t->low & chr( 1 ) ) > 0)
+            fnMacro = (instr( macroNames, chr( 2 ) & t->low & chr( 2 ) ) > 0)
+        end if
     next
     return outp
 end function
@@ -558,6 +722,7 @@ function FormatText _
     dim as boolean alignPrev( any )
     redim alignPrev( nl - 1 )
     dim as boolean inMacro = false
+    dim as string macroNames = ""              '' the macros this file defines (RebuildLine_)
     dim as int32 head = -1
     dim as StmtFx_ fx
     dim as containers.Array( of int32 ) ix
@@ -620,6 +785,21 @@ function FormatText _
         end if
         if len( pp ) > 0 then
             mode( li ) = 2
+            '' The macros this file defines, for RebuildLine_: chr( 1 ) around each name, and
+            '' chr( 2 ) around one that takes arguments ('#define F( a )', its '(' glued to the
+            '' name; '#macro F( a )').
+            if ((pp = "#define") orelse (pp = "#macro")) andalso (ix.Count > 1) then
+                if toks[ix[1]].kind = FT_WORD then
+                    dim as string nm = toks[ix[1]].low
+                    macroNames &= chr( 1 ) & nm & chr( 1 )
+                    dim as boolean takesArgs = false
+                    if ix.Count > 2 then
+                        takesArgs = (pp = "#macro") orelse _
+                                    ((toks[ix[2]].text = "(") andalso (toks[ix[2]].s = toks[ix[1]].e))
+                    end if
+                    if takesArgs then macroNames &= chr( 2 ) & nm & chr( 2 )
+                end if
+            end if
             select case pp
             case "#if", "#ifdef", "#ifndef"
                 ppSnap.Push( Encode_( st ) )
@@ -739,6 +919,12 @@ function FormatText _
                 continue while
             end if
             Classify_( toks, sx, fx )
+            if st.Count > 0 then
+                dim as string inBlock = st[st.Count - 1].closer
+                dim as boolean bitNext = false
+                if b + 1 < ix.Count then bitNext = (toks[ix[b + 1]].kind = FT_NUM)
+                MarkNames_( toks, sx, inBlock, bitNext )
+            end if
 
             '' closers
             dim as int32 poppedExtra = 0
@@ -916,6 +1102,7 @@ function FormatText _
     dim as int32 prevKind = 0, prevKw = 0
     dim as string prevText = ""
     dim as boolean stmtStart = true, angle = false
+    dim as int32 argDepth = 0                   '' inside a macro call's parentheses (RebuildLine_)
     dim as int32 headDelta = 0
     dim as int32 lineDelta( any )               '' how far each line's text moved right
     redim lineDelta( nl - 1 )
@@ -931,6 +1118,7 @@ function FormatText _
         end if
         if L->isContinuation = false then
             prevKind = 0 : prevText = "" : prevKw = 0 : stmtStart = true : angle = false
+            argDepth = 0
             headDelta = 0
         end if
         if ((md = 0) orelse (md = 4)) andalso alignPrev( li ) then
@@ -955,10 +1143,19 @@ function FormatText _
             end if
         end if
         if md = 0 then
-            body = RebuildLine_( *L, toks, o, kt, prevKind, prevText, prevKw, stmtStart, angle )
+            body = RebuildLine_( *L, toks, o, kt, prevKind, prevText, prevKw, stmtStart, angle, macroNames, argDepth )
         end if
         lineDelta( li ) = len( newLead ) - len( lead )
         if o.useTabs = false then lineDelta( li ) = len( newLead ) - L->indentCols
+        '' ...and a comment at the line's end moved further, by the spaces put in before it: a
+        '' comment line written under that one follows it (alignPrev), and a second run finds the
+        '' two in one column still.
+        if (md = 0) andalso (L->tokCount > 1) then
+            dim as FmtTok ptr ct = @toks[L->firstTok + L->tokCount - 1]
+            if ct->kind = FT_COMMENT then
+                lineDelta( li ) = lineDelta( li ) + (len( body ) - len( ct->text )) - (ct->s - L->leadBytes)
+            end if
+        end if
         '' trailing whitespace, never inside a string -- a line ends a literal, so any is outside
         dim as string ln = newLead & body
         dim as int32 e = len( ln )
