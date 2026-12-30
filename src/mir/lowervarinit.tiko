@@ -9,6 +9,30 @@ declare sub LowerVarItem_ _
       byval isByrefLocal as boolean )
 declare sub LowerCollInit_( byref c as Ctx, byval id as Tko.NodeId, byval item as Tko.NodeId )
 
+'' '__tko_m<N>' BESIDE A '__tko_mc<N>': the subject of a match nested in an arm of another one
+'' (parser/match.tiko). It is computed only when that arm was chosen -- the arm's test is what makes
+'' it safe to compute -- and EmitCleanupAction_ asks the same variable before destroying it. The
+'' block the declaration ends in, or -1 for any other variable.
+private function LazySubjectBegin_( byref c as Ctx, byval id as Tko.NodeId, byval item as Tko.NodeId ) as int32
+    if c.ast->matchRecs.Count = 0 then return -1
+    if c.ast->Kind( item ) <> Tko.N_VAR_ITEM then return -1
+    dim as Tko.InternId nm = StmtOf( c, item )->name
+    dim as string sp = c.names->Spelling( c.names->Fold( nm ) )
+    if left( sp, 7 ) <> "__tko_m" then return -1
+    dim as string digit = mid( sp, 8, 1 )
+    if (digit < "0") orelse (digit > "9") then return -1
+    dim as Tko.InternId wn = c.names->Fold( c.names->GetString( "__tko_mc" & mid( sp, 8 ) ) )
+    dim as Tko.SymbolId ws = c.syms->LookupLocalTyped( c.info->ScopeOf( id ), wn, false )
+    if ws = Tko.SYMBOL_NONE then return -1
+    dim as Tko.SymbolId sid = c.syms->LookupLocalTyped( c.info->ScopeOf( id ), nm, false )
+    if sid = Tko.SYMBOL_NONE then return -1
+    dim as int32 wslot = LocalFor( c, ws )
+    dim as int32 slot = LocalFor( c, sid )
+    if (wslot < 0) orelse (slot < 0) then return -1
+    c.f->locals[slot].waitsFor = wslot + 1
+    return WaitBegin_( c, slot, "match.subject" )
+end function
+
 sub LowerVarDecl_( byref c as Ctx, byval id as Tko.NodeId )
     dim as Tko.StmtPayload ptr sp = StmtOf( c, id )
     if sp->op = cast( uint16, Tko.KW_REDIM ) then
@@ -35,8 +59,13 @@ sub LowerVarDecl_( byref c as Ctx, byval id as Tko.NodeId )
     for i as int32 = 0 to sp->count - 1
         ReleaseTempsTo( c, vmark )
         dim as Tko.NodeId item = c.ast->ChildAt( sp->first, i )
+        dim as int32 lazyB = LazySubjectBegin_( c, id, item )
         LowerVarItem_( c, id, item, ((c.ast->Flags( id ) or c.ast->Flags( item )) and Tko.NF_BYREF) <> 0 )   '' each name's own
         LowerCollInit_( c, id, item )   '' 'dim a as Array( of integer ) = { 1, 2 }'
+        if lazyB >= 0 then
+            ReleaseTempsTo( c, vmark )   '' built in this block, so destroyed in it
+            WaitEnd_( c, lazyB )
+        end if
     next
 end sub
 

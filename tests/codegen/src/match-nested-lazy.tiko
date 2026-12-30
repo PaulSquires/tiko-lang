@@ -1,0 +1,160 @@
+'' A match used as a value, nested in an arm of another one. See the .test.
+type Shape extends object
+    as long kind
+end type
+type Circle extends Shape
+    as long style
+end type
+
+'' the inner subject reads through the outer arm's binding: only a Circle may be read
+function Describe( byval s as Shape ptr ) as long
+    return match s
+        c as Circle => match c->style
+            1 => 10
+            else => 20
+        end match
+        else => 0
+    end match
+end function
+dim as Circle ci : ci.style = 1
+dim as Shape sh
+print "type:"; Describe( @ci ); Describe( @sh ); Describe( nullptr )
+
+'' ...and with no binding: the arm above it is the test
+function Plain( byval s as Circle ptr ) as long
+    return match s
+        nullptr => -1
+        else => match s->style
+            1 => 10
+            else => 20
+        end match
+    end match
+end function
+print "value:"; Plain( @ci ); Plain( nullptr )
+
+'' a sum's payload: another variant's storage is not read, and a zero does not divide
+enum R
+    Rate( d as long )
+    Text( t as string )
+    None
+end enum
+function F( byref x as R ) as string
+    return match x
+        Rate( d ) => match 100 \ d
+            10 => "ten"
+            else => "other"
+        end match
+        Text( t ) => match t & "!"
+            "hi!" => "HI"
+            else => t
+        end match
+        None => "none"
+    end match
+end function
+dim as R a = Rate( 10 ), b = Text( "hi" ), n = None, b2 = Text( "yo" )
+print "sum:"; F( a ); ","; F( b ); ","; F( n ); ","; F( b2 )
+
+'' in a guard, and three deep
+type Nd
+    as Nd ptr nxt
+    as long v
+end type
+function G( byval s as Shape ptr ) as long
+    return match s
+        nullptr => 7
+        c as Circle if (match c->style
+            1 => true
+            else => false
+        end match) => 1
+        c as Circle => 2
+        else => 3
+    end match
+end function
+dim as Circle c2 : c2.style = 5
+print "guard:"; G( @ci ); G( @c2 ); G( @sh ); G( nullptr )
+function Deep( byval p as Nd ptr ) as long
+    return match p
+        nullptr => 0
+        else => match p->nxt
+            nullptr => 1
+            else => match p->nxt->nxt
+                nullptr => 2
+                else => p->nxt->nxt->v
+            end match
+        end match
+    end match
+end function
+dim as Nd n3, n2, n1 : n3.v = 33 : n2.nxt = @n3 : n1.nxt = @n2
+print "deep:"; Deep( nullptr ); Deep( @n3 ); Deep( @n2 ); Deep( @n1 )
+
+'' only the chosen arm's subject is computed, once; every guard runs once
+dim shared as long calls, guards
+function Nxt( byval k as long ) as long
+    calls += 1
+    return k
+end function
+function Yes( byval k as long ) as boolean
+    guards += 1
+    return k > 1
+end function
+function H( byval k as long ) as long
+    return match k
+        is < 5 if Yes( k ) => match Nxt( k )
+            2 => 20
+            3 => 30
+            else => 40
+        end match
+        else => match Nxt( k + 1 )
+            2 => 200
+            else => 300
+        end match
+    end match
+end function
+print "once:"; H( 3 ); H( 1 ); H( 9 ); calls; guards
+
+'' an object with no default constructor: built, and destroyed, only in the chosen arm
+dim shared as long ctors, dtors
+type Ob
+    as string s
+    declare constructor( byval k as long )
+    declare constructor( byref o as const Ob )
+    declare destructor( )
+end type
+constructor Ob( byval k as long ) : s = "ob" & str( k ) : ctors += 1 : end constructor
+constructor Ob( byref o as const Ob ) : s = o.s : ctors += 1 : end constructor
+destructor Ob( ) : dtors += 1 : end destructor
+function J( byval p as const Ob ptr ) as string
+    return match p
+        nullptr => "null"
+        else => match (*p)
+            Ob( "ob4" ) => "four"
+            Ob( x ) => x
+        end match
+    end match
+end function
+scope
+    dim as Ob o4 = Ob( 4 ), o5 = Ob( 5 )
+    print "object:"; J( @o4 ); ","; J( @o5 ); ","; J( nullptr )
+end scope
+print "balance:"; ctors - dtors; ctors
+
+'' a zstring behind a pointer is copied into a string only when there is one
+function Z( byval p as zstring ptr ) as string
+    return match p
+        nullptr => "none"
+        else => match (*p)
+            starts "ab" rest => rest
+            else => "?"
+        end match
+    end match
+end function
+dim as zstring * 8 zt = "abcd"
+print "zstring:"; Z( @zt ); ","; Z( nullptr )
+if calls then print "single:"; match cast( Nd ptr, nullptr )
+    nullptr => "null"
+    else => match n1.v
+        0 => "zero"
+        else => "more"
+    end match
+end match
+print "done"
