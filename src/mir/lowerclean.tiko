@@ -27,9 +27,36 @@ private function EntryDestroysUdt_( byref c as Ctx, byval i as int32 ) as boolea
     return (nd < CLEANUP_WSTR_DELETE)   '' every CLEANUP_* marker sits at &hFFFFFFFA and above
 end function
 
+'' A SLOT THAT WAITS FOR AN INTEGER (MirLocal.waitsFor): what follows runs only when that is not 0.
+'' The block to end in, for WaitEnd_; -1, and nothing emitted, for a slot that waits for nothing.
+function WaitBegin_( byref c as Ctx, byval slot as int32, byref label as string ) as int32
+    if (slot < 0) orelse (slot >= c.f->locals.Count) then return -1
+    if c.f->locals[slot].waitsFor = 0 then return -1
+    dim as int32 ws = c.f->locals[slot].waitsFor - 1
+    dim as MirType wt = cast( MirType, c.f->locals[ws].ty )
+    dim as MirValue wa
+    wa.kind = cast( uint8, MV_LOCAL ) : wa.ty = cast( uint8, MT_PTR ) : wa.id = ws
+    dim as MirInst tst
+    tst.op = cast( uint16, M_ICMP_NE ) : tst.ty = cast( uint8, MT_I32 )
+    tst.a = LowerExprLoad( c, wa, wt ) : tst.b = ConstInt( c, 0, wt )
+    dim as MirValue on_ = Emit( c, tst )
+    dim as int32 doB = NewBlock( c, label )
+    dim as int32 endB = NewBlock( c, label & ".end" )
+    Terminate( c, MTERM_CONDBR, doB, endB, on_ )
+    c.curBlock = doB
+    return endB
+end function
+
+sub WaitEnd_( byref c as Ctx, byval endB as int32 )
+    if endB < 0 then return
+    Terminate( c, MTERM_BR, endB, -1, NoVal( ) )
+    c.curBlock = endB
+end sub
+
 '' One cleanup action, run in place: what entry i of the cleanup columns says, or what a
 '' -fcleanup-on-error landing block replays from its own numbering (lowercleanerr.tiko).
 sub EmitCleanupAction_( byref c as Ctx, byval nd as uint32, byval sl as int32, byval ty as uint32 )
+    dim as int32 waitB = WaitBegin_( c, sl, "match.destroy" )
     if sl < 0 then
         '' A bare 'defer' (TKO0828) registered nothing to run -- parser/defer.tiko.
         if nd <> Tko.NODE_NONE then LowerStmt( c, cast( Tko.NodeId, nd ) )
@@ -133,6 +160,7 @@ sub EmitCleanupAction_( byref c as Ctx, byval nd as uint32, byval sl as int32, b
     else
         EmitDtorCall( c, cast( Tko.SymbolId, nd ), sl )
     end if
+    WaitEnd_( c, waitB )
 end sub
 
 '' One registered cleanup action, run in place.

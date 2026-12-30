@@ -1,0 +1,30 @@
+'' matchscan.ti -- the token scanning under match.tiko: where a 'match' head, its closer, a statement
+'' and a lambda end. It reads the token vector and changes nothing.
+
+#ifndef __TKO_MATCHSCAN_BI__
+#define __TKO_MATCHSCAN_BI__
+
+#include once "parser/parser.ti"
+
+namespace Tko.MatchScan
+
+    declare function K_( byref p as ParserState, byval i as int32 ) as Tko.TokenKind
+    declare function IsId_( byref p as ParserState, byval i as int32, byval nm as Tko.InternId ) as boolean
+    declare function NameTok_( byref p as ParserState, byval i as int32 ) as boolean
+    declare function NameText_( byref p as ParserState, byval i as int32 ) as string
+    declare function Loc_( byref p as ParserState, byval i as int32 ) as Tko.SourceLoc
+    declare function Opens_( byval k as Tko.TokenKind ) as boolean
+    declare function Closes_( byval k as Tko.TokenKind ) as boolean
+    declare function AtStmtStart_( byref p as ParserState, byval i as int32 ) as boolean
+    declare function CloseOf_( byref p as ParserState, byval o as int32 ) as int32
+    declare function LambdaEnd_( byref p as ParserState, byval q as int32 ) as int32
+    declare function NotASubjectStart_( byval k as Tko.TokenKind ) as boolean
+    declare function HeadShape_( byref p as ParserState, byval i as int32, byval nm as Tko.InternId ) as int32
+    declare function CloserOf_( byref p as ParserState, byval j as int32, byval nm as Tko.InternId ) as int32
+    declare function StmtEnd_( byref p as ParserState, byval q as int32, byval limit as int32, _
+          byval nm as Tko.InternId, byval colonEnds as boolean = true ) as int32
+    declare function PastSelect_( byref p as ParserState, byval q as int32, byval limit as int32 ) as int32
+
+end namespace
+
+#endif
