@@ -93,7 +93,7 @@ A source whose rows can fail (an SQLite query over a locked database) says so in
 `tkReport_CreateDoc( rpt )` makes a document whose pages are the report, laid out a page at a time when shown, generated or printed. `tkReport_Run( rpt )` also generates every page at once. Laying out again (after a page setup change) rewinds the source. The report must outlive its documents.
 
 `tkReport_FormatValue( v, fmt )` formats a value:
-- numbers by a mask with literal text around it: `"$#,##0.00"`, `"0.0%"`, `"#,##0 kg"`;
+- numbers by a mask with literal text around it: `"$#,##0.00"`, `"0.0%"`, `"#,##0 kg"`. `tkFormat_SetSeparators( ",", "." )` (`vendor/tkControls/tkFormat`) at startup shows them as `12.123,35`; the masks do not change;
 - dates as `"dd/mm/yyyy"` (any order of `yyyy`, `mm`, `dd`);
 - times as `"hh:nn:ss"`;
 - booleans as `"Yes|No"`.

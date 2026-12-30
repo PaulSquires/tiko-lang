@@ -210,7 +210,42 @@ sub RunPass( byval fScale as single )
     ResetCounts()
     tkDatePicker_SetDate( c, D( 2026, 3, 15 ) )
     tkTest_Check( "SetDate writes ISO without a Format callback", tkTextBox_GetText( tb ) = "2026-03-15", tkTextBox_GetText( tb ) )
+
+    ' the Format property: shown and typed text by one pattern, no callbacks
+    tkDatePicker_SetFormat( c, "dd-mm-yyyy" )
+    tkTest_Check( "Format dd-mm-yyyy (mm is the month)", tkTextBox_GetText( tb ) = "15-03-2026", tkTextBox_GetText( tb ) )
+    tkDatePicker_SetFormat( c, "dd-MM-yy" )
+    tkTest_Check( "Format dd-MM-yy", tkTextBox_GetText( tb ) = "15-03-26", tkTextBox_GetText( tb ) )
+    tkTest_Click( h, tkTest_CX( tb ), tkTest_CY( tb ) )
+    dim as TKDATE typedDate
+    tkDatePicker_SetFormat( c, "dd-mm-yyyy" )
+    dim as string typed(0 to 5) = { "5-3-27", "05/03/2027", "5.3.2027", "05032027", "2027-03-05", "5 mar 2027" }
+    for i as long = 0 to 5
+        tkDatePicker_SetDate( c, D( 2026, 3, 15 ) )
+        TypeAndEnter( h, typed(i) )
+        tkDatePicker_GetDate( c, typedDate )
+        tkTest_Check( "typed by the Format: " & typed(i), Same( typedDate, D( 2027, 3, 5 ) ) andalso (tkTextBox_GetText( tb ) = "05-03-2027"), tkTextBox_GetText( tb ) )
+    next
+    dim as string refused(0 to 4) = { "31-02-2026", "5-13-2027", "5-3", "5-3-027", "5-3-2027 x" }
+    for i as long = 0 to 4
+        TypeAndEnter( h, refused(i) )
+        tkTest_Check( "refused, reverts: " & refused(i), tkTextBox_GetText( tb ) = "05-03-2027", tkTextBox_GetText( tb ) )
+    next
+    tkDatePicker_SetFormat( c, "dddd d 'de' MMMM yyyy" )
+    tkTest_Check( "names and quoted text", tkTextBox_GetText( tb ) = "Friday 5 de March 2027", tkTextBox_GetText( tb ) )
+    TypeAndEnter( h, "Monday 8 de March 2027" )
+    tkTest_Check( "and typed", tkTextBox_GetText( tb ) = "Monday 8 de March 2027", tkTextBox_GetText( tb ) )
+    tkDatePicker_SetFormat( c, "" )
+    tkTest_Check( "an empty Format is ISO again", (tkTextBox_GetText( tb ) = "2027-03-08") andalso (tkDatePicker_GetFormat( c ) = "yyyy-MM-dd"), tkTextBox_GetText( tb ) )
+    tkDatePicker_SetFormat( c, "dd-mm-yyyy" )
+    tkDatePicker_SetDate( c, D( 2026, 3, 15 ) )
+    ResetCounts()
+
     tkDatePicker_SetFormatCallback( c, @MyFormat )
+    TypeAndEnter( h, "20-03-2026" )
+    tkTest_Check( "a FormatCallback alone reads nothing typed", (tkTextBox_GetText( tb ) = "15.03.2026") andalso (gChanged = 0), tkTextBox_GetText( tb ) )
+    tkHost_SetFocus( h, other )
+    tkTest_PumpFor( h, 20 )
     tkTest_Check( "SetFormatCallback re-renders at once", tkTextBox_GetText( tb ) = "15.03.2026", tkTextBox_GetText( tb ) )
     tkDatePicker_SetParseCallback( c, @MyParse )
     tkDatePicker_ClearDate( c )

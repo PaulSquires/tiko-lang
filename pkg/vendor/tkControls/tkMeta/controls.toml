@@ -633,6 +633,7 @@ color_fields = [
   { field="TodayFooterColorDisabled", part="TodayFooter", state="Disabled", ink=true },
 ]
 props = [
+  { name="Format", kind="text", set="tkDatePicker_SetFormat", get="tkDatePicker_GetFormat", default="yyyy-MM-dd" },
   { name="AllowEmpty", kind="bool", set="tkDatePicker_SetAllowEmpty", get="tkDatePicker_GetAllowEmpty", default="false" },
   { name="ShowToday", kind="bool", set="tkDatePicker_SetShowToday", get="tkDatePicker_GetShowToday", default="true" },
   { name="WeekStart", kind="enum", enum="Sunday=DTP_SUNDAY,Monday=DTP_MONDAY", set="tkDatePicker_SetWeekStart", get="tkDatePicker_GetWeekStart", default="Sunday" },
@@ -653,7 +654,7 @@ events = [
   { name="DateChanged", set="tkDatePicker_SetDateChangedCallback", type="DTP_DateChangedCallbackSub", sig="byval hCtrl as TK_WIDGET ptr, byval pDate as TKDATE ptr, byval bHasDate as boolean", params="byval pDate as TKDATE ptr, byval bHasDate as boolean", args="pDate, bHasDate" },
   { name="DropDown", set="tkDatePicker_SetDropDownCallback", type="DTP_DropDownCallbackSub", sig="byval hCtrl as TK_WIDGET ptr, byval isOpen as boolean", params="byval isOpen as boolean", args="isOpen" },
   { name="Parse", set="tkDatePicker_SetParseCallback", type="DTP_ParseCallbackFunc", sig="byval hCtrl as TK_WIDGET ptr, byval sText as ustring, byval pDate as TKDATE ptr", params="byval sText as ustring, byval pDate as TKDATE ptr, byref Accepted as boolean", args="sText, pDate, Accepted", returns="boolean", result="Accepted" },
-  { name="Format", set="tkDatePicker_SetFormatCallback", type="DTP_FormatCallbackSub", sig="byval hCtrl as TK_WIDGET ptr, byval pDate as TKDATE ptr, byref sOut as ustring", params="byval pDate as TKDATE ptr, byref sOut as ustring", args="pDate, sOut" },
+  { name="FormatDate", set="tkDatePicker_SetFormatCallback", type="DTP_FormatCallbackSub", sig="byval hCtrl as TK_WIDGET ptr, byval pDate as TKDATE ptr, byref sOut as ustring", params="byval pDate as TKDATE ptr, byref sOut as ustring", args="pDate, sOut" },
   { name="Paint", set="tkDatePicker_SetPaintCallback", type="DTP_PaintCallbackSub", sig="byval p as TKDATEPICKER_PAINTINFO ptr", params="byval p as TKDATEPICKER_PAINTINFO ptr", args="p", widget="p->hCtrl" },
   { name="DayPaint", set="tkDatePicker_SetDayPaintCallback", type="DTP_DayPaintCallbackSub", sig="byval d as TKDATEPICKER_DAYPAINTINFO ptr", params="byval d as TKDATEPICKER_DAYPAINTINFO ptr", args="d", widget="d->hCtrl" },
   { name="Message", set="tkDatePicker_SetMessageCallback", type="DTP_MessageCallbackFunc", sig="byval m as TKDATEPICKER_MESSAGEINFO ptr", params="byval m as TKDATEPICKER_MESSAGEINFO ptr, byref Handled as boolean", args="m, Handled", widget="m->hCtrl", returns="boolean", result="Handled" },
@@ -2598,6 +2599,9 @@ color_fields = [
 props = [
   { name="MaskKind", kind="enum", enum="Fixed=tkMask.TKMASK_FIXED,Numeric=tkMask.TKMASK_NUMERIC,Date=tkMask.TKMASK_DATE,Time=tkMask.TKMASK_TIME,DateTime=tkMask.TKMASK_DATETIME,Regex=tkMask.TKMASK_REGEX", set="tkMaskEdit_SetMaskKind", get="tkMaskEdit_GetMaskKind", default="Fixed" },
   { name="Mask", kind="text", set="tkMaskEdit_SetMaskPattern", get="tkMaskEdit_GetMask" },
+  # before Text, which is read with them (a form sets its properties in this order)
+  { name="DecimalSeparator", kind="text", set="tkMaskEdit_SetDecimalSeparator", get="tkMaskEdit_GetDecimalSeparator" },
+  { name="GroupSeparator", kind="text", set="tkMaskEdit_SetGroupSeparator", get="tkMaskEdit_GetGroupSeparator" },
   { name="Text", kind="text", set="tkMaskEdit_SetText", get="tkMaskEdit_GetText" },
   { name="PromptChar", kind="text", set="tkMaskEdit_SetPromptChar", get="tkMaskEdit_GetPromptChar" },
   { name="HidePromptOnLeave", kind="bool", set="tkMaskEdit_SetHidePromptOnLeave", get="tkMaskEdit_GetHidePromptOnLeave", default="false" },

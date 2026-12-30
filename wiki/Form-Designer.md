@@ -136,9 +136,9 @@ follows the save point (`tkCodeEdit_Send( ed.Handle, SCI_SETSAVEPOINT )` after l
 and **Notify** gets every Scintilla notification raw. A **ContextMenu** handler replaces the
 editor's own right-click menu.
 
-A DatePicker needs a **Parse** handler before anyone can type a date: without one, typed text is
-never accepted. `Accepted = tkDatePicker_ParseIso( sText, pDate )` takes ISO dates; **Format** sets
-`sOut` (`tkDatePicker_FormatIso` is the default). Its **Tooltip** handler sets `t->outText` for the
+A DatePicker's **Format** property (`dd-mm-yyyy`, `d MMM yyyy`; the default is `yyyy-MM-dd`) is how
+it shows a date and reads a typed one. For anything else, a **FormatDate** handler sets `sOut` and a
+**Parse** handler fills `*pDate` and sets `Accepted`; FormatDate alone leaves typed text unread. Its **Tooltip** handler sets `t->outText` for the
 day under the pointer (`Show` starts true), and **DayPaint** draws a calendar day, with
 `tkDatePicker_PaintDayDefault( d )` for the stock cell.
 

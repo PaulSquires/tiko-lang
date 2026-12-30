@@ -8,12 +8,14 @@
 '
 '   selftest            exit code = number of failures
 #import "vendor/tkControls/tkTest"
+#import "vendor/tkControls/tkFormat"
 #import "vendor/tkControls/tkReportSqlite"
 #import "vendor/tkControls/tkListTree"
 #import "vendor/tkControls/tkReportGrid"
 #import "vendor/tkControls/tkDataGrid"
 #import "vendor/sqlite3"
 using tkTest
+using tkFormat
 using tkReportSqlite
 using tkReport
 using tkBind
@@ -114,6 +116,12 @@ sub RunPass( )
     v.SetInt( -1234567 ) : dim as string a5 = tkReport_FormatValue( v, "#,##0" )
     tkTest_Check( "formatting: currency, percent, date, bool, grouped negative", (a1 = "$1,234.50") andalso (a2 = "25.6%") _
                   andalso (a3 = "07/03/2026") andalso (a4 = "N") andalso (a5 = "-1,234,567"), a1 & " " & a2 & " " & a3 & " " & a4 & " " & a5 )
+
+    tkFormat_SetSeparators( ",", "." )
+    v.SetFloat( 12123.35 )
+    a1 = tkReport_FormatValue( v, "#,##0.00" )
+    tkFormat_SetSeparators( ".", "," )
+    tkTest_Check( "formatting with the program's separators", a1 = "12.123,35", a1 )
 
     ' ---- the banded report -----------------------------------------------------------------------
     dim as TK_REPORT ptr rpt = MakeReport( true )

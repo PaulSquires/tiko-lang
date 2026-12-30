@@ -1677,6 +1677,14 @@ private sub T_DatePicker( byref t as TKTHEME_COLORS, byval pSlots as uint32 ptr 
     *cast( TKDATEPICKER_COLORS ptr, pSlots ) = tkDatePicker_ThemeColors( t )
 end sub
 
+private sub A_DatePicker_Format( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkDatePicker_SetFormat( w, v )
+end sub
+
+private function R_DatePicker_Format( byval w as TK_WIDGET ptr ) as ustring
+    return tkDatePicker_GetFormat( w )
+end function
+
 private sub A_DatePicker_AllowEmpty( byval w as TK_WIDGET ptr, byref v as const ustring )
     tkDatePicker_SetAllowEmpty( w, cbool( v = "true" ) )
 end sub
@@ -6848,6 +6856,22 @@ private function R_MaskEdit_Mask( byval w as TK_WIDGET ptr ) as ustring
     return tkMaskEdit_GetMask( w )
 end function
 
+private sub A_MaskEdit_DecimalSeparator( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkMaskEdit_SetDecimalSeparator( w, v )
+end sub
+
+private function R_MaskEdit_DecimalSeparator( byval w as TK_WIDGET ptr ) as ustring
+    return tkMaskEdit_GetDecimalSeparator( w )
+end function
+
+private sub A_MaskEdit_GroupSeparator( byval w as TK_WIDGET ptr, byref v as const ustring )
+    tkMaskEdit_SetGroupSeparator( w, v )
+end sub
+
+private function R_MaskEdit_GroupSeparator( byval w as TK_WIDGET ptr ) as ustring
+    return tkMaskEdit_GetGroupSeparator( w )
+end function
+
 private sub A_MaskEdit_Text( byval w as TK_WIDGET ptr, byref v as const ustring )
     tkMaskEdit_SetText( w, v )
 end sub
@@ -7844,6 +7868,7 @@ sub Fill_( )
     Color_( "TodayFooterColor", "TodayFooter", "Normal", "", true )
     Color_( "TodayFooterColorHot", "TodayFooter", "Hot", "", true )
     Color_( "TodayFooterColorDisabled", "TodayFooter", "Disabled", "", true )
+    Prop_( "Format", "text", "yyyy-MM-dd", "", "tkDatePicker_SetFormat", "tkDatePicker_GetFormat", @A_DatePicker_Format, @R_DatePicker_Format, 0, true, true, "", 0 )
     Prop_( "AllowEmpty", "bool", "false", "", "tkDatePicker_SetAllowEmpty", "tkDatePicker_GetAllowEmpty", @A_DatePicker_AllowEmpty, @R_DatePicker_AllowEmpty, 0, true, true, "", 0 )
     Prop_( "ShowToday", "bool", "true", "", "tkDatePicker_SetShowToday", "tkDatePicker_GetShowToday", @A_DatePicker_ShowToday, @R_DatePicker_ShowToday, 0, true, true, "", 0 )
     Prop_( "WeekStart", "enum", "Sunday", "Sunday=DTP_SUNDAY,Monday=DTP_MONDAY", "tkDatePicker_SetWeekStart", "tkDatePicker_GetWeekStart", @A_DatePicker_WeekStart, @R_DatePicker_WeekStart, 0, true, true, "", 0 )
@@ -7863,7 +7888,7 @@ sub Fill_( )
     Event_( "DateChanged", "tkDatePicker_SetDateChangedCallback", "DTP_DateChangedCallbackSub", "byval hCtrl as TK_WIDGET ptr, byval pDate as TKDATE ptr, byval bHasDate as boolean", "byval pDate as TKDATE ptr, byval bHasDate as boolean", "pDate, bHasDate" )
     Event_( "DropDown", "tkDatePicker_SetDropDownCallback", "DTP_DropDownCallbackSub", "byval hCtrl as TK_WIDGET ptr, byval isOpen as boolean", "byval isOpen as boolean", "isOpen" )
     Event_( "Parse", "tkDatePicker_SetParseCallback", "DTP_ParseCallbackFunc", "byval hCtrl as TK_WIDGET ptr, byval sText as ustring, byval pDate as TKDATE ptr", "byval sText as ustring, byval pDate as TKDATE ptr, byref Accepted as boolean", "sText, pDate, Accepted", "", "boolean", "Accepted" )
-    Event_( "Format", "tkDatePicker_SetFormatCallback", "DTP_FormatCallbackSub", "byval hCtrl as TK_WIDGET ptr, byval pDate as TKDATE ptr, byref sOut as ustring", "byval pDate as TKDATE ptr, byref sOut as ustring", "pDate, sOut" )
+    Event_( "FormatDate", "tkDatePicker_SetFormatCallback", "DTP_FormatCallbackSub", "byval hCtrl as TK_WIDGET ptr, byval pDate as TKDATE ptr, byref sOut as ustring", "byval pDate as TKDATE ptr, byref sOut as ustring", "pDate, sOut" )
     Event_( "Paint", "tkDatePicker_SetPaintCallback", "DTP_PaintCallbackSub", "byval p as TKDATEPICKER_PAINTINFO ptr", "byval p as TKDATEPICKER_PAINTINFO ptr", "p", "p->hCtrl", "", "" )
     Event_( "DayPaint", "tkDatePicker_SetDayPaintCallback", "DTP_DayPaintCallbackSub", "byval d as TKDATEPICKER_DAYPAINTINFO ptr", "byval d as TKDATEPICKER_DAYPAINTINFO ptr", "d", "d->hCtrl", "", "" )
     Event_( "Message", "tkDatePicker_SetMessageCallback", "DTP_MessageCallbackFunc", "byval m as TKDATEPICKER_MESSAGEINFO ptr", "byval m as TKDATEPICKER_MESSAGEINFO ptr, byref Handled as boolean", "m, Handled", "m->hCtrl", "boolean", "Handled" )
@@ -9264,6 +9289,8 @@ sub Fill_( )
     Color_( "ErrorColor", "", "", "", false )
     Prop_( "MaskKind", "enum", "Fixed", "Fixed=tkMask.TKMASK_FIXED,Numeric=tkMask.TKMASK_NUMERIC,Date=tkMask.TKMASK_DATE,Time=tkMask.TKMASK_TIME,DateTime=tkMask.TKMASK_DATETIME,Regex=tkMask.TKMASK_REGEX", "tkMaskEdit_SetMaskKind", "tkMaskEdit_GetMaskKind", @A_MaskEdit_MaskKind, @R_MaskEdit_MaskKind, 0, true, true, "", 0 )
     Prop_( "Mask", "text", "", "", "tkMaskEdit_SetMaskPattern", "tkMaskEdit_GetMask", @A_MaskEdit_Mask, @R_MaskEdit_Mask, 0, true, true, "", 0 )
+    Prop_( "DecimalSeparator", "text", "", "", "tkMaskEdit_SetDecimalSeparator", "tkMaskEdit_GetDecimalSeparator", @A_MaskEdit_DecimalSeparator, @R_MaskEdit_DecimalSeparator, 0, true, true, "", 0 )
+    Prop_( "GroupSeparator", "text", "", "", "tkMaskEdit_SetGroupSeparator", "tkMaskEdit_GetGroupSeparator", @A_MaskEdit_GroupSeparator, @R_MaskEdit_GroupSeparator, 0, true, true, "", 0 )
     Prop_( "Text", "text", "", "", "tkMaskEdit_SetText", "tkMaskEdit_GetText", @A_MaskEdit_Text, @R_MaskEdit_Text, 0, true, true, "", 0 )
     Prop_( "PromptChar", "text", "", "", "tkMaskEdit_SetPromptChar", "tkMaskEdit_GetPromptChar", @A_MaskEdit_PromptChar, @R_MaskEdit_PromptChar, 0, true, true, "", 0 )
     Prop_( "HidePromptOnLeave", "bool", "false", "", "tkMaskEdit_SetHidePromptOnLeave", "tkMaskEdit_GetHidePromptOnLeave", @A_MaskEdit_HidePromptOnLeave, @R_MaskEdit_HidePromptOnLeave, 0, true, true, "", 0 )

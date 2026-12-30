@@ -133,6 +133,57 @@ scope
 end scope
 
 ' ==========================================================================================
+tkTest_Begin( "separators" )
+scope
+    dim as string euro = chr( &hE2, &h82, &hAC ) & " ", nbsp = chr( &hC2, &hA0 )
+    dim as ustring pat = euro & "#,##0.00"
+    dim as TKFMT before = tkFormat_Parse( pat )
+    tkTest_Check( "a pair that cannot be is refused", (tkFormat_SetSeparators( ",", "," ) = false) andalso (tkFormat_SetSeparators( ";", "." ) = false) _
+                  andalso (tkFormat_SetSeparators( ",", "5" ) = false) andalso (tkFormat_SetSeparators( ",", ".." ) = false) _
+                  andalso (tkFormat_GetDecimalSeparator( ) = ".") andalso (tkFormat_GetGroupSeparator( ) = ",") )
+    tkTest_Check( "SetSeparators", tkFormat_SetSeparators( ",", "." ) )
+    dim as TKFMT f = tkFormat_Parse( pat ), p = tkFormat_Parse( "0.0%" )
+    tkTest_Check( "European currency", tkFormat_Number( 12123.35, f ) = euro & "12.123,35", tkFormat_Number( 12123.35, f ) )
+    tkTest_Check( "negative", tkFormat_Number( -1234567.5, f ) = euro & "-1.234.567,50", tkFormat_Number( -1234567.5, f ) )
+    tkTest_Check( "a whole number", tkFormat_Whole( 1234567, f ) = euro & "1.234.567,00", tkFormat_Whole( 1234567, f ) )
+    tkTest_Check( "percent", tkFormat_Number( 0.125, p ) = "12,5%", tkFormat_Number( 0.125, p ) )
+    tkTest_Check( "a mask parsed before keeps its own", tkFormat_Number( 12123.35, before ) = euro & "12,123.35", tkFormat_Number( 12123.35, before ) )
+    tkTest_Check( "no mask: str( x ); Fixed: its arguments", (tkFormat_Number( 1.5, tkFormat_Parse( "" ) ) = "1.5") andalso (tkFormat_Fixed( 1234.5, 2, true ) = "1,234.50") )
+
+    dim as TKMASK_SPEC m = Spec( TKMASK_NUMERIC, "#,##0.00" )
+    Ks( "typing groups with '.'", m, "|", "1234567", "1.234.567|,00" )
+    Ed( "',' jumps to the decimals", m, "12|,00", ",", TKMASK_EDIT_TYPE, "12,|00" )
+    Ks( "digits and a comma", m, "|", "12123,35", "12.123,35|" )
+    Ed( "'.' typed is a thousands' separator: ignored", m, "12|,00", ".", TKMASK_EDIT_TYPE, "12|,00" )
+    Ed( "Backspace over a '.' deletes the digit before it", m, "1.|234,00", "", TKMASK_EDIT_BACKSPACE, "|234,00" )
+    Ed( "Backspace over the ',' only moves", m, "12,|00", "", TKMASK_EDIT_BACKSPACE, "12|,00" )
+    Ed( "a paste is read as shown", m, "|", "12.123,35", TKMASK_EDIT_PASTE, "12.123,35|" )
+    Ed( "a paste with two commas is refused", m, "|", "1,234,5", TKMASK_EDIT_PASTE, "REFUSED", TKMASK_REJ_NOTNUMBER )
+    dim as float64 v
+    tkTest_Check( "GetNumber", tkMask_GetNumber( m, "12.123,35", v ) andalso (v = 12123.35), str( v ) )
+    tkTest_Check( "the value text stays plain", tkMask_ValueText( m, "-12.123,35", TKMASK_FMT_RAW ) = "-12123.35", tkMask_ValueText( m, "-12.123,35", TKMASK_FMT_RAW ) )
+    tkTest_Check( "a program's 1.234 and a user's", (tkMask_TextOfCanonical( m, "1.234" ) = "1,23") andalso (tkMask_TextOfShown( m, "1.234" ) = "1.234,00"), _
+                  tkMask_TextOfCanonical( m, "1.234" ) & " / " & tkMask_TextOfShown( m, "1.234" ) )
+    tkTest_Check( "a user's text is rounded, or does not fit", (tkMask_TextOfShown( m, "1,239" ) = "1,24") andalso (tkMask_TextOfShown( m, "12x" ) = "") )
+
+    m.decSep = "," : m.grpSep = nbsp
+    tkTest_Check( "a mask's own: a no-break space", tkMask_Compile( m, TKMASK_NUMERIC, "#,##0.00" ) )
+    Ks( "the caret past two-byte separators", m, "|", "1234567", "1" & nbsp & "234" & nbsp & "567|,00" )
+    Ks( "... inside them", m, "1" & nbsp & "2|34,00", "9", "12" & nbsp & "9|34,00" )
+    Ed( "Backspace over one", m, "1" & nbsp & "|234,00", "", TKMASK_EDIT_BACKSPACE, "|234,00" )
+    Ed( "'.' is the decimal key when it is no thousands' separator", m, "12|,00", ".", TKMASK_EDIT_TYPE, "12,|00" )
+    Ed( "a paste with plain spaces", m, "|", "1 234,5", TKMASK_EDIT_PASTE, "1" & nbsp & "234,5|0" )
+
+    tkTest_Check( "back to . and ,", tkFormat_SetSeparators( ".", "," ) )
+    m.decSep = "," : m.grpSep = ""
+    tkMask_Compile( m, TKMASK_NUMERIC, "#,##0.00" )
+    tkTest_Check( "',' alone takes the thousands' place too", tkMask_TextOfNumber( m, 1234.5 ) = "1.234,50", tkMask_TextOfNumber( m, 1234.5 ) )
+    m.decSep = "," : m.grpSep = ","
+    tkMask_Compile( m, TKMASK_NUMERIC, "#,##0.00" )
+    tkTest_Check( "a pair that cannot be: the program's", tkMask_TextOfNumber( m, 1234.5 ) = "1,234.50", tkMask_TextOfNumber( m, 1234.5 ) )
+end scope
+
+' ==========================================================================================
 tkTest_Begin( "compile" )
 scope
     dim as TKMASK_SPEC m

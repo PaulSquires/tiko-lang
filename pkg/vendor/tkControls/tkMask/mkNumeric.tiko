@@ -7,14 +7,58 @@
 ' tkMask -- the NUMERIC kind (docs/tkControls/MASKEDIT.md 5.2). The text is read into a CORE --
 ' an optional "-", the integer digits, and "." plus the decimals -- edited there with the caret as
 ' an index into it, normalised (leading zeros, "0" before the point, decimals padded to the mask's
-' count) and rendered back the way tkFormat_Number renders the same value.
+' count) and rendered back the way tkFormat_Number renders the same value. The core's point is always
+' ".", so a value never depends on the separators shown (m.fmt.decSep / grpSep): they are read in
+' MskNumCore and MskNumKeys and written in MskNumRender, nowhere else.
 #module "tkMask"
 
 #import "../tkFormat"
 using tkFormat
 
+private function MskIsSpace( byref c as const string ) as boolean
+    return (c = " ") orelse (c = chr( &hC2, &hA0 )) orelse (c = chr( &hE2, &h80, &hAF ))
+end function
+
+' The bytes at text[i] that stand between thousands: the mask's separator, a space of any kind; else 0.
+private function MskGroupAt( byref m as TKMASK_SPEC, byref text as const string, byval i as int32 ) as int32
+    dim as int32 n = len( m.fmt.grpSep )
+    if (n > 0) andalso (mid( text, i + 1, n ) = m.fmt.grpSep) then return n
+    if text[i] = 32 then return 1
+    if mid( text, i + 1, 2 ) = chr( &hC2, &hA0 ) then return 2             ' no-break space
+    if mid( text, i + 1, 3 ) = chr( &hE2, &h80, &hAF ) then return 3       ' narrow no-break space
+    return 0
+end function
+
+' Is text[i] the decimal separator? The mask's, or "." unless that stands between thousands.
+private function MskDecimalAt( byref m as TKMASK_SPEC, byref text as const string, byval i as int32 ) as boolean
+    dim as string c = chr( text[i] )
+    return (c = m.fmt.decSep) orelse ((c = ".") andalso (m.fmt.grpSep <> "."))
+end function
+
+' Typed characters as MskNumType takes them: "." for the decimal separator, "," for a thousands' one.
+private function MskNumKeys( byref m as TKMASK_SPEC, byref ins as const string ) as string
+    dim as string r
+    dim as int32 i = 0
+    while i < len( ins )
+        dim as int32 n = MskGroupAt( m, ins, i )
+        if MskDecimalAt( m, ins, i ) then
+            r &= "."
+        elseif (n > 0) andalso ((ins[i] <> 32) orelse (MskIsSpace( m.fmt.grpSep ))) then
+            r &= ","
+            i += n - 1
+        elseif ins[i] = 44 then
+            r &= "?"                                        ' a "," that is neither: refused
+        else
+            r &= chr( ins[i] )
+        end if
+        i += 1
+    wend
+    return r
+end function
+
 ' text -> core. offA / offB (byte offsets in text) come back as core indexes in coreA / coreB.
-' FALSE when text holds anything but the prefix, the suffix, digits, one "-", one ".", "," and spaces.
+' FALSE when text holds anything but the prefix, the suffix, digits, one "-", one decimal
+' separator, thousands' separators and spaces.
 function MskNumCore( byref m as TKMASK_SPEC, byref text as const string, byref core as string, _
                      byval offA as int32, byref coreA as int32, byval offB as int32, byref coreB as int32 ) as boolean
     dim as string pre = m.fmt.pre, post = m.fmt.post
@@ -23,20 +67,25 @@ function MskNumCore( byref m as TKMASK_SPEC, byref text as const string, byref c
     if (len( post ) > 0) andalso (L - len( post ) >= bStart) andalso (right( text, len( post ) ) = post) then bEnd = L - len( post )
     core = ""
     coreA = -1 : coreB = -1
+    dim as int32 skip = 0                                   ' bytes left of a separator
     for i as int32 = 0 to L - 1
         if i = offA then coreA = len( core )
         if i = offB then coreB = len( core )
         if (i >= bStart) andalso (i < bEnd) then
+            if skip > 0 then skip -= 1 : continue for
             dim as string c = chr( text[i] )
             if MskIsDigit( c ) then
                 core &= c
             elseif (c = "-") andalso (len( core ) = 0) then
                 core = "-"
-            elseif (c = ".") andalso (instr( core, "." ) = 0) then
+            elseif MskDecimalAt( m, text, i ) andalso (instr( core, "." ) = 0) then
                 core &= "."
-            elseif (c <> ",") andalso (c <> " ") then
-                core = "" : coreA = 0 : coreB = 0
-                return false
+            else
+                skip = MskGroupAt( m, text, i ) - 1
+                if skip < 0 then
+                    core = "" : coreA = 0 : coreB = 0
+                    return false
+                end if
             end if
         end if
     next
@@ -107,24 +156,29 @@ function MskNumRender( byref m as TKMASK_SPEC, byref coreIn as const string, byv
     ' kb as an index into ip & "." & fp
     dim as int32 maxK = len( ip ) + iif( m.fmt.dec > 0, 1 + len( fp ), 0 )
     if kb > maxK then kb = maxK
-    ' render: grouping, then find kb among the non-comma characters
+    ' render: grouping, then find kb among the characters that are no thousands' separator
+    dim as string sep = m.fmt.grpSep
     dim as string g
     if m.fmt.grouped then
         dim as int32 cnt = 0
         for i as int32 = len( ip ) to 1 step -1
             g = mid( ip, i, 1 ) & g
             cnt += 1
-            if (cnt mod 3 = 0) andalso (i > 1) then g = "," & g
+            if (cnt mod 3 = 0) andalso (i > 1) then g = sep & g
         next
     else
         g = ip
     end if
     dim as string num = g
-    if m.fmt.dec > 0 then num &= "." & fp
+    if m.fmt.dec > 0 then num &= m.fmt.decSep & fp
     dim as int32 off = 0, seen = 0
     while (off < len( num )) andalso (seen < kb)
-        if num[off] <> 44 then seen += 1
-        off += 1
+        if (len( sep ) > 0) andalso (mid( num, off + 1, len( sep ) ) = sep) then
+            off += len( sep )
+        else
+            seen += 1
+            off += 1
+        end if
     wend
     caret = len( m.fmt.pre ) + iif( neg, 1, 0 ) + off
     return m.fmt.pre & iif( neg, "-", "" ) & num & m.fmt.post
@@ -231,7 +285,7 @@ function MskApplyNumber( byref m as TKMASK_SPEC, byref text as string, byval lo 
             k = clo
         end if
     case else
-        dim as string src = ins
+        dim as string src = MskNumKeys( m, ins )
         if reason <> TKMASK_EDIT_TYPE then
             ' a paste is a number or nothing
             dim as string pc

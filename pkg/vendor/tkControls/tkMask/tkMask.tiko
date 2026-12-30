@@ -27,6 +27,9 @@
 '             form, regrouped after every edit, the caret kept by its place among the digits.
 '             Decimals are fixed: typed digits overwrite them, deleted ones become 0. "-" toggles
 '             the sign, "." jumps to the decimals. At most 15 significant digits (float64's).
+'             The separators shown and typed are the program's (tkFormat_SetSeparators) or the
+'             spec's own decSep / grpSep: "#,##0.00" is 1.234,50 with "," and ".". The mask is
+'             written the same way for all of them, and the value text is always "1234.50".
 '   DATE / TIME / DATETIME
 '             tkFormat's letters: yyyy mm dd hh nn ss, each at most once, other characters literal.
 '             Two-digit segments range-checked as typed (month 01-12, day 01-31, hour 00-23,
@@ -167,6 +170,8 @@ public type TKMASK_SPEC
     hasMaxDT   as boolean
     minDT      as TKMASK_DT
     maxDT      as TKMASK_DT
+    decSep     as string             ' NUMERIC: this mask's own separators, read by tkMask_Compile;
+    grpSep     as string             ' "" = the program's (tkFormat_SetSeparators)
     spinYear   as int32 = 2000       ' the year an empty year segment spins to (a control: this year)
     ' compiled
     nSlots     as int32
@@ -316,6 +321,19 @@ function MskCompileDate( byref m as TKMASK_SPEC, byref pat as const string ) as 
     end select
 end function
 
+' m's own separators over the program's in m.fmt. One alone that clashes with the program's other one
+' takes that one's place too ("," alone gives "1.234,50"); a pair that cannot be is not used.
+private sub MskSeparators( byref m as TKMASK_SPEC )
+    dim as string d = m.fmt.decSep, g = m.fmt.grpSep
+    if len( m.decSep ) then d = m.decSep
+    if len( m.grpSep ) then g = m.grpSep
+    if (d = g) andalso (len( m.decSep ) = 0) then d = iif( g = ",", ".", "," )
+    if (d = g) andalso (len( m.grpSep ) = 0) then g = iif( d = ",", ".", "," )
+    if tkFormat_CheckSeparators( d, g ) = false then exit sub
+    m.fmt.decSep = d
+    m.fmt.grpSep = g
+end sub
+
 ' Compiles pattern as kind into m. FALSE (m unchanged) when the pattern does not fit the kind:
 ' a trailing "\", no editable slot, no number pattern, a date letter run of the wrong length or
 ' repeated, a segment the kind needs missing or one it must not have, REGEX with no provider or a pattern it refuses (tkMask_RegexError says why).
@@ -334,6 +352,7 @@ public function tkMask_Compile( byref m as TKMASK_SPEC, byval kind as int32, byr
     case TKMASK_FIXED : ok = MskCompileFixed( t, pat )
     case TKMASK_NUMERIC
         t.fmt = tkFormat_Parse( pattern )
+        MskSeparators( t )
         ok = t.fmt.hasNum
     case TKMASK_DATE, TKMASK_TIME, TKMASK_DATETIME : ok = MskCompileDate( t, pat )
     case TKMASK_REGEX
@@ -447,7 +466,8 @@ public function tkMask_ValueText( byref m as TKMASK_SPEC, byref text as const st
 end function
 
 ' The text for a value given in any of the forms ValueText returns (mapped like a paste into the
-' empty template; NUMERIC: a plain or formatted number). "" or an unmappable value: the template.
+' empty template; NUMERIC: a number with the mask's separators -- a plain "1234.5" is
+' tkMask_TextOfCanonical's). "" or an unmappable value: the template.
 public function tkMask_TextOfValue( byref m as TKMASK_SPEC, byref value as const string ) as string
     if m.kind = TKMASK_REGEX then return value          ' as given: IsValid says whether it matches
     dim as string t = tkMask_Template( m )
@@ -598,8 +618,20 @@ public function tkMask_TextOfCanonical( byref m as TKMASK_SPEC, byref s as const
             if (v < 0) andalso (m.allowNeg = false) then return tkMask_Template( m )
             if abs( v ) * (10 ^ m.fmt.dec) + 0.5 >= 10 ^ TKMASK_MAXDIGITS then return tkMask_Template( m )
             ' the number as shown, also by a percent mask: no x 100
-            return m.fmt.pre & tkFormat_Fixed( v, m.fmt.dec, m.fmt.grouped ) & m.fmt.post
+            return m.fmt.pre & tkFormat_Fixed( v, m.fmt.dec, m.fmt.grouped, m.fmt.decSep, m.fmt.grpSep ) & m.fmt.post
         end if
     end select
     return tkMask_TextOfValue( m, t )
+end function
+
+' The text for a value as a user sees or types it (an editor's text, a paste), where TextOfCanonical is
+' for one a program holds: with "," decimals "1.234" is 1234 here and 1.234 there.
+public function tkMask_TextOfShown( byref m as TKMASK_SPEC, byref s as const string ) as string
+    if (m.kind = TKMASK_NUMERIC) andalso (m.fmt.decSep <> ".") then
+        dim as string t = trim( s ), core
+        dim as int32 a, b
+        if (MskNumCore( m, t, core, 0, a, 0, b ) = false) orelse (MskCoreHasDigit( core ) = false) then return tkMask_Template( m )
+        return tkMask_TextOfCanonical( m, core )
+    end if
+    return tkMask_TextOfCanonical( m, s )
 end function
