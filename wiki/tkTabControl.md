@@ -75,6 +75,7 @@ Pages are added through the procedures, with `TabControl.Handle`.
 - `tkTabControl_DeletePage` destroys the tab, its page and everything on the page. Do not call it from inside an event callback of a control on that page; the Close callback is fine. It returns false for a bad index. Deleting the selected page selects its neighbour (the tab that takes its place in the strip, else the one before), silently.
 - `tkTabControl_SetPageVisible` hiding the selected page selects its neighbour the same way, silently; showing one leaves the selection alone unless nothing was selected. It returns false for a bad index; hiding a hidden page, or showing a shown one, does nothing and returns true. `tkTabControl_GetPageVisible` says which.
 - `tkTabControl_GetPageCount` counts every page, the hidden ones too. `tkTabControl_GetPageText`, `tkTabControl_SetPageText`, `tkTabControl_GetPageGlyph` and `tkTabControl_SetPageGlyph` work on a hidden page; the tab has the new caption and glyph when it comes back.
+- `tkTabControl_SetPageTooltip( h, idx, text )` gives a page's tab a tooltip of its own; `""`, the default, shows the caption. It stays with a hidden page too. `tkTabControl_SetShowTooltips` turns the tabs' tooltips off and on.
 - `tkTabControl_SetGlyphFont` sets the glyph box to the font's height when that is taller than the default (`TKTABBAR_DEFAULT_ICONWIDTH`, scaled), else to the default. Setting the bar's icon width after it overrides that.
 - `tkTabControl_SetCurSel` returns false for an index outside the pages or a hidden page, and changes nothing.
 - `tkTabControl_GetCurSel` is -1 while no page is showing: no pages, or every one hidden.
@@ -125,6 +126,8 @@ function tkTabControl_GetShowTooltips( byval h as TK_WIDGET ptr ) as boolean
 sub tkTabControl_SetShowTooltips( byval h as TK_WIDGET ptr, byval bShow as boolean )
 function tkTabControl_SetPageGlyph( byval h as TK_WIDGET ptr, byval idx as long, byref glyph as const ustring ) as boolean
 function tkTabControl_GetPageGlyph( byval h as TK_WIDGET ptr, byval idx as long ) as ustring
+function tkTabControl_SetPageTooltip( byval h as TK_WIDGET ptr, byval idx as long, byref text as const ustring ) as boolean
+function tkTabControl_GetPageTooltip( byval h as TK_WIDGET ptr, byval idx as long ) as ustring
 sub tkTabControl_SetGlyphFont( byval h as TK_WIDGET ptr, byval f as TTF_Font ptr )
 function tkTabControl_GetGlyphFont( byval h as TK_WIDGET ptr ) as TTF_Font ptr
 function tkTabControl_GetFont( byval h as TK_WIDGET ptr ) as TTF_Font ptr

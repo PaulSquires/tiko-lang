@@ -144,11 +144,17 @@ sub RunPass( byval fScale as single )
     tkTest_Check( "show it again", tkTabControl_SetPageVisible( T, 1, true ) andalso tkTabControl_GetPageVisible( T, 1 ) )
     tkTest_Check( "...back in its place, with the new caption", (tkTabBar_GetCount( bar ) = 3) andalso (tkTabBar_GetText( bar, 1 ) = "Trois"), tkTabBar_GetText( bar, 1 ) )
     tkTest_Check( "...leaving the selection", (tkTabControl_GetCurSel( T ) = 0) andalso tkWidget_IsVisible( p0 ) andalso (tkWidget_IsVisible( p2 ) = false) )
-    ' a page's glyph stays with it while hidden
+    ' a page's glyph and tooltip stay with it while hidden
+    tkTest_Check( "page tooltip", tkTabControl_SetPageTooltip( T, 1, "Tip" ) andalso (tkTabBar_GetTooltipText( bar, 1 ) = "Tip") andalso (tkTabControl_SetPageTooltip( T, 99, "x" ) = false) )
     tkTest_Check( "page glyph", tkTabControl_SetPageGlyph( T, 1, wchr( TK_ICON_CLOSE ) ) andalso (tkTabBar_GetGlyph( bar, 1 ) = wchr( TK_ICON_CLOSE )) )
     tkTabControl_SetPageVisible( T, 1, false )
     tkTabControl_SetPageVisible( T, 1, true )
     tkTest_Check( "...back with its tab", (tkTabControl_GetPageGlyph( T, 1 ) = wchr( TK_ICON_CLOSE )) andalso (tkTabBar_GetGlyph( bar, 1 ) = wchr( TK_ICON_CLOSE )) )
+    tkTest_Check( "...its tooltip too", (tkTabControl_GetPageTooltip( T, 1 ) = "Tip") andalso (tkTabBar_GetTooltipText( bar, 1 ) = "Tip") )
+    tkTabControl_InsertPage( T, 0, "First" )
+    tkTest_Check( "...and follows its page past an insert", (tkTabControl_GetPageTooltip( T, 2 ) = "Tip") andalso (tkTabControl_GetPageTooltip( T, 1 ) = "") )
+    tkTabControl_DeletePage( T, 0 )
+    tkTest_Check( "...and a delete", (tkTabControl_GetPageTooltip( T, 1 ) = "Tip") andalso (tkTabControl_GetPageTooltip( T, 2 ) = "") )
     ' a big glyph font widens the glyph box; the default font gives it back the default
     dim as TTF_Font ptr fGl = tkHost_OpenFont( h, tkHost_FontDir() & TK_FONT_ICONS, 40 )
     dim as long defW = tkHost_Scale( h, TKTABBAR_DEFAULT_ICONWIDTH )

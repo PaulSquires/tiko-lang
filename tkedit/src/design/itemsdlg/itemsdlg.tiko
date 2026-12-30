@@ -264,6 +264,7 @@ sub ItemsEditor.Open( byval owner as TK_FORM ptr, byval kind_ as long, byref ite
         this.AddField( "Kind", i18n.Tr( "designer.item_kind", "Kind" ), "command,toggle,separator,split,dropdown" )
         this.AddField( "Text", textLabel )
         this.AddField( "Glyph", i18n.Tr( "designer.item_glyph", "Glyph" ) )
+        this.AddField( "Tooltip", i18n.Tr( "designer.item_tooltip", "Tooltip" ) )
         this.AddField( "Handler", handlerLabel )
     case catalog.ItemsKind.ItemsIcons
         ' an icon: no caption (its tip comes from the Tooltip event)
@@ -307,9 +308,11 @@ sub ItemsEditor.Open( byval owner as TK_FORM ptr, byval kind_ as long, byref ite
         tkLabel_SetVAlign( Note, LBL_VALIGN_TOP )
         tkLabel_SetText( Note, i18n.Tr( "designer.links_note", "Each link is words of the label's text, the first place they appear that isn't a link yet. With no URL, only the LinkClick handler acts on it." ) )
     case catalog.ItemsKind.ItemsPages, catalog.ItemsKind.ItemsTabs
-        ' a tab: its caption and the glyph before it (the control's GlyphSize sizes every tab's)
+        ' a tab: its caption, the glyph before it (the control's GlyphSize sizes every tab's) and its
+        ' tooltip (blank: the caption)
         this.AddField( "Text", textLabel )
         this.AddField( "Glyph", i18n.Tr( "designer.item_glyph", "Glyph" ) )
+        this.AddField( "Tooltip", i18n.Tr( "designer.item_tooltip", "Tooltip" ) )
     case else
         this.AddField( "Text", textLabel )
     end select
@@ -602,6 +605,7 @@ sub ItemsEditor.ShowItem( byval i as long )
                 if len( v ) = 0 then v = "none"
             case "Mask" : v = Items[i].Mask
             case "Url"  : v = Items[i].Url
+            case "Tooltip" : v = Items[i].Tooltip
             end select
         end if
         if f.IsCheck then
@@ -692,6 +696,7 @@ sub ItemsEditor.FieldChanged( byval w as TK_WIDGET ptr )
                 if v = "none" then Items[Current].MaskKind = ""
             case "Mask" : Items[Current].Mask = v
             case "Url"  : Items[Current].Url = v
+            case "Tooltip" : Items[Current].Tooltip = v
             end select
         end if
     next
