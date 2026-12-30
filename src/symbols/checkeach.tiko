@@ -24,10 +24,17 @@ namespace Tko.Check
 '' and a name's lookup answers the first overload declared: 'MoveNext( byval steps as long )' written
 '' above 'MoveNext( )' was called with nothing, and the build stopped on TKO0993. One pick for Resolve,
 '' Check and lowering.
+''
+'' NONE WHEN EVERY ONE TAKES A PARAMETER: the type has no 'MoveNext( )', TKO0606 or TKO0607. A default
+'' does not make one: the loop passes nothing for it, and fbc-modern 1.20 does not either ("too few
+'' arguments to function", from its C compiler). Nor is a FIELD of the name one.
 function NoParamOverload _
     ( byref ast as Tko.AstArena, byref syms as Tko.SymbolTable, byval head as Tko.SymbolId ) as Tko.SymbolId
 
     dim as Tko.SymbolId cur = head
+    dim as boolean allTake = false
+    dim as Tko.Symbol ptr hs = syms.SymbolAt( head )
+    if (hs <> nullptr) andalso (hs->kind <> cast( uint8, Tko.SYM_PROC )) then return Tko.SYMBOL_NONE
     for guard as int32 = 0 to 4095
         dim as Tko.Symbol ptr s = syms.SymbolAt( cur )
         if s = nullptr then exit for
@@ -40,10 +47,12 @@ function NoParamOverload _
                     if ast.Kind( ast.ChildAt( pp->first, i ) ) = Tko.N_PARAM then takes = true
                 next
                 if takes = false then return cur
+                allTake = true
             end if
         end if
         cur = s->nextOverload
     next
+    if allTake then return Tko.SYMBOL_NONE
     return head
 end function
 

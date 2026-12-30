@@ -1,0 +1,115 @@
+'' FOR EACH over members that all take a parameter: refused. See the .test.
+type Good
+    as long i, n
+    declare function IsValid( ) as boolean
+    declare function Value( ) as long
+    declare sub MoveNext( )
+end type
+function Good.IsValid( ) as boolean
+    return i < n
+end function
+function Good.Value( ) as long
+    return i
+end function
+sub Good.MoveNext( )
+    i += 1
+end sub
+
+type NeedsStep
+    as long i, n
+    declare function IsValid( ) as boolean
+    declare function Value( ) as long
+    declare sub MoveNext( byval steps as long )
+end type
+function NeedsStep.IsValid( ) as boolean
+    return i < n
+end function
+function NeedsStep.Value( ) as long
+    return i
+end function
+sub NeedsStep.MoveNext( byval steps as long )
+    i += steps
+end sub
+
+type DefaultScale
+    as long i, n
+    declare function IsValid( ) as boolean
+    declare function Value( byval scale as long = 1 ) as long
+    declare sub MoveNext( )
+end type
+function DefaultScale.IsValid( ) as boolean
+    return i < n
+end function
+function DefaultScale.Value( byval scale as long ) as long
+    return i * scale
+end function
+sub DefaultScale.MoveNext( )
+    i += 1
+end sub
+
+type StepBag
+    as long n
+    declare function GetIterator( ) as NeedsStep
+end type
+function StepBag.GetIterator( ) as NeedsStep
+    dim as NeedsStep it
+    return it
+end function
+
+type ScaleBag
+    as long n
+    declare function GetIterator( ) as DefaultScale
+end type
+function ScaleBag.GetIterator( ) as DefaultScale
+    dim as DefaultScale it
+    return it
+end function
+
+type CountBag
+    as long n
+    declare function GetIterator( byval count as long ) as Good
+end type
+function CountBag.GetIterator( byval count as long ) as Good
+    dim as Good it
+    it.n = count
+    return it
+end function
+
+type ValueField
+    as long i, n
+    as long Value
+    declare function IsValid( ) as boolean
+    declare sub MoveNext( )
+end type
+function ValueField.IsValid( ) as boolean
+    return i < n
+end function
+sub ValueField.MoveNext( )
+    i += 1
+end sub
+
+type FieldBag
+    as long n
+    declare function GetIterator( ) as ValueField
+end type
+function FieldBag.GetIterator( ) as ValueField
+    dim as ValueField it
+    return it
+end function
+
+dim as StepBag b1
+for each v in b1
+    print v
+next
+dim as ScaleBag b2
+for each w in b2
+    print w
+next
+dim as CountBag b3
+for each x in b3
+    print x
+next
+dim as FieldBag b4
+for each y in b4
+    print y
+next
