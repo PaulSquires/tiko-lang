@@ -23,7 +23,9 @@
 '
 ' NUMERIC (M2): the text is always the display form ("$1,234.50"), regrouped as typed; the value is
 ' GetValue / SetValue, clamped into [Min, Max] on commit (Change when that moves it), never while
-' typing; right-aligned when the mask is set.
+' typing; right-aligned when the mask is set. The separators are the program's
+' (tkFormat_SetSeparators, before the control is made) or this box's own (SetDecimalSeparator,
+' SetGroupSeparator); SetText reads them, SetValue, SetValueText and SetBindText take "1234.50" always.
 '
 ' DATE / TIME / DATETIME (M3): segments typed with auto-advance (tkMask), Up / Down / PgUp / PgDn
 ' step the segment at the caret (one undo step, a Change); the value is TKDATE / TKTIME / TKDATETIME
@@ -445,8 +447,18 @@ public function tkMaskEdit_GetValueText( byval hCtrl as TK_WIDGET ptr ) as ustri
     return u
 end function
 
+' Takes what GetValueText returns.
 public sub tkMaskEdit_SetValueText( byval hCtrl as TK_WIDGET ptr, byref sValue as const ustring )
-    tkMaskEdit_SetText( hCtrl, sValue )
+    dim as TKMASKEDIT_STATE ptr p = ME( hCtrl )
+    if p = 0 then exit sub
+    if p->bMasked andalso (p->spec.kind = TKMASK_NUMERIC) andalso (p->spec.fmt.decSep <> ".") then
+        dim as string s = sValue
+        p->sEdit = tkMask_TextOfCanonical( p->spec, s )
+        tkTextBox_SetError( p->hEdit, false )
+        MeSync( p )
+    else
+        tkMaskEdit_SetText( hCtrl, sValue )
+    end if
 end sub
 
 public sub tkMaskEdit_Clear( byval hCtrl as TK_WIDGET ptr )
@@ -539,6 +551,51 @@ public function tkMaskEdit_GetAllowNegative( byval hCtrl as TK_WIDGET ptr ) as b
     dim as TKMASKEDIT_STATE ptr p = ME( hCtrl )
     if p = 0 then return true
     return p->spec.allowNeg
+end function
+
+' The mask compiled again for its separators; the value is kept.
+private sub MeSeparators( byval p as TKMASKEDIT_STATE ptr )
+    if (p->bMasked = false) orelse (p->spec.kind <> TKMASK_NUMERIC) then exit sub
+    if p->bFocused then p->sEdit = MeEditText( p )
+    dim as string v = tkMask_CanonicalText( p->spec, p->sEdit, TKMASK_FMT_RAW )
+    dim as ustring pat = p->spec.pattern
+    if tkMask_Compile( p->spec, TKMASK_NUMERIC, pat ) = false then exit sub
+    p->sEdit = tkMask_TextOfCanonical( p->spec, v )
+    MeSync( p )
+end sub
+
+' NUMERIC: this box's own decimal separator, "." or ","; "" (default) is the program's. Set alone, the
+' thousands' separator gives way where the two would be the same: "," shows 1.234,50. The mask is
+' written "#,##0.00" all the same. Silent, the value kept; before or after the mask.
+public sub tkMaskEdit_SetDecimalSeparator( byval hCtrl as TK_WIDGET ptr, byref sSep as const ustring )
+    dim as TKMASKEDIT_STATE ptr p = ME( hCtrl )
+    if p = 0 then exit sub
+    p->spec.decSep = sSep
+    MeSeparators( p )
+end sub
+
+' As set: "" when it is the program's.
+public function tkMaskEdit_GetDecimalSeparator( byval hCtrl as TK_WIDGET ptr ) as ustring
+    dim as TKMASKEDIT_STATE ptr p = ME( hCtrl )
+    if p = 0 then return ""
+    dim as ustring u = p->spec.decSep
+    return u
+end function
+
+' NUMERIC: this box's own separator between thousands, one character; "" (default) is the program's.
+' For none, write the mask without its comma. A pair that cannot be (tkFormat_CheckSeparators) is not used.
+public sub tkMaskEdit_SetGroupSeparator( byval hCtrl as TK_WIDGET ptr, byref sSep as const ustring )
+    dim as TKMASKEDIT_STATE ptr p = ME( hCtrl )
+    if p = 0 then exit sub
+    p->spec.grpSep = sSep
+    MeSeparators( p )
+end sub
+
+public function tkMaskEdit_GetGroupSeparator( byval hCtrl as TK_WIDGET ptr ) as ustring
+    dim as TKMASKEDIT_STATE ptr p = ME( hCtrl )
+    if p = 0 then return ""
+    dim as ustring u = p->spec.grpSep
+    return u
 end function
 
 ' An empty box commits as 0 (clamped) when it loses the focus; off (default), empty stays empty.

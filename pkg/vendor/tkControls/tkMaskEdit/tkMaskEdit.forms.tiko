@@ -20,6 +20,10 @@ public type MaskEdit
     declare property MaskKind( byval v as int32 )
     declare property Mask( ) as ustring
     declare property Mask( byref v as const ustring )
+    declare property DecimalSeparator( ) as ustring
+    declare property DecimalSeparator( byref v as const ustring )
+    declare property GroupSeparator( ) as ustring
+    declare property GroupSeparator( byref v as const ustring )
     declare property Text( ) as ustring
     declare property Text( byref v as const ustring )
     declare property PromptChar( ) as ustring
@@ -92,6 +96,22 @@ end property
 
 property MaskEdit.Mask( byref v as const ustring )
     tkMaskEdit_SetMaskPattern( Handle, v )
+end property
+
+property MaskEdit.DecimalSeparator( ) as ustring
+    return tkMaskEdit_GetDecimalSeparator( Handle )
+end property
+
+property MaskEdit.DecimalSeparator( byref v as const ustring )
+    tkMaskEdit_SetDecimalSeparator( Handle, v )
+end property
+
+property MaskEdit.GroupSeparator( ) as ustring
+    return tkMaskEdit_GetGroupSeparator( Handle )
+end property
+
+property MaskEdit.GroupSeparator( byref v as const ustring )
+    tkMaskEdit_SetGroupSeparator( Handle, v )
 end property
 
 property MaskEdit.Text( ) as ustring

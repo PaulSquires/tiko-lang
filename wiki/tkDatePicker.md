@@ -10,9 +10,9 @@ is a borderless [tkTextBox](tkTextBox), so caret, selection, undo, paste and the
 are the text box's; the drop-down is a [tkCalendar](tkCalendar) in a popup, with an optional
 "Today: ..." band underneath.
 
-Your program owns the text format: a format callback turns a date into text and a parse callback
-turns text back into a date. Without a format callback the field writes ISO `yyyy-MM-dd`; without
-a parse callback typed text is never accepted, so only the calendar sets the date.
+`tkDatePicker_SetFormat( h, "dd-mm-yyyy" )` sets the pattern the field shows the date in and reads
+typed text by; the default is ISO `yyyy-MM-dd`. For anything a pattern cannot say, a format
+callback turns a date into text and a parse callback turns text back into a date.
 `tkDatePicker_FormatIso` and `tkDatePicker_ParseIso` are the ISO pair, for callbacks to use or fall
 back on. Typed text commits on Enter or when focus leaves the field; text that does not parse
 silently reverts. The date-changed callback runs only for a real change by the user. The setters
@@ -73,7 +73,28 @@ tkWidget_SetPos( due, tkHost_Scale( host, 20 ), tkHost_Scale( host, 20 ), w, h )
 
 ## How it works
 
-### Format and Parse must round-trip
+### The format
+
+| In the pattern | Shows |
+| --- | --- |
+| `d`, `dd` | the day, `5` or `05` |
+| `ddd`, `dddd` | the weekday's name, `Fri` or `Friday` |
+| `M`, `MM` | the month, `3` or `03`; `m` and `mm` too, since a date has no minutes |
+| `MMM`, `MMMM` | the month's name in English, `Mar` or `March` |
+| `yy`, `yyyy` | the year, `27` or `2027` |
+| `'text'` | the text between the quotes |
+
+Every other character shows as it is: `"dd-mm-yyyy"`, `"dd.mm.yy"`, `"d MMM yyyy"`.
+
+Typed text is read in the pattern's order, whatever stands between the parts: with `"dd-mm-yyyy"`,
+`5-3-27`, `05/03/2027`, `5.3.2027` and `05032027` are all 5 March 2027. A year of one or two digits
+is 2000 plus it. An ISO date is read under every pattern. Text that is no date, and a day the month
+does not have, revert.
+
+A format callback goes before the pattern, and a parse callback before the reading of typed text. A
+format callback **without** a parse callback leaves typed text unread.
+
+### The callbacks must round-trip
 
 This is the one wiring mistake that produces no error. On a commit the control hands your Parse
 callback whatever is in the field; when Parse returns false the field silently reverts to the
@@ -213,11 +234,11 @@ draws the outline last.
 - **Parse**, `DTP_ParseCallbackFunc( hCtrl, sText, pDate )`: called on a commit with the
   field's text. Fill `*pDate` and return true, or return false to make the field revert. Empty
   text never reaches it (see `SetAllowEmpty`), and the date it returns is clamped afterwards.
-  Without one, typed text is never accepted.
+  Without one, typed text is read by the format, unless there is a Format callback.
 - **Format**, `DTP_FormatCallbackSub( hCtrl, pDate, sOut )`: called whenever the control
   writes the field (a setter, a pick, a successful parse, `ReformatText`, and
   `SetFormatCallback` itself, which re-renders at once) and for the Today band's caption.
-  Without one the field is ISO `yyyy-MM-dd`.
+  Without one the field follows `SetFormat`. In the Form Designer this event is **FormatDate**.
 - **Date changed**, `DTP_DateChangedCallbackSub( hCtrl, pDate, bHasDate )`: user action only,
   and only for a real change. `bHasDate` is false when the user cleared the field, and `pDate`
   then still holds the previous value: test the flag, not the pointer.
@@ -459,6 +480,8 @@ function tkDatePicker_ThemeColors( byref t as TKTHEME_COLORS ) as TKDATEPICKER_C
 sub tkDatePicker_ApplyTheme( byval hCtrl as TK_WIDGET ptr, byref t as TKTHEME_COLORS )
 sub tkDatePicker_UnpinColors( byval hCtrl as TK_WIDGET ptr )
 sub tkDatePicker_ApplyFonts( byval hCtrl as TK_WIDGET ptr, byval fText as TTF_Font ptr, byval fGlyph as TTF_Font ptr )
+sub tkDatePicker_SetFormat( byval hCtrl as TK_WIDGET ptr, byval sPattern as ustring )
+function tkDatePicker_GetFormat( byval hCtrl as TK_WIDGET ptr ) as ustring
 sub tkDatePicker_SetParseCallback( byval hCtrl as TK_WIDGET ptr, byval userfunc as DTP_ParseCallbackFunc )
 sub tkDatePicker_SetFormatCallback( byval hCtrl as TK_WIDGET ptr, byval usersub as DTP_FormatCallbackSub )
 sub tkDatePicker_SetDateChangedCallback( byval hCtrl as TK_WIDGET ptr, byval usersub as DTP_DateChangedCallbackSub )

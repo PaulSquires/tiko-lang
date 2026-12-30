@@ -14,10 +14,16 @@
 '             The decimals are the characters after the ".", "," groups thousands, a "%" anywhere
 '             in the mask shows the value x 100. Rounded half away from zero. A negative number
 '             shows "-" right before the digits, after the prefix: "$-1,234.00".
+'             The mask is always written with "." and ","; the SEPARATORS shown are the program's
+'             (tkFormat_SetSeparators): "#,##0.00" shows 12.123,35 with "," and ".".
 '   dates     "dd/mm/yyyy": yyyy, mm and dd, each replaced once; the year is not padded.
 '   times     "hh:nn:ss": hh, nn (minutes) and ss, each replaced once, two digits.
 '   booleans  "Yes|No": the text before the bar for true, after it for false.
 #module "tkFormat"
+
+dim shared as string gFmtDec            ' what tkFormat_Parse gives a mask, once gFmtSerial <> 0
+dim shared as string gFmtGrp
+dim shared as int32 gFmtSerial          ' counts tkFormat_SetSeparators; 0: "." and ","
 
 ' A parsed number mask ("$#,##0.00", "0.0%"): parse once, format many.
 public type TKFMT
@@ -28,23 +34,69 @@ public type TKFMT
     grouped  as boolean                 ' thousands with ","
     percent  as boolean                 ' x 100
     hasNum   as boolean                 ' a number pattern was found
+    decSep   as string = "."            ' the separators shown, the program's when the mask was parsed
+    grpSep   as string = ","            ' ("" = the thousands are not separated)
 end type
 
-' Digits with ',' between the thousands.
-private function GroupF( byref ip as const string ) as string
+' Can a number be shown with these? The decimal separator is "." or ","; the thousands' is one
+' character (UTF-8: a no-break space is one) that is no digit, sign or the decimal one, or "" for none.
+public function tkFormat_CheckSeparators( byref decSep as const string, byref grpSep as const string ) as boolean
+    if (decSep <> ".") andalso (decSep <> ",") then return false
+    if grpSep = decSep then return false
+    if len( grpSep ) = 0 then return true
+    dim as int32 nChars = 0
+    for i as int32 = 0 to len( grpSep ) - 1
+        if (grpSep[i] and &hC0) <> &h80 then nChars += 1
+    next
+    if (nChars <> 1) orelse ((grpSep[0] and &hC0) = &h80) then return false
+    return instr( "0123456789+-", grpSep ) = 0
+end function
+
+' The separators every number mask parsed from now on shows: tkFormat_SetSeparators( ",", "." ) for
+' 12.123,35. For the whole program -- reports, Format( ), tkMask, tkMaskEdit, a grid's masked columns --
+' so call it once, before the controls are made: a mask keeps those it was parsed with. The default is
+' "." and ","; the system's locale is never asked. FALSE, and nothing changed, for a pair
+' tkFormat_CheckSeparators refuses. A number shown without a mask is str( x ), as before.
+public function tkFormat_SetSeparators( byref decSep as const string, byref grpSep as const string ) as boolean
+    if tkFormat_CheckSeparators( decSep, grpSep ) = false then return false
+    gFmtDec = decSep
+    gFmtGrp = grpSep
+    gFmtSerial += 1
+    return true
+end function
+
+public function tkFormat_GetDecimalSeparator( ) as string
+    if gFmtSerial = 0 then return "."
+    return gFmtDec
+end function
+
+public function tkFormat_GetGroupSeparator( ) as string
+    if gFmtSerial = 0 then return ","
+    return gFmtGrp
+end function
+
+' Changes with every SetSeparators: a cache of parsed masks compares it.
+public function tkFormat_SeparatorSerial( ) as int32
+    return gFmtSerial
+end function
+
+' Digits with sep between the thousands.
+private function GroupF( byref ip as const string, byref sep as const string ) as string
     dim as string g
     dim as int32 c = 0
     for i as int32 = len( ip ) to 1 step -1
         g = mid( ip, i, 1 ) & g
         c += 1
-        if (c mod 3 = 0) andalso (i > 1) then g = "," & g
+        if (c mod 3 = 0) andalso (i > 1) then g = sep & g
     next
     return g
 end function
 
 ' x with 'dec' decimals, thousands grouped with ',' when asked; rounded half away from zero. A value
-' whose whole part does not fit 64 bits is str( x ), and so is one with more than 18 decimals.
-public function tkFormat_Fixed( byval x as float64, byval dec as int32, byval grouped as boolean ) as string
+' whose whole part does not fit 64 bits is str( x ), and so is one with more than 18 decimals. The
+' separators are these arguments, not the program's.
+public function tkFormat_Fixed( byval x as float64, byval dec as int32, byval grouped as boolean, _
+                                byref decSep as const string = ".", byref grpSep as const string = "," ) as string
     dim as float64 a = abs( x )
     if (a >= 9.2e18) orelse (dec > 18) then return str( x )
     dim as float64 p10 = 10 ^ dec
@@ -61,8 +113,8 @@ public function tkFormat_Fixed( byval x as float64, byval dec as int32, byval gr
         if d >= k then w += 1 : d = 0
     end if
     dim as string ip = str( w ), fp
-    if dec > 0 then fp = "." & right( string( dec, "0" ) & str( d ), dec )
-    if grouped then ip = GroupF( ip )
+    if dec > 0 then fp = decSep & right( string( dec, "0" ) & str( d ), dec )
+    if grouped then ip = GroupF( ip, grpSep )
     if (x < 0) andalso ((w <> 0) orelse (d <> 0)) then return "-" & ip & fp
     return ip & fp
 end function
@@ -72,6 +124,10 @@ end function
 public function tkFormat_Parse( byref mask as const ustring ) as TKFMT
     dim as TKFMT f
     f.mask = mask
+    if gFmtSerial <> 0 then
+        f.decSep = gFmtDec
+        f.grpSep = gFmtGrp
+    end if
     dim as string m = mask
     dim as int32 a = 0, b = 0
     dim as boolean place = false                ' a # or 0 seen in the run
@@ -110,7 +166,7 @@ public function tkFormat_Number( byval x as float64, byref f as TKFMT ) as strin
     if len( f.mask ) = 0 then return str( x )
     if f.hasNum = false then return f.mask & str( x )
     if f.percent then x *= 100
-    return f.pre & tkFormat_Fixed( x, f.dec, f.grouped ) & f.post
+    return f.pre & tkFormat_Fixed( x, f.dec, f.grouped, f.decSep, f.grpSep ) & f.post
 end function
 
 ' A whole number by a parsed mask, with all its digits: a float64 holds 15 to 16.
@@ -119,8 +175,8 @@ public function tkFormat_Whole( byval x as int64, byref f as TKFMT ) as string
     dim as string ip = str( x ), fp
     if x < 0 then ip = mid( ip, 2 )
     if f.percent andalso (x <> 0) then ip &= "00"
-    if f.grouped then ip = GroupF( ip )
-    if f.dec > 0 then fp = "." & string( f.dec, "0" )
+    if f.grouped then ip = GroupF( ip, f.grpSep )
+    if f.dec > 0 then fp = f.decSep & string( f.dec, "0" )
     return f.pre & iif( x < 0, "-", "" ) & ip & fp & f.post
 end function
 

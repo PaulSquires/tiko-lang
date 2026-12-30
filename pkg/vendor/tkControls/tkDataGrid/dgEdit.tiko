@@ -40,6 +40,7 @@
 #import "../tkDatePicker"
 #import "../tkCalendar"
 #import "../tkMask"
+#import "../tkFormat"
 #import "../tkMaskEdit"
 using tkHost
 using tkPaint
@@ -48,6 +49,7 @@ using tkComboBox
 using tkDatePicker
 using tkCalendar
 using tkMask
+using tkFormat
 using tkMaskEdit
 
 const DG_TIMER_EDITFOCUS = TK_TIMER_APP + 10
@@ -104,8 +106,9 @@ end function
 ' one tkMask refuses -- a REGEX before tkMaskEditRegex_Enable): the column is plain.
 function DgMaskOf( byval p as TKDATAGRID_STATE ptr, byval col as integer ) as boolean
     dim as ustring sig = p->cols(col).c.maskKind & ":" & p->cols(col).c.mask
-    if sig <> p->cols(col).mSig then
+    if (sig <> p->cols(col).mSig) orelse (p->cols(col).mSepSerial <> tkFormat_SeparatorSerial( )) then
         p->cols(col).mSig = sig
+        p->cols(col).mSepSerial = tkFormat_SeparatorSerial( )
         p->cols(col).bMasked = (p->cols(col).c.maskKind <> TKMASK_NONE) andalso (len( p->cols(col).c.mask ) > 0) _
             andalso tkMask_Compile( p->cols(col).mspec, p->cols(col).c.maskKind, p->cols(col).c.mask )
     end if
@@ -135,11 +138,11 @@ private function DgParseCell( byval p as TKDATAGRID_STATE ptr, byval col as inte
                               byref v as TKDG_VALUE, byref errText as ustring ) as boolean
     dim as TKDG_VALUE t
     if DgMaskOf( p, col ) andalso (len( trim( text ) ) > 0) then
-        ' M6: any form of the value (the editor's, a paste's, the canonical one) through the mask, then
+        ' M6: the value as the user sees it (the editor's text, a paste) through the mask, then
         ' its canonical text through the column's strict rules
         dim byref as TKMASK_SPEC ms = p->cols(col).mspec
         dim as string t8 = text
-        dim as string mt = tkMask_TextOfCanonical( ms, t8 )
+        dim as string mt = tkMask_TextOfShown( ms, t8 )
         if tkMask_IsEmpty( ms, mt ) then errText = "Does not fit the mask" : return false
         if tkMask_IsValid( ms, mt ) = false then
             if ms.kind = TKMASK_REGEX then

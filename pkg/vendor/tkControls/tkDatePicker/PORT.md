@@ -11,7 +11,7 @@
 - `GetIdealSize`'s formula, including the `"Wednesday, September 30, 2222"` stand-in;
 - the editing-box painter: frame fill, icon cell extended past the divider, divider, glyph,
   outline last;
-- Format with the ISO fallback, Parse with none (no callback = typed text is never accepted),
+- the Format and Parse callbacks (without either, the Format property shows and reads the date),
   the silent revert on a failed parse, AllowEmpty, the
   range clamp and the inverted-pair swap;
 - commit on Enter or focus leaving the field; F4 / Down / Alt+Down open and close;
@@ -52,6 +52,8 @@
   picker's. The return value is ignored for KILLFOCUS, LBUTTONUP, MOUSELEAVE and ENABLE.
 
 **Added:**
+- `SetFormat`: a pattern (`dd-mm-yyyy`, default `yyyy-MM-dd`) the field shows the date in and reads
+  typed text by, with no callbacks.
 - `SetToday( h, st, bPin )`: pins "today" for the ring and the band (tests, screenshots).
 - `GetPopup` and `GetFooterHandle` (test seams).
 - `GetIconHot`.

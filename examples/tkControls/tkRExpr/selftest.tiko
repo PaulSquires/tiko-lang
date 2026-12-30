@@ -7,9 +7,11 @@
 '   selftest            exit code = number of failures
 ' In the table, ' stands for " (so "Left('abc', 2)" is Left("abc", 2)).
 #import "vendor/tkControls/tkTest"
+#import "vendor/tkControls/tkFormat"
 #import "vendor/tkControls/tkRExpr"
 #import "vendor/tkControls/tkReport"
 using tkTest
+using tkFormat
 using tkRExpr
 using tkReport
 using tkBind
@@ -432,6 +434,14 @@ sub Others( )
     tkTest_Check( "60 levels are refused", instr( Outcome( deep ), "nested too deeply" ) > 0, left( Outcome( deep ), 60 ) )
 end sub
 
+sub Separators( )
+    tkTest_Begin( "separators" )
+    tkFormat_SetSeparators( ",", "." )
+    dim as string got = Outcome( "Format( 12123.35, ""#,##0.00"" )" )
+    tkFormat_SetSeparators( ".", "," )
+    tkTest_Check( "Format( ) shows the program's separators", instr( got, "12.123,35" ) > 0, got )
+end sub
+
 sub FormatSame( )
     tkTest_Begin( "tkRExpr_FormatValue = tkReport_FormatValue" )
     dim as TK_VALUE vs(0 to 11)
@@ -459,6 +469,7 @@ GoldTable( )
 Totals( )
 Others( )
 FormatSame( )
+Separators( )
 dim as long nFail = tkTest_Report( "tkRExpr" )
 tkTest_Quit()
 end nFail

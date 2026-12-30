@@ -96,6 +96,26 @@ sub RunM6( byval fScale as float32 )
     tkDataGrid_SetCurrentCell( g, r, cDue )
     tkTest_Check( "a pasted date in the mask's own form", (tkDataGrid_PasteText( g, "05/06/2027" ) = 1) andalso (tkDataGrid_GetCellDate( g, r, cDue ).wMonth = 6) )
 
+    ' European separators: what the user sees is read as it is shown
+    tkFormat_SetSeparators( ",", "." )
+    tkDataGrid_SetCellFloat( g, r, cPrice, 12123.35 )
+    tkTest_Check( "a column takes the new separators", tkDataGrid_GetCellDisplayText( g, r, cPrice ) = "$12.123,35", tkDataGrid_GetCellDisplayText( g, r, cPrice ) )
+    tkDataGrid_SetCurrentCell( g, r, cPrice )
+    dim as ustring copied = tkDataGrid_GetCellDisplayText( g, r, cPrice )
+    tkDataGrid_SetCellFloat( g, r, cPrice, 1 )
+    tkTest_Check( "shown text pastes back", (tkDataGrid_PasteText( g, copied ) = 1) andalso (tkDataGrid_GetCellFloat( g, r, cPrice ) = 12123.35), str( tkDataGrid_GetCellFloat( g, r, cPrice ) ) )
+    SetMask_( g, cPrice, TKMASK_NUMERIC, "#,##0" )
+    tkDataGrid_BeginEdit( g, r, cPrice )
+    ed = tkDataGrid_GetEditor( g )
+    tkTextBox_SetSel( tkMaskEdit_GetEdit( ed ), 0, -1 )
+    for k as int32 = 1 to 4
+        tkTest_PushText( h, str( k ) )
+    next
+    tkTest_Check( "1234 typed shows 1.234", tkMaskEdit_GetText( ed ) = "1.234", tkMaskEdit_GetText( ed ) )
+    tkTest_Check( "... and is stored as 1234", tkDataGrid_EndEdit( g, true ) andalso (tkDataGrid_GetCellFloat( g, r, cPrice ) = 1234), str( tkDataGrid_GetCellFloat( g, r, cPrice ) ) )
+    tkFormat_SetSeparators( ".", "," )
+    tkTest_Check( "the default separators again", tkDataGrid_GetCellDisplayText( g, r, cPrice ) = "1,234", tkDataGrid_GetCellDisplayText( g, r, cPrice ) )
+
     ' the mask off: the column is plain again
     SetMask_( g, cPhone, TKMASK_NONE, "" )
     tkTest_Check( "the mask removed: the raw value shows", tkDataGrid_GetCellDisplayText( g, r, cPhone ) = "5550001111" )

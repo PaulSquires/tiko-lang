@@ -16,6 +16,8 @@ public type DatePicker
     declare property Visible( ) as boolean
     declare property Visible( byval v as boolean )
     declare sub SetFocus( )
+    declare property Format( ) as ustring
+    declare property Format( byref v as const ustring )
     declare property AllowEmpty( ) as boolean
     declare property AllowEmpty( byval v as boolean )
     declare property ShowToday( ) as boolean
@@ -70,6 +72,14 @@ end property
 sub DatePicker.SetFocus( )
     tkHost_SetFocus( Handle->pHost, Handle )
 end sub
+
+property DatePicker.Format( ) as ustring
+    return tkDatePicker_GetFormat( Handle )
+end property
+
+property DatePicker.Format( byref v as const ustring )
+    tkDatePicker_SetFormat( Handle, v )
+end property
 
 property DatePicker.AllowEmpty( ) as boolean
     return tkDatePicker_GetAllowEmpty( Handle )

@@ -36,12 +36,14 @@
 #import "../tkTooltip" public
 #import "../tkTextBox" public
 #import "../tkCalendar" public
+#import "../tkTimePanel"
 using tkHost
 using tkPaint
 using tkTheme
 using tkTooltip
 using tkTextBox
 using tkCalendar
+using tkTimePanel
 
 ' ---- constants (vendor's names) ----------------------------------------------------------
 public enum
@@ -62,6 +64,7 @@ public const CDTP_DEFAULT_CORNERRADIUS = 6
 public const CDTP_DEFAULT_BORDERTHICK = 1      ' never scaled: a hairline
 public const CDTP_DEFAULT_DIVIDERTHICK = 1     ' never scaled
 public const CDTP_DEFAULT_ICONGLYPH = TK_ICON_CALENDAR
+public const DTP_DEFAULT_PATTERN = "yyyy-MM-dd"
 public const CDTP_CAL_BORDERTHICK = 1          ' the popup's outline; never scaled
 public const CDTP_CAL_FOOTERH = 30             ' the Today band
 
@@ -187,6 +190,8 @@ public type TKDATEPICKER_STATE
     hasMax          as boolean
     bAllowEmpty     as boolean = true
     lastValidText   as ustring
+    sPattern        as ustring             ' as set (tkDatePicker_SetFormat)
+    sPatternUse     as ustring = DTP_DEFAULT_PATTERN    ' the same with m read as M
 
     nWeekStart      as long = DTP_SUNDAY
     nMonthCount     as long = 1
@@ -238,6 +243,7 @@ end type
 dim shared as TKDATEPICKER_STATE ptr gOpenPicker      ' one calendar open per process
 
 public declare sub tkDatePicker_DropDown( byval hCtrl as TK_WIDGET ptr )
+public declare function tkDatePicker_ParseIso( byval sText as ustring, byval pDate as TKDATE ptr ) as boolean
 public declare sub tkDatePicker_CloseUp( byval hCtrl as TK_WIDGET ptr )
 public declare sub tkDatePicker_ApplyTheme( byval hCtrl as TK_WIDGET ptr, byref t as TKTHEME_COLORS )
 declare sub ApplyThemeShape( byval w as TK_WIDGET ptr )
@@ -332,15 +338,119 @@ private function DtpClamp( byval p as TKDATEPICKER_STATE ptr, byref st as TKDATE
     return st
 end function
 
+' The pattern with "m" read as "M" outside quotes: a date has no minutes, and tkFormat's and
+' tkMask's date masks write the month mm.
+private function DtpNormPattern( byref sPattern as const ustring ) as ustring
+    dim as ustring r
+    dim as boolean bQuoted = false
+    for i as long = 1 to len( sPattern )
+        dim as ustring c = mid( sPattern, i, 1 )
+        if c = "'" then bQuoted = not bQuoted
+        if (c = "m") andalso (bQuoted = false) then c = "M"
+        r &= c
+    next
+    return r
+end function
+
+' FormatCallback's text when there is one, else the date through the pattern.
 private function DtpFormat( byval p as TKDATEPICKER_STATE ptr, byref st as TKDATE ) as ustring
     dim as ustring sOut
     if p->FormatCallback then
         p->FormatCallback( p->hWin, @st, sOut )
     else
-        ' a plain ISO fallback, so the control is usable before a host wires Format
-        sOut = DtpPad( st.wYear, 4 ) & "-" & DtpPad( st.wMonth, 2 ) & "-" & DtpPad( st.wDay, 2 )
+        sOut = tkTimePanel_FormatPatternDT( tkTimePanel_MakeDateTime( st.wYear, st.wMonth, st.wDay ), p->sPatternUse )
     end if
     return sOut
+end function
+
+private function DtpIsSep( byval c as long ) as boolean
+    return (c = 32) orelse (c = 45) orelse (c = 47) orelse (c = 46) orelse (c = 44)      ' space - / . ,
+end function
+
+private function DtpIsDigit( byval c as long ) as boolean
+    return (c >= 48) andalso (c <= 57)
+end function
+
+' The month whose English name starts with w (3 letters or more), 0 for none.
+private function DtpMonthOf( byref w as const ustring ) as long
+    if len( w ) < 3 then return 0
+    dim as TKDT_NAMES nm = tkTimePanel_DefaultNames( )
+    for m as long = 1 to 12
+        if lcase( left( nm.month( m ), len( w ) ) ) = lcase( w ) then return m
+    next
+    return 0
+end function
+
+' Typed text by the pattern: its year, month and day in the pattern's order, any of space - / . ,
+' between them (or none: 30122026 for ddMMyyyy), a month name where the pattern has one (its number
+' is taken too), a weekday name skipped. A year of one or two digits is 2000 + it. ISO is read
+' whatever the pattern. FALSE for anything else and for a day the month does not have.
+private function DtpParsePattern( byref sPattern as const ustring, byref sText as const ustring, byref st as TKDATE ) as boolean
+    dim as ustring t = trim( sText )
+    dim as long n = len( t ), nLead = 0
+    while (nLead < n) andalso DtpIsDigit( asc( mid( t, nLead + 1, 1 ) ) )
+        nLead += 1
+    wend
+    if (nLead = 4) andalso tkDatePicker_ParseIso( t, @st ) then return true
+    dim as boolean bRun = (nLead = n)                 ' digits only: each part takes its own count
+    dim as TKTIME_SEGMENT segs( any )
+    dim as long nSegs = tkTimePanel_ParsePattern( sPattern, segs(), true )
+    dim as long y = -1, m = -1, d = -1, i = 1
+    for k as long = 0 to nSegs - 1
+        dim as long kind = segs( k ).kind
+        if kind = TKTP_SEG_LITERAL then
+            ' the pattern's own words ("d 'de' MMMM") when the text has them
+            dim as ustring w = trim( segs( k ).text )
+            if (len( w ) = 0) orelse ((len( w ) = 1) andalso DtpIsSep( asc( w ) )) then continue for
+            dim as long j = i
+            while (j <= n) andalso DtpIsSep( asc( mid( t, j, 1 ) ) )
+                j += 1
+            wend
+            if lcase( mid( t, j, len( w ) ) ) = lcase( w ) then i = j + len( w )
+            continue for
+        end if
+        while (i <= n) andalso DtpIsSep( asc( mid( t, i, 1 ) ) )
+            i += 1
+        wend
+        dim as long j = i
+        dim as boolean bDigits = (i <= n) andalso DtpIsDigit( asc( mid( t, i, 1 ) ) )
+        while j <= n
+            dim as long c = asc( mid( t, j, 1 ) )
+            if DtpIsSep( c ) orelse (DtpIsDigit( c ) <> bDigits) then exit while
+            j += 1
+        wend
+        if kind = TKTP_SEG_WEEKDAY then
+            if bDigits = false then i = j
+            continue for
+        end if
+        dim as long nMax = iif( kind = TKTP_SEG_YEAR, 4, 2 )
+        if bRun andalso (kind = TKTP_SEG_YEAR) then nMax = segs( k ).nLen
+        if bRun andalso (j - i > nMax) then j = i + nMax
+        dim as ustring w = mid( t, i, j - i )
+        i = j
+        if (len( w ) = 0) orelse (bDigits andalso (len( w ) > nMax)) then return false
+        dim as long v = iif( bDigits, valint( w ), 0 )
+        select case kind
+        case TKTP_SEG_YEAR
+            if (bDigits = false) orelse (len( w ) = 3) then return false
+            y = iif( len( w ) <= 2, 2000 + v, v )
+        case TKTP_SEG_MONTH, TKTP_SEG_MONTHNAME
+            m = iif( bDigits, v, DtpMonthOf( w ) )
+        case TKTP_SEG_DAY
+            if bDigits = false then return false
+            d = v
+        case else
+            return false                             ' a time letter: nothing to read into a date
+        end select
+    next
+    while (i <= n) andalso DtpIsSep( asc( mid( t, i, 1 ) ) )
+        i += 1
+    wend
+    if i <= n then return false
+    if (y < 1) orelse (m < 1) orelse (m > 12) orelse (d < 1) then return false
+    if d > tkDatePicker_DaysInMonth( y, m ) then return false
+    st = tkCalendar_MakeDate( y, m, d )
+    return true
 end function
 
 ' Format the current date into the field. Silent (tkTextBox_SetText never notifies).
@@ -378,7 +488,12 @@ private sub DtpCommitTypedText( byval p as TKDATEPICKER_STATE ptr )
     end if
     dim as TKDATE stNew
     dim as boolean bOK = false
-    if p->ParseCallback then bOK = p->ParseCallback( p->hWin, sText, @stNew )
+    if p->ParseCallback then
+        bOK = p->ParseCallback( p->hWin, sText, @stNew )
+    elseif p->FormatCallback = 0 then
+        ' the control's own text it reads itself; a FormatCallback's needs its ParseCallback
+        bOK = DtpParsePattern( p->sPatternUse, sText, stNew )
+    end if
     if bOK = false then
         ' unparseable: revert to the last text the control wrote
         tkTextBox_SetText( p->wText, p->lastValidText )
@@ -1440,6 +1555,26 @@ public sub tkDatePicker_ApplyFonts( byval hCtrl as TK_WIDGET ptr, byval fText as
     if fGlyph then tkDatePicker_SetIconFont( hCtrl, fGlyph )
 end sub
 
+' ---- the format ---------------------------------------------------------------------------
+' The pattern the field shows the date in, and reads typed text by: d dd (day), ddd dddd (weekday
+' name), M MM (month; mm too: a date has no minutes), MMM MMMM (month name), yy yyyy, 'quoted text',
+' other characters as they are. "dd-mm-yyyy", "d MMM yyyy". "" is the default, yyyy-MM-dd. Re-renders
+' at once, silently. A FormatCallback goes before it, and so does a ParseCallback for typed text.
+public sub tkDatePicker_SetFormat( byval hCtrl as TK_WIDGET ptr, byval sPattern as ustring )
+    dim as TKDATEPICKER_STATE ptr p = GetDatePickerPointer( hCtrl )
+    if p = 0 then exit sub
+    p->sPattern = sPattern
+    p->sPatternUse = DTP_DEFAULT_PATTERN
+    if len( sPattern ) then p->sPatternUse = DtpNormPattern( sPattern )
+    DtpFormatIntoField( p )
+end sub
+
+public function tkDatePicker_GetFormat( byval hCtrl as TK_WIDGET ptr ) as ustring
+    dim as TKDATEPICKER_STATE ptr p = GetDatePickerPointer( hCtrl )
+    if (p = 0) orelse (len( p->sPattern ) = 0) then return DTP_DEFAULT_PATTERN
+    return p->sPattern
+end function
+
 ' ---- callbacks ----------------------------------------------------------------------------
 public sub tkDatePicker_SetParseCallback( byval hCtrl as TK_WIDGET ptr, byval userfunc as DTP_ParseCallbackFunc )
     dim as TKDATEPICKER_STATE ptr p = GetDatePickerPointer( hCtrl )
@@ -1454,7 +1589,7 @@ public sub tkDatePicker_SetFormatCallback( byval hCtrl as TK_WIDGET ptr, byval u
     DtpFormatIntoField( p )
 end sub
 
-' The ISO text the control writes with no Format callback: yyyy-MM-dd.
+' ISO text, yyyy-MM-dd: the default pattern's.
 public function tkDatePicker_FormatIso( byval pDate as TKDATE ptr ) as ustring
     if pDate = 0 then return ""
     return DtpPad( pDate->wYear, 4 ) & "-" & DtpPad( pDate->wMonth, 2 ) & "-" & DtpPad( pDate->wDay, 2 )

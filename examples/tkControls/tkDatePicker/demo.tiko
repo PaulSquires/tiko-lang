@@ -217,7 +217,7 @@ tkTooltip_SetDefaultFonts( gFont9 )
 
 gLabel(0) = "Date   (single month, ""MMM d, yyyy"")"
 gLabel(1) = "Date   (two months side by side, + Today footer)"
-gLabel(2) = "Date   (Monday start; only today .. today+60 selectable)"
+gLabel(2) = "Date   (Format dd-mm-yyyy, Monday start; only today .. today+60 selectable)"
 gLabel(3) = "Date   (empty allowed, custom day paint)"
 
 dim as string shot = ArgValue( "--shot" )
@@ -228,8 +228,12 @@ for i as long = 0 to PICK_COUNT - 1
     gPick(i) = tkDatePicker_Create( tkHost_Root( gHost ), 1000 + i )
     tkDatePicker_SetFont( gPick(i), gFont10 )
     if len( shot ) then tkDatePicker_SetToday( gPick(i), today )
-    tkDatePicker_SetFormatCallback( gPick(i), @DemoFormat )
-    tkDatePicker_SetParseCallback( gPick(i), @DemoParse )
+    if i = 2 then
+        tkDatePicker_SetFormat( gPick(i), "dd-mm-yyyy" )      ' shown and typed by the pattern, no callbacks
+    else
+        tkDatePicker_SetFormatCallback( gPick(i), @DemoFormat )
+        tkDatePicker_SetParseCallback( gPick(i), @DemoParse )
+    end if
     tkDatePicker_SetDateChangedCallback( gPick(i), @DemoChanged )
     tkDatePicker_SetDropDownCallback( gPick(i), @DemoDropDown )
     tkDatePicker_SetTooltipCallback( gPick(i), @DemoTooltip )

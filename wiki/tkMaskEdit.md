@@ -128,6 +128,17 @@ them as a prefix or a suffix (`$`, `kr. `, ` kg`, `%`). A `%` shows the value ti
 shows `12.5%`. A negative number shows its sign after the prefix, `$-1,234.00`, as a report prints
 it. A number holds at most 15 significant digits.
 
+The mask is always written with `,` and `.`. What the user sees and types is a setting: call
+`tkFormat_SetSeparators( ",", "." )` once at startup, before the controls are made, and
+`€ #,##0.00` shows `€ 12.123,35` in every MaskEdit, masked grid column and report.
+`tkMaskEdit_SetDecimalSeparator( h, "," )` and `SetGroupSeparator` do it for one box; "" is the
+program's. The thousands' separator can be any one character, such as `'` or a no-break space.
+The system's locale is never asked.
+
+`SetText` and a paste read a number as the box shows it, so with `.` between the thousands `1.234`
+is 1234. `SetValue`, `SetValueText` and `SetBindText` take the plain `1234.5`, and `GetValueText`
+and a binding give it, whatever the separators.
+
 ### Date and time
 
 A date or time mask uses tkFormat's letters, each at most once: `yyyy`, `mm`, `dd`, and `hh`,
@@ -235,7 +246,7 @@ The toolbox's **MaskEdit** (under Common) has these properties:
 
 - **MaskKind** (Fixed, Numeric, Date, Time, DateTime, Regex) and **Mask**, in either order.
 - **The rest:** Text, PromptChar, HidePromptOnLeave, ValueFormat, CopyFormat, InsertMode,
-  ShowError, AllowNegative, ZeroWhenEmpty, ReadOnly, TextAlign, CueBannerText, Font, BorderWidth
+  ShowError, AllowNegative, DecimalSeparator, GroupSeparator, ZeroWhenEmpty, ReadOnly, TextAlign, CueBannerText, Font, BorderWidth
   and CornerRadius.
 - **Code only:** the Numeric range (`SetMin` / `SetMax`) and the date range. A form's binding
   rules (Minimum and Maximum) cover the same need when the form saves.
@@ -316,6 +327,10 @@ sub tkMaskEdit_SetMax( byval hCtrl as TK_WIDGET ptr, byval v as float64 )
 sub tkMaskEdit_ClearRange( byval hCtrl as TK_WIDGET ptr )
 function tkMaskEdit_GetMin( byval hCtrl as TK_WIDGET ptr, byref v as float64 ) as boolean
 function tkMaskEdit_GetMax( byval hCtrl as TK_WIDGET ptr, byref v as float64 ) as boolean
+sub tkMaskEdit_SetDecimalSeparator( byval hCtrl as TK_WIDGET ptr, byref sSep as const ustring )
+function tkMaskEdit_GetDecimalSeparator( byval hCtrl as TK_WIDGET ptr ) as ustring
+sub tkMaskEdit_SetGroupSeparator( byval hCtrl as TK_WIDGET ptr, byref sSep as const ustring )
+function tkMaskEdit_GetGroupSeparator( byval hCtrl as TK_WIDGET ptr ) as ustring
 sub tkMaskEdit_SetAllowNegative( byval hCtrl as TK_WIDGET ptr, byval bAllow as boolean )
 function tkMaskEdit_GetAllowNegative( byval hCtrl as TK_WIDGET ptr ) as boolean
 sub tkMaskEdit_SetZeroWhenEmpty( byval hCtrl as TK_WIDGET ptr, byval bZero as boolean )
