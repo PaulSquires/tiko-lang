@@ -5489,10 +5489,10 @@ end function
 
 ' ================================================================ the build (P4)
 
-' settings.toml's [compiler] tiko, else tiko on the PATH, else a toolchain unpacked beside tkEdit
+' settings.toml's [compiler] tiko when it is a program, else tiko on the PATH, else a toolchain unpacked beside tkEdit
 ' (build.SiblingCompiler; author 2026-10-27). "" = none: EnsureCompiler asks at start.
 function Window.CompilerPath( ) as ustring
-    if len( Prefs.Tiko ) andalso fs.IsFile( Prefs.Tiko ) then return Prefs.Tiko
+    if len( Prefs.Tiko ) andalso platform.IsProgram( Prefs.Tiko, platform.CurrentOs( ) ) then return Prefs.Tiko
     dim as ustring nm = "tiko"
     if platform.CurrentOs( ) = platform.Os.Windows then nm = "tiko.exe"
     dim as ustring onPath = platform.FindOnPath( nm )
@@ -5514,11 +5514,16 @@ public function NoCompilerText( byval os_ as platform.Os ) as ustring
 end function
 
 ' No compiler anywhere CompilerPath looks: say so, then the Open dialog for one; the file chosen
-' goes into settings.toml (SetCompiler). Cancel leaves settings.toml alone. TRUE = a compiler now.
+' goes into settings.toml (SetCompiler). A file that is not a program is refused, and the dialog opens
+' again. Cancel leaves settings.toml alone. TRUE = a compiler now.
 function Window.EnsureCompiler( ) as boolean
     if len( this.CompilerPath( ) ) then return true
     Ask( form, NoCompilerText( platform.CurrentOs( ) ), MBX_BTN_OK )
     dim as ustring f = Pick( form, PICK_COMPILER, "" )
+    while fs.IsFile( f ) andalso (platform.IsProgram( f, platform.CurrentOs( ) ) = false)
+        Ask( form, strings.Format( i18n.Tr( "build.not_run", "could not start {}" ), f ), MBX_BTN_OK )
+        f = Pick( form, PICK_COMPILER, "" )
+    wend
     if (len( f ) = 0) orelse (fs.IsFile( f ) = false) then
         this.SetMessage( strings.Format( i18n.Tr( "message.no_compiler", "no tiko compiler: set [compiler] tiko in {}" ), settings.SETTINGS_FILE ) )
         return false

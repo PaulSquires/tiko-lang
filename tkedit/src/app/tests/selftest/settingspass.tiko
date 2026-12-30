@@ -232,6 +232,14 @@ public sub SettingsPass( byref t as Tally, byval sc as single )
              P( sc, strings.Format( "settings: Remove asks; No keeps the build, Yes removes it ({0} asked, {1} then {2})", gAsked, keptCount, le->Items.Count( ) ) ) )
     tkComboBox_SetCurSel( d->BuDefault, 1 )                           ' Fast
 
+    ' ---- a compiler that is not a program (settings.toml itself) refused, on the Compiler page
+    dim as ustring tikoWas = d->Pages.Paths( d->CoTiko ).Path( )
+    d->Pages.Paths( d->CoTiko ).SetPath( sf )
+    d->Finish( settingsdlg.Outcome.Ok )
+    t.Check( (d->Result = settingsdlg.Outcome.Cancelled) andalso (d->CurPage = settingsdlg.Page.Compiler) andalso _
+             (instr( tkLabel_GetText( d->Hint ), sf ) > 0), P( sc, "settings: a compiler that is not a program refused: " & tkLabel_GetText( d->Hint ) ) )
+    d->Pages.Paths( d->CoTiko ).SetPath( tikoWas )
+
     ' ---- OK: settings.toml written, read back to the same values, applied
     d->Finish( settingsdlg.Outcome.Ok )
     t.Check( d->Result = settingsdlg.Outcome.Ok, P( sc, "settings: OK accepted" ) )
