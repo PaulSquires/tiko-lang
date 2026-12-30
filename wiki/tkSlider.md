@@ -130,8 +130,8 @@ range drag reports thumb 0 then thumb 1. A callback may destroy the slider.
 - `SetShowTickLabels( true )` labels the ticks on their side, `SetLabelEvery( n )` every n-th (the
   last always). Labels are centred on their tick, kept inside the control and thinned so they never
   overlap. `SetFont` sets their font.
-- `SetShowValueTip( TKSL_TIP_DRAG )` (default) shows the value above the thumb while it is dragged
-  or paged; `TKSL_TIP_FOCUSED` while the slider has the focus; `TKSL_TIP_NONE`.
+- The value tip is off (`TKSL_TIP_NONE`) by default. `SetShowValueTip( TKSL_TIP_DRAG )` shows the value above the thumb while it is dragged
+  or paged; `TKSL_TIP_FOCUSED` while the slider has the focus.
 
 ## Layout
 

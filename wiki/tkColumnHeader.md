@@ -195,9 +195,8 @@ A double click arrives as `TKM_LBUTTONDOWN` with a click count of 2.
 
 ### Tooltips
 
-One tip covers the whole band, its text resolved on demand for whichever column is hot. With no
-tooltip callback the column's own caption is used; with one, whatever it returns, and `""`
-suppresses the tip. The tip hides when the hot column changes, so the next hover re-queries, and
+One tip covers the whole band, its text resolved on demand for whichever column is hot. It is
+whatever the tooltip callback returns; with no callback, or `""` from it, there is no tip. The tip hides when the hot column changes, so the next hover re-queries, and
 it hides on a press and when the mouse leaves. A cursor in a divider gutter has no hot column and
 gets no tip.
 
@@ -382,8 +381,8 @@ then hover is re-derived.
 type HDR_TooltipCallbackFunc as function( byval hHeader as TK_WIDGET ptr, byval idx as integer ) as ustring
 ```
 
-Supplies the tip text for a column, on demand. Return `""` for no tip. With no callback the
-column's caption is used.
+Supplies the tip text for a column, on demand. Return `""` for no tip. With no callback
+there is no tip.
 
 ### Click
 

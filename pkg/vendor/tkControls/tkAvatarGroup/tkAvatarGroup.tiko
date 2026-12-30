@@ -91,6 +91,7 @@ public type TKAVGROUP_STATE
     nShape           as long = TKAVATAR_CIRCLE
     nColorMode       as long = TKAVATAR_COLORFUL
     bInteractive     as boolean
+    bNameTip         as boolean
     isFocused        as boolean
     nFocusItem       as long                   ' a slot: 0 .. shown - 1, or the overflow's
     isPressed        as boolean
@@ -391,10 +392,10 @@ private function Proc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bool
     return false
 end function
 
-' The tip: the item's name; the overflow's lists the hidden names (ten, then "...").
+' The tip, with NameTip on: the item's name; the overflow's lists the hidden names (ten, then "...").
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
     dim as TKAVGROUP_STATE ptr p = AG( a )
-    if p = 0 then return ""
+    if (p = 0) orelse (p->bNameTip = false) then return ""
     if (idx >= 0) andalso (idx < p->nCount) then return p->items(idx).wszName
     if idx = 1000000 then
         dim as long nShown, nMore
@@ -703,6 +704,12 @@ public function tkAvatarGroup_GetFocusItem( byval hGroup as TK_WIDGET ptr ) as l
     ClampFocus( p )
     return p->nFocusItem
 end function
+
+' NameTip (default off): an item's tip is its name, the "+N"'s the hidden names.
+public sub tkAvatarGroup_SetNameTip( byval hGroup as TK_WIDGET ptr, byval bOn as boolean )
+    dim as TKAVGROUP_STATE ptr p = AG( hGroup )
+    if p then p->bNameTip = bOn
+end sub
 
 ' The tip text for item idx, or TKAVGROUP_OVERFLOW (the hidden names).
 public function tkAvatarGroup_GetTipText( byval hGroup as TK_WIDGET ptr, byval idx as long ) as ustring

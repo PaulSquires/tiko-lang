@@ -102,23 +102,15 @@ private sub DgSetTipTarget( byval p as TKDATAGRID_STATE ptr, byval row as intege
     tkTipHost_SetToolIndex( @p->tip, iif( row >= -1, p->tipSerial, -1 ) )
 end sub
 
-' The callback's text, else the whole text of a cell or caption that is cut off.
+' The callback's text, else the whole text of a cell that is cut off.
 private function DgTipFor( byval p as TKDATAGRID_STATE ptr, byval tipRow as integer, byval tipCol as integer ) as ustring
     if (tipRow < -1) orelse (DgValidCol( p, tipCol ) = false) then return ""
     if p->TooltipCallback then return p->TooltipCallback( p->hWin, tipRow, tipCol )
-    dim as TK_HOST ptr hh = p->hWin->pHost
-    if tipRow = -1 then
-        dim as TTF_Font ptr f = tkColumnHeader_GetFont( p->wHdr )
-        if f = 0 then f = hh->pDefaultFont
-        dim as ustring s = p->cols(tipCol).c.caption
-        if tkText_Width( f, s ) > p->cols(tipCol).wPx - 2 * tkColumnHeader_GetPadding( p->wHdr ) then return s
-        return ""
-    end if
     if DgValidRow( p, tipRow ) = false then return ""
     select case p->cols(tipCol).c.kind
     case TKDG_COL_CHECK, TKDG_COL_PROGRESS, TKDG_COL_SPARKLINE : return ""
     end select
-    dim as TTF_Font ptr f = iif( p->pFont <> 0, p->pFont, hh->pDefaultFont )
+    dim as TTF_Font ptr f = iif( p->pFont <> 0, p->pFont, p->hWin->pHost->pDefaultFont )
     dim as ustring s = DgShownText( p, tipRow, tipCol )
     if tkText_Width( f, s ) > p->cols(tipCol).wPx - 2 * DgScale( p, CDATAGRID_CELL_PAD ) then return s
     return ""
@@ -130,8 +122,8 @@ function DgTipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx a
     return DgTipFor( p, p->tipRow, p->tipCol )
 end function
 
-' The tip a cell (row >= 0) or a header (row -1) shows: the callback's, else its whole text when
-' painting cuts it off; "" for none.
+' The tip a cell (row >= 0) or a header (row -1) shows: the callback's, else a cell's whole text
+' when painting cuts it off; "" for none.
 public function tkDataGrid_GetTipText( byval hGrid as TK_WIDGET ptr, byval row as integer, byval col as integer ) as ustring
     dim as TKDATAGRID_STATE ptr p = DgState( hGrid )
     if p = 0 then return ""

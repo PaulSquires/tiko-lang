@@ -718,26 +718,11 @@ private function Proc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bool
     return false
 end function
 
-' The tip: the item's own, else its full label when cut; the overflow's lists the hidden items.
+' The tip: the item's own; none on the overflow.
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
     dim as TKCHIPGRP_STATE ptr p = CG( a )
     if p = 0 then return ""
-    EnsureLayout( p )
-    if (idx >= 0) andalso (idx < p->nCount) then
-        if len( p->items(idx).wszTip ) then return p->items(idx).wszTip
-        dim as TKCHIP_PARTS pt
-        tkChip_LayoutSpec( ItemSpec( p, idx ), 0, 0, pt )
-        if pt.bLabelCut then return p->items(idx).wszText
-        return ""
-    end if
-    if idx = 1000000 then
-        dim as ustring s
-        for i as long = p->nShownCount to p->nCount - 1
-            if i - p->nShownCount = 10 then s &= chr( 10 ) & "..." : exit for
-            s &= iif( i > p->nShownCount, chr( 10 ), "" ) & p->items(i).wszText
-        next
-        return s
-    end if
+    if (idx >= 0) andalso (idx < p->nCount) then return p->items(idx).wszTip
     return ""
 end function
 

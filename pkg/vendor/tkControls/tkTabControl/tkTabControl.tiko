@@ -37,6 +37,7 @@ public type TKTABCONTROL_STATE
     pages( any )  as TK_WIDGET ptr
     texts( any )  as ustring          ' every page's caption, a hidden one's too
     glyphs( any ) as ustring          ' and its glyph, drawn before the caption ("" for none)
+    tips( any )   as ustring          ' and its tab's tooltip ("" for none)
     hidden( any ) as boolean
     nPages        as long
     nTabHeight    as long = TKTABCONTROL_DEFAULT_TABHEIGHT
@@ -200,16 +201,19 @@ public function tkTabControl_InsertPage( byval h as TK_WIDGET ptr, byval idx as 
     redim preserve p->pages( 0 to p->nPages )
     redim preserve p->texts( 0 to p->nPages )
     redim preserve p->glyphs( 0 to p->nPages )
+    redim preserve p->tips( 0 to p->nPages )
     redim preserve p->hidden( 0 to p->nPages )
     for i as long = p->nPages to idx + 1 step -1
         p->pages(i) = p->pages(i - 1)
         p->texts(i) = p->texts(i - 1)
         p->glyphs(i) = p->glyphs(i - 1)
+        p->tips(i) = p->tips(i - 1)
         p->hidden(i) = p->hidden(i - 1)
     next
     p->pages(idx) = tkPanel_Create( h, 100 + p->nPages )
     p->texts(idx) = text
     p->glyphs(idx) = ""
+    p->tips(idx) = ""
     p->hidden(idx) = false
     p->nPages += 1
     if tkTabBar_GetCurSel( p->hBar ) < 0 then tkTabBar_SetCurSel( p->hBar, got )
@@ -235,11 +239,13 @@ public function tkTabControl_DeletePage( byval h as TK_WIDGET ptr, byval idx as 
         p->pages(i) = p->pages(i + 1)
         p->texts(i) = p->texts(i + 1)
         p->glyphs(i) = p->glyphs(i + 1)
+        p->tips(i) = p->tips(i + 1)
         p->hidden(i) = p->hidden(i + 1)
     next
     p->nPages -= 1
     p->texts(p->nPages) = ""
     p->glyphs(p->nPages) = ""
+    p->tips(p->nPages) = ""
     p->ShowOnly( p->CurPage( ) )
     return true
 end function
@@ -260,6 +266,7 @@ public function tkTabControl_SetPageVisible( byval h as TK_WIDGET ptr, byval idx
         if got < 0 then return false
         tkTabBar_SetClosable( p->hBar, got, p->bClosable )
         tkTabBar_SetGlyph( p->hBar, got, p->glyphs(idx) )
+        tkTabBar_SetTooltipText( p->hBar, got, p->tips(idx) )
         p->hidden(idx) = false
         if tkTabBar_GetCurSel( p->hBar ) < 0 then tkTabBar_SetCurSel( p->hBar, got )
     else
@@ -368,6 +375,24 @@ public function tkTabControl_GetPageGlyph( byval h as TK_WIDGET ptr, byval idx a
     return p->glyphs(idx)
 end function
 
+' The tooltip of a page's tab; "" (the start) shows none. Kept while the page is hidden, as its
+' caption is.
+public function tkTabControl_SetPageTooltip( byval h as TK_WIDGET ptr, byval idx as long, byref text as const ustring ) as boolean
+    dim as TKTABCONTROL_STATE ptr p = GetTabControlPointer( h )
+    if (p = 0) orelse (idx < 0) orelse (idx >= p->nPages) then return false
+    p->tips(idx) = text
+    dim as long t = p->TabOf( idx )
+    if t >= 0 then tkTabBar_SetTooltipText( p->hBar, t, text )
+    return true
+end function
+
+' As set: "" when the tab shows its caption.
+public function tkTabControl_GetPageTooltip( byval h as TK_WIDGET ptr, byval idx as long ) as ustring
+    dim as TKTABCONTROL_STATE ptr p = GetTabControlPointer( h )
+    if (p = 0) orelse (idx < 0) orelse (idx >= p->nPages) then return ""
+    return p->tips(idx)
+end function
+
 ' The font the tabs' glyphs and the close X are drawn in (borrowed). With none (0, the start), a tab
 ' draws no glyph and its X is a multiplication sign in the caption font. The glyph
 ' box before each caption grows to the font's height when that is taller than the default one, and
@@ -391,7 +416,7 @@ public function tkTabControl_GetGlyphFont( byval h as TK_WIDGET ptr ) as TTF_Fon
 end function
 
 ' The tab strip's font (borrowed); 0 is the host's default.
-' The tabs' tooltips (a tab's text), on at create. Only the bar's: the controls on the pages keep theirs
+' The tabs' tooltips (SetPageTooltip's texts), on at create. Only the bar's: the controls on the pages keep theirs
 ' (tkWidget_SetShowTooltips on the control itself would take those too).
 public sub tkTabControl_SetShowTooltips( byval h as TK_WIDGET ptr, byval bShow as boolean )
     dim as TKTABCONTROL_STATE ptr p = GetTabControlPointer( h )

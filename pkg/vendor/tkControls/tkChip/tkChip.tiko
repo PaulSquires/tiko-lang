@@ -593,16 +593,11 @@ private function Proc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bool
     return false
 end function
 
-' The tip: TooltipText, else the full label when it is cut.
+' The tip: TooltipText.
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
     dim as TKCHIP_STATE ptr p = CH( a )
     if p = 0 then return ""
-    if len( p->wszTooltip ) then return p->wszTooltip
-    dim as TKCHIP_SPEC s
-    dim as TKCHIP_PARTS pt
-    LiveParts( p, s, pt )
-    if pt.bLabelCut then return p->spec.wszText
-    return ""
+    return p->wszTooltip
 end function
 
 ' A child of hParent, created 0x0: size it from GetIdealSize. A tab stop.
@@ -798,8 +793,7 @@ public sub tkChip_SetSize( byval hChip as TK_WIDGET ptr, byval nSize as long )
     tkWidget_Invalidate( hChip )
 end sub
 
-' The label's widest, design units; 0 = no limit. Beyond it the label is ellipsised and the
-' tip shows it whole.
+' The label's widest, design units; 0 = no limit. Beyond it the label is ellipsised.
 public sub tkChip_SetMaxLabelWidth( byval hChip as TK_WIDGET ptr, byval nDu as long )
     dim as TKCHIP_STATE ptr p = CH( hChip )
     if p = 0 then exit sub

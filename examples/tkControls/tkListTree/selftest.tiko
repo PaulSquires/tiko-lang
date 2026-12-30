@@ -96,6 +96,19 @@ sub ResetCounts()
 end sub
 
 ' ==========================================================================================
+' The mouse on row vis at x lx: the tip's text once it shows, "(none)" when it does not.
+function RowTip( byval h as TK_HOST ptr, byval c as TK_WIDGET ptr, byval vis as long, byval lx as long ) as ustring
+    dim as TK_TIP ptr t = tkListTree_GetTooltipHandle( c )
+    dim as single x, y
+    RowXY( c, vis, x, y, lx )
+    tkTest_PushMotion( h, x, y )
+    for i as long = 1 to 25
+        tkTest_PumpFor( h, 20 )
+        if tkTooltip_IsVisible( t ) then return t->wszTipBuf
+    next
+    return "(none)"
+end function
+
 sub RunPass( byval fScale as single )
     tkTest_Begin( "scale " & fScale )
     dim as TK_HOST ptr h = tkHost_Create( "tkListTree selftest", 520, 420, tkHost_FontDir() & TK_FONT_UI, fScale )
@@ -532,6 +545,23 @@ sub RunPass( byval fScale as single )
     tkListTree_UnpinColors( k )
     tkListTree_GetCheckColors( k, @kc2 )
     tkTest_Check( "UnpinColors: the boxes take tkCheckBox's theme colours", kc2.BoxColorChecked = tkCheckBox_ThemeColors( tkTheme_Get() ).BoxColorChecked )
+
+    ' ---- row tips: only for a text the painter had to cut (issue #188) ------------------------
+    tkWidget_Show( c, false ) : tkWidget_Show( k, false )
+    dim as TK_WIDGET ptr q = tkListTree_Create( tkHost_Root( h ), 700 )
+    tkListTree_SetPaintCallback( q, @OnPaint )
+    tkListTree_SetHoverTime( q, 60 )
+    tkWidget_SetPos( q, tkHost_Scale( h, 10 ), tkHost_Scale( h, 10 ), tkHost_Scale( h, 200 ), 6 * tkListTree_GetItemHeightPx( q ) )
+    dim as ustring sLong = "a caption far too long to fit in a list only two hundred units wide"
+    tkListTree_AddString( q, "short" ) : tkListTree_AddString( q, sLong )
+    dim as ustring t0 = RowTip( h, q, 0, 20 ), t1 = RowTip( h, q, 1, 20 )
+    tkTest_Check( "a row that fits has no tip; a cut one shows its whole text", (t0 = "(none)") andalso (t1 = sLong), t0 & " / " & t1 )
+    tkTest_PushMotion( h, 2, 2 )                                ' the tip goes
+    tkTest_PumpFor( h, 100 )
+    tkListTree_AddColumn( q, "A", tkHost_Scale( h, 100 ) ) : tkListTree_AddColumn( q, "B", tkHost_Scale( h, 90 ) )
+    tkListTree_SetText( q, 1, "fits" ) : tkListTree_SetCellText( q, 1, 1, sLong )
+    dim as ustring t2 = RowTip( h, q, 1, tkHost_Scale( h, 20 ) ), t3 = RowTip( h, q, 1, tkHost_Scale( h, 130 ) ), t4 = RowTip( h, q, 1, tkHost_Scale( h, 30 ) )
+    tkTest_Check( "columns: the cut cell's text, on that cell only", (t2 = "(none)") andalso (t3 = sLong) andalso (t4 = "(none)"), t2 & " / " & t3 & " / " & t4 )
 
     tkHost_Destroy( h )
 end sub

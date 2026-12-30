@@ -1712,14 +1712,9 @@ private function CHT_HitTest( byval pChart as TKCHART_STATE ptr, byval x as long
     return false
 end function
 
-' Authored text, then the callback, then the hot point described. No caption fallback.
-private function CHT_ResolveTooltipText( byval pChart as TKCHART_STATE ptr ) as ustring
+' The hot point in words: its label, then its value; "" with no hot point.
+private function CHT_DescribeHot( byval pChart as TKCHART_STATE ptr ) as ustring
     if pChart = 0 then return ""
-    if len( pChart->wszTipText ) then return pChart->wszTipText
-    if pChart->TooltipCallback then
-        dim as ustring wsz = pChart->TooltipCallback( pChart->hWin )
-        if len( wsz ) then return wsz
-    end if
     dim as long iSer = pChart->nHotSeries, iPt = pChart->nHotPoint
     if pChart->IsValidPoint( iSer, iPt ) = false then return ""
     dim as TKCHART_POINT ptr p = @pChart->series(iSer).points(iPt)
@@ -1747,6 +1742,19 @@ private function CHT_ResolveTooltipText( byval pChart as TKCHART_STATE ptr ) as 
     end select
     if len( wsz ) then wsz &= ": " & v else wsz = v
     return wsz
+end function
+
+' Authored text, then the callback; else none, unless TapToInspect asked to see the points: then the
+' hot point described.
+private function CHT_ResolveTooltipText( byval pChart as TKCHART_STATE ptr ) as ustring
+    if pChart = 0 then return ""
+    if len( pChart->wszTipText ) then return pChart->wszTipText
+    if pChart->TooltipCallback then
+        dim as ustring wsz = pChart->TooltipCallback( pChart->hWin )
+        if len( wsz ) then return wsz
+    end if
+    if pChart->bTapInspect then return CHT_DescribeHot( pChart )
+    return ""
 end function
 
 private function CHT_TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
@@ -3719,7 +3727,12 @@ public function tkChart_GetTooltipText( byval hChart as TK_WIDGET ptr ) as ustri
     return pChart->wszTipText
 end function
 
-' What the tip would say now (authored > callback > the hot point described).
+' The hot point as its label and value ("Feb: 60"), for a tooltip callback; "" with no hot point.
+public function tkChart_DescribeHotPoint( byval hChart as TK_WIDGET ptr ) as ustring
+    return CHT_DescribeHot( GetChartPointer( hChart ) )
+end function
+
+' What the tip would say now (authored > callback > with TapToInspect, the hot point described).
 public function tkChart_ResolveTooltipText( byval hChart as TK_WIDGET ptr ) as ustring
     return CHT_ResolveTooltipText( GetChartPointer( hChart ) )
 end function

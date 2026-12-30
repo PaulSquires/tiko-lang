@@ -467,6 +467,7 @@ end function
 ' A slider sized to its ideal size at (x, y).
 function MakeAt( byval h as TK_HOST ptr, byval id as long, byval x as long, byval y as long, byval bVert as boolean = false ) as TK_WIDGET ptr
     dim as TK_WIDGET ptr s = tkSlider_Create( tkHost_Root( h ), id )
+    tkSlider_SetShowValueTip( s, TKSL_TIP_DRAG )
     if bVert then tkSlider_SetOrientation( s, TKSL_VERTICAL )
     tkSlider_SetValueChangedCallback( s, @OnChanged )
     tkSlider_SetValueCommittedCallback( s, @OnCommitted )
@@ -773,7 +774,7 @@ sub RunS1( byval fScale as single )
 
     if bLogic then          ' scale-independent: checked in the 1.0 pass only
     ' ---- R: the value tip --------------------------------------------------------------------
-    tkTest_Check( "default tip mode: DRAG", tkSlider_GetShowValueTip( s ) = TKSL_TIP_DRAG )
+    tkSlider_SetShowValueTip( s, TKSL_TIP_DRAG )
     tkSlider_SetValue( s, 50 )
     tkSlider_GetThumbRect( s, 0, rth )
     py = (rth.top + rth.bottom) \ 2

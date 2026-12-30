@@ -21,7 +21,7 @@ A series can have missing points, drawn as a gap, as zero or joined across. A sp
 - the last value as text at its right end
 - a rolling window for live data: `SetMaxPoints`, then `AddValue` as each sample comes
 
-The point under the mouse is hot: it is marked and has its own tooltip. The range is the data's own
+The point under the mouse is hot: it is marked, and can have a tooltip of its own. The range is the data's own
 minimum and maximum unless you set one.
 
 A sparkline is a display control. It takes no focus and no keys, every setter is silent, and Click
@@ -256,12 +256,11 @@ except under `TKSPARK_EMPTY_ZERO`.
 - `GetHotPoint` gives it, -1 for none. `HitTest( h, x, y )` gives the point that would be hot at a
   widget-local x and y, -1 outside the control or where no point is drawn.
 
-**The tooltip follows the hot point.** Its text is the first of these that is not empty:
+**The tooltip follows the hot point.** Its text is the first of these that is set; with neither
+there is no tooltip:
 
 1. `SetTooltipText`'s text, one for the whole control
 2. the Tooltip callback's text for point i, value v
-3. the value through the Format callback
-4. the value with `SetDecimals` decimals
 
 `ResolveTooltipText` gives the text that would show now, and `GetTooltipHandle` the
 [tkTooltip](tkTooltip) itself.
@@ -274,8 +273,8 @@ control's id. Nothing else notifies.
 | Callback | When |
 | --- | --- |
 | `SetClickCallback` | a left click |
-| `SetTooltipCallback` | the tooltip wants point i's text (value v; a missing point gives 0). `""` falls through to the value |
-| `SetFormatCallback` | a value is about to be shown as the last value or in the default tip. `""` falls back to the Decimals format |
+| `SetTooltipCallback` | the tooltip wants point i's text (value v; a missing point gives 0). `""` for none |
+| `SetFormatCallback` | a value is about to be shown as the last value. `""` falls back to the Decimals format |
 | `SetPaintCallback` | the control paints. It replaces the stock drawing; the background is already filled with BackColor |
 | `SetMessageCallback` | any message but the destroy, before the control sees it. TRUE eats it |
 

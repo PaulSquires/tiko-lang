@@ -218,9 +218,11 @@ sub RunPass( byval fScale as single )
     tkTest_PushButton( h, true, WX( a, cx ), WY( a, cy ) )
     tkTest_PushButton( h, false, WX( a, iw + 20 ), WY( a, cy ) )
     tkTest_Check( "Click: a press and release inside, not one released outside", gClicks = 1 andalso tkHost_GetCapture( h ) = 0 )
-    dim as boolean nameTip = (tkAvatar_GetTipText( a ) = "John Smith")
+    dim as boolean nameTip = (tkAvatar_GetTipText( a ) = "")
+    tkAvatar_SetNameTip( a, true )
+    nameTip = nameTip andalso (tkAvatar_GetTipText( a ) = "John Smith")
     tkAvatar_SetTooltipText( a, "Open profile" )
-    tkTest_Check( "the tip is the name, a TooltipText wins", nameTip andalso tkAvatar_GetTipText( a ) = "Open profile" )
+    tkTest_Check( "no tip; NameTip: the name; a TooltipText wins", nameTip andalso tkAvatar_GetTipText( a ) = "Open profile" )
 
     ' ---- theme, widgetless ---------------------------------------------------------------------
     tkTheme_Apply( tkTheme_Light() )

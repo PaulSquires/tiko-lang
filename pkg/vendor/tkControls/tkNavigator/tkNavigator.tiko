@@ -417,8 +417,6 @@ public function tkNavigator_Create( byval hParent as TK_WIDGET ptr, byval CtrlID
     p->nButtonW = tkHost_Scale( pHost, TKNAVIGATOR_DEFAULT_BUTTONW )
     p->nTextPad = tkHost_Scale( pHost, TKNAVIGATOR_DEFAULT_TEXTPAD )
     p->nTextMinW = tkHost_Scale( pHost, TKNAVIGATOR_DEFAULT_TEXTMINW )
-    p->tips( TKNAV_FIRST ) = "First" : p->tips( TKNAV_PREV ) = "Previous" : p->tips( TKNAV_NEXT ) = "Next"
-    p->tips( TKNAV_LAST ) = "Last" : p->tips( TKNAV_NEW ) = "New" : p->tips( TKNAV_DELETE ) = "Delete"
     dim as TK_WIDGET ptr w = tkWidget_CreateChild( hParent, CtrlID, @Navigator_Proc, p )
     p->hWin = w
     p->colors = tkNavigator_ThemeColors( tkTheme_Of( w ) )
@@ -508,7 +506,7 @@ public function tkNavigator_GetText( byval hNav as TK_WIDGET ptr ) as ustring
     return p->PosText( )
 end function
 
-' A button's tooltip (defaults "First", "Previous", ..., "Delete"); "" for none.
+' A button's tooltip; "" (the start) for none.
 public sub tkNavigator_SetButtonTip( byval hNav as TK_WIDGET ptr, byval part as long, byval text as ustring )
     dim as TKNAVIGATOR_STATE ptr p = NavPtr_( hNav )
     if (p = 0) orelse (part < 0) orelse (part >= TKNAVIGATOR_PARTS) then exit sub

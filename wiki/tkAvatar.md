@@ -159,7 +159,7 @@ A count or a dot is not built in: attach a [tkBadge](tkBadge) with `tkBadge_Atta
 - A press and a release inside fire `Click`. A release outside does nothing. The press is taken
   only while the avatar is enabled and has a Click callback or `Clickable` set.
 - `SetClickable( true )` makes the pointer a hand. A Click callback works either way.
-- The tip shows `TooltipText`, else the `DisplayName` while `NameTip` is on (the default).
+- The tip shows `TooltipText`, else the `DisplayName` while `NameTip` is on (off by default).
   `GetTipText` answers what it would show now; `GetTooltipHandle` gives the [tkTooltip](tkTooltip).
 
 ## Notifications

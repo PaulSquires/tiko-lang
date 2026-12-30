@@ -392,7 +392,7 @@ sub RunPass( byval fScale as single )
     tkTest_Check( "error state: not valid, status, ErrorColor frame, no black anywhere (never a fake symbol)", _
                   tkBarcode_IsValid( c ) = false andalso tkBarcode_GetStatus( c ) = TKBC_ERR_INVALID_CHECK andalso G( 0, 0 ) = RGBOf( cc.ErrorColor ) andalso bBlack = false, _
                   hex( G( 0, 0 ) ) )
-    tkTest_Check( "error state: the tip gives the class and zint's message", instr( tkBarcode_GetTipText( c ), "Wrong check digit" ) = 1 andalso instr( tkBarcode_GetTipText( c ), "expecting" ) > 0, tkBarcode_GetTipText( c ) )
+    tkTest_Check( "error state: zint's message from GetErrorText, no tip", instr( tkBarcode_GetErrorText( c ), "expecting" ) > 0 andalso tkBarcode_GetTipText( c ) = "", tkBarcode_GetErrorText( c ) )
     tkBarcode_SetShowErrors( c, false )
     Grab( h, c )
     tkTest_Check( "ShowErrors off: background only", Tones( 0, 0, gW, gH ) = 1 andalso G( 0, 0 ) = RGBOf( cc.BackColor ) )

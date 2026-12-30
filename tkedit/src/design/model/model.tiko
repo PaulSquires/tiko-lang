@@ -56,6 +56,7 @@ public type FormItem
     Summary as ustring      ' G7b: the footer's total: "" (none) sum count avg min max
     MaskKind as ustring     ' M6 (MASKEDIT.md 9): "" (none) fixed numeric date time datetime regex
     Mask as ustring         ' ... its pattern ("(999) 000-0000", "$#,##0.00", "dd/mm/yyyy")
+    Tooltip as ustring      ' a tab's, a page's or a toolbar item's tip; "" = none
     Url as ustring          ' a Label's link (the Links editor): where its words (Text) go
 end type
 
@@ -74,6 +75,7 @@ public type FormControl
     Events as Array( of Setting )   ' Key = event, Value = handler name
     Pages as Array( of ustring )    ' a tab control's page captions
     PageGlyphs as Array( of ustring )   ' and their glyphs ("<font>:<hex>"), by page; may be shorter
+    PageTooltips as Array( of ustring ) ' and their tabs' tooltips ("" = none), by page; may be shorter
     PageIds as Array( of long )     ' and their ids, as FormItem.Id; FillIds makes it as long as Pages
     Items as Array( of FormItem )
     CustomType as ustring           ' a Custom control: the program's own type
@@ -251,6 +253,12 @@ end function
 public function PageGlyph( byref c as FormControl, byval p as long ) as ustring
     if (p < 0) orelse (p >= c.PageGlyphs.Count( )) then return ""
     return c.PageGlyphs[p]
+end function
+
+' Page p's tooltip, "" for none.
+public function PageTooltip( byref c as FormControl, byval p as long ) as ustring
+    if (p < 0) orelse (p >= c.PageTooltips.Count( )) then return ""
+    return c.PageTooltips[p]
 end function
 
 ' ---- entry ids (translation keys) -------------------------------------------------------------

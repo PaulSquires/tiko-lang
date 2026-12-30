@@ -2150,6 +2150,42 @@ sub TabControlSuite( )
            andalso (instr( g, "tkTabControl_SetPageGlyph( tg.Handle, 0" ) = 0), "tabcontrol: a page's glyph set after it, none for a page without", g )
 end sub
 
+' A tooltip per tab, page and toolbar item (issue #188): read, written back, generated after its
+' entry, none where blank, and translated under a key of its own.
+sub ItemTooltipSuite( )
+    dim as ustring item = LF & "[[control.items]]" & LF
+    dim as ustring body = Ctl( "tc", "TabControl", "pages = [""="", ""B""]" & LF & "page_tooltips = [""Options"", """"]" & LF ) _
+        & Ctl( "tb", "TabBar" ) & item & "text = ""One""" & LF & item & "text = ""Two""" & LF & "tooltip = ""Second""" & LF _
+        & Ctl( "tl", "Toolbar" ) & item & "text = ""Go""" & LF & "kind = ""command""" & LF & "tooltip = ""Run it""" & LF & item & "text = ""Stop""" & LF & "kind = ""command""" & LF
+    dim as ustring src = Header( ) & body
+    dim as FormDoc d
+    Check( ReadForm( src, d ) andalso (d.Problems.Count( ) = 0), "tooltips: the form parses" )
+    Check( (PageTooltip( d.Controls[0], 0 ) = "Options") andalso (PageTooltip( d.Controls[0], 1 ) = "") andalso (d.Controls[1].Items[1].Tooltip = "Second") andalso (d.Controls[2].Items[0].Tooltip = "Run it"), "tooltips: read" )
+    dim as ustring r = formfile.Render( d )
+    Check( (instr( r, "page_tooltips = [""Options"", """"]" ) > 0) andalso (instr( r, "tooltip = ""Second""" ) > 0) andalso (instr( r, "tooltip = ""Run it""" ) > 0), "tooltips: written", r )
+    dim as ustring g = codegen.Generate( d, "frmT", "frmT.tkform", src )
+    Check( (instr( g, "tkTabControl_SetPageTooltip( tc.Handle, 0, ""Options"" )" ) > instr( g, "tkTabControl_AddPage( tc.Handle, ""="" )" )) andalso (instr( g, "tkTabControl_SetPageTooltip( tc.Handle, 1" ) = 0), "tooltips: a page's, none for a blank one", g )
+    HasLine( g, "tkTabBar_SetTooltipText( tb.Handle, 1, ""Second"" )", "tooltips: a TabBar tab's" )
+    HasLine( g, "tkToolbar_SetTooltipText( tl.Handle, 0, ""Run it"" )", "tooltips: a toolbar item's" )
+    Check( (instr( g, "tkTabBar_SetTooltipText( tb.Handle, 0" ) = 0) andalso (instr( g, "tkToolbar_SetTooltipText( tl.Handle, 1" ) = 0), "tooltips: none for blank entries", g )
+    d.Translate = true
+    g = codegen.Generate( d, "frmT", "frmT.tkform", src )
+    HasLine( g, "tkTabControl_SetPageTooltip( tc.Handle, 0, tkForms_Tr( ""frmT.tc.Page0.Tooltip"", ""Options"" ) )", "tooltips: a page's translated" )
+    HasLine( g, "tkTabBar_SetTooltipText( tb.Handle, 1, tkForms_Tr( ""frmT.tb.1.Tooltip"", ""Second"" ) )", "tooltips: a tab's translated" )
+    HasLine( g, "tkToolbar_SetTooltipText( tl.Handle, 0, tkForms_Tr( ""frmT.tl.0.Tooltip"", ""Run it"" ) )", "tooltips: a toolbar item's translated" )
+    ' reordering pages takes each one's tooltip along
+    dim as Array( of FormItem ) pages_
+    for p as long = 1 to 0 step -1
+        dim as FormItem it
+        it.Text = d.Controls[0].Pages[p]
+        it.Tooltip = PageTooltip( d.Controls[0], p )
+        it.Origin = p
+        it.Id = PageId( d.Controls[0], p )
+        pages_.Push( it )
+    next
+    Check( (edits.ApplyPages( d, 0, pages_ ) = "") andalso (PageTooltip( d.Controls[0], 1 ) = "Options") andalso (PageTooltip( d.Controls[0], 0 ) = ""), "tooltips: go with their pages" )
+end sub
+
 ' A Splitter's two new events: Paint and Message.
 sub SplitterSuite( )
     dim as ustring src = "format = 1" & LF & LF & "[form]" & LF & "caption = ""S""" & LF & "width = 300" & LF & "height = 200" & LF _
@@ -3901,6 +3937,7 @@ IconPanelSuite( )
 StatusBarSuite( )
 PanelSuite( )
 TabControlSuite( )
+ItemTooltipSuite( )
 SplitterSuite( )
 ScrollPanelSuite( )
 ScrollBarSuite( )

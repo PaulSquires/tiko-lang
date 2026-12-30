@@ -59,6 +59,7 @@ public type TKTABBAR_TABINFO
     itemData  as integer
     nMinWidth as long
     wszGlyph  as ustring          ' built-in painter's left icon (PsPlatform)
+    wszTooltip as ustring         ' the tab's tip; "" = the callback's, or none
     bClosable as boolean = true   ' FALSE: no X drawn, no close gesture (PsPlatform)
     ' --- derived by LayoutTabs ---
     nWidth    as long
@@ -263,7 +264,7 @@ function TKTABBAR_STATE.InsertTabAt( byval idx as long ) as TKTABBAR_TABINFO ptr
         this.tabs(i) = this.tabs(i - 1)
     next
     with this.tabs(idx)
-        .Text = "" : .itemData = 0 : .nMinWidth = 0 : .wszGlyph = "" : .bClosable = true : .nWidth = 0
+        .Text = "" : .itemData = 0 : .nMinWidth = 0 : .wszGlyph = "" : .wszTooltip = "" : .bClosable = true : .nWidth = 0
         tkRect_SetEmpty( .rc ) : tkRect_SetEmpty( .rcPaint ) : tkRect_SetEmpty( .rcText )
         tkRect_SetEmpty( .rcIcon ) : tkRect_SetEmpty( .rcClose )
     end with
@@ -284,6 +285,7 @@ function TKTABBAR_STATE.DeleteTabAt( byval idx as long ) as boolean
     next
     this.tabs(this.tabCount - 1).Text = ""
     this.tabs(this.tabCount - 1).wszGlyph = ""
+    this.tabs(this.tabCount - 1).wszTooltip = ""
     this.tabCount -= 1
     if this.nLastHotIdx >= this.tabCount then this.nLastHotIdx = -1
     if idx < this.nFirstVisible then this.nFirstVisible -= 1
@@ -390,8 +392,9 @@ end function
 
 private function ResolveTooltipText( byval pBar as TKTABBAR_STATE ptr, byval idx as long ) as ustring
     if (pBar = 0) orelse (pBar->IsValidTab( idx ) = false) then return ""
+    if len( pBar->tabs(idx).wszTooltip ) then return pBar->tabs(idx).wszTooltip
     if pBar->TooltipCallback then return pBar->TooltipCallback( pBar->hWin, idx )
-    return pBar->tabs(idx).Text
+    return ""
 end function
 
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
@@ -862,6 +865,22 @@ public function tkTabBar_GetGlyph( byval hTabBar as TK_WIDGET ptr, byval idx as 
     dim as TKTABBAR_STATE ptr pBar = GetTabBarPointer( hTabBar )
     if (pBar = 0) orelse (pBar->IsValidTab( idx ) = false) then return ""
     return pBar->tabs(idx).wszGlyph
+end function
+
+' A tab's own tooltip text; "" (the start) leaves it to the tooltip callback, else
+' none (the order a toolbar item's goes in).
+public function tkTabBar_SetTooltipText( byval hTabBar as TK_WIDGET ptr, byval idx as long, byval Text as ustring ) as boolean
+    dim as TKTABBAR_STATE ptr pBar = GetTabBarPointer( hTabBar )
+    if (pBar = 0) orelse (pBar->IsValidTab( idx ) = false) then return false
+    pBar->tabs(idx).wszTooltip = Text
+    return true
+end function
+
+' As set: "" for none of its own.
+public function tkTabBar_GetTooltipText( byval hTabBar as TK_WIDGET ptr, byval idx as long ) as ustring
+    dim as TKTABBAR_STATE ptr pBar = GetTabBarPointer( hTabBar )
+    if (pBar = 0) orelse (pBar->IsValidTab( idx ) = false) then return ""
+    return pBar->tabs(idx).wszTooltip
 end function
 
 ' PsPlatform: FALSE = no X is drawn and neither close gesture fires (the rect stays reserved).

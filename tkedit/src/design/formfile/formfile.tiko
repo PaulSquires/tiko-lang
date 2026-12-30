@@ -168,7 +168,7 @@ private sub ReadControl_( byref t as config.TomlValue, byref doc as FormDoc )
     c.W = IntOf_( t, "w", 0 )
     c.H = IntOf_( t, "h", 0 )
     dim as ustring where = "control '" & c.Name & "'"
-    OnlyKeys_( t, "name type parent page x y w h anchor dock locked tabindex pages page_glyphs page_ids custom_type custom_module context_menu bind bind2 report required minimum maximum max_length format items_field items_source item_type display_field value_field check_field follows items_live attach_to attach_corner attach_offset attach_overlap props events items colors", where, doc )
+    OnlyKeys_( t, "name type parent page x y w h anchor dock locked tabindex pages page_glyphs page_tooltips page_ids custom_type custom_module context_menu bind bind2 report required minimum maximum max_length format items_field items_source item_type display_field value_field check_field follows items_live attach_to attach_corner attach_offset attach_overlap props events items colors", where, doc )
     c.TabIndex = IntOf_( t, "tabindex", 0 )
     if c.TabIndex < 0 then c.TabIndex = 0
     dim as config.TomlValue ptr p = t.Find( "locked" )
@@ -210,6 +210,12 @@ private sub ReadControl_( byref t as config.TomlValue, byref doc as FormDoc )
             if i < c.Pages.Count( ) then c.PageGlyphs.Push( Str_( p->Item( i ) ) )
         next
     end if
+    p = t.Find( "page_tooltips" )
+    if p then
+        for i as long = 0 to p->Count( ) - 1
+            if i < c.Pages.Count( ) then c.PageTooltips.Push( Str_( p->Item( i ) ) )
+        next
+    end if
     p = t.Find( "page_ids" )
     if p then
         for i as long = 0 to p->Count( ) - 1
@@ -221,11 +227,12 @@ private sub ReadControl_( byref t as config.TomlValue, byref doc as FormDoc )
     if p then
         for i as long = 0 to p->Count( ) - 1
             dim byref as config.TomlValue it = p->Item( i )
-            OnlyKeys_( it, "text key glyph handler kind level width stretch id field align min_width fill read_only hidden summary mask_kind mask", where & " item", doc )
+            OnlyKeys_( it, "text key glyph tooltip handler kind level width stretch id field align min_width fill read_only hidden summary mask_kind mask", where & " item", doc )
             dim as FormItem x
             x.Text = StrOf_( it, "text" )
             x.Key = StrOf_( it, "key" )
             x.Glyph = StrOf_( it, "glyph" )
+            x.Tooltip = StrOf_( it, "tooltip" )
             x.Handler = StrOf_( it, "handler" )
             x.Kind = StrOf_( it, "kind" )
             x.Level = IntOf_( it, "level", 0 )
@@ -561,6 +568,19 @@ public function Render( byref doc as FormDoc ) as ustring
                 next
                 o &= "]" & NL
             end if
+            ' and their tooltips, the same way
+            dim as boolean anyTip = false
+            for p as long = 0 to c.Pages.Count( ) - 1
+                if len( PageTooltip( c, p ) ) then anyTip = true
+            next
+            if anyTip then
+                o &= "page_tooltips = ["
+                for p as long = 0 to c.Pages.Count( ) - 1
+                    if p then o &= ", "
+                    o &= Quote_( PageTooltip( c, p ) )
+                next
+                o &= "]" & NL
+            end if
             ' a translated form keeps its pages' ids: their translation keys
             if doc.Translate then
                 o &= "page_ids = ["
@@ -583,6 +603,7 @@ public function Render( byref doc as FormDoc ) as ustring
             if it.Level then o &= "level = " & it.Level & NL
             if len( it.Key ) then o &= "key = " & Quote_( it.Key ) & NL
             if len( it.Glyph ) then o &= "glyph = " & Quote_( it.Glyph ) & NL
+            if len( it.Tooltip ) then o &= "tooltip = " & Quote_( it.Tooltip ) & NL
             if it.Width then o &= "width = " & it.Width & NL
             if len( it.Field ) then o &= "field = " & Quote_( it.Field ) & NL
             if it.Stretch then o &= "stretch = true" & NL

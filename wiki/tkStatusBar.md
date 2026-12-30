@@ -8,7 +8,7 @@ tkStatusBar is the strip along the bottom of a window: "Ready", the caret positi
 
 Without a paint callback the bar draws its panels itself: the text inset by the padding and a divider between panels. Set a click callback and a panel under the mouse gets a hover fill, since it can now be clicked. A paint callback replaces the built-in painter and draws every panel pixel itself; `tkStatusBar_PaintPanelDefault( p )` in it draws the built-in panel first.
 
-The bar takes no focus and no keyboard, and has no size grip; your program places it, usually from the window's size handler. Each panel can show a tooltip, from the tooltip callback or else its own text. Setters are silent.
+The bar takes no focus and no keyboard, and has no size grip; your program places it, usually from the window's size handler. Each panel can show a tooltip, from the tooltip callback. Setters are silent.
 
 ## Importing
 
@@ -112,7 +112,7 @@ mouse-leave clears it, and disabling the bar (`tkWidget_Enable`) clears it and h
 ### Tooltips
 
 The bar owns one tooltip covering the whole bar. Its text is resolved on demand for the hot
-panel: the tooltip callback if one is set, otherwise the panel's own `Text`; `""` shows no tip.
+panel by the tooltip callback; with no callback, or `""` from it, there is no tip.
 Moving to another panel hides a visible tip and re-resolves the text on the next dwell.
 `tkStatusBar_GetTooltipHandle` returns the `TK_TIP ptr` for any [tkTooltip](tkTooltip) call; the
 bar owns and destroys it.
@@ -229,7 +229,7 @@ type SB_TooltipCallbackFunc as function( byval hStatusBar as TK_WIDGET ptr, byva
 ```
 
 Supplies the tip text for panel `idx`, called only when a tip is about to show. Return `""` for no
-tip on that panel, for example over an empty spring. Without it the tip shows the panel's own text.
+tip on that panel, for example over an empty spring. Without it no panel has a tip.
 
 ### Click
 

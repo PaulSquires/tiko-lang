@@ -179,17 +179,11 @@ private function Proc( byval w as TK_WIDGET ptr, byval m as TK_MSG ptr ) as bool
     return false
 end function
 
-' The tip: the host's text; else, in the error state, the class and zint's own message.
+' The tip: the host's text (GetErrorText has an error's message).
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring
     dim as TKBARCODE_STATE ptr p = BC( a )
     if p = 0 then return ""
-    if len( p->wszTooltip ) > 0 then return p->wszTooltip
-    Ensure( p )
-    if p->sym.nStatus >= TKBC_ERR_FIRST then
-        if len( p->sym.wszError ) = 0 then return tkBarcode_StatusText( p->sym.nStatus )
-        return tkBarcode_StatusText( p->sym.nStatus ) & ": " & p->sym.wszError
-    end if
-    return ""
+    return p->wszTooltip
 end function
 
 ' ==========================================================================================
@@ -500,7 +494,7 @@ public function tkBarcode_GetTooltipText( byval hBarcode as TK_WIDGET ptr ) as u
     return p->wszTooltip
 end function
 
-' What the tip shows now (the host's text, or the error).
+' What the tip shows now (the host's text).
 public function tkBarcode_GetTipText( byval hBarcode as TK_WIDGET ptr ) as ustring
     return TipText( 0, hBarcode, 0 )
 end function
