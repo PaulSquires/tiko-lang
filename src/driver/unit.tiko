@@ -12,6 +12,7 @@
 #include once "driver/modresolve.ti"
 #include once "symbols/modsym.ti"
 #include once "support/text.ti"
+#include once "support/diskcache.ti"
 #include once "pp/pp.ti"
 #include once "parser/expr.ti"
 #include once "parser/parser.ti"
@@ -41,6 +42,22 @@
 #include once "ctfe/ctfephase.ti"
 
 namespace Tko.Driver
+
+'' WHERE A DLL'S IMPORT LIBRARY GOES (driver.ti): the output's directory kept, its extension
+'' replaced, 'lib' on its base name. Here and not in driver.tiko, which is at its line limit.
+function ImportLibPath( byval tgt as Tko.TargetId, byref path_ as string ) as string
+    if Tko.TargetIsWindows( tgt ) = false then return ""
+    dim as string stem = StripExt_( path_ )
+    dim as int32 cut = 0
+    for i as int32 = len( stem ) to 1 step -1
+        dim as string ch = mid( stem, i, 1 )
+        if (ch = "/") orelse (ch = "\") then
+            cut = i
+            exit for
+        end if
+    next
+    return left( stem, cut ) & "lib" & mid( stem, cut + 1 ) & ".dll.a"
+end function
 
 '' Is this fb_ name a runtime procedure? Check.ReportUndeclared's question, answered from
 '' lowering's table -- a layer Check may not include.
@@ -383,9 +400,13 @@ function CompileUnit _
     for each m_ as string in pr.probesMissed
         ctx.unit.unitProbesMissed.Push( m_ )
     next
+    '' AN '#embed' FILE IS STAMPED HERE, BEFORE LOWERING READS ITS BYTES, as a lexed file is stamped
+    '' before it is loaded: a stamp taken after the compile would vouch for a file saved since.
     ctx.unit.unitEmbedPaths.Clear( )
+    ctx.unit.unitEmbedStamps.Clear( )
     for each ep_ as string in pr.embedPaths
         ctx.unit.unitEmbedPaths.Push( ep_ )
+        ctx.unit.unitEmbedStamps.Push( Tko.DiskCache.Stamp( ep_ ) )
     next
     ctx.unit.unitThreadRtl = false
     ctx.unit.unitUsesClock = pr.usesClock

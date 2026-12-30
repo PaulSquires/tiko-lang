@@ -154,7 +154,7 @@ C's `int` arrives as `long` (32 bits, the same type as `int32`), `long long` as 
 
 ## Calling conventions
 
-An imported function or function pointer carries the convention the header states **for the target being built**. On x86-64 there is one C calling convention, so `windows.h`'s `WINAPI` comes across as `cdecl`.
+An imported function or function pointer carries the convention the header states **for the target being built**. On x86-64 there is one C calling convention, so `windows.h`'s `WINAPI` comes across as `cdecl`. A function or function pointer marked for the *other* target's convention, `__attribute__((ms_abi))` when the target is not Windows or `__attribute__((sysv_abi))` when it is, is skipped with that reason: tiko has one convention per target and no spelling for a second.
 
 tiko treats `cdecl`, `stdcall` and no convention at all as the same call on its 64-bit targets. A callback can be written any of the three ways and matches an imported pointer with no warning:
 
@@ -172,6 +172,7 @@ A callback whose **parameters** differ from the C type is also `TKO0833`. Treat 
 
 - **Function-like macros.** `#define MAKEINTRESOURCE(i) ((LPWSTR)((ULONG_PTR)(i)))` is C code, not a value, and translating it would mean compiling C expressions. A macro translated *nearly* right is worse than one not translated at all. Write the expansion yourself.
 - **Macros that are a list.** `#define VERSION 3,10,349,0` is text for a resource script, not one value.
+- **Macros made of `__LINE__`, `__COUNTER__`, `__FILE__`, `__DATE__` or `__TIME__`**, or of another macro that is. `#define HERE __LINE__` has a different value wherever it is used, so there is no constant to import; it is listed under *declarations were skipped*.
 - **Macros whose value is a string**, such as `#define VERSION "1.2"`.
 - **`static inline` functions.** They have no symbol to link against.
 - **`NULL`.** Use [`nullptr`](Category-Nullptr).
@@ -184,11 +185,11 @@ A callback whose **parameters** differ from the C type is also `TKO0833`. Treat 
 
 The C name is kept wherever tiko allows it, and every change is listed at the top of the binding with its reason.
 
-- **A word tiko already uses gets a `_`.** `abs`, `exit` and `system` in `stdlib.h`, and `sin`, `cos`, `exp` and `log` in `math.h`, become `abs_`, `exit_` and so on. A macro named like a tiko keyword is renamed the same way.
+- **A word tiko already uses gets a `_`.** `abs`, `exit` and `system` in `stdlib.h`, and `sin`, `cos`, `exp` and `log` in `math.h`, become `abs_`, `exit_` and so on. A macro named like a tiko keyword is renamed the same way, and so is a name that is exactly `_` (a member, a parameter, a function): alone, `_` is tiko's line continuation, so it becomes `__`.
 - **Names that differ only in case collide**, because tiko ignores case. The second gets a number: `_Exit` beside `exit` becomes `_Exit_2`.
 - **A type and a procedure may share a name.** The struct `INITCOMMONCONTROLSEX` and the function `InitCommonControlsEx` both keep their names, as do POSIX's `struct stat` and `stat()`.
 
-Every function and variable carries `alias "<exact C name>"`, so a rename never changes the symbol the linker sees.
+Every function and variable carries `alias "<exact C name>"`, so a rename never changes the symbol the linker sees. A declaration with an asm label, `int f(int) __asm__("g");` (how glibc sends `strerror_r` to `__xpg_strerror_r`), links the label, so its `alias` is the label. On macOS the label's leading `_` is dropped, because every C symbol gets one there; a label without it cannot be written, and the declaration is skipped with that reason.
 
 ## The binding cache
 

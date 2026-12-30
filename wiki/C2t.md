@@ -124,7 +124,7 @@ A **TODO** is API that is missing until someone translates it by hand. A **NOTE*
 
 | TODO reason | |
 | --- | --- |
-| `macro` | An object-like macro whose value tiko cannot spell: a list (`3,10,349,0`), a record value (a compound literal), infinity or NaN, or a name tiko does not declare. Also an `#undef` of a tiko keyword (`#undef double`), which would take the keyword away |
+| `macro` | An object-like macro whose value tiko cannot spell: a list (`3,10,349,0`), one made of `__LINE__`, `__COUNTER__` or `__DATE__` (its value depends on where it is used), a record value (a compound literal), infinity or NaN, or a name tiko does not declare. Also an `#undef` of a tiko keyword (`#undef double`), which would take the keyword away |
 | `function-like-macro` | A function-like macro tiko cannot write as one expression: variadic, `#` or `##`, a statement, a cast to a type it does not know |
 | `static-inline` | A `static` or `static inline` function. There is no symbol to link; the body is quoted for porting |
 | `conditional` | An `#if` group tiko cannot state, or a branch tiko would choose differently from Clang. A branch inside such a group that no target takes stays C too: written out, it would hold unconditionally |
@@ -167,16 +167,17 @@ After a mapped include the translation may name the types that header declares a
 
 Types are written by their fixed width, the same on both targets: `int` → `int32`, `unsigned` → `uint32`, `long long` → `int64`, `float` → `float32`, `double` → `float64`, `_Bool` → `boolean`, `size_t` → `uinteger`, `char` → `byte`, `void *` → `any ptr`, `__int128` / `__int128_t` → `int128`, `unsigned __int128` / `__uint128_t` → `uint128`. C's `long` is 4 bytes on Windows and 8 on Linux, and is written `clong` (from `crt/long.bi`). A typedef is kept by name.
 
-A record with a bit-field, or a packed one (`field = N`), is written `type X extern "c"`, so tiko lays it out by the target's C rule: MSVC's on windows-x86_64, SysV's on linux-x86_64 and macos-arm64. Any other record's layout is C's already, and is written plainly.
+A record with a bit-field, or a packed one (`field = N`), is written `type X extern "c"`, so tiko lays it out by the target's C rule: MSVC's on windows-x86_64, SysV's on linux-x86_64 and macos-arm64. Any other record's layout is C's already, and is written plainly. Two shapes have no tiko spelling and are left as a TODO, with or without `--verify`: a record given more alignment than its members have (`__attribute__((aligned(8)))`, `_Alignas`), and an anonymous struct directly inside a struct when writing its members as the outer record's own would lose its alignment or its padding (`char a; struct { int b; char c; }; char d;`).
 
 A record used before it is defined is named through a hidden alias, `type Foo__fwd as Foo`, written where C declares it forward: `Foo__fwd ptr` above the definition, `Foo ptr` after it and for a record that is never defined (an opaque handle).
 
 ## Remarks
 
 - `tiko c2t` and [`#cinclude`](modern-Cinclude) share tiko's C importer, so a type comes across the same way in both. `#cinclude` is the right tool for a header used as it is; `tiko c2t` for one you want to own.
-- Names: a tiko word is renamed with `_`; a name that collides with another case-insensitively gets `_2`. Each header is its own run, so a collision **between** two headers (a macro `SDL_MALLOC` in one, a function `SDL_malloc` in another) is not seen.
+- Names: a tiko word is renamed with `_`, and so is a name that is exactly `_` (alone it is tiko's line continuation; gettext's `_( )` becomes `__( )`); a macro with a parameter named `_` is a TODO; a name that collides with another case-insensitively gets `_2`. Each header is its own run, so a collision **between** two headers (a macro `SDL_MALLOC` in one, a function `SDL_malloc` in another) is not seen.
 - A header that cannot be parsed on its own (one that only makes sense included from another) cannot be translated on its own either. An included header that holds only decoration macros (SDL's `SDL_begin_code.h` and `SDL_close_code.h`) is not included at all: its macros are stripped where they are used.
 - A typedef whose name is a tiko type's in another case (`typedef uint8_t Uint8;`) declares nothing: to tiko the name already is that type.
+- A function or variable declared with an asm label (`int f(int) __asm__("g");`) is written with `alias "g"`: that is the symbol it links.
 
 ### See also
 

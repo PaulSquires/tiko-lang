@@ -104,8 +104,7 @@ focus stop and claims no keys, so it never takes the caret from a form's boxes.
 
 ## Tooltips
 
-Each button has a tooltip, "First", "Previous", "Next", "Last", "New" and "Delete" by default.
-`SetButtonTip( part, text )` changes one ("" for none); `GetButtonTip` reads it. They show after 250
+The buttons have no tooltips until `SetButtonTip( part, text )` gives one ("" for none); `GetButtonTip` reads it. They show after 250
 ms. A disabled button is not hot and shows none.
 
 ## Colours and theme

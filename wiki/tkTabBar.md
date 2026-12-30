@@ -205,8 +205,9 @@ Turning the keyboard off while the bar has focus clears the focus.
 ### Tooltips
 
 The bar owns one tooltip covering the whole bar. Its text is resolved on demand for the hot tab:
-the tooltip callback if one is set, otherwise the tab's caption, so tooltips are on by default.
-`""` shows no tip. A press or the start of a drag hides a visible tip.
+the tab's own text from `tkTabBar_SetTooltipText`, else the tooltip callback's if one is
+set. With neither, or `""` from the callback, there is no tip; setting a tab's own text to `""`
+removes it. A press or the start of a drag hides a visible tip.
 `tkTabBar_SetHoverTime`, `tkTabBar_SetAutoPopTime` and `tkTabBar_SetReshowTime` set the tip's
 delays; `tkTabBar_GetTooltipHandle` returns the `TK_TIP ptr` for any [tkTooltip](tkTooltip) call.
 
@@ -414,6 +415,7 @@ type TKTABBAR_TABINFO
     itemData  as integer
     nMinWidth as long
     wszGlyph  as ustring
+    wszTooltip as ustring
     bClosable as boolean = true
     nWidth    as long
     rc        as TKRECT
@@ -477,6 +479,8 @@ function tkTabBar_GetItemData( byval hTabBar as TK_WIDGET ptr, byval idx as long
 function tkTabBar_SetItemData( byval hTabBar as TK_WIDGET ptr, byval idx as long, byval itemData as integer ) as boolean
 function tkTabBar_SetGlyph( byval hTabBar as TK_WIDGET ptr, byval idx as long, byval Glyph as ustring ) as boolean
 function tkTabBar_GetGlyph( byval hTabBar as TK_WIDGET ptr, byval idx as long ) as ustring
+function tkTabBar_SetTooltipText( byval hTabBar as TK_WIDGET ptr, byval idx as long, byval Text as ustring ) as boolean
+function tkTabBar_GetTooltipText( byval hTabBar as TK_WIDGET ptr, byval idx as long ) as ustring
 function tkTabBar_SetClosable( byval hTabBar as TK_WIDGET ptr, byval idx as long, byval bClosable as boolean ) as boolean
 function tkTabBar_GetClosable( byval hTabBar as TK_WIDGET ptr, byval idx as long ) as boolean
 sub tkTabBar_Refresh( byval hTabBar as TK_WIDGET ptr )

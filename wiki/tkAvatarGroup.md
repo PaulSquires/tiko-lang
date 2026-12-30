@@ -65,7 +65,7 @@ tkWidget_SetPos( team, tkHost_Scale( host, 20 ), tkHost_Scale( host, 80 ), w, h 
 - `AddItem( name, colorKey = "", pImage = 0 )` appends an item and returns its index;
   `InsertItem( before, ... )` puts it before `before` (-1 or out of range: at the end). `pImage` is
   a borrowed `tkImageFile` and must outlive the item.
-- The **name** gives the initials and the tip; the **colour key**, else the name, picks the palette
+- The **name** gives the initials (and the tip, with `SetNameTip`); the **colour key**, else the name, picks the palette
   colour, by tkAvatar's rules. Items have no initials override, glyph or active state.
 - `SetItemImageFile` and `SetItemImagePixels` give the item a picture it owns, freed with the item.
   A failed load falls back to the initials.
@@ -107,7 +107,8 @@ tkWidget_SetPos( team, tkHost_Scale( host, 20 ), tkHost_Scale( host, 80 ), w, h 
   `GetFocusItem` answers it: an item index, or the shown count for the "+N". It stays on a shown
   slot when RemoveItem, SetMaxVisible or SetTotal take slots away. Keys with Ctrl, Alt or the GUI
   key held are not the group's.
-- The tip shows the item's name. On the "+N" it lists the hidden names, one per line, ten and then
+- There is no tip until `SetNameTip( true )` (**NameTip** in the Form Designer). Then it shows the
+  item's name, and on the "+N" lists the hidden names, one per line, ten and then
   "...", or "N more" when the hidden people are only counted by Total. `GetTipText( idx )` answers
   it; pass `TKAVGROUP_OVERFLOW` for the "+N".
 - `ShowOverflowMenu` lists the hidden names in a [tkPopupMenu](tkPopupMenu) under the "+N"; picking
@@ -206,6 +207,7 @@ function tkAvatarGroup_GetItemRect( byval hGroup as TK_WIDGET ptr, byval idx as 
 function tkAvatarGroup_GetOverflowRect( byval hGroup as TK_WIDGET ptr, byref rc as TKRECT ) as boolean
 function tkAvatarGroup_HitTest( byval hGroup as TK_WIDGET ptr, byval x as long, byval y as long ) as long
 sub tkAvatarGroup_SetInteractive( byval hGroup as TK_WIDGET ptr, byval bOn as boolean )
+sub tkAvatarGroup_SetNameTip( byval hGroup as TK_WIDGET ptr, byval bOn as boolean )
 function tkAvatarGroup_GetFocusItem( byval hGroup as TK_WIDGET ptr ) as long
 function tkAvatarGroup_GetTipText( byval hGroup as TK_WIDGET ptr, byval idx as long ) as ustring
 sub tkAvatarGroup_ShowOverflowMenu( byval hGroup as TK_WIDGET ptr )

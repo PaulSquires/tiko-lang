@@ -351,7 +351,7 @@ something changed (an edit, rows added or deleted, a filter, `InvalidateCells`),
 | `SetCellValueNeededCallback`, `SetCellValuePushedCallback` | virtual mode: give a cell's value; take an edited one |
 | `SetDataRequestCallback` | the block cache wants rows |
 | `SetFilterCallback` | keep this row? |
-| `SetTooltipCallback` | a cell's (or, row -1, a header's) tip text |
+| `SetTooltipCallback` | a cell's (or, row -1, a header's) tip text. With no callback only a cell whose text is cut off has a tip: its whole text |
 | `SetCellFormattingCallback` | per visible cell per paint: change its text, colours, alignment |
 | `SetCellPaintCallback` | replaces a cell's drawing; `tkDataGrid_PaintCellDefault( pi )` draws the stock one |
 | `SetHeaderPaintCallback` | the header cells, painted as [tkColumnHeader](tkColumnHeader) paints |

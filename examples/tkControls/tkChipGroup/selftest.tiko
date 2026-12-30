@@ -105,8 +105,8 @@ sub RunPass( byval fScale as single )
     dim as TKRECT a
     tkWidget_AbsRect( g, a )
     tkTest_Click( h, a.left + (ro.left + ro.right) \ 2, a.top + (ro.top + ro.bottom) \ 2 )
-    tkTest_Check( "a click on +N: OverflowClick; its tip lists the hidden items", gOverflow = 1 _
-                  andalso instr( tkChipGroup_GetTipText( g, TKCHIPGRP_OVERFLOW ), words(6) ) > 0 )
+    tkTest_Check( "a click on +N: OverflowClick; no tip", gOverflow = 1 _
+                  andalso tkChipGroup_GetTipText( g, TKCHIPGRP_OVERFLOW ) = "" )
     tkChipGroup_SetWrap( g, true )
     tkWidget_SetSize( g, cw, tkChipGroup_GetIdealHeight( g, cw ) )
 

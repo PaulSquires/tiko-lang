@@ -100,8 +100,7 @@ tkWidget_SetPos( ppl, tkHost_Scale( host, 20 ), tkHost_Scale( host, 100 ), w, tk
   valid before the control is sized. With no items it is one chip's height. The group does not size
   itself: the host sizes it with this.
 - `SetWrap( false )`: one row. The items that do not fit are hidden, and a `+N` chip takes their
-  place, room for it kept inside the width. A click on it fires `OverflowClick`; its tooltip lists
-  the hidden items' texts (ten, then "...").
+  place, room for it kept inside the width. A click on it fires `OverflowClick`.
 - `GetIdealSize` is one row of every item, plus the margins.
 - The margin on every side is the focus ring's band (`TKCHIPGRP_FOCUSGAP` scaled, plus
   `TKCHIPGRP_FOCUSTHICK`).
@@ -215,8 +214,8 @@ drawn by tkChip's painter.
   `+N` chip's; `GetOverflowCount` how many items it hides (0 = none).
 - `HitTest( h, x, y, part )` answers an item index, `TKCHIPGRP_OVERFLOW` or `TKCHIPGRP_HIT_NONE`,
   and sets `part` to `TKCHIP_HIT_BODY` or `TKCHIP_HIT_REMOVE`.
-- `GetTipText( h, idx )` answers what the tooltip shows for an item (its own tooltip, else its full
-  label when cut) or for `TKCHIPGRP_OVERFLOW`.
+- `GetTipText( h, idx )` answers what the tooltip shows for an item (`SetItemTooltip`'s text,
+  "" for none).
 - All rects are in control-local pixels.
 
 ## Colours and theme

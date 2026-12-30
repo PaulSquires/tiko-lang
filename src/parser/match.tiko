@@ -25,7 +25,8 @@
 ''
 ''   EXPRESSION     var __tko_mN = <subject> :                 '' HOISTED, before the statement
 ''                  ... iif( <test1>, ( <v1> ), iif( ..., ( <vn> ) ) ) ...
-''                  Bindings are substituted into the guard and the value. The last arm is not
+''                  Bindings are substituted into the guard and the value; a match nested in the
+''                  value keeps the names its own arms bind (SubstArms_). The last arm is not
 ''                  tested: the exhaustiveness check stands for it.
 ''
 ''   ...NESTED      A match in an arm's guard or value is reached only when that arm is, and its
@@ -51,9 +52,12 @@
 
 #import "std/containers"
 #include once "parser/parser.ti"
+#include once "parser/matchscan.ti"
 #include once "support/text.ti"
 
 namespace Tko.Parse
+
+using Tko.MatchScan
 
 enum MatchPatKind_
     MPK_WILD = 0        '' 'any'; a top-level 'else'
@@ -104,203 +108,6 @@ type MatchCtx_
     as int32 seq                '' the N of '__tko_m<N>'
     as Tko.SourceLoc at
 end type
-
-'' ------------------------------------------------------------------------- tokens
-
-private function K_( byref p as ParserState, byval i as int32 ) as Tko.TokenKind
-    if HasTok( p, i ) = false then return Tko.TK_EOF
-    return cast( Tko.TokenKind, p.toks->At( i ).kind )
-end function
-
-'' A TK_IDENT's 'ident' is already the folded spelling (lexer/token.ti), so this is one compare --
-'' it runs on every identifier of every statement.
-private function IsId_( byref p as ParserState, byval i as int32, byval nm as Tko.InternId ) as boolean
-    if K_( p, i ) <> Tko.TK_IDENT then return false
-    return p.toks->At( i ).ident = nm
-end function
-
-'' A NAME: an identifier, or a word fbc does not reserve -- 'Point', 'Color', 'Window' and 'Name'
-'' are intrinsics a program may use for its own type (KWCLASS_INTRINSIC).
-private function NameTok_( byref p as ParserState, byval i as int32 ) as boolean
-    dim as Tko.TokenKind k = K_( p, i )
-    if k = Tko.TK_IDENT then return true
-    if Tko.IsKeywordKind( k ) = false then return false
-    return Tko.KeywordClassOf( k ) = Tko.KWCLASS_INTRINSIC
-end function
-
-'' A name token's folded spelling.
-private function NameText_( byref p as ParserState, byval i as int32 ) as string
-    dim as Tko.TokenKind k = K_( p, i )
-    if k = Tko.TK_IDENT then return p.names->Spelling( p.names->Fold( p.toks->At( i ).ident ) )
-    return Tko.Text.LowerAscii( Tko.TokenKindText( k ) )
-end function
-
-private function Loc_( byref p as ParserState, byval i as int32 ) as Tko.SourceLoc
-    if HasTok( p, i ) = false then return Tko.LOC_NONE
-    return p.toks->At( i ).loc
-end function
-
-private function Opens_( byval k as Tko.TokenKind ) as boolean
-    return (k = Tko.TK_LPAREN) orelse (k = Tko.TK_LBRACKET) orelse (k = Tko.TK_LBRACE)
-end function
-
-private function Closes_( byval k as Tko.TokenKind ) as boolean
-    return (k = Tko.TK_RPAREN) orelse (k = Tko.TK_RBRACKET) orelse (k = Tko.TK_RBRACE)
-end function
-
-private function AtStmtStart_( byref p as ParserState, byval i as int32 ) as boolean
-    if i <= 0 then return true
-    return K_( p, i - 1 ) = Tko.TK_EOL          '' a newline, or a ':' separator (TF_COLON)
-end function
-
-'' The token closing the bracket opened at 'o', or -1.
-private function CloseOf_( byref p as ParserState, byval o as int32 ) as int32
-    dim as int32 depth = 0
-    dim as int32 q = o
-    do
-        dim as Tko.TokenKind k = K_( p, q )
-        if (k = Tko.TK_EOF) orelse (k = Tko.TK_EOL) then return -1
-        if Opens_( k ) then depth += 1
-        if Closes_( k ) then
-            depth -= 1
-            if depth = 0 then return q
-        end if
-        q += 1
-    loop
-end function
-
-'' What may follow 'match' when it is a NAME: an assignment, a call, a member, an operator.
-private function NotASubjectStart_( byval k as Tko.TokenKind ) as boolean
-    select case k
-    case Tko.TK_EOL, Tko.TK_EOF, Tko.TK_COLON, Tko.TK_EQ, Tko.TK_FATARROW, Tko.TK_DOT, _
-         Tko.TK_ARROW, Tko.TK_COMMA, Tko.TK_RPAREN, Tko.TK_RBRACKET, Tko.TK_SEMICOLON, _
-         Tko.TK_PLUSEQ, Tko.TK_MINUSEQ, Tko.TK_STAREQ, Tko.TK_SLASHEQ, Tko.TK_BSLASHEQ, _
-         Tko.TK_CARETEQ, Tko.TK_AMPEQ, Tko.TK_STAR, Tko.TK_SLASH, Tko.TK_BACKSLASH, _
-         Tko.TK_CARET, Tko.TK_AMP, Tko.TK_NE, Tko.TK_LT, Tko.TK_GT, Tko.TK_LE, Tko.TK_GE, _
-         Tko.KW_AS, Tko.KW_AND, Tko.KW_OR, Tko.KW_XOR, Tko.KW_MOD, Tko.KW_SHL, Tko.KW_SHR, _
-         Tko.KW_ANDALSO, Tko.KW_ORELSE, Tko.KW_EQV, Tko.KW_IMP, Tko.KW_IS, Tko.KW_TO, _
-         Tko.KW_THEN, Tko.KW_STEP
-        return true
-    end select
-    return false
-end function
-
-'' 'match' at i with a subject to the end of its line and an arm on the next: the SHAPE of a head,
-'' before its closer is looked for. The subject's EOL, or -1.
-private function HeadShape_( byref p as ParserState, byval i as int32, byval nm as Tko.InternId ) as int32
-    if IsId_( p, i, nm ) = false then return -1
-    if i > 0 then
-        dim as Tko.TokenKind pk = K_( p, i - 1 )
-        if (pk = Tko.TK_DOT) orelse (pk = Tko.TK_ARROW) orelse (pk = Tko.KW_END) then return -1
-    end if
-    if NotASubjectStart_( K_( p, i + 1 ) ) then return -1
-    dim as int32 j = i + 1
-    dim as int32 depth = 0
-    do
-        dim as Tko.TokenKind k = K_( p, j )
-        if k = Tko.TK_EOF then return -1
-        if Opens_( k ) then depth += 1
-        if Closes_( k ) then depth -= 1
-        if (k = Tko.TK_EOL) andalso (depth <= 0) then exit do
-        j += 1
-    loop
-    dim as int32 a = j
-    while K_( p, a ) = Tko.TK_EOL
-        a += 1
-    wend
-    if K_( p, a ) = Tko.KW_CASE then return j
-    if (K_( p, a ) = Tko.KW_END) andalso IsId_( p, a + 1, nm ) then return j     '' an empty match: TKO1240
-    depth = 0
-    do
-        dim as Tko.TokenKind k = K_( p, a )
-        if (k = Tko.TK_EOF) orelse (k = Tko.TK_EOL) then return -1
-        if Opens_( k ) then depth += 1
-        if Closes_( k ) then depth -= 1
-        if (k = Tko.TK_FATARROW) andalso (depth = 0) then return j
-        a += 1
-    loop
-end function
-
-'' The 'end' of the 'end match' closing a head whose subject ends at 'j'. -1 at an unmatched
-'' 'end select' (a paren-less call inside a SELECT arm); -2 at the end of the input or of the
-'' procedure (an unclosed match).
-private function CloserOf_( byref p as ParserState, byval j as int32, byval nm as Tko.InternId ) as int32
-    dim as int32 md = 0, sd = 0
-    dim as int32 q = j
-    do
-        dim as Tko.TokenKind k = K_( p, q )
-        if k = Tko.TK_EOF then return -2
-        if AtStmtStart_( p, q ) then
-            if k = Tko.KW_SELECT then
-                sd += 1
-            elseif k = Tko.KW_END then
-                dim as Tko.TokenKind k1 = K_( p, q + 1 )
-                if k1 = Tko.KW_SELECT then
-                    if sd = 0 then return -1
-                    sd -= 1
-                elseif IsId_( p, q + 1, nm ) then
-                    if md = 0 then return q
-                    md -= 1
-                    q += 2
-                    continue do
-                else
-                    select case k1
-                    case Tko.KW_SUB, Tko.KW_FUNCTION, Tko.KW_PROPERTY, Tko.KW_OPERATOR, _
-                         Tko.KW_CONSTRUCTOR, Tko.KW_DESTRUCTOR, Tko.KW_TYPE, Tko.KW_NAMESPACE
-                        return -2
-                    end select
-                end if
-            end if
-        end if
-        if (k = Tko.TK_IDENT) andalso (HeadShape_( p, q, nm ) >= 0) then md += 1
-        q += 1
-    loop
-end function
-
-'' From inside a statement at 'q', the separator that ends it (EOL or ':' at depth 0), stepping
-'' over every 'match' expression's lines whole. 'limit' bounds the walk.
-private function StmtEnd_( byref p as ParserState, byval q as int32, byval limit as int32, _
-                           byval nm as Tko.InternId, byval colonEnds as boolean = true ) as int32
-    dim as int32 depth = 0
-    while q < limit
-        dim as Tko.TokenKind k = K_( p, q )
-        if k = Tko.TK_EOF then return q
-        if (k = Tko.TK_IDENT) andalso (q > 0) then
-            dim as int32 j = HeadShape_( p, q, nm )
-            if j >= 0 then
-                dim as int32 c = CloserOf_( p, j, nm )
-                if c >= 0 then
-                    q = c + 2
-                    continue while
-                end if
-            end if
-        end if
-        if Opens_( k ) then depth += 1
-        if Closes_( k ) then depth -= 1
-        if depth <= 0 then
-            '' ':' is a TK_EOL too, flagged TF_COLON; an expression's arm is a whole line.
-            if (k = Tko.TK_EOL) andalso (colonEnds orelse ((p.toks->At( q ).flags and Tko.TF_COLON) = 0)) then return q
-        end if
-        q += 1
-    wend
-    return limit
-end function
-
-'' At a statement start 'q' that opens a SELECT, the token after its 'end select'.
-private function PastSelect_( byref p as ParserState, byval q as int32, byval limit as int32 ) as int32
-    dim as int32 sd = 0
-    while q < limit
-        if AtStmtStart_( p, q ) then
-            if K_( p, q ) = Tko.KW_SELECT then sd += 1
-            if (K_( p, q ) = Tko.KW_END) andalso (K_( p, q + 1 ) = Tko.KW_SELECT) then
-                sd -= 1
-                if sd = 0 then return q + 2
-            end if
-        end if
-        q += 1
-    wend
-    return limit
-end function
 
 private sub Err_( byref p as ParserState, byref ctx as MatchCtx_, byval id as Tko.DiagId, _
                   byval at as Tko.SourceLoc, byval a0 as string = "" )
@@ -727,10 +534,19 @@ private function NestedEnd_( byref p as ParserState, byref ctx as MatchCtx_, byv
     return c + 2
 end function
 
+'' Does [s, e) hold a match expression that waits for the arm it is in? One in a lambda's body does
+'' not: it is rewritten with the lambda's own lines, and runs when the lambda is called.
 private function HasNested_( byref p as ParserState, byref ctx as MatchCtx_, byval s as int32, byval e as int32 ) as boolean
-    for q as int32 = s to e - 1
+    dim as int32 q = s
+    while q < e
+        dim as int32 lamEnd = LambdaEnd_( p, q )
+        if lamEnd >= 0 then
+            q = lamEnd + 1
+            continue while
+        end if
         if NestedEnd_( p, ctx, q, e ) >= 0 then return true
-    next
+        q += 1
+    wend
     return false
 end function
 
@@ -742,39 +558,121 @@ private function MarkerAt_( byref p as ParserState, byval mi as int32 ) as Tko.I
     return 0
 end function
 
-'' [s, e) with every reference to a binding replaced by its expression, parenthesised. With a
-'' 'marker', it is written before each match in the span; one inside another gets its own when that
-'' one is rewritten.
+'' One token of a substituted span: itself, or for a reference to a binding its expression, parenthesised.
+private sub SubstTok_( byref p as ParserState, byref ctx as MatchCtx_, byval q as int32, _
+                       byref bs as containers.Array( of MatchBind_ ), byref out_ as Tko.TokenVec )
+    dim as Tko.Token t = p.toks->At( q )
+    if (cast( Tko.TokenKind, t.kind ) = Tko.TK_IDENT) andalso (bs.Count > 0) then
+        dim as Tko.TokenKind pk = iif( q > 0, K_( p, q - 1 ), Tko.TK_EOL )
+        if (pk <> Tko.TK_DOT) andalso (pk <> Tko.TK_ARROW) then
+            dim as Tko.InternId f = p.names->Fold( t.ident )
+            for i as int32 = 0 to bs.Count - 1
+                if bs[i].nm = f then
+                    T_( out_, Tko.TK_LPAREN, t.loc )
+                    for r as int32 = bs[i].t0 to bs[i].t1 - 1
+                        out_.Push( ctx.btoks[r] )
+                    next
+                    T_( out_, Tko.TK_RPAREN, t.loc )
+                    exit sub
+                end if
+            next
+        end if
+    end if
+    out_.Push( t )
+end sub
+
+declare sub Subst_( byref p as ParserState, byref ctx as MatchCtx_, byval s as int32, byval e as int32, _
+                    byref bs as containers.Array( of MatchBind_ ), byref out_ as Tko.TokenVec, _
+                    byval marker as Tko.InternId = 0 )
+
+'' THE ARMS OF A MATCH NESTED IN A SUBSTITUTED VALUE, [j, c): each arm takes the outer bindings less the
+'' names its own pattern binds, which are that arm's from then on. The inner match is rewritten after
+'' the outer one, from these tokens: with the outer 'x' pasted over the 'x' of an inner 'Pair( x, 4 )'
+'' that pattern bound nothing and compared its field with the outer x, and the arm's value used that one.
+private sub SubstArms_( byref p as ParserState, byref ctx as MatchCtx_, byval j as int32, byval c as int32, _
+                        byref bs as containers.Array( of MatchBind_ ), byref out_ as Tko.TokenVec )
+    dim as int32 q = j
+    while q < c
+        while (q < c) andalso (K_( p, q ) = Tko.TK_EOL)
+            out_.Push( p.toks->At( q ) )
+            q += 1
+        wend
+        if q >= c then exit while
+        dim as int32 e = StmtEnd_( p, q, c, ctx.nmMatch, false )
+        dim as int32 arrow = -1, depth = 0
+        for r as int32 = q to e - 1
+            dim as Tko.TokenKind k = K_( p, r )
+            if Opens_( k ) then depth += 1
+            if Closes_( k ) then depth -= 1
+            if (k = Tko.TK_FATARROW) andalso (depth = 0) then arrow = r : exit for
+        next
+        dim as containers.Array( of uint32 ) nms
+        if (arrow >= 0) andalso (K_( p, q ) <> Tko.KW_CASE) then
+            '' The arm's pattern, read as RewriteExpr_ will read it. What that reports it reports again
+            '' then, so nothing is kept of it here.
+            dim as MatchCtx_ scratch
+            scratch.nmMatch = ctx.nmMatch
+            scratch.nmStarts = ctx.nmStarts
+            scratch.at = ctx.at
+            dim as MatchArm_ arm
+            arm.loc = Loc_( p, q )
+            dim as int32 pe = arrow
+            dim as int32 pendAt, errAt, warnAt, supAt
+            p.diags->Snapshot( pendAt, errAt, warnAt, supAt )
+            SplitGuard_( p, arm, q, pe )
+            ParseArmPats_( p, scratch, arm, q, pe )
+            p.diags->RollBack( pendAt, errAt, warnAt, supAt )
+            for i as int32 = 0 to arm.nalt - 1
+                BoundNames_( scratch, scratch.alts[arm.alt0 + i], nms )
+            next
+        end if
+        dim as containers.Array( of MatchBind_ ) kept
+        for i as int32 = 0 to bs.Count - 1
+            dim as boolean hidden = false
+            for n as int32 = 0 to nms.Count - 1
+                if nms[n] = cast( uint32, bs[i].nm ) then hidden = true : exit for
+            next
+            if hidden = false then kept.Push( bs[i] )
+        next
+        Subst_( p, ctx, q, e, kept, out_ )
+        q = e
+    wend
+end sub
+
+'' [s, e) with every reference to a binding replaced by its expression, parenthesised. A match nested in
+'' it has its subject substituted, and its arms by SubstArms_. With a 'marker', it is written before each
+'' match in the span; one inside another gets its own when that one is rewritten, and one in a lambda's
+'' body gets none (HasNested_).
 private sub Subst_( byref p as ParserState, byref ctx as MatchCtx_, byval s as int32, byval e as int32, _
                     byref bs as containers.Array( of MatchBind_ ), byref out_ as Tko.TokenVec, _
                     byval marker as Tko.InternId = 0 )
-    dim as int32 past = s
-    for q as int32 = s to e - 1
-        dim as Tko.Token t = p.toks->At( q )
-        dim as boolean done = false
-        if (marker <> 0) andalso (q >= past) then
-            dim as int32 ne = NestedEnd_( p, ctx, q, e )
-            if ne >= 0 then T_( out_, Tko.TK_IDENT, t.loc, marker ) : past = ne
+    dim as int32 q = s
+    dim as int32 lamPast = s        '' past the end of the lambda 'q' is in
+    while q < e
+        if (marker <> 0) andalso (q >= lamPast) then
+            dim as int32 lamEnd = LambdaEnd_( p, q )
+            if lamEnd >= 0 then lamPast = lamEnd + 1
         end if
-        if (cast( Tko.TokenKind, t.kind ) = Tko.TK_IDENT) andalso (bs.Count > 0) then
-            dim as Tko.TokenKind pk = iif( q > 0, K_( p, q - 1 ), Tko.TK_EOL )
-            if (pk <> Tko.TK_DOT) andalso (pk <> Tko.TK_ARROW) then
-                dim as Tko.InternId f = p.names->Fold( t.ident )
-                for i as int32 = 0 to bs.Count - 1
-                    if bs[i].nm = f then
-                        T_( out_, Tko.TK_LPAREN, t.loc )
-                        for r as int32 = bs[i].t0 to bs[i].t1 - 1
-                            out_.Push( ctx.btoks[r] )
-                        next
-                        T_( out_, Tko.TK_RPAREN, t.loc )
-                        done = true
-                        exit for
-                    end if
+        dim as int32 past = -1
+        if (bs.Count > 0) orelse (marker <> 0) then past = NestedEnd_( p, ctx, q, e )
+        if past >= 0 then
+            if (marker <> 0) andalso (q >= lamPast) then T_( out_, Tko.TK_IDENT, Loc_( p, q ), marker )
+            if bs.Count = 0 then
+                Span_( p, out_, q, past )
+            else
+                dim as int32 j = HeadShape_( p, q, ctx.nmMatch )
+                for r as int32 = q to j - 1
+                    SubstTok_( p, ctx, r, bs, out_ )
                 next
+                SubstArms_( p, ctx, j, past - 2, bs, out_ )
+                Span_( p, out_, past - 2, past )
             end if
+            q = past
+            continue while
         end if
-        if done = false then out_.Push( t )
-    next
+        SubstTok_( p, ctx, q, bs, out_ )
+        q += 1
+    wend
 end sub
 
 '' --------------------------------------------------------------------- the record
@@ -1339,6 +1237,15 @@ sub MatchRewrite( byref p as ParserState )
                         found = true
                         exit do
                     end if
+                end if
+            end if
+            '' A lambda's body is not this statement's: its lines are statements of their own, and a match
+            '' in them is rewritten when they are parsed, its subject's copy hoisted inside the lambda.
+            if (k = Tko.KW_SUB) orelse (k = Tko.KW_FUNCTION) then
+                dim as int32 lamEnd = LambdaEnd_( p, q )
+                if lamEnd >= 0 then
+                    q = lamEnd + 1
+                    continue do
                 end if
             end if
             if Opens_( k ) then depth += 1

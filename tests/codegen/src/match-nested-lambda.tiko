@@ -1,0 +1,59 @@
+'' Nested 'match' values with lambdas in their arms. See the .test.
+type Pair
+    as long a, b
+end type
+
+function Apply( byval n as long, byval f as function( byval v as long ) as long ) as long
+    return f( n )
+end function
+
+function Noisy( byval n as long ) as long
+    print "subject"; n
+    return n
+end function
+
+dim as Pair p = ( 1, 2 ), q = ( 3, 4 )
+
+'' the inner pattern binds an x of its own, and its subject is computed only for the arm chosen
+for k as long = 1 to 2
+    dim as long r = match k
+        1 => match Noisy( q.b )
+            4 => 40
+            else => -1
+        end match
+        else => 7
+    end match
+    print "lazy:"; r
+next
+
+dim as long s = match p
+    Pair( x, 2 ) => match q
+        Pair( x, 4 ) => x * 10
+        else => -1
+    end match
+    else => -2
+end match
+print "bind:"; s
+
+'' a match in a lambda in an arm waits for nothing: it runs when the lambda is called
+dim as long t = match p.a
+    1 => Apply( 5, function( byval v as long ) as long
+        match v
+            case 5 : return 50
+            case else : return 0
+        end match
+    end function )
+    else => -3
+end match
+print "statement:"; t
+
+dim as long u = match p.a
+    1 => Apply( 6, function( byval v as long ) as long
+        return match v
+            6 => 60
+            else => 0
+        end match
+    end function )
+    else => -4
+end match
+print "value:"; u

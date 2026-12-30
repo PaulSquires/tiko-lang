@@ -94,8 +94,7 @@ DataBar, postal codes) by its `BARCODE_*` number.
 - `TKBC_ERR_NONCOMPLIANT`: GS1 data with a wrong check digit, which libzint only warns about
 
 An error draws a frame in the theme's Error colour with a short line ("Wrong check digit"). **It never
-draws a symbol that would scan wrong.** The tooltip gives libzint's full message (also
-`tkBarcode_GetErrorText`); `SetShowErrors( h, false )` draws only the background. Empty data is
+draws a symbol that would scan wrong.** `tkBarcode_GetErrorText` gives libzint's full message; `SetShowErrors( h, false )` draws only the background. Empty data is
 `TKBC_EMPTY`: nothing is drawn, and nothing is wrong.
 
 `tkBarcode_Validate( symbology, data, sErr )` checks data without a control.

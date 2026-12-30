@@ -250,19 +250,27 @@ end function
 '' one of these is a single addition (and at most one division), which is the
 '' whole reason this epoch and tick size were chosen.
 
+'' The bounds of all three are the type's own range, year 1 to 9999, in the unit asked for:
+'' inside it the product cannot wrap, and a count outside it is Invalid whatever it wraps to.
 function Instant.FromUnixSeconds( byval v as longint ) as Instant
-    if v > 2147483647000ll then return Instant.Invalid( )
-    if v < -2147483647000ll then return Instant.Invalid( )
+    dim as longint hi = ( DT_MAX_TICKS - DT_TICKS_TO_UNIX_EPOCH ) \ DT_TICKS_PER_SECOND
+    dim as longint lo = ( DT_MIN_TICKS - DT_TICKS_TO_UNIX_EPOCH ) \ DT_TICKS_PER_SECOND
+    if v > hi then return Instant.Invalid( )
+    if v < lo then return Instant.Invalid( )
     return Instant( v * DT_TICKS_PER_SECOND + DT_TICKS_TO_UNIX_EPOCH )
 end function
 function Instant.FromUnixMilliseconds( byval v as longint ) as Instant
-    if v > 2147483647000000ll then return Instant.Invalid( )
-    if v < -2147483647000000ll then return Instant.Invalid( )
+    dim as longint hi = ( DT_MAX_TICKS - DT_TICKS_TO_UNIX_EPOCH ) \ DT_TICKS_PER_MILLISECOND
+    dim as longint lo = ( DT_MIN_TICKS - DT_TICKS_TO_UNIX_EPOCH ) \ DT_TICKS_PER_MILLISECOND
+    if v > hi then return Instant.Invalid( )
+    if v < lo then return Instant.Invalid( )
     return Instant( v * DT_TICKS_PER_MILLISECOND + DT_TICKS_TO_UNIX_EPOCH )
 end function
 function Instant.FromUnixMicroseconds( byval v as longint ) as Instant
-    if v > 922337203685477ll then return Instant.Invalid( )
-    if v < -922337203685477ll then return Instant.Invalid( )
+    dim as longint hi = ( DT_MAX_TICKS - DT_TICKS_TO_UNIX_EPOCH ) \ DT_TICKS_PER_MICROSECOND
+    dim as longint lo = ( DT_MIN_TICKS - DT_TICKS_TO_UNIX_EPOCH ) \ DT_TICKS_PER_MICROSECOND
+    if v > hi then return Instant.Invalid( )
+    if v < lo then return Instant.Invalid( )
     return Instant( v * DT_TICKS_PER_MICROSECOND + DT_TICKS_TO_UNIX_EPOCH )
 end function
 
@@ -301,14 +309,27 @@ function DateTime.FromUnixMilliseconds( byval v as longint ) as DateTime
     if i.IsValid = false then return DateTime.Invalid( )
     return DateTime.FromInstant( i, 0 )
 end function
+
+'' The moment a DateTime names, for the Unix and FILETIME counts, which are both counted in
+'' UTC.  A value that carries an offset is converted by it, so that one moment has one count
+'' whatever offset it is written in.  A naive value is read as UTC, the only reading that
+'' gives it a count at all.
+function dtUtcInstant( byref d as DateTime ) as Instant
+    if d.HasOffset = false then return d.AssumeUtc( )
+    return d.ToInstant( )
+end function
+
 property DateTime.UnixSeconds( ) as longint
-    return this.AssumeUtc( ).UnixSeconds
+    dim as Instant i = dtUtcInstant( this )
+    return i.UnixSeconds
 end property
 property DateTime.UnixMilliseconds( ) as longint
-    return this.AssumeUtc( ).UnixMilliseconds
+    dim as Instant i = dtUtcInstant( this )
+    return i.UnixMilliseconds
 end property
 property DateTime.UnixMicroseconds( ) as longint
-    return this.AssumeUtc( ).UnixMicroseconds
+    dim as Instant i = dtUtcInstant( this )
+    return i.UnixMicroseconds
 end property
 
 '' The migration pair.  datetime.bi's serial double shares the OLE epoch
@@ -334,15 +355,29 @@ function DateTime.FromFileTime( byval ft as longint ) as DateTime
     return DateTime.FromTicks( ft + DT_TICKS_TO_FILETIME, 0 )
 end function
 property DateTime.FileTime( ) as longint
-    if this.IsValid = false then return DT_INVALID_TICKS
-    return this.AssumeUtc( ).Ticks - DT_TICKS_TO_FILETIME
+    dim as Instant i = dtUtcInstant( this )
+    if i.IsValid = false then return DT_INVALID_TICKS
+    return i.Ticks - DT_TICKS_TO_FILETIME
 end property
 
+'' An OLE automation date is the serial above only from 1899-12-30 on.  Before that day its
+'' whole part still counts the days back, but its fraction is the time of day and counts
+'' FORWARD whatever the sign: -1.25 is 06:00 on 1899-12-29, which the serial calls -0.75, and
+'' -0.5 and 0.5 are both noon on 1899-12-30.
 function DateTime.FromOleDate( byval d as double ) as DateTime
+    if d < 0 then
+        dim as double whole = int( -d )
+        return DateTime.FromSerial( ( -d - whole ) - whole )
+    end if
     return DateTime.FromSerial( d )
 end function
 property DateTime.OleDate( ) as double
-    return this.Serial
+    dim as double s = this.Serial
+    if s < 0 then
+        dim as double whole = int( s )
+        return whole - ( s - whole )
+    end if
+    return s
 end property
 
 

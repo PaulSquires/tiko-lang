@@ -1,0 +1,15 @@
+'' RUN: a match nested in an arm of another one: it binds its own names, its subject is computed only for the arm
+'' chosen, and a match in a lambda's body in an arm is the lambda's own, with nothing of the outer match in it.
+'' TEST: cli
+'' ARGS: -target windows-x86_64 tests/codegen/src/match-nested-lambda.tiko -o tests/codegen/matchnestedlambda.exe
+'' ENV: TIKO_LIBPATH=build/obj/rtlib/windows-x86_64
+'' EXPECT-EXIT: 0
+'' EXPECT-FILE: tests/codegen/matchnestedlambda.exe
+'' RUN: tests/codegen/matchnestedlambda.exe
+'' EXPECT-RUN-EXIT: 0
+'' EXPECT-RUN-OUT: subject 4
+'' EXPECT-RUN-OUT: lazy: 40
+'' EXPECT-RUN-OUT: lazy: 7
+'' EXPECT-RUN-OUT: bind: 30
+'' EXPECT-RUN-OUT: statement: 50
+'' EXPECT-RUN-OUT: value: 60

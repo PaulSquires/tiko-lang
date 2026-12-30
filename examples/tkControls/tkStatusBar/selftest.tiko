@@ -500,14 +500,12 @@ sub RunPass( byval fScale as single )
     tkTest_Check( "empty callback text suppresses the spring tip", tkTooltip_IsVisible( tp ) = false )
     tkTest_PushMotion( h, 2, 2 )
     WaitTip( h, bar, false, 300 )
-    ' no callback: the panel's own Text
+    ' no callback: no tip
     tkStatusBar_SetHoverTime( b2, 150 )
     PanelAbs( b2, 1, a )
     tkTest_PushMotion( h, (a.left + a.right) / 2, (a.top + a.bottom) / 2 )
-    tkTest_Check( "b2 tip appears", WaitTip( h, b2, true, 1500 ) )
-    tkTest_Check( "no callback: the panel's own text", tkStatusBar_GetTooltipHandle( b2 )->wszTipBuf = "Beta", tkStatusBar_GetTooltipHandle( b2 )->wszTipBuf )
+    tkTest_Check( "no callback: no tip", WaitTip( h, b2, true, 700 ) = false )
     tkTest_PushMotion( h, 2, 2 )
-    WaitTip( h, b2, false, 500 )
 
     ' ApplyFonts re-measures
     dim as TTF_Font ptr fBig = tkHost_OpenFont( h, tkHost_FontDir() & TK_FONT_UI, 16 )

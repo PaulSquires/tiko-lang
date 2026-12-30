@@ -58,8 +58,7 @@ tkWidget_SetPos( cbo, tkHost_Scale( host, 20 ), tkHost_Scale( host, 20 ), tkHost
 
 With nothing checked the button shows `SetPlaceholderText` in the placeholder colour. With every item
 checked it shows `SetAllText`, when that is set. `GetDisplayText` answers what the button shows now.
-With no tooltip text of its own, the button's tooltip is the full list of names whenever the summary
-cuts it short.
+The button has a tooltip only when `SetTooltipText` gave it one.
 
 ## The list
 

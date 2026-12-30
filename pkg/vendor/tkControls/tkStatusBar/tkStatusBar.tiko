@@ -289,11 +289,11 @@ private function CallMessage( byval pStatus as TKSTATUSBAR_STATE ptr, byval msg 
     return pStatus->MessageCallback( @mi )
 end function
 
-' The tip's text: the host's callback if set, else the panel's own Text; "" for no panel.
+' The tip's text: the host's callback's; "" (no tip) with none.
 private function ResolveTooltipText( byval pStatus as TKSTATUSBAR_STATE ptr, byval idx as long ) as ustring
     if (pStatus = 0) orelse (pStatus->IsValidPanel( idx ) = false) then return ""
     if pStatus->TooltipCallback then return pStatus->TooltipCallback( pStatus->hWin, idx )
-    return pStatus->panels(idx).Text
+    return ""
 end function
 
 private function TipText( byval t as TK_TIP ptr, byval a as TK_WIDGET ptr, byval idx as long ) as ustring

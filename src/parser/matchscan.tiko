@@ -1,0 +1,296 @@
+'' parser/matchscan.tiko -- see matchscan.ti. Its own unit (build/sources.txt): match.tiko is near its
+'' line limit.
+
+#import "std/containers"
+#include once "parser/matchscan.ti"
+#include once "support/text.ti"
+
+namespace Tko.MatchScan
+
+using Tko.Parse
+
+'' ------------------------------------------------------------------------- tokens
+
+function K_( byref p as ParserState, byval i as int32 ) as Tko.TokenKind
+    if HasTok( p, i ) = false then return Tko.TK_EOF
+    return cast( Tko.TokenKind, p.toks->At( i ).kind )
+end function
+
+'' A TK_IDENT's 'ident' is already the folded spelling (lexer/token.ti), so this is one compare --
+'' it runs on every identifier of every statement.
+function IsId_( byref p as ParserState, byval i as int32, byval nm as Tko.InternId ) as boolean
+    if K_( p, i ) <> Tko.TK_IDENT then return false
+    return p.toks->At( i ).ident = nm
+end function
+
+'' A NAME: an identifier, or a word fbc does not reserve -- 'Point', 'Color', 'Window' and 'Name'
+'' are intrinsics a program may use for its own type (KWCLASS_INTRINSIC).
+function NameTok_( byref p as ParserState, byval i as int32 ) as boolean
+    dim as Tko.TokenKind k = K_( p, i )
+    if k = Tko.TK_IDENT then return true
+    if Tko.IsKeywordKind( k ) = false then return false
+    return Tko.KeywordClassOf( k ) = Tko.KWCLASS_INTRINSIC
+end function
+
+'' A name token's folded spelling.
+function NameText_( byref p as ParserState, byval i as int32 ) as string
+    dim as Tko.TokenKind k = K_( p, i )
+    if k = Tko.TK_IDENT then return p.names->Spelling( p.names->Fold( p.toks->At( i ).ident ) )
+    return Tko.Text.LowerAscii( Tko.TokenKindText( k ) )
+end function
+
+function Loc_( byref p as ParserState, byval i as int32 ) as Tko.SourceLoc
+    if HasTok( p, i ) = false then return Tko.LOC_NONE
+    return p.toks->At( i ).loc
+end function
+
+function Opens_( byval k as Tko.TokenKind ) as boolean
+    return (k = Tko.TK_LPAREN) orelse (k = Tko.TK_LBRACKET) orelse (k = Tko.TK_LBRACE)
+end function
+
+function Closes_( byval k as Tko.TokenKind ) as boolean
+    return (k = Tko.TK_RPAREN) orelse (k = Tko.TK_RBRACKET) orelse (k = Tko.TK_RBRACE)
+end function
+
+function AtStmtStart_( byref p as ParserState, byval i as int32 ) as boolean
+    if i <= 0 then return true
+    return K_( p, i - 1 ) = Tko.TK_EOL          '' a newline, or a ':' separator (TF_COLON)
+end function
+
+'' The token closing the bracket opened at 'o', or -1.
+function CloseOf_( byref p as ParserState, byval o as int32 ) as int32
+    dim as int32 depth = 0
+    dim as int32 q = o
+    do
+        dim as Tko.TokenKind k = K_( p, q )
+        if (k = Tko.TK_EOF) orelse (k = Tko.TK_EOL) then return -1
+        if Opens_( k ) then depth += 1
+        if Closes_( k ) then
+            depth -= 1
+            if depth = 0 then return q
+        end if
+        q += 1
+    loop
+end function
+
+'' A LAMBDA, STEPPED OVER WHOLE. At 'q', the 'sub' or 'function' that opens an anonymous procedure used as
+'' a value: the index of the 'sub' / 'function' of its 'end sub' / 'end function', and -1 when the keyword
+'' opens no lambda. The test is lambda.tiko's own (TryLambdaExpr): a capture list, or a parameter list and
+'' a result type followed by a line end. A signature ('procptr( x, sub( ) )') is followed by something
+'' else, and after 'as' the keyword is a type. A lambda's lines are statements of their own, and its
+'' 'end sub' stands at a statement start like the one that ends the procedure around it.
+function LambdaEnd_( byref p as ParserState, byval q as int32 ) as int32
+    dim as Tko.TokenKind kw = K_( p, q )
+    if (kw <> Tko.KW_SUB) andalso (kw <> Tko.KW_FUNCTION) then return -1
+    if AtStmtStart_( p, q ) then return -1
+    select case K_( p, q - 1 )
+    case Tko.KW_AS, Tko.KW_END, Tko.KW_EXIT, Tko.KW_DECLARE
+        return -1
+    end select
+    dim as int32 h = q + 1
+    select case K_( p, h )
+    case Tko.KW_CDECL, Tko.KW_STDCALL, Tko.KW_PASCAL
+        h += 1
+    end select
+    dim as boolean hasCaps = false
+    if K_( p, h ) = Tko.TK_LBRACKET then
+        h = CloseOf_( p, h )
+        if h < 0 then return -1
+        h += 1
+        hasCaps = true
+    end if
+    if K_( p, h ) = Tko.TK_LPAREN then
+        h = CloseOf_( p, h )
+        if h < 0 then return -1
+        h += 1
+    elseif hasCaps = false then
+        return -1
+    end if
+    if K_( p, h ) = Tko.KW_BYREF then h += 1
+    if K_( p, h ) = Tko.KW_AS then
+        dim as int32 depth = 0
+        h += 1
+        do
+            dim as Tko.TokenKind tk = K_( p, h )
+            if (tk = Tko.TK_EOF) orelse (tk = Tko.TK_EOL) orelse (tk = Tko.TK_COLON) then exit do
+            if Opens_( tk ) then depth += 1
+            if Closes_( tk ) then depth -= 1
+            if depth < 0 then return -1
+            if (depth = 0) andalso ((tk = Tko.TK_COMMA) orelse (tk = Tko.TK_GT) orelse (tk = Tko.TK_EQ)) then return -1
+            h += 1
+        loop
+    end if
+    if (K_( p, h ) <> Tko.TK_EOL) andalso (K_( p, h ) <> Tko.TK_COLON) then return -1
+    '' The body, to its own closer. A lambda inside it is stepped over the same way.
+    do
+        dim as Tko.TokenKind k = K_( p, h )
+        if k = Tko.TK_EOF then return -1
+        if AtStmtStart_( p, h ) orelse (K_( p, h - 1 ) = Tko.TK_COLON) then
+            if k = Tko.KW_END then
+                dim as Tko.TokenKind k1 = K_( p, h + 1 )
+                if k1 = kw then return h + 1
+                select case k1
+                case Tko.KW_SUB, Tko.KW_FUNCTION, Tko.KW_PROPERTY, Tko.KW_OPERATOR, _
+                     Tko.KW_CONSTRUCTOR, Tko.KW_DESTRUCTOR, Tko.KW_TYPE, Tko.KW_NAMESPACE
+                    return -1
+                end select
+            end if
+        elseif (k = Tko.KW_SUB) orelse (k = Tko.KW_FUNCTION) then
+            dim as int32 inner = LambdaEnd_( p, h )
+            if inner >= 0 then
+                h = inner + 1
+                continue do
+            end if
+        end if
+        h += 1
+    loop
+end function
+
+'' What may follow 'match' when it is a NAME: an assignment, a call, a member, an operator.
+function NotASubjectStart_( byval k as Tko.TokenKind ) as boolean
+    select case k
+    case Tko.TK_EOL, Tko.TK_EOF, Tko.TK_COLON, Tko.TK_EQ, Tko.TK_FATARROW, Tko.TK_DOT, _
+         Tko.TK_ARROW, Tko.TK_COMMA, Tko.TK_RPAREN, Tko.TK_RBRACKET, Tko.TK_SEMICOLON, _
+         Tko.TK_PLUSEQ, Tko.TK_MINUSEQ, Tko.TK_STAREQ, Tko.TK_SLASHEQ, Tko.TK_BSLASHEQ, _
+         Tko.TK_CARETEQ, Tko.TK_AMPEQ, Tko.TK_STAR, Tko.TK_SLASH, Tko.TK_BACKSLASH, _
+         Tko.TK_CARET, Tko.TK_AMP, Tko.TK_NE, Tko.TK_LT, Tko.TK_GT, Tko.TK_LE, Tko.TK_GE, _
+         Tko.KW_AS, Tko.KW_AND, Tko.KW_OR, Tko.KW_XOR, Tko.KW_MOD, Tko.KW_SHL, Tko.KW_SHR, _
+         Tko.KW_ANDALSO, Tko.KW_ORELSE, Tko.KW_EQV, Tko.KW_IMP, Tko.KW_IS, Tko.KW_TO, _
+         Tko.KW_THEN, Tko.KW_STEP
+        return true
+    end select
+    return false
+end function
+
+'' 'match' at i with a subject to the end of its line and an arm on the next: the SHAPE of a head,
+'' before its closer is looked for. The subject's EOL, or -1.
+function HeadShape_( byref p as ParserState, byval i as int32, byval nm as Tko.InternId ) as int32
+    if IsId_( p, i, nm ) = false then return -1
+    if i > 0 then
+        dim as Tko.TokenKind pk = K_( p, i - 1 )
+        if (pk = Tko.TK_DOT) orelse (pk = Tko.TK_ARROW) orelse (pk = Tko.KW_END) then return -1
+    end if
+    if NotASubjectStart_( K_( p, i + 1 ) ) then return -1
+    dim as int32 j = i + 1
+    dim as int32 depth = 0
+    do
+        dim as Tko.TokenKind k = K_( p, j )
+        if k = Tko.TK_EOF then return -1
+        if Opens_( k ) then depth += 1
+        if Closes_( k ) then depth -= 1
+        if (k = Tko.TK_EOL) andalso (depth <= 0) then exit do
+        j += 1
+    loop
+    dim as int32 a = j
+    while K_( p, a ) = Tko.TK_EOL
+        a += 1
+    wend
+    if K_( p, a ) = Tko.KW_CASE then return j
+    if (K_( p, a ) = Tko.KW_END) andalso IsId_( p, a + 1, nm ) then return j     '' an empty match: TKO1240
+    depth = 0
+    do
+        dim as Tko.TokenKind k = K_( p, a )
+        if (k = Tko.TK_EOF) orelse (k = Tko.TK_EOL) then return -1
+        if Opens_( k ) then depth += 1
+        if Closes_( k ) then depth -= 1
+        if (k = Tko.TK_FATARROW) andalso (depth = 0) then return j
+        a += 1
+    loop
+end function
+
+'' The 'end' of the 'end match' closing a head whose subject ends at 'j'. -1 at an unmatched
+'' 'end select' (a paren-less call inside a SELECT arm); -2 at the end of the input or of the
+'' procedure (an unclosed match).
+function CloserOf_( byref p as ParserState, byval j as int32, byval nm as Tko.InternId ) as int32
+    dim as int32 md = 0, sd = 0
+    dim as int32 q = j
+    do
+        dim as Tko.TokenKind k = K_( p, q )
+        if k = Tko.TK_EOF then return -2
+        if (k = Tko.KW_SUB) orelse (k = Tko.KW_FUNCTION) then       '' a lambda's 'end sub' ends no procedure
+            dim as int32 lamEnd = LambdaEnd_( p, q )
+            if lamEnd >= 0 then
+                q = lamEnd + 1
+                continue do
+            end if
+        end if
+        if AtStmtStart_( p, q ) then
+            if k = Tko.KW_SELECT then
+                sd += 1
+            elseif k = Tko.KW_END then
+                dim as Tko.TokenKind k1 = K_( p, q + 1 )
+                if k1 = Tko.KW_SELECT then
+                    if sd = 0 then return -1
+                    sd -= 1
+                elseif IsId_( p, q + 1, nm ) then
+                    if md = 0 then return q
+                    md -= 1
+                    q += 2
+                    continue do
+                else
+                    select case k1
+                    case Tko.KW_SUB, Tko.KW_FUNCTION, Tko.KW_PROPERTY, Tko.KW_OPERATOR, _
+                         Tko.KW_CONSTRUCTOR, Tko.KW_DESTRUCTOR, Tko.KW_TYPE, Tko.KW_NAMESPACE
+                        return -2
+                    end select
+                end if
+            end if
+        end if
+        if (k = Tko.TK_IDENT) andalso (HeadShape_( p, q, nm ) >= 0) then md += 1
+        q += 1
+    loop
+end function
+
+'' From inside a statement at 'q', the separator that ends it (EOL or ':' at depth 0), stepping
+'' over every 'match' expression's lines whole. 'limit' bounds the walk.
+function StmtEnd_( byref p as ParserState, byval q as int32, byval limit as int32, _
+                           byval nm as Tko.InternId, byval colonEnds as boolean = true ) as int32
+    dim as int32 depth = 0
+    while q < limit
+        dim as Tko.TokenKind k = K_( p, q )
+        if k = Tko.TK_EOF then return q
+        if (k = Tko.TK_IDENT) andalso (q > 0) then
+            dim as int32 j = HeadShape_( p, q, nm )
+            if j >= 0 then
+                dim as int32 c = CloserOf_( p, j, nm )
+                if c >= 0 then
+                    q = c + 2
+                    continue while
+                end if
+            end if
+        end if
+        if (k = Tko.KW_SUB) orelse (k = Tko.KW_FUNCTION) then       '' a lambda's lines are in the statement
+            dim as int32 lamEnd = LambdaEnd_( p, q )
+            if (lamEnd >= 0) andalso (lamEnd < limit) then
+                q = lamEnd + 1
+                continue while
+            end if
+        end if
+        if Opens_( k ) then depth += 1
+        if Closes_( k ) then depth -= 1
+        if depth <= 0 then
+            '' ':' is a TK_EOL too, flagged TF_COLON; an expression's arm is a whole line.
+            if (k = Tko.TK_EOL) andalso (colonEnds orelse ((p.toks->At( q ).flags and Tko.TF_COLON) = 0)) then return q
+        end if
+        q += 1
+    wend
+    return limit
+end function
+
+'' At a statement start 'q' that opens a SELECT, the token after its 'end select'.
+function PastSelect_( byref p as ParserState, byval q as int32, byval limit as int32 ) as int32
+    dim as int32 sd = 0
+    while q < limit
+        if AtStmtStart_( p, q ) then
+            if K_( p, q ) = Tko.KW_SELECT then sd += 1
+            if (K_( p, q ) = Tko.KW_END) andalso (K_( p, q + 1 ) = Tko.KW_SELECT) then
+                sd -= 1
+                if sd = 0 then return q + 2
+            end if
+        end if
+        q += 1
+    wend
+    return limit
+end function
+
+end namespace

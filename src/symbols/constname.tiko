@@ -65,6 +65,21 @@ private function ConstItemOf_( byref ast as Tko.AstArena, byval s as Tko.Symbol 
     return item
 end function
 
+'' Is 's' a BOOLEAN constant whose value the CTFE phase computed (SemanticInfo.ctfeNode, kind 1)?
+'' The table holds such a one as the byte the program stores, 1.
+private function ComputedBoolean_ _
+    ( byval s as Tko.Symbol ptr, byval init as Tko.NodeId, byval types as Tko.TypeContext ptr, _
+      byval info as Tko.SemanticInfo ptr ) as boolean
+    if (types = nullptr) orelse (info = nullptr) then return false
+    if (info->ctfeNode.Count = 0) orelse (s->type_ = Tko.TYPE_NONE) then return false
+    dim as int32 k = info->CtfeIndex( init )
+    if k < 0 then return false
+    if info->ctfeKind[k] <> 1 then return false
+    dim as Tko.TypeId t = types->Unqualify( s->type_ )
+    if types->Kind( t ) <> Tko.TK_BUILTIN then return false
+    return (types->BuiltinOf( t ) = Tko.TY_BOOLEAN)
+end function
+
 function NamedConst _
     ( byref ast as Tko.AstArena, byval s as Tko.Symbol ptr, byref src as Tko.SourceManager, _
       byref names as Tko.Interner, byval intBits as int32, byval syms as Tko.SymbolTable ptr, _
@@ -124,8 +139,42 @@ function NamedConst _
         end if
     end if
     v = ClampConstToTypeRef( ast, tref, v, intBits, @names, types, info )
+    '' A BOOLEAN COMPUTED WHILE COMPILING IS -1 OR 0 HERE, as every other true constant is. With no type
+    '' written nothing above clamps it, and over 'const K = IsOdd( 3 )' 'cint( K )' was 1, 'K = true'
+    '' false and 'not K' -2, where 'const K as boolean = IsOdd( 3 )' had -1, true and false.
+    if v.known andalso ComputedBoolean_( s, init, types, info ) then
+        dim as boolean yes = ConstIsTrue( v )
+        dim as ConstVal b
+        b.known = true
+        b.bits = 64
+        b.value = iif( yes, -1ll, 0ll )
+        v = b
+    end if
     FoldDone_( syms->folds, k, v, 0 )
     return v
+end function
+
+'' A VALUE THE CTFE PHASE COMPUTED for the initialiser 'init' (SemanticInfo.ctfeNode), in a floating
+'' fold: a float as it is, an integer by its own signedness. False when the table has none.
+private function ComputedFloat_ _
+    ( byval info as Tko.SemanticInfo ptr, byval init as Tko.NodeId, byref outd as float64 ) as boolean
+    if info = nullptr then return false
+    if info->ctfeNode.Count = 0 then return false
+    dim as int32 k = info->CtfeIndex( init )
+    if k < 0 then return false
+    if info->ctfeKind[k] = 2 then
+        outd = info->ctfeFlt[k]
+        return true
+    end if
+    if info->ctfeKind[k] <> 1 then return false
+    dim as ConstVal n
+    n.known = true
+    n.uns = (info->ctfeUns[k] <> 0)
+    n.bits = info->ctfeBits[k]
+    n.value = info->ctfeLo[k]
+    n.hi = info->ctfeHi[k]
+    outd = ConstAsFloat_( n )
+    return true
 end function
 
 function NamedFloat _
@@ -143,6 +192,13 @@ function NamedFloat _
             if n.known then outd = ConstAsFloat_( n )
             return n.known
         end if
+    end if
+    '' ONE COMPUTED WHILE COMPILING (ctfe/) IS IN THE TABLE, where ConstOf128 finds an integer and nothing
+    '' found a float: its initialiser is a call, which does not fold. So on the pass that carries the
+    '' values in, 'e1 = cint( KF * 2 )' over 'const KF = Half( 9 )' still had no value, the position was
+    '' no longer waiting for one, and the enum member took 0 without a word.
+    if sized <> nullptr then
+        if ComputedFloat_( sized->info, ast.StmtOf( item )->b, outd ) then return true
     end if
     dim as uint32 key = cast( uint32, item ) or FOLD_FLOAT_KEY
     dim as int32 k = 0
