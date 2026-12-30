@@ -1,0 +1,21 @@
+'' '-d NAME' DEFINES NAME AS 1. Measured on fbc 1.10.1: 'fbc -d FOO' over a FOO in quotes gives
+'' "1", and '-d FOO=-1' gives "-1". tiko gave a bare name -1, so '#if NAME = 1' was false.
+'' A FAILURE HERE IS AN EXIT OF 1: the '#error' below is what the run reports.
+'' TEST: cli
+'' ARGS: --parse-only -d ARGSYMBOL %s
+'' EXPECT-EXIT: 0
+'' EXPECT-NOT: TKO0
+
+#cmdline "-d BARESYMBOL -d GIVENSYMBOL=-1"
+
+#if ARGSYMBOL <> 1
+#error a bare -d on the command line is not 1
+#endif
+#if BARESYMBOL <> 1
+#error a bare -d in a #cmdline is not 1
+#endif
+#if GIVENSYMBOL <> -1
+#error a given value did not stand
+#endif
+
+print "ok"
