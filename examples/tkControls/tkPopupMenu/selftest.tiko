@@ -57,6 +57,47 @@ sub ClickRow( byval m as TK_MENU ptr, byval idx as long )
     tkTest_Click( tkPopupMenu_Surface( m ), x, y )
 end sub
 
+' A submenu with no room to the right of its menu opens on the left, on every display (its menu's
+' position is relative to the main window: SDL_GetWindowPosition of a popup is no screen position).
+' Wayland tells no window where it is.
+sub EdgePass( byval h as TK_HOST ptr, byval m as TK_MENU ptr, byval sm as TK_MENU ptr )
+    if *SDL_GetCurrentVideoDriver() = "wayland" then exit sub
+    dim as long n = 0, x0, y0
+    dim as SDL_DisplayID ptr ids = SDL_GetDisplays( @n )
+    SDL_GetWindowPosition( h->win, @x0, @y0 )
+    for i as long = 0 to n - 1
+        for k as long = 0 to 1                 ' 0: against the right edge; 1: room on both sides
+            dim as SDL_Rect rd
+            SDL_GetDisplayUsableBounds( ids[i], @rd )
+            dim as long iw, ih, sw, sh
+            tkPopupMenu_GetIdealSize( m, iw, ih )
+            tkPopupMenu_GetIdealSize( sm, sw, sh )
+            dim as long off = tkHost_Scale( h, 30 )
+            dim as long right_ = iif( k = 0, rd.x + rd.w - 10, rd.x + rd.w \ 2 )
+            SDL_SetWindowPosition( h->win, right_ - cint( (off + iw) / h->fDensity ), rd.y + 60 )
+            SDL_SyncWindow( h->win )
+            tkTest_PumpFor( h, 150 )
+            tkPopupMenu_Show( m, off, off )
+            tkTest_PumpFor( h, 100 )
+            tkPopupMenu_SetCurSel( m, 4 )
+            tkTest_PushKey( h, SDLK_RIGHT )
+            tkTest_PumpFor( h, 100 )
+            dim as TKRECT rr
+            tkPopupMenu_GetItemRect( m, 4, rr )
+            dim as long sx, sy, want = iif( k = 0, rr.left - sw, rr.right )
+            if tkPopupMenu_IsOpen( sm ) then SDL_GetWindowPosition( tkPopupMenu_Surface( sm )->win, @sx, @sy )
+            tkTest_Check( iif( k = 0, "at the right edge a submenu opens on the left, display ", "with room it opens on the right, display " ) & i, _
+                          tkPopupMenu_IsOpen( sm ) andalso (abs( sx * h->fDensity - want ) <= 2), "x " & cint( sx * h->fDensity ) & " vs " & want )
+            tkPopupMenu_CloseChain( m )
+            tkTest_PumpFor( h, 50 )
+        next
+    next
+    SDL_free( ids )
+    SDL_SetWindowPosition( h->win, x0, y0 )
+    SDL_SyncWindow( h->win )
+    tkTest_PumpFor( h, 100 )
+end sub
+
 sub RunPass( byval fScale as single )
     tkTest_Begin( "scale " & fScale )
     dim as TK_HOST ptr h = tkHost_Create( "tkPopupMenu selftest", 600, 420, tkHost_FontDir() & TK_FONT_UI, fScale )
@@ -192,6 +233,7 @@ sub RunPass( byval fScale as single )
     gClosedCount = 0
     tkTest_PushKey( h, SDLK_ESCAPE )
     tkTest_Check( "Escape at the root closes and notifies 1", (tkPopupMenu_IsOpen( m ) = false) andalso gClosedCount = 1 andalso gClosedReason = PM_CLOSED_ESCAPE )
+    EdgePass( h, m, sm )
     ' one chain per process; programmatic closes are silent
     dim as TK_MENU ptr other = tkPopupMenu_Create( h )
     tkPopupMenu_SetFonts( other, f )

@@ -976,6 +976,19 @@ private function OnTop_( byval h as TK_HOST ptr ) as boolean
     return (h <> 0) andalso (h->win <> 0) andalso ((SDL_GetWindowFlags( h->win ) and SDL_WINDOW_ALWAYS_ON_TOP) <> 0)
 end function
 
+' Where a window is on the screen. SDL_GetWindowPosition gives a popup's place relative to its
+' parent, so a menu's own submenu was placed as if the menu sat at the screen's top left.
+private sub ScreenPos_( byval win as SDL_Window ptr, byref x as long, byref y as long )
+    SDL_GetWindowPosition( win, @x, @y )
+    while (win <> 0) andalso ((SDL_GetWindowFlags( win ) and (SDL_WINDOW_POPUP_MENU or SDL_WINDOW_TOOLTIP)) <> 0)
+        win = SDL_GetWindowParent( win )
+        if win = 0 then exit while
+        dim as long px, py
+        SDL_GetWindowPosition( win, @px, @py )
+        x += px : y += py
+    wend
+end sub
+
 ' A popup (TK_SURF_POPUP) or tooltip (TK_SURF_TOOLTIP) window of `owner`. x, y, w, h are OWNER
 ' window pixels; see tkHost_PlacePopup to compute them against an anchor. It is created
 ' hidden and EMPTY: add widgets to it, then tkHost_Show. Wayland cannot re-show an unmapped
@@ -1042,7 +1055,7 @@ public function tkHost_CreateDialog( byval owner as TK_HOST ptr, byref title as 
         if OnTop_( owner ) then SDL_SetWindowAlwaysOnTop( h->win, true )
         ' centre over the owner
         dim as long ox, oy, ow, oh
-        SDL_GetWindowPosition( owner->win, @ox, @oy )
+        ScreenPos_( owner->win, ox, oy )
         SDL_GetWindowSize( owner->win, @ow, @oh )
         SDL_SetWindowPosition( h->win, ox + (ow - cint( w / d )) \ 2, oy + (oh - cint( hgt / d )) \ 2 )
     end if
@@ -1228,7 +1241,7 @@ public sub tkHost_PlacePopup( byval owner as TK_HOST ptr, byref rcAnchor as TKRE
     dim as SDL_Rect rd
     if SDL_GetDisplayUsableBounds( SDL_GetDisplayForWindow( owner->win ), @rd ) = false then exit sub
     dim as long wx, wy
-    SDL_GetWindowPosition( owner->win, @wx, @wy )
+    ScreenPos_( owner->win, wx, wy )
     dim as single d = owner->fDensity
     ' everything in window coordinates for the comparison
     dim as single gx = wx + x / d, gy = wy + y / d, gw = w / d, gh = hgt / d
@@ -2427,7 +2440,7 @@ public sub tkHost_WorkRect( byval h as TK_HOST ptr, byref rc as TKRECT )
     dim as SDL_Rect rd
     if SDL_GetDisplayUsableBounds( SDL_GetDisplayForWindow( h->win ), @rd ) = false then exit sub
     dim as long wx, wy
-    SDL_GetWindowPosition( h->win, @wx, @wy )
+    ScreenPos_( h->win, wx, wy )
     dim as single d = h->fDensity
     tkRect_Set( rc, cint( (rd.x - wx) * d ), cint( (rd.y - wy) * d ), cint( (rd.x + rd.w - wx) * d ), cint( (rd.y + rd.h - wy) * d ) )
 end sub
