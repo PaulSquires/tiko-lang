@@ -2873,6 +2873,21 @@ sub GlyphValueSuite( )
     PutSetting( d.Controls[0].Props, "IconSize", "20,20" )
     g = codegen.Generate( d, "frmG", "frmG.tkform", src )
     Check( instr( g, "tkButton_SetIconSize( B.Handle" ) = 0, "glyph: an ImageSize of its own is left alone", g )
+    ' IconFont: an icon font is generated; a text font an older file holds loads, and is passed over
+    dim as string pickers( 0 to 2 ) = { "DatePicker", "TimePicker", "DateTimePicker" }
+    for i as long = 0 to 2
+        dim as ustring isrc = "format = 1" & LF & LF & "[form]" & LF & "width = 300" & LF & "height = 200" & LF _
+            & Ctl( "dp", pickers( i ) ) & LF & "[control.props]" & LF & "Font = ""MONO""" & LF & "IconFont = ""MONO""" & LF
+        dim as FormDoc di
+        Check( ReadForm( isrc, di ), "iconfont: a text font still loads, " & pickers( i ) )
+        Accepted( isrc, "iconfont: a text font passes the checks, " & pickers( i ) )
+        g = codegen.Generate( di, "frmG", "frmG.tkform", isrc )
+        Check( (instr( g, "dp.IconFont" ) = 0) andalso (instr( g, "dp.Font = tkForm_Font( Handle, TKFONT_MONO )" ) > 0), _
+               "iconfont: a text font is passed over, Font is not, " & pickers( i ), g )
+        PutSetting( di.Controls[0].Props, "IconFont", "GLYPH" )
+        g = codegen.Generate( di, "frmG", "frmG.tkform", isrc )
+        HasLine( g, "dp.IconFont = tkForm_Font( Handle, TKFONT_GLYPH )", "iconfont: an icon font is generated, " & pickers( i ) )
+    next
     ' V5: a toolbar button's glyph, at the project's number for it
     dim as ustring tsrc = "format = 1" & LF & LF & "[form]" & LF & "width = 300" & LF & "height = 200" & LF & LF _
         & "[[control]]" & LF & "name = ""T""" & LF & "type = ""Toolbar""" & LF & "parent = """"" & LF _

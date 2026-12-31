@@ -1236,6 +1236,9 @@ sub DesignPanels.AddPropRow( byval p as TKMETA_PROP ptr )
             this.AddRow( p->Name, shown, RowKind.RowCombo, _
                          i18n.Tr( "designer.glyph_size_normal", "Normal" ) & "," & i18n.Tr( "designer.glyph_size_large", "Large" ) & ",16,20,24,28,32,40,48,64" )
             Rows[Rows.Count( ) - 1].GlyphSize = true
+        elseif p->Name = "IconFont" then
+            ' the icon fonts; blank is the icon the control draws itself (a text font has no icons)
+            this.AddRow( p->Name, p->Name, RowKind.RowCombo, ",GLYPH,GLYPH_LARGE" )
         else
             ' text roles only: the GLYPH font is the project's merged icons (GLYPHS.md V4), no letters
             this.AddRow( p->Name, p->Name, RowKind.RowCombo, ",UI,UI_SMALL,UI_BOLD,UI_LARGE,MONO" )

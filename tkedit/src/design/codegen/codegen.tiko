@@ -111,6 +111,13 @@ public function GlyphPoints( byref c as FormControl ) as long
     return valint( v )
 end function
 
+' An IconFont naming a text font, which older files can hold: those fonts have no icons (the DatePicker's
+' calendar drew as a box in MONO). The canvas and the generated code pass it over, so the control draws
+' its own icon.
+public function IsIgnoredFont( byref s as const Setting ) as boolean
+    return (s.Key = "IconFont") andalso (s.Value <> "GLYPH") andalso (s.Value <> "GLYPH_LARGE")
+end function
+
 ' The project's glyph numbering for the Generate that follows (appGlyphs.tkglyphs [codes], GLYPHS.md
 ' V4): Key "<font>:<hex>", Value its code in the merged glyphs.ttf. Empty: a glyph is written at its
 ' source font's code.
@@ -909,6 +916,8 @@ private sub CreateControl_( byref doc as FormDoc, byval idx as long, byref sz as
             o &= "    " & v & "." & s.Key & " = " & s.Value & NL
         elseif s.Key = "GlyphFont" then
             ' below: every control with a glyph font gets the GLYPH role (GLYPHS.md, Glyph size)
+        elseif IsIgnoredFont( s ) then
+            ' a text font: the control's own icon
         elseif s.Key <> m->CreateArg then
             dim as TKMETA_PROP ptr p = tkMeta_FindProp( m, s.Key )
             if p->Kind = "list" then
