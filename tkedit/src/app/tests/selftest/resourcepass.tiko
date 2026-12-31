@@ -28,6 +28,7 @@
 #import "vendor/tkControls/tkLabel"
 #import "vendor/tkControls/tkComboBox"
 #import "vendor/tkControls/tkButton"
+#import "vendor/tkControls/tkDatePicker"
 #import "vendor/tkControls/tkApp"
 #import "vendor/tkControls/tkTest"
 using containers
@@ -304,6 +305,40 @@ public sub ResourcePass( byref t as Tally, byval sc as single )
     dim as ustring gs32
     if bi >= 0 then gs32 = SettingOr( c->Doc.Controls[bi].Props, "GlyphFont" )
     t.Check( gs32 = "32", P( sc, "GlyphSize 32 taken from the inspector: " & gs32 ) )
+    ' a DatePicker's IconFont: icon fonts only in the list; an older file's text font is passed over
+    dim as FormDoc before = c->Doc
+    trial = c->Doc
+    edits.AddControl( trial, "DatePicker", "", -1, 20, 200, 140, 28 )
+    dim as Array( of ustring ) dpn
+    dpn.Push( "DatePicker1" )
+    edits.SetProperty( trial, dpn, "IconFont", "MONO" )
+    dim as boolean loaded = (len( c->ApplyEdit( trial, true, "" ) ) = 0) andalso (c->WidgetOf( "DatePicker1" ) <> 0)
+    c->SelectOnly( "DatePicker1" )
+    tkTest_PumpFor( h, 60 )
+    t.Check( loaded andalso (tkDatePicker.tkDatePicker_GetIconFont( c->WidgetOf( "DatePicker1" ) ) = 0), _
+             P( sc, "IconFont MONO in a form: the DatePicker keeps its own icon on the canvas" ) )
+    dim as long fi_ = -1
+    for i as long = 0 to ps->Rows.Count( ) - 1
+        if ps->Rows[i].Key = "IconFont" then fi_ = i
+    next
+    dim as boolean listOk
+    dim as ustring took
+    if fi_ >= 0 then
+        dim as TK_WIDGET ptr ed = ps->Rows[fi_].Edit
+        listOk = (tkComboBox_FindItemByText( ed, "MONO" ) < 0) andalso (tkComboBox_FindItemByText( ed, "UI" ) < 0) _
+                 andalso (tkComboBox_FindItemByText( ed, "GLYPH_LARGE" ) >= 0)
+        tkComboBox_SetCurSel( ed, tkComboBox_FindItemByText( ed, "GLYPH" ) )
+        ps->CommitRow( fi_ )
+        tkTest_PumpFor( h, 60 )
+        dim as long di = FindControl( c->Doc, "DatePicker1" )
+        if di >= 0 then took = SettingOr( c->Doc.Controls[di].Props, "IconFont" )
+    end if
+    t.Check( listOk, P( sc, "IconFont lists the icon fonts and no text font" ) )
+    t.Check( loaded andalso (took = "GLYPH") andalso (tkDatePicker.tkDatePicker_GetIconFont( c->WidgetOf( "DatePicker1" ) ) <> 0), _
+             P( sc, "IconFont GLYPH taken from the inspector, drawn on the canvas: " & took ) )
+    c->ApplyEdit( before, true, "" )
+    c->SelectOnly( "Button1" )
+    tkTest_PumpFor( h, 60 )
     ' AutoSize: a long caption with AutoSize on makes the Button its ideal size (its design W and H)
     bi = FindControl( c->Doc, "Button1" )
     dim as long w0 = 0, w1 = 0, iw = 0, ih = 0
