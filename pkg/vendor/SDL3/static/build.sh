@@ -47,10 +47,12 @@ OUTS="$OUT/SDL3_${HOST}_$ARCH.a $OUT/SDL3_ttf_${HOST}_$ARCH.a $OUT/SDL3_image_${
 [ "$HOST" = windows ] && OUTS="$OUTS $OUT/SDL3.dll $OUT/SDL3_ttf.dll $OUT/SDL3_image.dll"
 [ "$HOST" = android ] && OUTS="$OUTS $OUT/classes.dex"
 JAVA_TIKO=$HERE/android/org/tiko/app/TikoActivity.java
+# SDL's own fix from 3.4.18, for menus and other popups on macOS 26+ (the patch says what and why).
+PATCH_MACOS=$HERE/patches/0001-macos-popup-motion.patch
 
 # macOS has no sha256sum; its shasum is the same digest.
 digest() { if command -v sha256sum >/dev/null; then sha256sum; else shasum -a 256; fi; }
-STAMP=$( { for f in "$@"; do basename "$f"; done; cat "$0"; [ "$HOST" = android ] && cat "$JAVA_TIKO"; echo "$HOST"; [ "$ARCH" = x86_64 ] || echo "$ARCH"; } | digest | cut -c1-16 )
+STAMP=$( { for f in "$@"; do basename "$f"; done; cat "$0"; [ "$HOST" = android ] && cat "$JAVA_TIKO"; [ "$HOST" = macos ] && cat "$PATCH_MACOS"; echo "$HOST"; [ "$ARCH" = x86_64 ] || echo "$ARCH"; } | digest | cut -c1-16 )
 fresh=1
 for o in $OUTS; do [ -f "$o" ] || fresh=0; done
 [ "$fresh" = 1 ] && [ "$(cat "$OUT/.stamp" 2>/dev/null)" = "$STAMP" ] && exit 0
@@ -75,6 +77,10 @@ LOG=$W/build.log
 # make, and CMake never reads it.
 for f in "$@"; do tar -xf "$f" -C "$W/src" --exclude='*/Xcode'; done
 dir_of() { find "$W/src" -maxdepth 1 -type d -name "$1" | head -1; }
+if [ "$HOST" = macos ]; then
+    ( cd "$(dir_of 'SDL3-*')" && patch -p1 < "$PATCH_MACOS" ) >> "$LOG" 2>&1 \
+        || { echo "SDL3 static: $(basename "$PATCH_MACOS") does not apply ($LOG)" >&2; exit 1; }
+fi
 # SDL_image comes from a commit's archive (SDL_image-<sha>), not a release's (SDL3_image-<ver>).
 SRCDIR_IMG=$(dir_of 'SDL3_image-*'); [ -n "$SRCDIR_IMG" ] || SRCDIR_IMG=$(dir_of 'SDL_image-*')
 
