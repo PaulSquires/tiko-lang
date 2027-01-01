@@ -46,7 +46,10 @@ build() {    # build <package dir>
 run() {      # run <name> <dir> <driver> <command...>
     local name=$1 dir=$2 drv=$3; shift 3
     local res rc line
-    res=$(cd "$dir" && SDL_VIDEO_DRIVER=$drv timeout -k 10 300 "$@" 2>&1 | grep -v ZINK); rc=${PIPESTATUS[0]}
+    # the self-test takes 310-320 s under WSLg (2027-01-01); the limit is for a hang. exit: the
+    # program's status, not grep's -- 124 = it was stopped
+    res=$(cd "$dir" && SDL_VIDEO_DRIVER=$drv timeout -k 10 900 "$@" 2>&1 | grep -v ZINK; exit ${PIPESTATUS[0]}); rc=$?
+    [ $rc -eq 124 ] && echo "$name [$drv]: STOPPED after 900 s"
     echo "$res" | grep -E '^FAIL' | head -20
     line=$(echo "$res" | grep -E ' selftest: ' | tail -1)
     echo "$name [$drv]: ${line:-no summary line} (exit $rc)"
