@@ -3080,6 +3080,31 @@ public sub IntelPass( byref t as Tally, byval sc as single )
     end scope
     v->CancelCallTip( )
     v->SetSavePoint( )
+    ' ---- a module's names bare after USING, and only then (issue PaulSquires/tiko-lang#191)
+    scope
+        dim as ustring usingF = fs.PathJoin( dir_, "usings.tiko" ), nl = chr( 10 )
+        discard fs.WriteAllText( usingF, "#import ""vendor/tkControls/tkTabControl""" & nl )
+        mw.OpenFile( usingF )
+        dim as DocRef ud = mw.Active( )
+        dim as long seen = mw.ScansInstalled
+        mw.QueueScan( ud )
+        WaitScans( mw, seen + 1 )
+        v = @mw.View( )
+        v->SetPosition( v->Length( ) )
+        tkTest_PushText( h, "tkTabControl_GetPa" )
+        tkTest_PumpFor( h, 40 )
+        t.Check( cp.IsOpen( ) = false, P( sc, "no using: tkTabControl_GetPa lists nothing" ) )
+        v->SetText( "#import ""vendor/tkControls/tkTabControl""" & nl & "using tkTabControl" & nl )
+        v->SetPosition( v->Length( ) )
+        tkTest_PushText( h, "tkTabControl_GetPa" )
+        tkTest_PumpFor( h, 40 )
+        t.Check( cp.IsOpen( ) andalso (lcase( cp.Selected( ) ) = "tktabcontrol_getpage"), _
+                 P( sc, "using tkTabControl: tkTabControl_GetPage is offered: " & cp.Selected( ) ) )
+        if cp.IsOpen( ) then cp.Commit( )
+        tkTest_PumpFor( h, 40 )
+        t.Check( v->TextBeforeCaret( ) = "tkTabControl_GetPage", P( sc, "and inserted bare: " & v->TextBeforeCaret( ) ) )
+        v->SetSavePoint( )
+    end scope
     ' ---- not in a file that is not source: the same typing in notes.txt lists nothing
     dim as ustring notesF = fs.PathJoin( dir_, "notes.txt" )
     discard fs.WriteAllText( notesF, "" )

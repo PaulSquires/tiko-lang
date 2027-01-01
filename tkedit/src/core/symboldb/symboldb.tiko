@@ -278,6 +278,57 @@ public function RealPath( byref upper as const ustring ) as ustring
     return cur
 end function
 
+' One name a USING statement gives: lower-cased, and the line it is on.
+public type UsingRef
+    Name   as ustring
+    LineNo as long
+end type
+
+' The USING statements in text -- a file up to the caret -- in order: "using tkHost, fs" gives two.
+' At the start of a line or after a ":"; PRINT USING and a commented line are neither. A dotted
+' name is left out: it is no import's alias.
+public function UsingsIn( byref text as const ustring ) as Array( of UsingRef )
+    dim as Array( of UsingRef ) out_
+    dim as ustring low = lcase( text )
+    dim as long n = len( low ), at = 1, ln = 1, counted = 1
+    do
+        at = instr( at, low, "using" )
+        if at = 0 then exit do
+        dim as long a = at, z = at + 5
+        at = z
+        if (z > n) orelse ((low[z - 1] <> 32) andalso (low[z - 1] <> 9)) then continue do
+        dim as long b = a - 1                                        ' back over the blanks before it
+        while (b > 0) andalso ((low[b - 1] = 32) orelse (low[b - 1] = 9))
+            b -= 1
+        wend
+        if (b > 0) andalso (low[b - 1] <> 10) andalso (low[b - 1] <> 13) then
+            if low[b - 1] <> 58 then continue do
+            dim as long s = b                                        ' after ":": not in a comment or a string
+            while (s > 1) andalso (low[s - 2] <> 10) andalso (low[s - 2] <> 13)
+                s -= 1
+            wend
+            dim as ustring before = mid( low, s, b - s )
+            if (instr( before, "'" ) > 0) orelse (instr( before, wchr( 34 ) ) > 0) then continue do
+        end if
+        while counted < a
+            if low[counted - 1] = 10 then ln += 1
+            counted += 1
+        wend
+        dim as long e = z                                            ' to the end of the statement
+        while (e <= n) andalso (low[e - 1] <> 10) andalso (low[e - 1] <> 13) andalso (low[e - 1] <> 58) andalso (low[e - 1] <> 39)
+            e += 1
+        wend
+        for each w as ustring in strings.Split( mid( low, z, e - z ), "," )
+            dim as UsingRef u
+            u.Name = trim( w, any wchr( 32, 9 ) )
+            u.LineNo = ln
+            if (len( u.Name ) > 0) andalso (instr( u.Name, "." ) = 0) then out_.Push( u )
+        next
+        at = e
+    loop
+    return out_
+end function
+
 public type Database
     declare sub Install( byref s as SymbolSet )       ' replaces a set with the same Root
     declare sub Remove( byref root as const ustring )
@@ -304,6 +355,10 @@ public type Database
     declare function TypeNames( byref prefix as const ustring ) as Array( of ustring )
     ' the same three lists as rows with a kind, a detail and HasParams
     declare function CompletionItems( byref prefix as const ustring, byref file as const ustring, byval ln as long ) as Array( of Completion )
+    ' what the USINGs before (file, ln) make bare: an import's public names (its alias is a namespace
+    ' record), as "tkTabControl_GetPage" after "using tkTabControl"
+    declare function UsedItems( byref prefix as const ustring, byref file as const ustring, byval ln as long, _
+                                byref usings as const Array( of UsingRef ) ) as Array( of Completion )
     declare function MemberItems( byref qualifier as const ustring, byref file as const ustring, byval ln as long, _
                                   byref outer as const ustring = "" ) as Array( of Completion )
     ' what follows a chain's "." (ChainBefore's parts): "myMap.Keys( )." -> an Array( of string )'s members
@@ -704,6 +759,39 @@ function Database.CompletionItems( byref prefix as const ustring, byref file as 
             dim byref as Sym y = m_sets[k].Syms[i]
             if IsGlobalKind( y.Kind ) andalso ((y.Flags and (FLAG_LOCAL or FLAG_GENERIC)) = 0) andalso (y.Parent < 0) _
                andalso (lcase( left( y.Name, n ) ) = pre) then found.Push( this.ItemOf( k, i ) )
+        next
+    next
+    return SortCompletions( found )
+end function
+
+' A USING inside another procedure than the one holding ln is not in force, and none reaches an
+' #export'ed macro (a DEFINE record), which the compiler refuses bare.
+function Database.UsedItems( byref prefix as const ustring, byref file as const ustring, byval ln as long, _
+                             byref usings as const Array( of UsingRef ) ) as Array( of Completion )
+    dim as Array( of Completion ) found
+    if usings.Count( ) = 0 then return found
+    dim as ustring pre = lcase( prefix ), fu = ucase( file )
+    dim as long n = len( pre )
+    for k as long = 0 to m_sets.Count( ) - 1
+        if (m_sets[k].Root <> fu) andalso (m_sets[k].m_files.Contains( fu ) = false) then continue for
+        dim as long here = this.EnclosingProc( k, file, ln )
+        for u as long = 0 to usings.Count( ) - 1
+            dim as UsingRef r = usings.Item( u )
+            dim as long p = this.EnclosingProc( k, file, r.LineNo )
+            if (p >= 0) andalso (p <> here) then continue for
+            dim as long i = m_sets[k].First( r.Name )
+            while i >= 0
+                if (m_sets[k].Syms[i].Kind = SymKind.NamespaceDef) andalso (m_sets[k].Syms[i].Parent < 0) then
+                    dim as long c = m_sets[k].FirstChild( i )
+                    while c >= 0
+                        dim byref as Sym y = m_sets[k].Syms[c]
+                        if IsGlobalKind( y.Kind ) andalso (y.Kind <> SymKind.Define) andalso ((y.Flags and FLAG_GENERIC) = 0) _
+                           andalso (lcase( left( y.Name, n ) ) = pre) then found.Push( this.ItemOf( k, c ) )
+                        c = m_sets[k].NextSibling( c )
+                    wend
+                end if
+                i = m_sets[k].NextSame( i )
+            wend
         next
     next
     return SortCompletions( found )

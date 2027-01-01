@@ -6828,6 +6828,11 @@ sub Window.ShowCompletionsAt( byval v as editor.CodeView ptr, byval d as DocRef,
         items = this.TypeCompletions( word )
     else
         items = Db.CompletionItems( word, d->Path, v->CaretLine( ) )
+        ' and, bare, the public names of the modules a USING names (issue PaulSquires/tiko-lang#191)
+        for each u as symboldb.Completion in Db.UsedItems( word, d->Path, v->CaretLine( ), _
+                                                           symboldb.UsingsIn( v->TextBetween( 0, v->Position( ) ) ) )
+            items.Push( u )
+        next
         if Db.HasFile( d->Path ) = false then
             ' no scan yet: the outline's procedures
             for each hh as SymHit in this.ProcsOf( d )
