@@ -21,7 +21,9 @@ build() {    # build <package dir>
 run() {      # run <name> <dir> <command...>
     local name=$1 dir=$2; shift 2
     local res rc line
-    res=$(cd "$dir" && timeout -k 10 300 "$@" 2>&1); rc=$?
+    # the self-test takes about 290 s (2027-01-01); the limit is for a hang. 124 = it was stopped
+    res=$(cd "$dir" && timeout -k 10 900 "$@" 2>&1); rc=$?
+    [ $rc -eq 124 ] && echo "$name [windows]: STOPPED after 900 s"
     echo "$res" | grep -E '^FAIL' | head -20
     line=$(echo "$res" | grep -E ' selftest: ' | tail -1)
     echo "$name [windows]: ${line:-no summary line} (exit $rc)"
