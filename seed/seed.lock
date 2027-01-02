@@ -16,23 +16,23 @@
 # later than it reaches the language. Advance this file at release points, together with
 # seed/chain.txt.
 #
-# PINNED: seed-14, 2026-12-18: the toolchains of the tiko 0.2.3 release (toolchain-fdd31c1c,
-# built from fdd31c1c2 by seed-12), re-uploaded unchanged under seed names -- the first pinned seed
-# that compiles async/await, generators, compile-time execution and same-name generics of different
-# arity, so tiko-lang's own source may use them. They also carry tkEdit and tiko-lsp, which a seed
-# does not use, and unpack to tiko-lang/, which fetch-seed.sh renames to tiko-<host>/. Bootstrapped
-# from each archive on its own host at 15a274320 (linux-arm64 at -O0 and -O2): stage1 == stage2 ==
+# PINNED: seed-15, 2027-01-02: the toolchains of the tiko 0.2.5 release (toolchain-1427a1d5,
+# built from 1427a1d51 by seed-14), re-uploaded unchanged under seed names -- the first pinned seed
+# that compiles generic operators ('let', '[]' and compound assignments of an ordinary type) and
+# hashvalue( k, key ), and that runs the constructors of an array of more than 4096 objects, so
+# tiko-lang's own source may rely on them. They also carry tkEdit and tiko-lsp, which a seed does
+# not use, and unpack to tiko-lang/, which fetch-seed.sh renames to tiko-<host>/. Bootstrapped from
+# each archive on its own host at f03f8c06a (linux-arm64 at -O0 and -O2): stage1 == stage2 ==
 # stage3, every module lowered (no --gate); and the compiler built Debug with the test runner, as CI
-# builds it, with clang 20.1.8 (Windows) and clang 18.1.8 (Linux).
-# NOT seed-13 (pinned at 7250a0ab3, taken back at d8949c70c): its CoroEndIsVoid probe answered
-# 'void' to clang 18 and 20, which read the void llvm.coro.end back to IR with exit 0, so the async
-# code in its std/http failed CI's clang 18 and 20 when they built the compiler ("Intrinsic has
-# incorrect return type! ptr @llvm.coro.end"). 0.2.3 asks about the i1 form.
+# builds it, with clang 18.1.8 (Linux).
+# NEVER GO BACK TO seed-13 (pinned at 7250a0ab3, taken back at d8949c70c): its llvm.coro.end probe
+# answered 'void' to clang 18 and 20, so the async code in its std/http failed CI's builds of the
+# compiler. seed-14 (0.2.3) and later ask about the i1 form.
 # The seeds before it are in chain.txt.
 # build/defaultseed.sh prefers seed/cache/<host> -- where fetch-seed.sh unpacks this -- over
 # any locally packaged toolchain.
 
-windows      seed-14  tiko-seed-windows-x86_64-fdd31c1c.zip      096f56f2a47164e860434db4eb8b002de17e1ededf53a98f60cbad4481275fef  fdd31c1c23336381f78d4703bc21d915eaccf5f5
-linux        seed-14  tiko-seed-linux-x86_64-fdd31c1c.tar.gz     5b51ab91e0c48a33acaedce3fcf08c7df6e8fcdcb1377f4ad85235aa730956ce  fdd31c1c23336381f78d4703bc21d915eaccf5f5
-macos        seed-14  tiko-seed-macos-arm64-fdd31c1c.tar.gz      8625660f6fcedb04961c71175dd33190e69a5c8f2d3b3543fb31d1c62b3e6de5  fdd31c1c23336381f78d4703bc21d915eaccf5f5
-linux-arm64  seed-14  tiko-seed-linux-arm64-fdd31c1c.tar.gz      d127892214e429eca2d02c72ddb74cd0ae1830d11d69f76513319289d4b65e15  fdd31c1c23336381f78d4703bc21d915eaccf5f5
+windows      seed-15  tiko-seed-windows-x86_64-1427a1d5.zip    13e43f40e7c4fd365a6b1feb8165b529819ad47ba52bd1d5dc5f24d6ddfd5558  1427a1d51645271daa5d3f35c9029270adcc0ce4
+linux        seed-15  tiko-seed-linux-x86_64-1427a1d5.tar.gz   72beb4b326e10b64f45a631c2781df91c709a00894591c11ce7554df43852cb4  1427a1d51645271daa5d3f35c9029270adcc0ce4
+macos        seed-15  tiko-seed-macos-arm64-1427a1d5.tar.gz    3bc0955ef0ad33702467f898460f5be645ab1984b2239d59b5de4b89173c4a87  1427a1d51645271daa5d3f35c9029270adcc0ce4
+linux-arm64  seed-15  tiko-seed-linux-arm64-1427a1d5.tar.gz    49203a29d37103f899d35828e769a049eacd0bc0dc0de2b8e4ee303e01bc22d6  1427a1d51645271daa5d3f35c9029270adcc0ce4
