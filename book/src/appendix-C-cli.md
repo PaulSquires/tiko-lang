@@ -220,4 +220,4 @@ A subcommand is the first word on the command line. It builds a project from its
 | `--ctfe-carry ‹data›` | internal to a compile-time value restart: the values the previous pass computed |
 | `--bootstrap-subset-check` | reject constructs outside the self-hosting subset |
 
-<!-- 128 options, generated 2026-12-27 from src/driver/options.ti at 16858e664 -->
+<!-- 128 options, generated 2027-01-02 from src/driver/options.ti at 1427a1d51 -->

@@ -64,7 +64,7 @@ snippet's output matters it is shown in `'' →` comments.
 | Format sources | `tiko fmt app.tiko` (in place; `--check`, `--stdout`, `--indent N`, `--tabs`) |
 | Thread-safe runtime | `tiko -mt app.tiko`, or `#cmdline "-mt"` in the source |
 | Name the output | `-o name` (exact, so `-o name.exe` on Windows) |
-| Define a symbol | `-d NAME=value` |
+| Define a symbol | `-d NAME=value`; `-d NAME` alone defines it as `1` |
 | Machine-readable errors | `--diagnostics-file <path>` |
 | Silence one warning | `-Wno-TKO1151` (any id) |
 | Profile with gprof | `tiko -profile app.tiko` (Linux targets); the run writes `gmon.out` |
@@ -1071,7 +1071,7 @@ Import with `#import "std/<name>"` and call as `<name>.Function( )`.
 | `std/tui` | terminal UI toolkit |
 | `vendor/compression/codecs` | `CompressBytes`, `DecompressBytes` (zlib, gzip, deflate, zstd, xz, brotli, lz4, bzip2), `ZipReader`, `ZipWriter` |
 | `vendor/sqlite3`, `vendor/cJSON`, `vendor/pcre2`, `vendor/mxml`, `vendor/libpq`, `vendor/mariadb`, `vendor/miniaudio`, `vendor/pl_mpeg`, `vendor/libssh2`, `vendor/libcurl`, `vendor/zint` | C libraries shipped with the toolchain, used through their C API |
-| `vendor/tkControls`, `vendor/SDL3`, `vendor/raylib6` | cross-platform GUI and graphics. `#import "vendor/SDL3" link static` puts SDL3 inside the program |
+| `vendor/tkControls`, `vendor/SDL3`, `vendor/raylib6` | cross-platform GUI and graphics. `#import "vendor/SDL3" link static` puts SDL3 inside the program. A tkControls control shows a tooltip only if you set one; `tkFormat_SetSeparators( ",", "." )` formats numbers as `12.123,35` |
 | `sys/win` | the Windows API |
 
 Each feature has a reference page in the [Feature Index](Feature-Index).
@@ -1121,6 +1121,9 @@ print seen.Count( ); " "; seen.Contains( "y" )
 `with xs.Emplace( ) … end with` appends a default element and fills it in place; the reference
 is valid until the array next grows. `Push( move( x ) )` adds without a copy.
 
+Pass a container you only read as `byref xs as const containers.Array( of int32 )`: `Count`, `for each` and
+a `Map`'s `Contains`, `TryGet` and `Keys` work on it. Read an array's element with `xs.Item( i )`: `xs[ i ]` and `At` are refused (`TKO0935`).
+
 `Map` and `Set` iterate in no particular order, and a large one in a different order on every run. Use `OrderedMap` / `OrderedSet`, or sort
 `m.Keys( )` / `s.Items( )`. A `Map` key type of your own needs a `derive equal, hash` line, or must extend
 `containers.Hashable`, override `HashOf( ) as ulongint`, and define `operator =`. `hashvalue( k, key )` hashes text under a
@@ -1159,6 +1162,7 @@ end select
 
 - A channel has `Send`, `Receive( byref v ) as boolean` (false once it is closed and empty),
   `TrySend`, `ReceiveFor( v, ms )`, `Close`, `Count` and `Capacity`.
+- A `select channel` takes at most 32 receive and send cases (`TKO1441`).
 - `tasks.WaitGroup` has `Add( )`, `Done( )` and `Wait( )`. Pass it as a `ptr` to spawned
   procedures.
 - `spawn` takes a `sub` call. A goroutine reports its results through a channel.
@@ -1325,6 +1329,8 @@ print strlen( strptr( bytes ) )
 '' → 5
 ```
 
+- A module's `#cinclude` and `#embed` files are looked for beside the module, not in the working
+  directory. `-cinclude DIR` adds a folder for C headers.
 - A C field named like a tiko keyword gets a `_` suffix (`rem` becomes `rem_`).
 - A `ustring` passed to a `zstring ptr` goes as UTF-8.
 - Copy C-owned text out with `dim as ustring s = *zptr`.
@@ -1425,6 +1431,7 @@ tiko accepts older BASIC code, but new code should use the modern forms:
 | a thread per job that mostly waits | `async` / `await` |
 | `vendor/cJSON` for JSON | `std/json` |
 | `events.Event0`, `Event1`, `Event2` | `events.Event`, `Event( of A )`, `Event( of A, B )` |
+| a DatePicker's `Format` event | its `FormatDate` event (`Format` is the date pattern, `"dd-mm-yyyy"`) |
 | `#lang "qb"` / `"fblite"` | not supported; the `fb` dialect is the only one |
 
 See [Compatibility](Compatibility) for the full list.
